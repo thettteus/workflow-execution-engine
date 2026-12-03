@@ -67,6 +67,9 @@ and names in code must not drift apart.
 - **Scorecard** — The persisted result of evaluating candidate models over
   counterfactual runs: per model, sample size, Contract pass rate, agreement
   with the recorded output (with a confidence interval), cost, and latency.
+- **Watcher** — `wee watch`, a client of `wee serve` that polls GitHub and
+  starts a run for each new pull request head or new commit on a watched
+  branch, behind a rule gate. It never writes to the forge (REQ-ROUTE-12).
 
 ## Naming philosophy — forbidden vocabulary
 

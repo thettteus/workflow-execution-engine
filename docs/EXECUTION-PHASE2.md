@@ -29,7 +29,7 @@ Rules:
 
 - **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
-  implementation proceeds duration allowance → cascade → evaluation → dataset → surfaces → proof → docs,
+  implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
   one reviewed commit each.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
@@ -698,7 +698,7 @@ ever changing a Worker's model behind a human's back. Spec: [routing](spec/routi
 
 Tasks (each its own reviewed commit):
 
-- [x] Scope: spec `REQ-ROUTE-01..11` + `REQ-BUDGET-04`, ADR 0018, ROADMAP/glossary/event-catalog entries.
+- [x] Scope: spec `REQ-ROUTE-01..13` + `REQ-BUDGET-04`, ADR 0018, ROADMAP/glossary/event-catalog entries.
 - [ ] Duration allowance (REQ-BUDGET-04): duration checked before every model attempt, not only at node
       completion; model calls run under `context` deadline = remaining duration; deadline exhaustion is
       `BudgetExceeded` (`dimension: "duration"`), never a transient provider timeout; `remainingDurationMs`
@@ -714,7 +714,12 @@ Tasks (each its own reviewed commit):
       enforces the spend cap, persists the report under the workspace, and names a recommendation.
 - [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
       unless `--include-content`.
-- [ ] Surfaces (REQ-ROUTE-09): `wee eval`, `sdk.Evaluate`, `POST /api/evals` + `GET /api/evals/{id}`.
+- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. SDK + HTTP moved to backlog
+      (REQ-ROUTE-13, owner decision 2026-12-03).
+- [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
+      branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
+      exploration fraction, and starts runs through `POST /api/run`. Merge events reuse the patch-URL
+      change source (`release-notes` shape) via the compare `.diff` URL. No core change.
 - [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
       here.
 - [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
@@ -725,6 +730,8 @@ Acceptance:
 - [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
       untouched.
 - [ ] The recommendation applies nothing.
+- [ ] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
+      without re-running, records every gated skip with its rule, and never writes to GitHub.
 - [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
       not count toward the allowance and a resume does not restart it.

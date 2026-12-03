@@ -2,7 +2,7 @@
 
 **Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
 **Decisions:** [ADR 0018](../adr/0018-model-cascade.md) · **Implementation:** `core/engine/worker_executor.go`
-(cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `sdk/eval.go`, `core/server` (M2.14)
+(cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `cli/cmd/watch.go` (M2.14)
 
 Not every step of a workflow needs the most capable model. A Worker that classifies, extracts, or reviews a
 narrow slice often clears its Contract on a model ~13× cheaper; a Worker that writes a whole corrected file
@@ -15,6 +15,8 @@ often does not. This capability makes that choice **measurable** and **recorded*
   recorded output), producing a scorecard and a **proposed** model change that a human versions.
 - **Dataset export**: every recorded model invocation becomes one labeled row — the training data a
   learned router needs.
+- **Watcher**: real changes (pull requests and merges into a watched branch) start runs on their own, so
+  the record fills with production traffic instead of re-runs of one demo change.
 
 Model choice stays a property of a **versioned definition**. Nothing here changes a Worker's model behind a
 human's back: the engine owns the loop (PRIN-03), the record owns the truth (PRIN-01).
@@ -98,11 +100,45 @@ content shall be excluded unless explicitly requested.
 
 ## Surfaces
 
-### REQ-ROUTE-09 — CLI, SDK, and HTTP surfaces
-Evaluation shall be available as `wee eval`, `sdk.Evaluate`, and `POST /api/evals` (with `GET` for persisted
-reports); dataset export as `wee dataset export`. All three evaluation surfaces shall call the same
-`core/eval` function.
-- **Rationale:** one behavior, three doors (mirrors REQ-SDK canonical equivalence).
+### REQ-ROUTE-09 — CLI surface
+Evaluation shall be available as `wee eval` and dataset export as `wee dataset export`, each a thin caller of
+`core/eval`.
+- **Rationale:** the CLI is the door CI and the watcher already use. The SDK and HTTP doors (REQ-ROUTE-13)
+  were moved to the backlog on 2026-12-03 to make room for the watcher; keeping the logic in `core/eval`
+  means adding them later is wiring, not a rewrite.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+## Watcher
+
+### REQ-ROUTE-12 — Change watcher
+`wee watch` shall poll the configured GitHub repositories and start runs on a running `wee serve`
+(`POST /api/run`) for two event kinds:
+- **`pull_request`**: a pull request opened or updated, keyed by (repo, number, head SHA). The run receives
+  the pull request URL.
+- **`merge`**: new commits on a watched branch, keyed by (repo, branch, new head SHA). The run receives the
+  compare diff URL (`…/compare/<last seen head>...<new head>.diff`), so pushes and merges that never went
+  through a pull request are covered too.
+
+Each watch entry names its repo, event kind (and branch, for `merge`), the workflow to run, and the input
+that receives the URL. Behavior:
+- **Polling, conditional:** requests carry the last `ETag`, so an unchanged repo costs no rate limit. The
+  token, when set, needs read access only.
+- **At most once per key:** state lives in the workspace (`watch/state.json`), so a restart or an unchanged
+  poll starts nothing. The first poll of a branch records its head as the baseline and runs nothing (no
+  backfill).
+- **Rule gate:** before starting a run, rules may skip the event: draft, bot author, docs-only change, diff
+  over a line limit, or the watcher's daily spend cap reached (summed from the runs it started, read back
+  from the API). Every skip is recorded in the state with the rule that fired.
+- **Exploration:** a configured fraction of gated-out events (default 0) runs anyway and is recorded as
+  `exploration`, so the gate's own skips get labels too.
+- **Read-only toward the forge:** the watcher never writes to GitHub. Any write back is a node in the
+  workflow it starts, behind that workflow's approval checkpoint (M2.5).
+- **Rationale:** the record today is 38 executions, most of them re-runs of one pull request. That is enough
+  to rank models per Worker and not enough to learn routing per input; real traffic is the missing input.
+  The watcher is a client of the API, as CI already is, so it adds no trigger store to the server and no
+  core change. It polls because a local machine cannot receive webhooks without a public tunnel.
+  Exploration exists because a router trained only on what the gate let through learns to agree with the
+  gate.
 - **Delivered by:** M2.14. **Verified by:** _pending_.
 
 ## Backlog (no delivering milestone yet)
@@ -113,3 +149,7 @@ The evaluator may score candidates with a declared verifier Worker in addition t
 ### REQ-ROUTE-11 — Learned per-invocation routing · backlog
 A Worker may delegate tier choice to an external router per invocation; the decision (model, score,
 router version) is recorded and replay reads the recorded decision, never re-calling the router.
+
+### REQ-ROUTE-13 — SDK and HTTP evaluation surfaces · backlog
+Evaluation may also be offered as `sdk.Evaluate` and `POST /api/evals` (with `GET /api/evals/{id}`), calling
+the same `core/eval` function as `wee eval`.

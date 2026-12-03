@@ -716,7 +716,7 @@ and is pulled forward ahead of M2.7 by the owner. Spec IDs ([routing](spec/routi
 
 ### M2.14 — Model Routing & Evaluation
 
-Delivers: REQ-ROUTE-01..09 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
+Delivers: REQ-ROUTE-01..09, 12 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
 
 Deliverables:
 
@@ -730,7 +730,9 @@ Deliverables:
   interval), cost, latency; spend cap; a recommended model as a *proposal* a human versions.
 * **Dataset:** `wee dataset export` — one JSONL row per recorded invocation and per counterfactual result,
   hashes only by default.
-* **Surfaces:** `wee eval`, `sdk.Evaluate`, `POST/GET /api/evals` over the same function.
+* **CLI:** `wee eval` and `wee dataset export` over `core/eval` (SDK + HTTP doors are backlog, REQ-ROUTE-13).
+* **Watcher:** `wee watch` starts runs from real traffic: pull requests opened/updated and merges into a
+  watched branch, deduped, rule-gated with a daily spend cap, read-only toward GitHub.
 * **Proof:** one real scorecard over recorded `pr-review-autofix` executions, under a US$ 3 total spend.
 
 Acceptance:
@@ -742,6 +744,7 @@ Acceptance:
 * `wee eval` over recorded executions prints and persists a scorecard, never exceeds its spend cap, and
   leaves the original executions verifiable (`Verify` passes) and the cache untouched.
 * The recommendation names the cheapest candidate meeting the thresholds and applies nothing.
+* `wee watch` starts one run per new PR head and per new watched-branch head, and none again after a restart.
 
 **Depends on:** M2.13 (recorded flagship executions to evaluate); M1.4 contract retry; M1.7 replay.
 
