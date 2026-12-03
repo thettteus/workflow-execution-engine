@@ -1,0 +1,113 @@
+# Spec — Model Routing & Evaluation
+
+**Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
+**Decisions:** [ADR 0018](../adr/0018-model-cascade.md) · **Implementation:** `core/engine/worker_executor.go`
+(cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `sdk/eval.go`, `core/server` (M2.14)
+
+Not every step of a workflow needs the most capable model. A Worker that classifies, extracts, or reviews a
+narrow slice often clears its Contract on a model ~13× cheaper; a Worker that writes a whole corrected file
+often does not. This capability makes that choice **measurable** and **recorded** instead of guessed:
+
+- **Cascade** (runtime): a Worker may declare cheaper-first model tiers; the engine escalates to the next
+  tier only when the Contract rejects an output, and records every escalation.
+- **Evaluation** (offline): the same recorded inputs are re-run against candidate models — a
+  *counterfactual* run — and scored against signals the engine already owns (Contract, agreement with the
+  recorded output), producing a scorecard and a **proposed** model change that a human versions.
+- **Dataset export**: every recorded model invocation becomes one labeled row — the training data a
+  learned router needs.
+
+Model choice stays a property of a **versioned definition**. Nothing here changes a Worker's model behind a
+human's back: the engine owns the loop (PRIN-03), the record owns the truth (PRIN-01).
+
+## Cascade
+
+### REQ-ROUTE-01 — Cascade declaration
+A Worker's `model` may declare an ordered `cascade` list of further `{provider, model, params}` tiers, tried
+after the primary model. Cascade entries shall not themselves declare a cascade, and validation shall reject
+a Worker whose `cascade` is longer than its `contract.maxRetries` (a tier no retry can reach is a
+configuration error, not a silent no-op).
+- **Rationale:** PRIN-02 (explicit over implicit), ADR 0018. The cascade is part of the Worker definition, so
+  it participates in the content hash, versioning, and cache key like any other field.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-02 — Escalate on contract violation only
+If a Worker's output violates its Contract and the Worker declares a cascade, then the engine shall make the
+next contract retry on the next cascade tier (staying on the last tier once the list is exhausted), carrying
+only the validation errors as feedback (REQ-CONTRACT-02). Transient provider errors shall retry on the
+**same** tier.
+- **Rationale:** a Contract violation is a deterministic, verifiable failure signal; a rate limit says
+  nothing about the model's ability. Bounded by `contract.maxRetries`, so a cascade is never an open loop.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-03 — Every escalation is recorded
+When the engine escalates to a new tier, it shall emit `ModelEscalated` with the attempt number, the `from`
+and `to` `{provider, model}`, and the reason. `WorkerFinished` and `Failure` shall carry the `provider` and
+`model` of the attempt that produced (or last failed) the output, so "which model answered" is answerable
+from the log alone.
+- **Rationale:** PRIN-01. Without it, replay and audit cannot tell which tier produced an artifact.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+## Evaluation
+
+### REQ-ROUTE-04 — Counterfactual evaluation over recorded inputs
+When asked to evaluate a Worker version against candidate models, the evaluator shall find every recorded,
+successfully finished invocation of that Worker in the workspace, rebuild its exact inputs from the artifact
+store by hash, and run them against each candidate with the Worker otherwise unchanged. It shall not write
+to the original executions, the node cache, or any Worker definition.
+- **Rationale:** this is **not** re-execution (REQ-REPLAY-02 promises a byte-identical graph); swapping the
+  model is a different question — "what would have happened?" — and is kept a separate operation so replay's
+  guarantee stays undiluted.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-05 — Scorecard
+The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
+output on the JSON paths the caller names (with a 95% Wilson interval), mean cost, mean latency, and total
+tokens, plus one row per (invocation × candidate). The report shall be persisted in the workspace and each candidate output
+stored content-addressed (REQ-ARTIFACT).
+- **Rationale:** a pass rate on 12 samples is not a pass rate on 1,200; the interval makes the sample size
+  impossible to ignore. Agreement with the recorded output treats the production model as the reference:
+  the question is whether a cheaper model would have produced what was actually accepted.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-06 — Evaluation spend cap
+The evaluator shall stop dispatching once cumulative spend reaches the caller's cap (default US$ 0.50) and
+mark the report `partial`, naming how many invocations were not run.
+- **Rationale:** PRIN-05 — an evaluation is N × M model calls; it must never become a silent bill.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-07 — Recommendation is a proposal, never a mutation
+The evaluator shall name the cheapest candidate whose pass rate and agreement meet the caller's thresholds
+(or state that none does), and present it as a proposed Worker change — same Worker, model swapped, next
+version. It shall never apply the change.
+- **Rationale:** PRIN-03/versioning — a model change is a definition change; a human versions it, with the
+  scorecard as recorded evidence. This closes the feedback loop without an autonomous one.
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+## Dataset
+
+### REQ-ROUTE-08 — Routing dataset export
+The engine shall export, as JSONL, one row per recorded Worker invocation (source `production`) and per
+evaluation result (source `counterfactual`): execution id, node, Worker ref, provider, model, attempts,
+escalated, context hashes, tokens, cost, latency, Contract outcome, and agreement where measured. Artifact
+content shall be excluded unless explicitly requested.
+- **Rationale:** these rows are the labels a learned router trains on ("did model X clear this input?").
+  Hashes-only by default because a Worker's inputs can carry source code or secrets (NFR-SEC).
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+## Surfaces
+
+### REQ-ROUTE-09 — CLI, SDK, and HTTP surfaces
+Evaluation shall be available as `wee eval`, `sdk.Evaluate`, and `POST /api/evals` (with `GET` for persisted
+reports); dataset export as `wee dataset export`. All three evaluation surfaces shall call the same
+`core/eval` function.
+- **Rationale:** one behavior, three doors (mirrors REQ-SDK canonical equivalence).
+- **Delivered by:** M2.14. **Verified by:** _pending_.
+
+## Backlog (no delivering milestone yet)
+
+### REQ-ROUTE-10 — Verifier-judged evaluation · backlog
+The evaluator may score candidates with a declared verifier Worker in addition to Contract and agreement.
+
+### REQ-ROUTE-11 — Learned per-invocation routing · backlog
+A Worker may delegate tier choice to an external router per invocation; the decision (model, score,
+router version) is recorded and replay reads the recorded decision, never re-calling the router.

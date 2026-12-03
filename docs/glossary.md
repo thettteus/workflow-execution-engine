@@ -57,6 +57,16 @@ and names in code must not drift apart.
   and metrics only, never Artifact content or secrets. Delivery to channels off
   the local machine is a Workflow-defined integration, not an engine feature
   (ADR 0014).
+- **Cascade** — An ordered list of cheaper-first model tiers on a Worker. The
+  engine escalates to the next tier only when the Contract rejects an output,
+  and records each step as a `ModelEscalated` Event (ADR 0018).
+- **Counterfactual run** — Running a Worker's *recorded* inputs against a
+  different model to ask "what would have happened?". Distinct from
+  re-execution, which reproduces the recorded graph exactly; a counterfactual
+  run never touches the original Execution, the Cache, or the Worker definition.
+- **Scorecard** — The persisted result of evaluating candidate models over
+  counterfactual runs: per model, sample size, Contract pass rate, agreement
+  with the recorded output (with a confidence interval), cost, and latency.
 
 ## Naming philosophy — forbidden vocabulary
 

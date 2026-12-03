@@ -12,10 +12,11 @@ the same stream.
 The engine shall emit only events from the versioned v1 catalog: `ExecutionStarted`, `ExecutionFinished`,
 `WorkerStarted`, `WorkerFinished`, `ToolCalled`, `ToolResult`, `ArtifactCreated`, `ContractValidated`,
 `ContractViolation`, `Retry`, `Failure`, `CacheHit`, `CacheMiss`, `BudgetWarning`, `BudgetExceeded`,
-`ApprovalRequested`, `ApprovalGranted`, `ApprovalRejected`, `Cancelled` — extending the catalog is a schema
+`ApprovalRequested`, `ApprovalGranted`, `ApprovalRejected`, `Cancelled`, `ModelEscalated` — extending the catalog is a schema
 change, not an ad-hoc string.
 - **Rationale:** PRIN-02; consumers can rely on the vocabulary.
-- **Delivered by:** M1.1 (catalog), M1.2 (log), M2.5 (approval events). **Verified by:** schema tests,
+- **Delivered by:** M1.1 (catalog), M1.2 (log), M2.5 (approval events), M2.14 (`ModelEscalated`,
+  [ADR 0018](../adr/0018-model-cascade.md)). **Verified by:** schema tests,
   `TestSchemaDrift`, `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`.
 

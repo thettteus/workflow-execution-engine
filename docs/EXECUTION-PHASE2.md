@@ -27,6 +27,9 @@ Rules:
 
 ## Status
 
+- **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
+  ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
+  implementation proceeds cascade → evaluation → dataset → surfaces → proof → docs, one reviewed commit each.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
   paused separately before write/test/stage/commit, passed `go test ./...`, and created local commit
@@ -680,3 +683,40 @@ Acceptance:
       `pr-review-autofix-20260723T172016-1d0337`, 35,142 tokens, `$0.06903295`, OpenAI
       (`gpt-4o-mini` reviewers/locator; `gpt-4.1` Fixer/verifier), local commit
       `40756ed43a6335142ef15bfa428b3cb1416e93ea`.
+
+---
+
+## M2.14 — Model Routing & Evaluation
+
+**Goal:** turn model choice from judgement into evidence. Cheaper-first execution with recorded escalation,
+counterfactual evaluation of candidate models over recorded inputs, and a labeled routing dataset — without
+ever changing a Worker's model behind a human's back. Spec: [routing](spec/routing.md); decision:
+[ADR 0018](adr/0018-model-cascade.md).
+
+**Depends on:** M2.13 (recorded flagship executions); M1.4 contract retry; M1.7 replay.
+
+Tasks (each its own reviewed commit):
+
+- [x] Scope: spec `REQ-ROUTE-01..11`, ADR 0018, ROADMAP/glossary/event-catalog entries.
+- [ ] Cascade (REQ-ROUTE-01..03): `ModelConfig.cascade` in the domain, `worker.schema.json`, SDK;
+      validation rejects nested cascades and cascades longer than `contract.maxRetries`; the executor picks
+      the tier from the contract-attempt index; `ModelEscalated` added to the catalog and the events schema;
+      `provider`/`model` on `WorkerFinished`/`Failure`; schema-drift and round-trip tests; the UI timeline
+      renders the new event.
+- [ ] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
+      cache and no writes to originals, scores Contract + agreement on named JSON paths (Wilson 95%),
+      enforces the spend cap, persists the report under the workspace, and names a recommendation.
+- [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
+      unless `--include-content`.
+- [ ] Surfaces (REQ-ROUTE-09): `wee eval`, `sdk.Evaluate`, `POST /api/evals` + `GET /api/evals/{id}`.
+- [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
+      here.
+- [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
+
+Acceptance:
+
+- [ ] Cascade escalation is visible in the log with both models and the escalation's cost.
+- [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
+      untouched.
+- [ ] The recommendation applies nothing.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
