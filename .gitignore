@@ -28,6 +28,6 @@ ui/dist-ssr/
 .env
 compose.override.yaml
 
-# Confidential, local-only docs (LinkedIn drafts, job-search material). The Core
-# is open source — this content must never ship in a public commit.
+# Local-only notes. The Core is open source; this folder never ships in a
+# public commit.
 docs/private/
