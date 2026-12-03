@@ -716,12 +716,15 @@ and is pulled forward ahead of M2.7 by the owner. Spec IDs ([routing](spec/routi
 
 ### M2.14 — Model Routing & Evaluation
 
-Delivers: REQ-ROUTE-01..09 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
+Delivers: REQ-ROUTE-01..09 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
 
 Deliverables:
 
 * **Cascade:** optional `model.cascade` tiers on a Worker; escalation on Contract violation only; every
   escalation recorded as `ModelEscalated`; `WorkerFinished`/`Failure` name the answering provider/model.
+* **One duration allowance:** every attempt and tier draws from the execution's `maxDurationMs`; deadline
+  exhaustion is reported apart from provider timeouts; approval pauses are excluded by declared policy and
+  a resume never restarts the clock.
 * **Evaluation:** `core/eval` runs a Worker's recorded inputs against candidate models without touching the
   original executions, the cache, or the definition; scorecard with pass rate, agreement (95% Wilson
   interval), cost, latency; spend cap; a recommended model as a *proposal* a human versions.
@@ -734,6 +737,8 @@ Acceptance:
 
 * A Worker with a cascade whose cheap tier violates the Contract finishes on the next tier, and the log
   shows `ModelEscalated` with both models and the escalation's cost.
+* Tiers that each finish inside their provider timeout but together pass `maxDurationMs` halt with
+  `BudgetExceeded` (`dimension: "duration"`), not a provider timeout.
 * `wee eval` over recorded executions prints and persists a scorecard, never exceeds its spend cap, and
   leaves the original executions verifiable (`Verify` passes) and the cache untouched.
 * The recommendation names the cheapest candidate meeting the thresholds and applies nothing.

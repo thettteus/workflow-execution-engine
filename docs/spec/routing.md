@@ -34,7 +34,8 @@ configuration error, not a silent no-op).
 If a Worker's output violates its Contract and the Worker declares a cascade, then the engine shall make the
 next contract retry on the next cascade tier (staying on the last tier once the list is exhausted), carrying
 only the validation errors as feedback (REQ-CONTRACT-02). Transient provider errors shall retry on the
-**same** tier.
+**same** tier. Every tier draws from the execution's single duration allowance (REQ-BUDGET-04): no tier is
+started once it is spent.
 - **Rationale:** a Contract violation is a deterministic, verifiable failure signal; a rate limit says
   nothing about the model's ability. Bounded by `contract.maxRetries`, so a cascade is never an open loop.
 - **Delivered by:** M2.14. **Verified by:** _pending_.
@@ -61,8 +62,9 @@ to the original executions, the node cache, or any Worker definition.
 
 ### REQ-ROUTE-05 — Scorecard
 The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
-output on the JSON paths the caller names (with a 95% Wilson interval), mean cost, mean latency, and total
-tokens, plus one row per (invocation × candidate). The report shall be persisted in the workspace and each candidate output
+output on the JSON paths the caller names (with a 95% Wilson interval), mean cost, mean end-to-end latency
+(every attempt and its Contract validation, as cost counts every attempt), and total tokens, plus one row
+per (invocation × candidate). The report shall be persisted in the workspace and each candidate output
 stored content-addressed (REQ-ARTIFACT).
 - **Rationale:** a pass rate on 12 samples is not a pass rate on 1,200; the interval makes the sample size
   impossible to ignore. Agreement with the recorded output treats the production model as the reference:

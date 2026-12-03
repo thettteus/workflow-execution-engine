@@ -29,7 +29,8 @@ Rules:
 
 - **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
-  implementation proceeds cascade → evaluation → dataset → surfaces → proof → docs, one reviewed commit each.
+  implementation proceeds duration allowance → cascade → evaluation → dataset → surfaces → proof → docs,
+  one reviewed commit each.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
   paused separately before write/test/stage/commit, passed `go test ./...`, and created local commit
@@ -697,7 +698,12 @@ ever changing a Worker's model behind a human's back. Spec: [routing](spec/routi
 
 Tasks (each its own reviewed commit):
 
-- [x] Scope: spec `REQ-ROUTE-01..11`, ADR 0018, ROADMAP/glossary/event-catalog entries.
+- [x] Scope: spec `REQ-ROUTE-01..11` + `REQ-BUDGET-04`, ADR 0018, ROADMAP/glossary/event-catalog entries.
+- [ ] Duration allowance (REQ-BUDGET-04): duration checked before every model attempt, not only at node
+      completion; model calls run under `context` deadline = remaining duration; deadline exhaustion is
+      `BudgetExceeded` (`dimension: "duration"`), never a transient provider timeout; `remainingDurationMs`
+      on `Retry`/`ModelEscalated`; a resumed segment seeds elapsed active time from the log instead of
+      restarting the clock. Lands before the cascade commit, since the cascade is what multiplies attempts.
 - [ ] Cascade (REQ-ROUTE-01..03): `ModelConfig.cascade` in the domain, `worker.schema.json`, SDK;
       validation rejects nested cascades and cascades longer than `contract.maxRetries`; the executor picks
       the tier from the contract-attempt index; `ModelEscalated` added to the catalog and the events schema;
@@ -719,4 +725,7 @@ Acceptance:
 - [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
       untouched.
 - [ ] The recommendation applies nothing.
+- [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
+      halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
+      not count toward the allowance and a resume does not restart it.
 - [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.

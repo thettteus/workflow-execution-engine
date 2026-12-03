@@ -20,6 +20,10 @@ Three forces shape where cascading lives:
    the precedent for narrow, disclosed exceptions.
 3. **The closed event catalog (REQ-EVENT-01).** If an escalation is only visible as a `Retry`, the log cannot
    say which model produced an artifact.
+4. **The duration budget is checked only between nodes.** Today `maxDurationMs` is enforced when a node
+   completes, no deadline reaches the model call, and a resume restarts the clock. A cascade multiplies
+   attempts inside one node, so each tier could finish within its provider timeout while the node overruns
+   the execution's deadline.
 
 Options considered: (a) cascade as graph structure — a node per tier plus conditional edges (expressible
 today, but triples the nodes per Worker and hides that the tiers are one role); (b) a cascade list on the
@@ -32,7 +36,11 @@ We will add an optional `cascade` list of `{provider, model, params}` tiers to `
 `schemas/worker.schema.json`, and the Go SDK. Each contract-violation retry advances one tier (staying on the
 last once exhausted); transient errors retry on the same tier; validation rejects a cascade longer than
 `contract.maxRetries`. We will extend the v1 event catalog with `ModelEscalated` and add `provider`/`model`
-to the `WorkerFinished` and `Failure` payloads.
+to the `WorkerFinished` and `Failure` payloads. The execution's duration limit becomes one allowance that
+every attempt and tier draws from (REQ-BUDGET-04): checked before each attempt, passed to the model call as
+a deadline, recorded as `remainingDurationMs` on `Retry`/`ModelEscalated`, reported on exhaustion as
+`BudgetExceeded` (`dimension: "duration"`) rather than a transient provider timeout, and carried across
+approval pauses by seeding from earlier segments' active time, with paused time excluded by declared policy.
 
 ## Consequences
 
