@@ -19,7 +19,7 @@ execution the moment a limit is crossed — emitting `BudgetExceeded` and return
   is checked per attempt, REQ-BUDGET-04). A resumed run (every approval is one) is the same execution: the
   cost and tokens recorded by earlier segments seed its tracker, and it halts before dispatching anything if
   they already cross a limit. Duration is seeded the same way (REQ-BUDGET-04); until M2.14 it restarted per
-  segment.
+  segment. `BudgetExceeded` names the limit that was crossed in `dimension` (`cost`, `tokens`, `duration`).
 - **Delivered by:** M1.3 (halt mechanics), M1.4 (real cost feed). **Verified by:**
   `TestBudgetExceededHalts`, `TestFailedSpendCanExhaustBudget`, `TestResumeContinuesRecordedBudget`;
   _pending_ M1.4 real-cost test.
@@ -63,4 +63,11 @@ validation, retries, and cascade tiers all draw from it; no attempt receives a f
   timeout while the node as a whole overruns the execution's deadline. Separating "the execution ran out
   of time" from "the provider timed out" keeps the retry decision correct and the log debuggable, and keeps
   the latency an evaluation reports (REQ-ROUTE-05) end-to-end, like its cost.
-- **Delivered by:** M2.14 ([ADR 0018](../adr/0018-model-cascade.md)). **Verified by:** _pending_.
+- **Implementation note:** the deadline is `start + maxDurationMs`, fixed when a segment starts (seeded
+  by earlier segments' active time). Each node runs under it as a `context` deadline, so it bounds the
+  attempts, the model call inside each, and the backoff between them. Active time excludes the wait after
+  each segment's `ExecutionFinished` and, for a process that died mid-run, the downtime before `wee serve`
+  reconciled it.
+- **Delivered by:** M2.14 ([ADR 0018](../adr/0018-model-cascade.md)). **Verified by:**
+  `engine.TestDurationAllowanceSpansContractRetries`, `engine.TestDeadlineMidCallIsNotAProviderTimeout`,
+  `engine.TestProviderTimeoutWithAllowanceLeftStaysTransient`, `engine.TestActiveDurationSkipsPausedTime`.

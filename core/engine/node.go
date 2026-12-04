@@ -107,6 +107,7 @@ func (s *Scheduler) executeNode(
 	inputs []NodeInput,
 	maxRetries int,
 	backoff backoffFunc,
+	deadline time.Time,
 	cacheMode CacheMode,
 	wfInputs map[string]string,
 	connectionRefs map[string]ConnectionRef,
@@ -152,7 +153,18 @@ func (s *Scheduler) executeNode(
 	// on a terminal failure, so retries are never free in the books.
 	var failedCost float64
 	var failedTokens int64
-	err := withRetry(ctx, maxRetries, backoff, func() error {
+	// nodeCtx carries the execution's duration deadline (REQ-BUDGET-04) into
+	// every attempt, the model call inside it, and the backoff between them.
+	nodeCtx := ctx
+	if !deadline.IsZero() {
+		var cancel context.CancelFunc
+		nodeCtx, cancel = context.WithTimeout(ctx, deadline.Sub(s.now()))
+		defer cancel()
+	}
+	err := withRetry(nodeCtx, maxRetries, backoff, func() error {
+		if err := nodeCtx.Err(); err != nil {
+			return err // no attempt starts once the allowance is spent
+		}
 		var r NodeResult
 		var e error
 		req := NodeRequest{
@@ -166,11 +178,11 @@ func (s *Scheduler) executeNode(
 			AllowUnattendedMutations: allowUnattendedMutations,
 		}
 		if hasToolEmitter {
-			r, e = toolEmitter.ExecuteWithEmit(ctx, req, func(t domain.EventType, payload map[string]any) {
+			r, e = toolEmitter.ExecuteWithEmit(nodeCtx, req, func(t domain.EventType, payload map[string]any) {
 				s.emit(execID, t, logicalID, payload)
 			})
 		} else {
-			r, e = s.exec.Execute(ctx, req)
+			r, e = s.exec.Execute(nodeCtx, req)
 		}
 		if e == nil {
 			res = r
@@ -194,8 +206,17 @@ func (s *Scheduler) executeNode(
 		if c, t := spendOf(err); c != 0 || t != 0 {
 			payload["attemptCostUsd"], payload["attemptTokens"] = c, t
 		}
+		if !deadline.IsZero() {
+			payload["remainingDurationMs"] = max(deadline.Sub(s.now()).Milliseconds(), 0)
+		}
 		s.emit(execID, domain.Retry, logicalID, payload)
 	})
+	// The allowance ran out (mid-call, between attempts, or in backoff) while
+	// the run itself was live: that is the execution's deadline, not a
+	// provider timeout, whatever the provider classified it as.
+	if err != nil && ctx.Err() == nil && errors.Is(nodeCtx.Err(), context.DeadlineExceeded) {
+		err = diagnostic.Wrap(fmt.Errorf("%w: duration allowance exhausted", ErrBudgetExceeded), diagnostic.KindBudget, "duration_exhausted", logicalID, "budget.duration", "the execution's duration allowance ran out during this node", "raise maxDurationMs or reduce retries and model latency")
+	}
 	spent := NodeResult{CostUSD: failedCost, Tokens: failedTokens}
 	if err != nil {
 		if errors.Is(err, ErrApprovalRequired) {

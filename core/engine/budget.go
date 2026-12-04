@@ -39,18 +39,41 @@ func (b *budgetTracker) elapsedMs() int64 {
 	return b.now().Sub(b.start).Milliseconds()
 }
 
-// exceeded reports whether any limit has been reached (spend >= limit).
-func (b *budgetTracker) exceeded() bool {
+// Budget dimensions, as named in BudgetExceeded's "dimension" field.
+const (
+	dimCost     = "cost"
+	dimTokens   = "tokens"
+	dimDuration = "duration"
+)
+
+// exceeded returns the first limit reached (spend >= limit), or "" if none.
+func (b *budgetTracker) exceeded() string {
 	if b.limit.MaxCostUSD > 0 && b.cost >= b.limit.MaxCostUSD {
-		return true
+		return dimCost
 	}
 	if b.limit.MaxTokens > 0 && b.tokens >= b.limit.MaxTokens {
-		return true
+		return dimTokens
 	}
 	if b.limit.MaxDurationMs > 0 && b.elapsedMs() >= b.limit.MaxDurationMs {
-		return true
+		return dimDuration
 	}
-	return false
+	return ""
+}
+
+// deadline is when the execution's single duration allowance runs out
+// (REQ-BUDGET-04), or the zero time when duration is unlimited. Every node
+// attempt, cascade tier, and backoff sleep draws from it.
+func (b *budgetTracker) deadline() time.Time {
+	if b.limit.MaxDurationMs <= 0 {
+		return time.Time{}
+	}
+	return b.start.Add(time.Duration(b.limit.MaxDurationMs) * time.Millisecond)
+}
+
+// seedElapsed counts active time an execution's earlier segments already used,
+// so a resume continues the clock instead of restarting it (REQ-BUDGET-04).
+func (b *budgetTracker) seedElapsed(d time.Duration) {
+	b.start = b.start.Add(-d)
 }
 
 // shouldWarn reports whether any limit has crossed warnThreshold, firing at
@@ -92,11 +115,12 @@ func (b *budgetTracker) status() map[string]any {
 // attempts were billed but rejected — and whether a BudgetWarning already
 // fired, so a resumed segment continues the execution's budget instead of
 // starting a fresh one. An unreadable log contributes nothing.
-func (s *Scheduler) recordedSpend(execID string) (cost float64, tokens int64, warned bool) {
+func (s *Scheduler) recordedSpend(execID string) (cost float64, tokens int64, warned bool, active time.Duration) {
 	events, err := s.log.ReadAll(execID)
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, false, 0
 	}
+	active = activeDuration(events)
 	for _, ev := range events {
 		switch ev.Type {
 		case domain.WorkerFinished, domain.Failure:
@@ -110,5 +134,30 @@ func (s *Scheduler) recordedSpend(execID string) (cost float64, tokens int64, wa
 			warned = true
 		}
 	}
-	return cost, tokens, warned
+	return cost, tokens, warned, active
+}
+
+// activeDuration sums the time between consecutive recorded events, except
+// time no segment was running (REQ-BUDGET-04's declared policy):
+//   - the gap after each ExecutionFinished: every segment (a pause for approval,
+//     a cancel) ends with one, and the wait for the next segment is not
+//     execution time;
+//   - the gap before a reconciled Cancelled: a process that died mid-run is
+//     closed by `wee serve` on restart, stamped then, so the gap is downtime.
+//     Only that out-of-process path gives Cancelled a "reason"; the engine's
+//     own Cancelled carries none.
+func activeDuration(events []domain.Event) time.Duration {
+	var total time.Duration
+	for i := 1; i < len(events); i++ {
+		if events[i-1].Type == domain.ExecutionFinished {
+			continue
+		}
+		if events[i].Type == domain.Cancelled && events[i].Payload["reason"] != nil {
+			continue
+		}
+		if d := events[i].Timestamp.Sub(events[i-1].Timestamp); d > 0 {
+			total += d
+		}
+	}
+	return total
 }

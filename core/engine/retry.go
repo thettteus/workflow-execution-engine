@@ -136,6 +136,11 @@ func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn fu
 		if err == nil {
 			return nil
 		}
+		// A failure caused by ctx ending (cancellation, or the execution's
+		// deadline cutting a call short) is not retryable, whatever its class.
+		if ctx.Err() != nil {
+			return err
+		}
 		switch classify(err) {
 		case classFatal:
 			return err

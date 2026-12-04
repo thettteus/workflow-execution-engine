@@ -30,7 +30,7 @@ Rules:
 - **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
-  one reviewed commit each.
+  one reviewed commit each. Done: duration allowance (2026-12-03). Next: cascade.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
   paused separately before write/test/stage/commit, passed `go test ./...`, and created local commit
@@ -699,7 +699,7 @@ ever changing a Worker's model behind a human's back. Spec: [routing](spec/routi
 Tasks (each its own reviewed commit):
 
 - [x] Scope: spec `REQ-ROUTE-01..13` + `REQ-BUDGET-04`, ADR 0018, ROADMAP/glossary/event-catalog entries.
-- [ ] Duration allowance (REQ-BUDGET-04): duration checked before every model attempt, not only at node
+- [x] Duration allowance (REQ-BUDGET-04): duration checked before every model attempt, not only at node
       completion; model calls run under `context` deadline = remaining duration; deadline exhaustion is
       `BudgetExceeded` (`dimension: "duration"`), never a transient provider timeout; `remainingDurationMs`
       on `Retry`/`ModelEscalated`; a resumed segment seeds elapsed active time from the log instead of
