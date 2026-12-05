@@ -32,6 +32,22 @@ function resetWorkspace() {
 describe('App', () => {
   beforeEach(resetWorkspace)
 
+  it('offers evaluations as a workspace view while run activity stays collapsed', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluations' }))
+    expect(
+      screen.getByRole('heading', { name: 'Model evaluations' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('main', { name: 'Canvas' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Run activity' }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Workflows' }))
+    expect(screen.getByRole('main', { name: 'Canvas' })).toBeInTheDocument()
+  })
+
   it('keeps the workspace quiet until the user opens run history', () => {
     render(<App />)
     const activity = screen.getByRole('button', { name: 'Run activity' })
@@ -41,9 +57,7 @@ describe('App', () => {
     ).not.toBeInTheDocument()
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'History' }),
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
     expect(activity).toHaveAttribute('aria-expanded', 'true')
     expect(
       screen.getByRole('button', { name: 'history', pressed: true }),

@@ -12,7 +12,8 @@ One workspace with workflow tabs, run tabs, and a home screen when no workflow i
 - **Inspector** (right, on demand) — select a node or use **Details** to view workflow metadata and a Budget form
   **generated from `schemas/budget.schema.json`** (the exact file the engine validates against, imported via
   the `@schemas` alias — never hand-copied).
-- **Run activity** (bottom) — starts as a compact bar with History access and opens when a run is selected.
+- **Run activity** (bottom) — starts as a compact bar with History access and opens when execution starts
+  or when requested.
   Timeline shows step status and output. Logs shows filterable recorded events.
   Metrics shows cost and usage. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
@@ -28,6 +29,28 @@ Import a Core YAML/JSON workflow, edit it on the canvas, export it back — the 
 identical, differing only in formatting. Node positions the canvas adds are kept strictly UI-side and never
 enter the exported file. This is enforced by tests in `src/core/roundtrip.test.ts`, including the actual
 `examples/pr-review/workflow.yaml` the engine ships.
+
+## Inspect an evaluation report
+
+Open **Evaluations** in the workspace and use **Open report** to read a local JSON file. Download the
+version 1 JSON Schema using **Report schema**. An external trainer or evaluator can emit this format
+without a new WEE endpoint. The UI reads the file in memory and does not upload its contents.
+
+- Use report cases for the same labeled test set across candidates. Use unique case and model IDs.
+  Labels are `A` (supported and actionable), `B` (unsupported or non-actionable), and `C` (insufficient
+  context). Missing or skipped results remain visible in the denominator. A result can carry latency,
+  tokens, inference cost in USD, and a measured decision score. Omit unmeasured values.
+- Use `dataset` for split counts and externally checked group overlap or duplicates. Use `training` for
+  an adapter's actual logs, checkpoint, duration, memory, and separate training cost. Each is optional.
+- Use `routing` to compare the local candidate with a fallback. Provide the score semantics and, if
+  selected on validation, the threshold. The UI simulates the policy on the report's labeled cases
+  and always routes C or unusable responses to fallback. Changing the slider applies no run or model
+  change. Savings are a comparison against all-reference inference and require both costs for each case.
+- Optional case trace IDs open the source execution on the configured WEE server. Keep case input and
+  annotation text sanitized before creating a report. Fixture and recorded source types are identified
+  in the workspace header.
+
+The frontend reads reports only. The evaluator and dataset producer remain part of the M2.14 plan.
 
 ## Develop
 

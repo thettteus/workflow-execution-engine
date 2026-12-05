@@ -751,7 +751,7 @@ Acceptance:
 **Depends on:** M2.10 (visual system and onboarding), M2.13 (public proof). The owner prioritized this
 branch before resuming M2.14.
 
-**Requirements:** REQ-UI-20..24, NFR-UI-01..02 ([UI spec](spec/ui.md)).
+**Requirements:** REQ-UI-20..25, NFR-UI-01..02 ([UI spec](spec/ui.md)).
 
 Tasks:
 
@@ -762,7 +762,12 @@ Tasks:
 - [x] Guide run preparation, output discovery, and contextual help. Add a home screen, inline tab rename,
       a three-step tour, and Escape dismissal for workspace dialogs.
 - [x] Show recorded steps and result data from the selected run. Explain event storage and bundle export.
-- [x] Collapse run activity until a run is selected or the panel is opened, with direct access to History.
+- [x] Add a frontend evaluation workspace for inspecting a local, versioned report (REQ-UI-25,
+      owner-approved frontend slice). Show paired comparisons, case provenance, dataset checks,
+      training observations, and recorded-score fallback simulations. The M2.14 evaluator remains a
+      separate producer.
+- [x] Keep run activity collapsed until an execution starts or the user opens the panel. Keep History
+      available while collapsed, including while a run is connecting.
       Open the Inspector on node selection or explicit request and reclaim the canvas when it closes
       (REQ-UI-22, `App.test.tsx` and `App.live.test.tsx`).
 - [x] Distinguish measured model usage from deterministic tool timing in the canvas, Inspector, and
@@ -784,3 +789,6 @@ Acceptance:
 - [x] Mechanical verification passed with `npm --prefix ui test` (245 tests), UI lint and build,
       `go test ./...`, `make vocab`, `git diff --check`, `docker compose config --services`, and
       `docker build -t wee:m215-check .`. The frontend build reports its existing bundle-size warning.
+- [x] The evaluation workspace and activity changes pass 255 UI tests, lint, and the production build.
+      Chrome inspection covered the idle activity dock, desktop comparison, and the routing view at
+      440 CSS px using a synthetic report.

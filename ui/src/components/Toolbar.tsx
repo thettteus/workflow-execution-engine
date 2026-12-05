@@ -25,6 +25,8 @@ export function Toolbar({
   onToggleWorkflowDetails,
   workflowDetailsOpen = false,
   detailsButtonRef,
+  workspaceView = 'workflow',
+  onWorkspaceViewChange,
 }: {
   onOpenPalette: () => void
   onOpenTemplates: () => void
@@ -37,6 +39,8 @@ export function Toolbar({
   onToggleWorkflowDetails?: () => void
   workflowDetailsOpen?: boolean
   detailsButtonRef?: RefObject<HTMLButtonElement | null>
+  workspaceView?: 'workflow' | 'evaluations'
+  onWorkspaceViewChange?: (view: 'workflow' | 'evaluations') => void
 }) {
   const localFileRef = useRef<HTMLInputElement>(null)
   const fileRef = importInputRef ?? localFileRef
@@ -135,7 +139,24 @@ export function Toolbar({
             </svg>
           </span>
           <span>WEE</span>
-          <span className="workspace-brand-caption">Workflow workspace</span>
+          {onWorkspaceViewChange && (
+            <nav className="workspace-nav" aria-label="Workspace views">
+              <button
+                type="button"
+                aria-pressed={workspaceView === 'workflow'}
+                onClick={() => onWorkspaceViewChange('workflow')}
+              >
+                Workflows
+              </button>
+              <button
+                type="button"
+                aria-pressed={workspaceView === 'evaluations'}
+                onClick={() => onWorkspaceViewChange('evaluations')}
+              >
+                Evaluations
+              </button>
+            </nav>
+          )}
         </div>
         <div
           className="workspace-utilities"
@@ -189,90 +210,92 @@ export function Toolbar({
         onChange={onFile}
         data-testid="import-input"
       />
-      {(hasWorkflow || fileName || connected) && (
-        <div className="workflow-toolbar">
-          <div className="min-w-0">
-            <h1 className="workflow-title" title={fileName ?? meta.id}>
-              {meta.id}
-            </h1>
-            <div className="workflow-summary">
-              <span>v{meta.version}</span>
-              <span>
-                {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
-              </span>
-              {requiresInputs && <span>{meta.inputs?.length} inputs</span>}
-              {live.state !== 'idle' && (
+      {workspaceView === 'workflow' &&
+        (hasWorkflow || fileName || connected) && (
+          <div className="workflow-toolbar">
+            <div className="min-w-0">
+              <h1 className="workflow-title" title={fileName ?? meta.id}>
+                {meta.id}
+              </h1>
+              <div className="workflow-summary">
+                <span>v{meta.version}</span>
                 <span>
-                  <span aria-hidden="true">{runSignal.icon} </span>
-                  {runSignal.label[0].toUpperCase() + runSignal.label.slice(1)}
+                  {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
                 </span>
+                {requiresInputs && <span>{meta.inputs?.length} inputs</span>}
+                {live.state !== 'idle' && (
+                  <span>
+                    <span aria-hidden="true">{runSignal.icon} </span>
+                    {runSignal.label[0].toUpperCase() +
+                      runSignal.label.slice(1)}
+                  </span>
+                )}
+              </div>
+            </div>
+            <div
+              className="workflow-actions"
+              role="group"
+              aria-label="Workflow actions"
+            >
+              <button type="button" className="btn" onClick={onOpenTemplates}>
+                Templates
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => fileRef.current?.click()}
+              >
+                Import
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={onExport}
+                disabled={!hasWorkflow}
+              >
+                Export
+              </button>
+              {onToggleWorkflowDetails && (
+                <button
+                  ref={detailsButtonRef}
+                  type="button"
+                  className="btn"
+                  aria-expanded={workflowDetailsOpen}
+                  aria-controls="workflow-details"
+                  onClick={onToggleWorkflowDetails}
+                >
+                  Details
+                </button>
+              )}
+              {connected ? (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={disconnect}
+                  title="Stop watching this run"
+                >
+                  Stop watching
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onRun}
+                  disabled={!fileName || !hasServerAddress || starting}
+                >
+                  {starting ? 'Starting…' : 'Run'}
+                </button>
               )}
             </div>
-          </div>
-          <div
-            className="workflow-actions"
-            role="group"
-            aria-label="Workflow actions"
-          >
-            <button type="button" className="btn" onClick={onOpenTemplates}>
-              Templates
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => fileRef.current?.click()}
-            >
-              Import
-            </button>
-            <button
-              type="button"
-              className="btn"
-              onClick={onExport}
-              disabled={!hasWorkflow}
-            >
-              Export
-            </button>
-            {onToggleWorkflowDetails && (
-              <button
-                ref={detailsButtonRef}
-                type="button"
-                className="btn"
-                aria-expanded={workflowDetailsOpen}
-                aria-controls="workflow-details"
-                onClick={onToggleWorkflowDetails}
-              >
-                Details
-              </button>
-            )}
-            {connected ? (
-              <button
-                type="button"
-                className="btn"
-                onClick={disconnect}
-                title="Stop watching this run"
-              >
-                Stop watching
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={onRun}
-                disabled={!fileName || !hasServerAddress || starting}
-              >
-                {starting ? 'Starting…' : 'Run'}
-              </button>
+            {!connected && (!fileName || !hasServerAddress) && (
+              <p className="workflow-run-hint">
+                {!fileName
+                  ? 'To run this draft, export it into the server’s workflow folder and import that file.'
+                  : 'Set the server address in Settings before starting a run.'}
+              </p>
             )}
           </div>
-          {!connected && (!fileName || !hasServerAddress) && (
-            <p className="workflow-run-hint">
-              {!fileName
-                ? 'To run this draft, export it into the server’s workflow folder and import that file.'
-                : 'Set the server address in Settings before starting a run.'}
-            </p>
-          )}
-        </div>
-      )}
+        )}
       {issue && (
         <div className="workspace-issue" role="alert">
           <strong>{issue.label}</strong>

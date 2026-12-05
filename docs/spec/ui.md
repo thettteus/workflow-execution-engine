@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..24 in M2.15) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -269,12 +269,13 @@ When a run records results, the UI shall explain how to open them from the canva
 ### REQ-UI-22 — Responsive workspace hierarchy
 The UI shall group workflow actions separately from workspace utilities and keep workflow details and
 run activity reachable on narrow screens in either theme.
-When no run is selected, run activity shall start collapsed while keeping History reachable. When a
-run is selected, the UI shall reveal its activity and let the user collapse it. The Inspector shall
+Before an execution starts, run activity shall stay collapsed while keeping History reachable.
+The UI shall reveal activity when it receives a started execution, or when the user opens the panel.
+A pending connection or background audit fetch shall not expand it. The Inspector shall
 open when a node is selected or the user requests workflow details.
 - **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups, `App.test.tsx` idle layout
-  and inspector controls, and `App.live.test.tsx` run selection and manual collapse. Responsive layout
-  awaits browser inspection.
+  and inspector controls, `App.live.test.tsx` idle connection and execution start, and `liveStore.test.ts`
+  audit completion after tab close. The full responsive and keyboard walkthrough remains pending.
 
 ### REQ-UI-23 — Workspace entry, tab labels, and guided tour
 When all workflow tabs are closed, the UI shall show entry points for a blank workflow, import,
@@ -287,6 +288,14 @@ When a previous run is opened, run activity shall display the recorded workflow'
 The UI shall explain where recorded events can be retrieved and expose the execution bundle download.
 - **Delivered by:** M2.15. **Verified by:** `HistoryTable.test.tsx`, `Timeline.test.tsx`, `RunControls.test.tsx`,
   `core/server.TestListAndAudit`, and the container recreation proof in the execution plan.
+
+### REQ-UI-25 — Local evaluation report inspection
+When the user opens a compatible local evaluation report, the UI shall compare candidates on labeled
+cases, show source identifiers, and disclose missing comparisons. When the report contains dataset,
+training, or routing evidence, the UI shall show those values and identify simulations as such.
+The UI shall read the report in the browser and shall not start training or apply a model change.
+- **Delivered by:** M2.15 frontend slice. **Verified by:** `EvaluationWorkspace.test.tsx` report import,
+  paired metrics, case provenance, missing results, invalid reports, and fallback simulation.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

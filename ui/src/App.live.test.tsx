@@ -96,7 +96,13 @@ function resetWorkspace() {
 
 function resetLive() {
   useLive.getState().disconnect()
-  useLive.setState({ live: emptyLive(), error: null })
+  useLive.setState({
+    live: emptyLive(),
+    tabs: [],
+    activeTabId: null,
+    audit: null,
+    error: null,
+  })
 }
 
 describe('live execution renders end to end', () => {
@@ -130,6 +136,24 @@ describe('live execution renders end to end', () => {
     expect(activity).toHaveAttribute('aria-expanded', 'true')
     act(() => useLive.setState({ live: emptyLive(), audit: null }))
     expect(activity).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps activity collapsed after a run tab is created and before ExecutionStarted', () => {
+    render(<App />)
+    act(() =>
+      useLive.setState({
+        activeTabId: execId,
+        live: emptyLive(['a', 'b']),
+        connected: true,
+      }),
+    )
+    const activity = screen.getByRole('button', { name: 'Run activity' })
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() =>
+      useLive.setState({ live: reduceAll(fullRun.slice(0, 1), ['a', 'b']) }),
+    )
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {

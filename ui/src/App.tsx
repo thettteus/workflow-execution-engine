@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
+import { EvaluationWorkspace } from './components/EvaluationWorkspace'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
@@ -16,13 +17,8 @@ import { useThemeMode } from './core/theme'
 import { useLive, type LiveStoreState } from './liveStore'
 import { useWorkspace } from './store'
 
-function selectedRunId(state: LiveStoreState) {
-  return (
-    state.activeTabId ||
-    state.live.executionId ||
-    state.audit?.executionId ||
-    null
-  )
+function startedRunId(state: LiveStoreState) {
+  return state.live.state === 'idle' ? null : state.live.executionId
 }
 
 // App is the single workspace — one screen, no router, no page navigation
@@ -34,6 +30,9 @@ export default function App() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [workspaceView, setWorkspaceView] = useState<
+    'workflow' | 'evaluations'
+  >('workflow')
   const [tourStep, setTourStep] = useState<number | null>(null)
   const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(
     null,
@@ -55,7 +54,7 @@ export default function App() {
   )
   const [timelineMaximized, setTimelineMaximized] = useState(false)
   const [activityOpen, setActivityOpen] = useState(
-    () => selectedRunId(useLive.getState()) !== null,
+    () => startedRunId(useLive.getState()) !== null,
   )
   const [activityView, setActivityView] = useState<ActivityView>('timeline')
   const [inspectorMaximized, setInspectorMaximized] = useState(false)
@@ -70,8 +69,8 @@ export default function App() {
   useEffect(
     () =>
       useLive.subscribe((next, previous) => {
-        const id = selectedRunId(next)
-        if (id === selectedRunId(previous)) return
+        const id = startedRunId(next)
+        if (id === startedRunId(previous)) return
         setActivityOpen(id !== null)
         setTimelineMaximized(false)
       }),
@@ -91,6 +90,7 @@ export default function App() {
         return
       }
       if (isEditableTarget(e.target)) return
+      if (workspaceView !== 'workflow') return
       if (key === 'z') {
         e.preventDefault()
         useWorkspace.getState().undo()
@@ -103,7 +103,7 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [workspaceView])
 
   function showActivity(view: ActivityView) {
     setActivityView(view)
@@ -117,17 +117,34 @@ export default function App() {
     detailsButtonRef.current?.focus()
   }
 
+  async function openSourceRun(id: string) {
+    const live = useLive.getState()
+    if (live.tabs.some((tab) => tab.id === id)) {
+      live.switchTab(id)
+    } else {
+      await live.loadHistorical(id)
+      if (useLive.getState().audit?.executionId !== id) return false
+    }
+    showActivity('timeline')
+    return true
+  }
+
   return (
     <div className="app-shell token-shell flex flex-col">
       <Toolbar
         onOpenPalette={() => setPaletteOpen(true)}
-        onOpenTemplates={() => setGalleryOpen(true)}
+        onOpenTemplates={() => {
+          setWorkspaceView('workflow')
+          setGalleryOpen(true)
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
         theme={theme.resolved}
         onToggleTheme={theme.toggleTheme}
         notificationsSlot={<NotificationCenter />}
         importInputRef={importInputRef}
+        workspaceView={workspaceView}
+        onWorkspaceViewChange={setWorkspaceView}
         detailsButtonRef={detailsButtonRef}
         workflowDetailsOpen={detailsOpen}
         onToggleWorkflowDetails={
@@ -139,8 +156,15 @@ export default function App() {
               }
         }
       />
-      <TabBar />
-      <div className="relative flex min-h-0 flex-1">
+      {workspaceView === 'workflow' && <TabBar />}
+      <div
+        hidden={workspaceView !== 'workflow'}
+        className={
+          workspaceView === 'workflow'
+            ? 'relative flex min-h-0 flex-1'
+            : 'hidden'
+        }
+      >
         <main
           className="workspace-canvas min-w-0 flex-1"
           data-details-open={detailsOpen}
@@ -188,6 +212,10 @@ export default function App() {
           )}
         </div>
       </div>
+      <EvaluationWorkspace
+        visible={workspaceView === 'evaluations'}
+        onOpenSourceRun={openSourceRun}
+      />
       {activityOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
@@ -218,7 +246,10 @@ export default function App() {
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        onOpenTemplates={() => setGalleryOpen(true)}
+        onOpenTemplates={() => {
+          setWorkspaceView('workflow')
+          setGalleryOpen(true)
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
         onToggleTheme={theme.toggleTheme}
