@@ -217,6 +217,27 @@ describe('SettingsModal', () => {
     expect(JSON.stringify(saveSpy.mock.calls.at(-1)?.[1])).not.toContain('sk-')
   })
 
+  it('adds a keyless local model and checks which models its server serves (REQ-MODEL-06)', async () => {
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    vi.spyOn(liveClient, 'saveSettings').mockImplementation(async (_url, settings) => settings)
+    const list = vi
+      .spyOn(liveClient, 'fetchConnectionModels')
+      .mockResolvedValue(['mlx-community/Qwen3-4B-4bit'])
+    render(<SettingsModal open onOpenChange={() => {}} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Local model' }))
+    expect(await screen.findByLabelText('local base URL')).toHaveValue('http://127.0.0.1:8080/v1')
+    expect(screen.queryByLabelText('Local model secret')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Check server' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check server' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Check server' }))
+    expect(await screen.findByText(/1 model: mlx-community\/Qwen3-4B-4bit/)).toBeInTheDocument()
+    expect(list).toHaveBeenCalledWith('http://127.0.0.1:7676', 'local')
+  })
+
   it('adds provider connections from presets and keeps secret values write-only (REQ-CONN-04/05)', async () => {
     vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({
       OPENAI_API_KEY: false,

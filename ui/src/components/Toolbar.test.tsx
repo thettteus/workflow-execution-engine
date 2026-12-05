@@ -1,6 +1,7 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { Toolbar } from './Toolbar'
@@ -34,9 +35,10 @@ describe('Toolbar', () => {
   beforeEach(() => {
     resetStores()
     vi.restoreAllMocks()
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
   })
 
-  it('runs immediately when the workflow declares no inputs', () => {
+  it('runs immediately when the workflow declares no inputs', async () => {
     const run = vi.fn()
     useLive.setState({ run })
     render(
@@ -49,11 +51,11 @@ describe('Toolbar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
 
-    expect(run).toHaveBeenCalledWith('wf.yaml', [])
+    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', []))
     expect(screen.queryByText('Run inputs')).not.toBeInTheDocument()
   })
 
-  it('opens the inputs modal first when the workflow declares inputs, then runs with the collected values', () => {
+  it('opens the inputs modal first when the workflow declares inputs, then runs with the collected values', async () => {
     const run = vi.fn()
     useLive.setState({ run })
     useWorkspace.setState((s) => ({
@@ -68,7 +70,7 @@ describe('Toolbar', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(screen.getByText('Run inputs')).toBeInTheDocument()
+    expect(await screen.findByText('Run inputs')).toBeInTheDocument()
     expect(run).not.toHaveBeenCalled()
 
     fireEvent.change(screen.getByRole('textbox', { name: 'prUrl' }), {
@@ -80,6 +82,33 @@ describe('Toolbar', () => {
       prUrl: 'https://example.com/42',
     })
     expect(screen.queryByText('Run inputs')).not.toBeInTheDocument()
+  })
+
+  it('offers a local model connection before running and runs every Worker on the chosen model', async () => {
+    const run = vi.fn()
+    useLive.setState({ run })
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      connections: [{ id: 'local', label: 'Local model', kind: 'model-provider', type: 'openai-compatible' }],
+    })
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['qwen3:4b'])
+    render(
+      <Toolbar
+        onOpenPalette={() => {}}
+        onOpenTemplates={() => {}}
+        onOpenSettings={() => {}}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(await screen.findByText('Prepare run')).toBeInTheDocument()
+    expect(run).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'local' } })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model id' })).toHaveValue('qwen3:4b'))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[1])
+
+    await waitFor(() =>
+      expect(run).toHaveBeenCalledWith('wf.yaml', [], {}, { provider: 'local', model: 'qwen3:4b' }),
+    )
   })
 
   it('renders the theme toggle as a single icon-only button', () => {

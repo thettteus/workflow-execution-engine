@@ -2,8 +2,10 @@ import { useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
 import { downloadText } from '../download'
+import type { Connection } from '../core/audit'
 import type { RunState } from '../core/live'
 import { signal } from '../core/status'
+import { fetchSettings, type RunModel } from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { RunInputsModal } from './RunInputsModal'
@@ -58,7 +60,9 @@ export function Toolbar({
   const live = useLive((s) => s.live)
   const run = useLive((s) => s.run)
   const disconnect = useLive((s) => s.disconnect)
-  const [inputsModalOpen, setInputsModalOpen] = useState(false)
+  // The OpenAI-compatible model connections offered in the open run dialog;
+  // null while the dialog is closed.
+  const [prepare, setPrepare] = useState<Connection[] | null>(null)
   const [starting, setStarting] = useState(false)
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -82,28 +86,33 @@ export function Toolbar({
   // this only resolves when the server's --dir is the folder the file came
   // from. A mismatch surfaces as liveError from the server's 400, not a crash.
   //
-  // A workflow with declared Inputs (REQ-INPUT-01) pauses here for the modal to
-  // collect values first; one with none runs immediately, unchanged.
-  function onRun() {
+  // A workflow with declared Inputs (REQ-INPUT-01), or a person with an
+  // OpenAI-compatible model connection (REQ-UI-32), pauses here for the dialog;
+  // anything else runs immediately, unchanged.
+  async function onRun() {
     if (!fileName) return
-    if (meta.inputs && meta.inputs.length > 0) {
-      setInputsModalOpen(true)
+    setStarting(true)
+    const models = await modelConnections(serverUrl)
+    setStarting(false)
+    if ((meta.inputs?.length ?? 0) > 0 || models.length > 0) {
+      setPrepare(models)
       return
     }
     void startRun(fileName)
   }
 
-  function onRunWithInputs(values: Record<string, string>) {
-    setInputsModalOpen(false)
+  function onRunPrepared(values: Record<string, string>, model?: RunModel) {
+    setPrepare(null)
     if (!fileName) return
-    void startRun(fileName, values)
+    void startRun(fileName, values, model)
   }
 
-  async function startRun(path: string, values?: Record<string, string>) {
+  async function startRun(path: string, values?: Record<string, string>, model?: RunModel) {
     setStarting(true)
     try {
       const nodeIds = nodes.map((n) => n.id)
-      if (values) await run(path, nodeIds, values)
+      if (model) await run(path, nodeIds, values, model)
+      else if (values) await run(path, nodeIds, values)
       else await run(path, nodeIds)
     } finally {
       setStarting(false)
@@ -280,7 +289,7 @@ export function Toolbar({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={onRun}
+                  onClick={() => void onRun()}
                   disabled={!fileName || !hasServerAddress || starting}
                 >
                   {starting ? 'Starting…' : 'Run'}
@@ -307,11 +316,12 @@ export function Toolbar({
           )}
         </div>
       )}
-      {inputsModalOpen && meta.inputs && (
+      {prepare && (
         <RunInputsModal
-          inputs={meta.inputs}
-          onCancel={() => setInputsModalOpen(false)}
-          onSubmit={onRunWithInputs}
+          inputs={meta.inputs ?? []}
+          modelConnections={prepare}
+          onCancel={() => setPrepare(null)}
+          onSubmit={onRunPrepared}
         />
       )}
     </header>
@@ -414,5 +424,19 @@ function classifyIssue(text: string, state: RunState) {
   return {
     label: 'Could not complete the run',
     detail: text,
+  }
+}
+
+// modelConnections lists the saved OpenAI-compatible model connections (local
+// model servers, Kimi) a run can choose from; none when settings are out of
+// reach, so Run still works.
+async function modelConnections(serverUrl: string): Promise<Connection[]> {
+  try {
+    const set = await fetchSettings(serverUrl)
+    return (set.connections ?? []).filter(
+      (c) => c.kind === 'model-provider' && c.type === 'openai-compatible',
+    )
+  } catch {
+    return []
   }
 }

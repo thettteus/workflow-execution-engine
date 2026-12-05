@@ -1028,7 +1028,10 @@ Tasks (each its own commit):
       `wee run --resume` without `--model` whose pinned models differ from the Worker files is refused
       rather than switching models. Verified by `cmd.TestServeRecordsTheRunModelAndReappliesIt`,
       `cmd.TestRunModelFlagOverridesEveryWorker`, and `cmd.TestParseModelFlag`.
-- [ ] UI: the local model preset and its model check in Settings; the model choice in run preparation.
+- [x] UI: the local model preset and its model check in Settings; the model choice in run preparation.
+      Run opens the run dialog when the workflow declares inputs or the person has an OpenAI-compatible
+      connection; otherwise it still runs at once. Verified by `SettingsModal.test.tsx`,
+      `RunInputsModal.test.tsx`, `Toolbar.test.tsx`, and `liveStore.test.ts`.
 - [ ] Guide: `docs/local-models.md`; links from the self-hosted guide and the CLI reference.
 - [ ] Proof: a shipped template run on a local MLX model from the UI and from `wee run`, recorded here.
 
