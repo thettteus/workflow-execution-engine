@@ -103,7 +103,7 @@ func runAssembler(dir, workspace string) server.Assembler {
 	return func(ref string) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
-		openAICompatible := map[string]string{}
+		openAICompatible := map[string]providers.Compatible{}
 		openAIBaseURL := set.ProviderBaseURLs["openai"]
 		anthropicBaseURL := set.ProviderBaseURLs["anthropic"]
 		for _, c := range set.Connections {
@@ -120,7 +120,7 @@ func runAssembler(dir, workspace string) server.Assembler {
 					anthropicBaseURL = c.BaseURL
 				}
 			case "openai-compatible":
-				openAICompatible[c.ID] = c.BaseURL
+				openAICompatible[c.ID] = providers.Compatible{BaseURL: c.BaseURL, KeyEnv: c.SecretEnv}
 			}
 		}
 		provReg := providers.Configured(providers.Config{

@@ -8,6 +8,8 @@
 package providers
 
 import (
+	"os"
+
 	"github.com/thettteus/workflow-execution-engine/core/model"
 	"github.com/thettteus/workflow-execution-engine/core/model/anthropic"
 	"github.com/thettteus/workflow-execution-engine/core/model/openai"
@@ -22,9 +24,18 @@ import (
 type Config struct {
 	OpenAIBaseURL    string
 	AnthropicBaseURL string
-	// OpenAICompatible maps provider names (for example "kimi") to base URLs
+	// OpenAICompatible maps provider names (for example "kimi") to endpoints
 	// served through the existing OpenAI-compatible client (REQ-CONN-02).
-	OpenAICompatible map[string]string
+	OpenAICompatible map[string]Compatible
+}
+
+// Compatible is an OpenAI-compatible endpoint registered under a connection id.
+// KeyEnv names the environment variable that holds its key; empty means the
+// endpoint is keyless (a local model server). It never falls back to
+// OPENAI_API_KEY, which belongs to OpenAI and must not reach another endpoint.
+type Compatible struct {
+	BaseURL string
+	KeyEnv  string
 }
 
 // Default returns a Registry wired with the built-in providers on their public
@@ -41,10 +52,14 @@ func Configured(cfg Config) *model.Registry {
 		oo = append(oo, openai.WithBaseURL(cfg.OpenAIBaseURL))
 	}
 	r.Register("openai", openai.New(oo...))
-	for name, baseURL := range cfg.OpenAICompatible {
-		var opts []openai.Option
-		if baseURL != "" {
-			opts = append(opts, openai.WithBaseURL(baseURL))
+	for name, c := range cfg.OpenAICompatible {
+		key := ""
+		if c.KeyEnv != "" {
+			key = os.Getenv(c.KeyEnv)
+		}
+		opts := []openai.Option{openai.WithAPIKey(key)}
+		if c.BaseURL != "" {
+			opts = append(opts, openai.WithBaseURL(c.BaseURL))
 		}
 		r.Register(name, openai.New(opts...))
 	}
