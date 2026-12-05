@@ -54,8 +54,8 @@ Then open:
 http://localhost:7676
 ```
 
-Use the Templates picker to import a workflow. The workflow and its settings are saved under
-`/data/.workflow/imported-templates` in this setup. Place your own definitions in the separate
+Use the Templates picker to import a workflow. Each import becomes an entry in the workflow library under
+`/data/.workflow/workflows/<id>` in this setup, with its Workers, tool settings, and every saved version. Place your own definitions in the separate
 `/workflows` volume.
 
 The base image runs the WEE service. Templates that invoke tools such as Git or project test commands
