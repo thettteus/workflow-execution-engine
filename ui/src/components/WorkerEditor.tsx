@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 
 import { fetchSettings, fetchWorkerVersions, saveWorker } from '../liveClient'
 import type { Connection } from '../core/audit'
-import type { Worker } from '../core/model'
+import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 
 interface ProviderOption {
@@ -131,7 +131,16 @@ export function WorkerEditor({
         candidate,
         workerSchema as RJSFSchema,
       )
-      setEnvelopeErrors(errors.map((e) => e.stack))
+      const messages = errors.map((e) => e.stack)
+      // REQ-ROUTE-01: each contract retry advances one tier, so a tier no
+      // retry can reach is rejected (the server enforces the same rule).
+      const tiers = draft.model.cascade?.length ?? 0
+      if (tiers > 0 && tiers > draft.contract.maxRetries) {
+        messages.push(
+          `cascade has ${tiers} tier${tiers === 1 ? '' : 's'} but max retries is ${draft.contract.maxRetries}; raise max retries or remove a tier`,
+        )
+      }
+      setEnvelopeErrors(messages)
     }, 300)
     return () => clearTimeout(timer)
   }, [draft, schemaText])
@@ -550,6 +559,19 @@ export function WorkerEditor({
         </label>
       </div>
 
+      <CascadeEditor
+        tiers={draft.model.cascade ?? []}
+        providerOptions={providerOptionsForSelect(providerOptions, draft.model.provider)}
+        modelsForProvider={modelsForProvider}
+        defaultProvider={draft.model.provider}
+        onChange={(cascade) =>
+          setDraft({
+            ...draft,
+            model: { ...draft.model, cascade: cascade.length > 0 ? cascade : undefined },
+          })
+        }
+      />
+
       <label className="block">
         <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
           Output schema (JSON)
@@ -721,5 +743,94 @@ function LongTextModal({
         />
       </div>
     </div>
+  )
+}
+
+// CascadeEditor edits a Worker's cascade tiers (ADR 0018): further models,
+// usually costlier, tried in order, one per contract-violation retry.
+function CascadeEditor({
+  tiers,
+  providerOptions,
+  modelsForProvider,
+  defaultProvider,
+  onChange,
+}: {
+  tiers: ModelConfig[]
+  providerOptions: ProviderOption[]
+  modelsForProvider: (provider: string, current: string) => string[]
+  defaultProvider: string
+  onChange: (tiers: ModelConfig[]) => void
+}) {
+  const setTier = (i: number, tier: ModelConfig) =>
+    onChange(tiers.map((t, j) => (j === i ? tier : t)))
+  const selectClass =
+    'w-full rounded border border-neutral-300 px-1.5 py-1 text-xs'
+  return (
+    <fieldset className="block">
+      <legend className="block text-[11px] uppercase tracking-wide text-neutral-500">
+        Cascade
+      </legend>
+      <p className="text-[11px] text-neutral-500">
+        Tried in order after the model above: each contract violation moves the
+        next retry one tier up.
+      </p>
+      {tiers.map((tier, i) => (
+        <div
+          key={i}
+          className="mt-1 grid grid-cols-[1.5rem_minmax(0,0.9fr)_minmax(0,1.3fr)_auto] items-center gap-2"
+        >
+          <span className="font-mono text-[11px] text-neutral-500">{i + 1}.</span>
+          <select
+            aria-label={`cascade tier ${i + 1} provider`}
+            value={tier.provider}
+            onChange={(e) => {
+              const provider = e.target.value
+              const model =
+                providerOptions.find((o) => o.id === provider)?.models[0] ??
+                tier.model
+              setTier(i, { ...tier, provider, model })
+            }}
+            className={selectClass}
+          >
+            {providerOptions.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label={`cascade tier ${i + 1} model`}
+            value={tier.model}
+            onChange={(e) => setTier(i, { ...tier, model: e.target.value })}
+            className={`${selectClass} font-mono`}
+          >
+            {modelsForProvider(tier.provider, tier.model).map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            aria-label={`remove cascade tier ${i + 1}`}
+            onClick={() => onChange(tiers.filter((_, j) => j !== i))}
+            className="rounded px-1.5 text-xs text-neutral-500 hover:bg-neutral-100"
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={() => {
+          const provider = defaultProvider
+          const model = modelsForProvider(provider, '')[0] ?? ''
+          onChange([...tiers, { provider, model }])
+        }}
+        className="mt-1 rounded border border-neutral-300 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-50"
+      >
+        Add tier
+      </button>
+    </fieldset>
   )
 }

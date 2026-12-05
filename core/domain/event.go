@@ -28,6 +28,9 @@ const (
 	ApprovalGranted   EventType = "ApprovalGranted"
 	ApprovalRejected  EventType = "ApprovalRejected"
 	Cancelled         EventType = "Cancelled"
+	// ModelEscalated: a contract violation moved a Worker's next attempt to
+	// its next cascade tier (ADR 0018, REQ-ROUTE-03).
+	ModelEscalated EventType = "ModelEscalated"
 )
 
 // Event is an immutable, timestamped record of something that happened during

@@ -9,6 +9,7 @@ export type SignalKey =
   | 'connected'
   | 'disconnected'
   | 'model-backed'
+  | 'escalated'
   | 'deterministic'
   | 'invalid-kind'
 
@@ -151,6 +152,15 @@ export const signals: Record<SignalKey, Signal> = {
     borderClass: 'border-violet-500',
     barClass: 'bg-violet-500',
     textClass: 'text-violet-800',
+  },
+  escalated: {
+    label: 'escalated',
+    icon: '↑',
+    dotClass: 'bg-orange-500',
+    badgeClass: `${baseBadge} bg-orange-100 text-orange-800`,
+    borderClass: 'border-orange-500',
+    barClass: 'bg-orange-500',
+    textClass: 'text-orange-800',
   },
   deterministic: {
     label: 'deterministic',

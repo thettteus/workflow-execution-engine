@@ -57,6 +57,9 @@ func (r *Registry) RegisterWorker(w domain.Worker) error {
 	if !ValidVersion(w.Version) {
 		return fmt.Errorf("registry: worker %q has an invalid semver version %q", w.ID, w.Version)
 	}
+	if err := CheckCascade(w); err != nil {
+		return err
+	}
 	ref := w.ID + "@" + w.Version
 	hash, err := canonical.Hash(w)
 	if err != nil {
@@ -66,6 +69,24 @@ func (r *Registry) RegisterWorker(w domain.Worker) error {
 		return &ConflictError{Kind: KindWorker, Ref: ref, Existing: existing.hash, Incoming: hash}
 	}
 	r.workers[ref] = workerEntry{def: w, hash: hash}
+	return nil
+}
+
+// CheckCascade enforces REQ-ROUTE-01: a cascade tier names a model and has no
+// cascade of its own, and every tier must be reachable, so a cascade may not be
+// longer than the contract's retries (each contract retry advances one tier).
+func CheckCascade(w domain.Worker) error {
+	for i, t := range w.Model.Cascade {
+		if t.Model == "" {
+			return fmt.Errorf("registry: worker %q: cascade tier %d names no model", w.ID, i+1)
+		}
+		if len(t.Cascade) > 0 {
+			return fmt.Errorf("registry: worker %q: cascade tier %d declares its own cascade; tiers cannot nest", w.ID, i+1)
+		}
+	}
+	if n := len(w.Model.Cascade); n > w.Contract.MaxRetries {
+		return fmt.Errorf("registry: worker %q: cascade has %d tiers but contract.maxRetries is %d; a tier no retry can reach is a configuration error", w.ID, n, w.Contract.MaxRetries)
+	}
 	return nil
 }
 

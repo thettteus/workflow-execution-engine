@@ -111,6 +111,26 @@ describe('live reduce', () => {
     expect(live.nodes.a.retries).toBe(2)
   })
 
+  it('records a cascade escalation and the model that answered (REQ-ROUTE-03)', () => {
+    const live = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+        ev({ type: 'Retry', nodeId: 'a', payload: { attempt: 1 } }),
+        ev({
+          type: 'ModelEscalated',
+          nodeId: 'a',
+          payload: { attempt: 1, from: { provider: 'openai', model: 'gpt-4o-mini' }, to: { provider: 'openai', model: 'gpt-4.1' } },
+        }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', payload: { costUsd: 0.01, tokens: 30, provider: 'openai', model: 'gpt-4.1' } }),
+      ],
+      ['a'],
+    )
+    expect(live.nodes.a.escalations).toBe(1)
+    expect(live.nodes.a.retries).toBe(1)
+    expect(live.nodes.a.model).toBe('gpt-4.1')
+  })
+
   it('reflects cancellation', () => {
     const live = reduceAll(
       [

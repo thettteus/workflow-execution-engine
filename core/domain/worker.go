@@ -2,10 +2,22 @@ package domain
 
 // ModelConfig is a Worker's model selection and call parameters. Params is
 // free-form (temperature, max tokens, etc.) and passes through to the provider.
+// Cascade lists further, usually costlier, tiers: each contract-violation retry
+// moves to the next one (ADR 0018, REQ-ROUTE-01). A tier never has its own
+// cascade.
 type ModelConfig struct {
 	Provider string         `json:"provider" yaml:"provider"`
 	Model    string         `json:"model" yaml:"model"`
 	Params   map[string]any `json:"params,omitempty" yaml:"params,omitempty"`
+	Cascade  []ModelConfig  `json:"cascade,omitempty" yaml:"cascade,omitempty"`
+}
+
+// Tiers returns the models tried in order: the primary model (without its
+// cascade list), then each cascade tier.
+func (m ModelConfig) Tiers() []ModelConfig {
+	primary := m
+	primary.Cascade = nil
+	return append([]ModelConfig{primary}, m.Cascade...)
 }
 
 // Worker represents a role in a Workflow. It is interchangeable: its behaviour

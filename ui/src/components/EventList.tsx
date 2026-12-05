@@ -69,6 +69,7 @@ export function EventList({ events, nodeOptions, fixedNodeId }: { events: WFEven
               <span className="text-neutral-400">{new Date(e.timestamp).toLocaleTimeString()}</span>
               <span className="text-neutral-900">{e.type}</span>
               {e.nodeId && <span className="text-neutral-500">{e.nodeId}</span>}
+              {e.type === 'ModelEscalated' && <span className="text-orange-700">{escalationSummary(e.payload)}</span>}
               {e.payload && <span className="ml-auto text-neutral-300">{expanded.has(i) ? '▾' : '▸'}</span>}
             </button>
             {expanded.has(i) && e.payload && (
@@ -82,4 +83,10 @@ export function EventList({ events, nodeOptions, fixedNodeId }: { events: WFEven
       </ul>
     </div>
   )
+}
+
+// escalationSummary names both tiers of a ModelEscalated event, "from → to".
+function escalationSummary(payload?: Record<string, unknown>): string {
+  const model = (v: unknown) => (v as { model?: unknown } | undefined)?.model
+  return `${String(model(payload?.from) ?? '?')} → ${String(model(payload?.to) ?? '?')}`
 }

@@ -68,24 +68,27 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 
 	messages := contract.Compile(w, admitted, req.RetryFeedback)
 
-	prov, err := e.providers.Get(w.Model.Provider)
+	// The tier this attempt answers on: one step further for each contract
+	// violation so far, staying on the last (REQ-ROUTE-02).
+	tiers := w.Model.Tiers()
+	tier := tiers[min(req.Tier, len(tiers)-1)]
+	used, next := tierName(tier), tierName(tiers[min(req.Tier+1, len(tiers)-1)])
+	withModel := func(err error) error { return attemptModelError{err: err, Used: used, Next: next} }
+
+	prov, err := e.providers.Get(tier.Provider)
 	if err != nil {
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, err)
-		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindProvider, "provider_not_configured", req.Node.ID, "provider.lookup", "model provider is not configured", "add or select a provider connection in Settings"))
+		return NodeResult{}, withModel(Fatal(diagnostic.Wrap(err, diagnostic.KindProvider, "provider_not_configured", req.Node.ID, "provider.lookup", "model provider is not configured", "add or select a provider connection in Settings")))
 	}
 
-	resp, err := prov.Complete(ctx, messages, model.Params{Model: w.Model.Model, Extra: w.Model.Params})
+	resp, err := prov.Complete(ctx, messages, model.Params{Model: tier.Model, Extra: tier.Params})
 	if err != nil {
-		return NodeResult{}, mapProviderError(req.Node.ID, err)
+		return NodeResult{}, withModel(mapProviderError(req.Node.ID, err))
 	}
 
 	// The call is billed whether or not its output clears the contract, so the
 	// spend is computed before enforcement and carried on a rejection too.
-	providerName := w.Model.Provider
-	if providerName == "" {
-		providerName = model.DefaultProvider
-	}
-	callCost := cost.Compute(providerName, w.Model.Model, resp.InputTokens, resp.OutputTokens)
+	callCost := cost.Compute(used.Provider, used.Model, resp.InputTokens, resp.OutputTokens)
 	callTokens := resp.InputTokens + resp.OutputTokens
 
 	output := []byte(resp.Content)
@@ -94,11 +97,11 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		if errors.As(verr, &ve) {
 			// Retryable with delta feedback, bounded by contract.maxRetries.
 			err = diagnostic.Wrap(ve, diagnostic.KindValidation, "contract_violation", req.Node.ID, "contract.enforce", "output failed the node's Contract", "adjust the Worker goal or output schema so the model returns valid JSON")
-			return NodeResult{}, WithSpend(ContractViolation(err, ve.Feedback, w.Contract.MaxRetries), callCost, callTokens)
+			return NodeResult{}, withModel(WithSpend(ContractViolation(err, ve.Feedback, w.Contract.MaxRetries), callCost, callTokens))
 		}
 		// A malformed outputSchema is a configuration fault, not a violation.
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, verr)
-		return NodeResult{}, WithSpend(Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "contract_schema_invalid", req.Node.ID, "contract.compile", "Contract output schema is invalid", "fix the Worker Contract schema before running")), callCost, callTokens)
+		return NodeResult{}, withModel(WithSpend(Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "contract_schema_invalid", req.Node.ID, "contract.compile", "Contract output schema is invalid", "fix the Worker Contract schema before running")), callCost, callTokens))
 	}
 
 	return NodeResult{
@@ -109,7 +112,19 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		Tokens:        callTokens,
 		Validated:     true,
 		ContextHashes: policy.Hashes(admitted),
+		Provider:      used.Provider,
+		Model:         used.Model,
 	}, nil
+}
+
+// tierName is how a tier is named in the log: the provider defaulted the same
+// way the registry resolves an empty one.
+func tierName(m domain.ModelConfig) tierModel {
+	p := m.Provider
+	if p == "" {
+		p = model.DefaultProvider
+	}
+	return tierModel{Provider: p, Model: m.Model}
 }
 
 // CacheKey derives the node's cache key from its Worker definition and resolved

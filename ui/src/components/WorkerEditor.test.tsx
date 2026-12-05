@@ -178,6 +178,57 @@ describe('WorkerEditor', () => {
     )
   })
 
+  it('adds and removes cascade tiers and blocks a tier no retry can reach (REQ-ROUTE-01)', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    const saveWorkerSpy = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockResolvedValue(demoWorker('1.0.1'))
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
+    )
+
+    // maxRetries is 2: two tiers are reachable, a third is not.
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(screen.getByRole('button', { name: 'Add tier' }))
+    }
+    await waitFor(() =>
+      expect(screen.getByText(/cascade has 3 tiers but max retries is 2/)).toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'remove cascade tier 3' }))
+    fireEvent.change(screen.getByLabelText('cascade tier 2 model'), {
+      target: { value: 'gpt-4.1' },
+    })
+    await waitFor(() =>
+      expect(screen.queryByText(/cascade has/)).not.toBeInTheDocument(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+
+    await waitFor(() =>
+      expect(saveWorkerSpy).toHaveBeenCalledWith(
+        'http://x',
+        expect.objectContaining({
+          model: expect.objectContaining({
+            cascade: [
+              expect.objectContaining({ provider: 'openai' }),
+              { provider: 'openai', model: 'gpt-4.1' },
+            ],
+          }),
+        }),
+        '',
+      ),
+    )
+  })
+
   it('filters model choices by provider and saves Kimi as its own provider', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0'),

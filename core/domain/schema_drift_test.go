@@ -33,7 +33,8 @@ func TestSchemaDrift(t *testing.T) {
 		SuccessCriteria: []string{"no critical miss"},
 		MaxRetries:      2,
 	}
-	model := domain.ModelConfig{Provider: "anthropic", Model: "claude-sonnet-5", Params: map[string]any{"temperature": 0}}
+	model := domain.ModelConfig{Provider: "anthropic", Model: "claude-sonnet-5", Params: map[string]any{"temperature": 0},
+		Cascade: []domain.ModelConfig{{Provider: "anthropic", Model: "claude-opus-5"}}}
 	worker := domain.Worker{
 		ID: "reviewer", Version: "1.0.0", Description: "Reviews a change for correctness.", Objective: "review",
 		Constraints: []string{"diff only"}, Tools: []string{"git"},
@@ -43,7 +44,7 @@ func TestSchemaDrift(t *testing.T) {
 		ID: "pr-review", Version: "1.0.0",
 		Nodes:    []domain.Node{{ID: "a", Worker: "reviewer@1.0.0", ContextPolicy: &policy}},
 		Edges:    []domain.Edge{{From: "a", To: "a"}},
-		Defaults: &domain.Defaults{Model: &model, ContextPolicy: &domain.ContextPolicy{Mode: domain.ContextParentOnly}},
+		Defaults: &domain.Defaults{Model: &model.Tiers()[0], ContextPolicy: &domain.ContextPolicy{Mode: domain.ContextParentOnly}},
 		Inputs:   []domain.InputDecl{{Name: "prUrl", Required: true, Description: "PR diff URL to review"}},
 		Budget:   budget,
 	}

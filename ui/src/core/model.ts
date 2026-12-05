@@ -10,6 +10,9 @@ export interface ModelConfig {
   provider: string
   model: string
   params?: Record<string, unknown>
+  // Further tiers tried in order, one per contract-violation retry (ADR 0018).
+  // A tier never has its own cascade.
+  cascade?: ModelConfig[]
 }
 
 // ContextPolicy mirrors core/domain.ContextPolicy (schemas/context-policy.schema.json)

@@ -198,3 +198,30 @@ func TestRegisterRejectsInvalidSemver(t *testing.T) {
 		t.Error("registering a workflow at version \"1.0\" should fail")
 	}
 }
+
+// TestCheckCascade is REQ-ROUTE-01's validation: every tier must be reachable
+// by a contract retry, name a model, and declare no cascade of its own.
+func TestCheckCascade(t *testing.T) {
+	tier := domain.ModelConfig{Provider: "openai", Model: "gpt-4.1"}
+	withCascade := func(maxRetries int, tiers ...domain.ModelConfig) domain.Worker {
+		w := worker("reviewer", "1.0.0", "review")
+		w.Contract.MaxRetries = maxRetries
+		w.Model.Cascade = tiers
+		return w
+	}
+	r := registry.New()
+	if err := r.RegisterWorker(withCascade(1, tier)); err != nil {
+		t.Errorf("one tier with one contract retry: %v", err)
+	}
+	cases := map[string]domain.Worker{
+		"longer than maxRetries": withCascade(1, tier, tier),
+		"tier without model":     withCascade(2, domain.ModelConfig{Provider: "openai"}),
+		"nested cascade":         withCascade(2, domain.ModelConfig{Provider: "openai", Model: "gpt-4.1", Cascade: []domain.ModelConfig{tier}}),
+	}
+	for name, w := range cases {
+		w.Version = "2.0.0" // a fresh ref, so a rejection is the cascade check, not a version conflict
+		if err := r.RegisterWorker(w); err == nil {
+			t.Errorf("%s: want an error", name)
+		}
+	}
+}

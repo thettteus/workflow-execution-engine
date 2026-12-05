@@ -706,6 +706,48 @@ Acceptance:
 
 **Depends on:** M2.12 (template + model transparency); M2.5 + M2.3 (done).
 
+## Model routing track (M2.14)
+
+Added 2026-12-03 (owner decision). Workers pin one model today, chosen by judgement. This track makes the
+choice **measured and recorded**: cheaper-first execution with escalation, offline evaluation of candidate
+models over recorded inputs, and a labeled dataset a learned router could train on. It branches after M2.13
+and is pulled forward ahead of M2.7 by the owner. Spec IDs ([routing](spec/routing.md)) and
+[ADR 0018](adr/0018-model-cascade.md) were written before implementation, per the Phase 2 rule.
+
+### M2.14 — Model Routing & Evaluation
+
+Delivers: REQ-ROUTE-01..09, 12 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
+
+Deliverables:
+
+* **Cascade:** optional `model.cascade` tiers on a Worker; escalation on Contract violation only; every
+  escalation recorded as `ModelEscalated`; `WorkerFinished`/`Failure` name the answering provider/model.
+* **One duration allowance:** every attempt and tier draws from the execution's `maxDurationMs`; deadline
+  exhaustion is reported apart from provider timeouts; approval pauses are excluded by declared policy and
+  a resume never restarts the clock.
+* **Evaluation:** `core/eval` runs a Worker's recorded inputs against candidate models without touching the
+  original executions, the cache, or the definition; scorecard with pass rate, agreement (95% Wilson
+  interval), cost, latency; spend cap; a recommended model as a *proposal* a human versions.
+* **Dataset:** `wee dataset export` — one JSONL row per recorded invocation and per counterfactual result,
+  hashes only by default.
+* **CLI:** `wee eval` and `wee dataset export` over `core/eval` (SDK + HTTP doors are backlog, REQ-ROUTE-13).
+* **Watcher:** `wee watch` starts runs from real traffic: pull requests opened/updated and merges into a
+  watched branch, deduped, rule-gated with a daily spend cap, read-only toward GitHub.
+* **Proof:** one real scorecard over recorded `pr-review-autofix` executions, under a US$ 3 total spend.
+
+Acceptance:
+
+* A Worker with a cascade whose cheap tier violates the Contract finishes on the next tier, and the log
+  shows `ModelEscalated` with both models and the escalation's cost.
+* Tiers that each finish inside their provider timeout but together pass `maxDurationMs` halt with
+  `BudgetExceeded` (`dimension: "duration"`), not a provider timeout.
+* `wee eval` over recorded executions prints and persists a scorecard, never exceeds its spend cap, and
+  leaves the original executions verifiable (`Verify` passes) and the cache untouched.
+* The recommendation names the cheapest candidate meeting the thresholds and applies nothing.
+* `wee watch` starts one run per new PR head and per new watched-branch head, and none again after a restart.
+
+**Depends on:** M2.13 (recorded flagship executions to evaluate); M1.4 contract retry; M1.7 replay.
+
 ---
 
 ## Dependency Overview
@@ -723,6 +765,9 @@ Experience track (branches after M2.2/M2.3; pull-forward vs M2.4–M2.8):
 M2.3 ┬→ M2.9  (Connections)
      └→ M2.10 (Shell / Visual System) ┬→ M2.11 (Notifications)
                                        └→ M2.12 (Model Transparency & Template Demo) → M2.13 (Flagship Public Proof)
+
+Model routing track (branches after M2.13; pulled forward ahead of M2.7):
+M2.13 → M2.14 (Model Routing & Evaluation)
 ```
 
 ---

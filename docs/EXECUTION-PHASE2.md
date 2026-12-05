@@ -27,6 +27,10 @@ Rules:
 
 ## Status
 
+- **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
+  ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
+  implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
+  one reviewed commit each. Done: duration allowance (2026-12-03), cascade (2026-12-04). Next: evaluation.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
   paused separately before write/test/stage/commit, passed `go test ./...`, and created local commit
@@ -680,3 +684,57 @@ Acceptance:
       `pr-review-autofix-20260723T172016-1d0337`, 35,142 tokens, `$0.06903295`, OpenAI
       (`gpt-4o-mini` reviewers/locator; `gpt-4.1` Fixer/verifier), local commit
       `40756ed43a6335142ef15bfa428b3cb1416e93ea`.
+
+---
+
+## M2.14 — Model Routing & Evaluation
+
+**Goal:** turn model choice from judgement into evidence. Cheaper-first execution with recorded escalation,
+counterfactual evaluation of candidate models over recorded inputs, and a labeled routing dataset — without
+ever changing a Worker's model behind a human's back. Spec: [routing](spec/routing.md); decision:
+[ADR 0018](adr/0018-model-cascade.md).
+
+**Depends on:** M2.13 (recorded flagship executions); M1.4 contract retry; M1.7 replay.
+
+Tasks (each its own reviewed commit):
+
+- [x] Scope: spec `REQ-ROUTE-01..13` + `REQ-BUDGET-04`, ADR 0018, ROADMAP/glossary/event-catalog entries.
+- [x] Duration allowance (REQ-BUDGET-04): duration checked before every model attempt, not only at node
+      completion; model calls run under `context` deadline = remaining duration; deadline exhaustion is
+      `BudgetExceeded` (`dimension: "duration"`), never a transient provider timeout; `remainingDurationMs`
+      on `Retry`/`ModelEscalated`; a resumed segment seeds elapsed active time from the log instead of
+      restarting the clock. Lands before the cascade commit, since the cascade is what multiplies attempts.
+- [x] Cascade (REQ-ROUTE-01..03): `ModelConfig.cascade` in the domain, `worker.schema.json`, SDK;
+      validation rejects nested cascades and cascades longer than `contract.maxRetries`; the executor picks
+      the tier from the contract-attempt index; `ModelEscalated` added to the catalog and the events schema;
+      `provider`/`model` on `WorkerFinished`/`Failure`; schema-drift and round-trip tests; the UI timeline
+      renders the new event. Also (owner decision 2026-12-04): a tier editor in the Worker editor; an
+      escalation emits `Retry` and then `ModelEscalated`; a tier's missing credential fails at escalation
+      time, while every tier's provider is listed as a required connection up front.
+- [ ] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
+      cache and no writes to originals, scores Contract + agreement on named JSON paths (Wilson 95%),
+      enforces the spend cap, persists the report under the workspace, and names a recommendation.
+- [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
+      unless `--include-content`.
+- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. SDK + HTTP moved to backlog
+      (REQ-ROUTE-13, owner decision 2026-12-03).
+- [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
+      branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
+      exploration fraction, and starts runs through `POST /api/run`. Merge events reuse the patch-URL
+      change source (`release-notes` shape) via the compare `.diff` URL. No core change.
+- [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
+      here.
+- [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
+
+Acceptance:
+
+- [ ] Cascade escalation is visible in the log with both models and the escalation's cost.
+- [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
+      untouched.
+- [ ] The recommendation applies nothing.
+- [ ] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
+      without re-running, records every gated skip with its rule, and never writes to GitHub.
+- [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
+      halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
+      not count toward the allowance and a resume does not restart it.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.

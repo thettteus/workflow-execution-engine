@@ -502,13 +502,15 @@ func requiredModelConnections(workers map[string]domain.Worker) []string {
 	out := []string{}
 	seen := map[string]bool{}
 	for _, worker := range workers {
-		provider := worker.Model.Provider
-		if provider == "" {
-			provider = "openai"
-		}
-		if !seen[provider] {
-			seen[provider] = true
-			out = append(out, provider)
+		for _, tier := range worker.Model.Tiers() {
+			provider := tier.Provider
+			if provider == "" {
+				provider = "openai"
+			}
+			if !seen[provider] {
+				seen[provider] = true
+				out = append(out, provider)
+			}
 		}
 	}
 	sort.Strings(out)
@@ -679,6 +681,10 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := validate.CompileSchema(req.Worker.Contract.OutputSchema); err != nil {
 		http.Error(w, "worker's output schema does not compile: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := registry.CheckCascade(req.Worker); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	scanDir := filepath.Join(s.dir, req.Dir)

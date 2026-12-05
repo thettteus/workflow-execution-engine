@@ -35,3 +35,8 @@ model:
   params:
     temperature: 0
     maxTokens: 4096
+  cascade:
+    - provider: anthropic
+      model: claude-opus-5
+      params:
+        temperature: 0
