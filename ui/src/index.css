@@ -475,12 +475,71 @@ body {
   margin-top: 8px;
 }
 
-.timeline-dock {
-  max-height: calc(100dvh - 13rem);
+.inspector-dock {
+  flex: none;
+  min-height: 0;
+  width: var(--inspector-width);
+}
+
+@media (width < 48rem) {
+  .inspector-dock {
+    position: absolute;
+    z-index: 30;
+    inset: 0;
+    width: auto;
+  }
+
+  .workspace-canvas[data-details-open='true'] {
+    visibility: hidden;
+  }
+}
+
+.timeline-dock[data-expanded='true'] {
+  max-height: max(96px, calc(100dvh - 13rem));
 }
 
 .run-monitor {
   overflow: auto;
+}
+
+.activity-dock-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 3px 12px;
+}
+
+.timeline-dock[data-expanded='true'] .activity-dock-header {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.activity-dock-toggle {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 6px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.activity-dock-toggle:hover {
+  background: var(--color-surface-muted);
+}
+
+.activity-dock-chevron,
+.activity-dock-status {
+  color: var(--color-text-muted);
+}
+
+.activity-dock-status {
+  font-size: 12px;
+  text-transform: capitalize;
 }
 
 .activity-tab {

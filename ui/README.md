@@ -9,10 +9,11 @@ source of truth (PRIN-02, REQ-UI-01).
 One workspace with workflow tabs, run tabs, and a home screen when no workflow is open.
 
 - **Canvas** (center) — the workflow graph as a React Flow diagram. Drag nodes, draw dependency edges.
-- **Inspector** (right) — the selected node's details, or the workflow's metadata and a Budget form
+- **Inspector** (right, on demand) — select a node or use **Details** to view workflow metadata and a Budget form
   **generated from `schemas/budget.schema.json`** (the exact file the engine validates against, imported via
   the `@schemas` alias — never hand-copied).
-- **Run activity** (bottom) — Timeline shows step status and output. Logs shows filterable recorded events.
+- **Run activity** (bottom) — starts as a compact bar with History access and opens when a run is selected.
+  Timeline shows step status and output. Logs shows filterable recorded events.
   Metrics shows cost and usage. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
   click, F2, or its rename button. Help opens the guided tour.

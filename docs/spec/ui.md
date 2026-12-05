@@ -269,8 +269,12 @@ When a run records results, the UI shall explain how to open them from the canva
 ### REQ-UI-22 — Responsive workspace hierarchy
 The UI shall group workflow actions separately from workspace utilities and keep workflow details and
 run activity reachable on narrow screens in either theme.
-- **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups. Responsive layout awaits
-  browser inspection.
+When no run is selected, run activity shall start collapsed while keeping History reachable. When a
+run is selected, the UI shall reveal its activity and let the user collapse it. The Inspector shall
+open when a node is selected or the user requests workflow details.
+- **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups, `App.test.tsx` idle layout
+  and inspector controls, and `App.live.test.tsx` run selection and manual collapse. Responsive layout
+  awaits browser inspection.
 
 ### REQ-UI-23 — Workspace entry, tab labels, and guided tour
 When all workflow tabs are closed, the UI shall show entry points for a blank workflow, import,

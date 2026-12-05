@@ -22,7 +22,9 @@ export function Toolbar({
   onToggleTheme = () => {},
   notificationsSlot,
   importInputRef,
-  onOpenWorkflowDetails,
+  onToggleWorkflowDetails,
+  workflowDetailsOpen = false,
+  detailsButtonRef,
 }: {
   onOpenPalette: () => void
   onOpenTemplates: () => void
@@ -32,7 +34,9 @@ export function Toolbar({
   onToggleTheme?: () => void
   notificationsSlot?: ReactNode
   importInputRef?: RefObject<HTMLInputElement | null>
-  onOpenWorkflowDetails?: () => void
+  onToggleWorkflowDetails?: () => void
+  workflowDetailsOpen?: boolean
+  detailsButtonRef?: RefObject<HTMLButtonElement | null>
 }) {
   const localFileRef = useRef<HTMLInputElement>(null)
   const fileRef = importInputRef ?? localFileRef
@@ -228,11 +232,14 @@ export function Toolbar({
             >
               Export
             </button>
-            {onOpenWorkflowDetails && (
+            {onToggleWorkflowDetails && (
               <button
+                ref={detailsButtonRef}
                 type="button"
-                className="btn md:hidden"
-                onClick={onOpenWorkflowDetails}
+                className="btn"
+                aria-expanded={workflowDetailsOpen}
+                aria-controls="workflow-details"
+                onClick={onToggleWorkflowDetails}
               >
                 Details
               </button>

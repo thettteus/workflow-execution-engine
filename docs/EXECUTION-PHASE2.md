@@ -762,6 +762,9 @@ Tasks:
 - [x] Guide run preparation, output discovery, and contextual help. Add a home screen, inline tab rename,
       a three-step tour, and Escape dismissal for workspace dialogs.
 - [x] Show recorded steps and result data from the selected run. Explain event storage and bundle export.
+- [x] Collapse run activity until a run is selected or the panel is opened, with direct access to History.
+      Open the Inspector on node selection or explicit request and reclaim the canvas when it closes
+      (REQ-UI-22, `App.test.tsx` and `App.live.test.tsx`).
 - [x] Distinguish measured model usage from deterministic tool timing in the canvas, Inspector, and
       Metrics (REQ-UI-17/18, REQ-BUDGET-03). Covered by `App.live.test.tsx`, `Inspector.test.tsx`,
       and `MetricsPanel.test.tsx`.

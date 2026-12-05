@@ -112,6 +112,26 @@ describe('live execution renders end to end', () => {
     expect(screen.queryByText('done')).not.toBeInTheDocument()
   })
 
+  it('reveals activity for a new run and honors collapse while that same run updates', () => {
+    render(<App />)
+    const activity = screen.getByRole('button', { name: 'Run activity' })
+    const live = reduceAll(fullRun, ['a', 'b'])
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() => useLive.setState({ live }))
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(activity)
+    act(() => useLive.setState({ live: { ...live, totalTokens: 20 } }))
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() =>
+      useLive.setState({ live: { ...live, executionId: 'another-run' } }),
+    )
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
+    act(() => useLive.setState({ live: emptyLive(), audit: null }))
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+  })
+
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
     render(<App />)
     expect(screen.getByText('model')).toBeInTheDocument()

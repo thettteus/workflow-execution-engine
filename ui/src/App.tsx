@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
@@ -13,7 +13,17 @@ import { Timeline, type ActivityView } from './components/Timeline'
 import { Toolbar } from './components/Toolbar'
 import { usePersistedSize } from './core/resizable'
 import { useThemeMode } from './core/theme'
+import { useLive, type LiveStoreState } from './liveStore'
 import { useWorkspace } from './store'
+
+function selectedRunId(state: LiveStoreState) {
+  return (
+    state.activeTabId ||
+    state.live.executionId ||
+    state.audit?.executionId ||
+    null
+  )
+}
 
 // App is the single workspace — one screen, no router, no page navigation
 // (VISION UI Philosophy). Toolbar on top, Canvas center, Inspector right,
@@ -25,8 +35,11 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [tourStep, setTourStep] = useState<number | null>(null)
-  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
+  const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(
+    null,
+  )
   const importInputRef = useRef<HTMLInputElement>(null)
+  const detailsButtonRef = useRef<HTMLButtonElement>(null)
   const theme = useThemeMode()
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
@@ -41,14 +54,29 @@ export default function App() {
     600,
   )
   const [timelineMaximized, setTimelineMaximized] = useState(false)
-  const [timelineMinimized, setTimelineMinimized] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(
+    () => selectedRunId(useLive.getState()) !== null,
+  )
   const [activityView, setActivityView] = useState<ActivityView>('timeline')
   const [inspectorMaximized, setInspectorMaximized] = useState(false)
-  const [inspectorMinimized, setInspectorMinimized] = useState(false)
   const selectedNodeId = useWorkspace((s) => s.selectedNodeId)
-  const hasNodes = useWorkspace((s) => s.nodes.length > 0)
+  const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
   const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
+  const detailsOpen =
+    selectedNodeId !== null ||
+    (activeDocumentId !== null && activeDocumentId === workflowDetailsFor)
+
+  useEffect(
+    () =>
+      useLive.subscribe((next, previous) => {
+        const id = selectedRunId(next)
+        if (id === selectedRunId(previous)) return
+        setActivityOpen(id !== null)
+        setTimelineMaximized(false)
+      }),
+    [],
+  )
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
@@ -79,7 +107,14 @@ export default function App() {
 
   function showActivity(view: ActivityView) {
     setActivityView(view)
-    setTimelineMinimized(false)
+    setActivityOpen(true)
+  }
+
+  function closeDetails() {
+    setWorkflowDetailsFor(null)
+    setInspectorMaximized(false)
+    selectNode(null)
+    detailsButtonRef.current?.focus()
   }
 
   return (
@@ -93,11 +128,24 @@ export default function App() {
         onToggleTheme={theme.toggleTheme}
         notificationsSlot={<NotificationCenter />}
         importInputRef={importInputRef}
-        onOpenWorkflowDetails={() => setMobileDetailsOpen(true)}
+        detailsButtonRef={detailsButtonRef}
+        workflowDetailsOpen={detailsOpen}
+        onToggleWorkflowDetails={
+          activeDocumentId === null
+            ? undefined
+            : () => {
+                if (detailsOpen) closeDetails()
+                else setWorkflowDetailsFor(activeDocumentId)
+              }
+        }
       />
       <TabBar />
       <div className="relative flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1" aria-label="Canvas">
+        <main
+          className="workspace-canvas min-w-0 flex-1"
+          data-details-open={detailsOpen}
+          aria-label="Canvas"
+        >
           <Canvas
             onBrowseTemplates={() => setGalleryOpen(true)}
             onImportWorkflow={() => importInputRef.current?.click()}
@@ -106,89 +154,67 @@ export default function App() {
             onOpenHistory={() => showActivity('history')}
           />
         </main>
-        {hasNodes && (
+        {detailsOpen && !inspectorMaximized && (
           <div className="hidden md:contents">
-            {!inspectorMinimized && !inspectorMaximized && (
-              <ResizeHandle
-                axis="x"
-                onDelta={(d) => setInspectorWidth(inspectorWidth - d)}
-              />
-            )}
-            {inspectorMinimized ? (
-              <PanelRail
-                side="right"
-                onRestore={() => setInspectorMinimized(false)}
-              />
-            ) : (
-              <Inspector
-                width={inspectorMaximized ? '70vw' : inspectorWidth}
-                actions={
-                  <PanelActions
-                    panel="right panel"
-                    maximized={inspectorMaximized}
-                    onMinimize={() => setInspectorMinimized(true)}
-                    onToggleMaximize={() => setInspectorMaximized((m) => !m)}
-                  />
-                }
-              />
-            )}
-          </div>
-        )}
-        {(selectedNodeId || mobileDetailsOpen) && (
-          <div className="absolute inset-0 z-30 md:hidden">
-            <Inspector
-              width="100%"
-              actions={
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    setMobileDetailsOpen(false)
-                    selectNode(null)
-                  }}
-                >
-                  Close details
-                </button>
-              }
+            <ResizeHandle
+              axis="x"
+              onDelta={(d) => setInspectorWidth(inspectorWidth - d)}
             />
           </div>
         )}
+        <div
+          id="workflow-details"
+          className="inspector-dock"
+          hidden={!detailsOpen}
+          style={
+            {
+              '--inspector-width': inspectorMaximized
+                ? '70vw'
+                : `min(${inspectorWidth}px, 55vw)`,
+            } as CSSProperties
+          }
+        >
+          {detailsOpen && (
+            <Inspector
+              width="100%"
+              actions={
+                <PanelActions
+                  maximized={inspectorMaximized}
+                  onClose={closeDetails}
+                  onToggleMaximize={() => setInspectorMaximized((m) => !m)}
+                />
+              }
+            />
+          )}
+        </div>
       </div>
-      {!timelineMaximized && !timelineMinimized && (
+      {activityOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
           onDelta={(d) => setTimelineHeight(timelineHeight - d)}
         />
       )}
-      {timelineMinimized ? (
-        <div className="flex h-9 shrink-0 items-center justify-end border-t border-neutral-200 bg-white px-2">
-          <button
-            type="button"
-            className="btn flex h-7 w-7 items-center justify-center p-0"
-            onClick={() => setTimelineMinimized(false)}
-            title="Restore bottom panel"
-            aria-label="Restore bottom panel"
-          >
-            <PanelIcon name="expand" />
-          </button>
-        </div>
-      ) : (
-        <div
-          className="timeline-dock shrink-0"
-          style={{ height: timelineMaximized ? '70dvh' : timelineHeight }}
-        >
-          <Timeline
-            view={activityView}
-            onViewChange={setActivityView}
-            maximized={timelineMaximized}
-            onToggleMaximize={() => setTimelineMaximized((m) => !m)}
-            onToggleMinimize={() => {
-              setTimelineMaximized(false)
-              setTimelineMinimized(true)
-            }}
-          />
-        </div>
-      )}
+      <div
+        className="timeline-dock shrink-0"
+        data-expanded={activityOpen}
+        style={
+          activityOpen
+            ? { height: timelineMaximized ? '70dvh' : timelineHeight }
+            : undefined
+        }
+      >
+        <Timeline
+          view={activityView}
+          onViewChange={setActivityView}
+          collapsed={!activityOpen}
+          maximized={timelineMaximized}
+          onToggleMaximize={() => setTimelineMaximized((m) => !m)}
+          onToggleCollapsed={() => {
+            setTimelineMaximized(false)
+            setActivityOpen((open) => !open)
+          }}
+        />
+      </div>
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
@@ -252,87 +278,38 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function PanelActions({
-  panel,
   maximized,
-  onMinimize,
+  onClose,
   onToggleMaximize,
 }: {
-  panel: string
   maximized: boolean
-  onMinimize: () => void
+  onClose: () => void
   onToggleMaximize: () => void
 }) {
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
-        className="btn flex h-6 w-6 items-center justify-center p-0"
-        onClick={onMinimize}
-        title={`Minimize ${panel}`}
-        aria-label={`Minimize ${panel}`}
-      >
-        <PanelIcon name="minimize" />
-      </button>
-      <button
-        type="button"
-        className="btn flex h-6 w-6 items-center justify-center p-0"
+        className="btn hidden h-8 w-8 items-center justify-center p-0 md:flex"
         onClick={onToggleMaximize}
-        title={maximized ? `Restore ${panel}` : `Maximize ${panel}`}
-        aria-label={maximized ? `Restore ${panel}` : `Maximize ${panel}`}
+        title={maximized ? 'Restore details width' : 'Expand details'}
+        aria-label={maximized ? 'Restore details width' : 'Expand details'}
       >
-        <PanelIcon name="expand" />
+        <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+          <path
+            d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="1.5"
+          />
+        </svg>
+      </button>
+      <button type="button" className="btn" onClick={onClose}>
+        Close details
       </button>
     </div>
-  )
-}
-
-function PanelRail({
-  side,
-  onRestore,
-}: {
-  side: 'right'
-  onRestore: () => void
-}) {
-  return (
-    <div className="flex w-9 shrink-0 items-start justify-center border-l border-neutral-200 bg-white p-1">
-      <button
-        type="button"
-        className="btn flex h-7 w-7 items-center justify-center p-0"
-        onClick={onRestore}
-        title={`Restore ${side} panel`}
-        aria-label={`Restore ${side} panel`}
-      >
-        <PanelIcon name="expand" />
-      </button>
-    </div>
-  )
-}
-
-function PanelIcon({ name }: { name: 'minimize' | 'expand' }) {
-  if (name === 'minimize') {
-    return (
-      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-        <path
-          d="M4 8h8"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.5"
-        />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-      <path
-        d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-      />
-    </svg>
   )
 }
 
