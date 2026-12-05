@@ -97,9 +97,11 @@ export function WorkflowNode({ id, data, selected }: NodeProps<CanvasNode>) {
             {signal('escalated').label}
           </span>
         )}
-        <span className="truncate font-mono text-[10px] text-neutral-500">
-          ${cost.toFixed(4)} · {tokens} tok
-        </span>
+        {kind === 'worker' && (
+          <span className="truncate font-mono text-[10px] text-neutral-500">
+            ${cost.toFixed(4)} · {tokens} tok
+          </span>
+        )}
       </div>
       {error && (
         <div className="mt-1 max-h-10 overflow-hidden rounded border border-red-100 bg-red-50 px-1.5 py-1 text-[10px] leading-tight text-red-700">

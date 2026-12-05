@@ -762,6 +762,9 @@ Tasks:
 - [x] Guide run preparation, output discovery, and contextual help. Add a home screen, inline tab rename,
       a three-step tour, and Escape dismissal for workspace dialogs.
 - [x] Show recorded steps and result data from the selected run. Explain event storage and bundle export.
+- [x] Distinguish measured model usage from deterministic tool timing in the canvas, Inspector, and
+      Metrics (REQ-UI-17/18, REQ-BUDGET-03). Covered by `App.live.test.tsx`, `Inspector.test.tsx`,
+      and `MetricsPanel.test.tsx`.
 - [x] Ship template bundles with the sibling `wee.yaml` files their imports require (REQ-UI-05). Verify
       imported workflows, run data, and settings survive container recreation.
 - [ ] Walk through the workspace in a desktop and mobile browser with keyboard focus and both themes.

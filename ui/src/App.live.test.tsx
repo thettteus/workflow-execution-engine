@@ -130,6 +130,8 @@ describe('live execution renders end to end', () => {
 
     // Both nodes succeeded (neither was a cache hit) — WorkflowNode badges.
     expect(screen.getAllByText('done')).toHaveLength(2)
+    expect(screen.getByText('$0.0200 · 10 tok')).toBeInTheDocument()
+    expect(screen.queryByText('$0.0000 · 0 tok')).not.toBeInTheDocument()
 
     // The running-cost ticker in the Timeline header.
     expect(screen.getByText('$0.0200')).toBeInTheDocument()

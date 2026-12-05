@@ -194,8 +194,11 @@ function WorkflowInspector({
         )}
       </Section>
 
-      <Section title="Budget">
-        <p className="mb-2 text-xs token-muted">Limits for this workflow definition.</p>
+      <Section title="Workflow budget">
+        <p className="mb-2 text-xs token-muted">
+          Cost and token limits apply to model calls across the workflow.
+          Duration limits the full execution, including tool steps.
+        </p>
         <SchemaForm
           schema={budgetSchema}
           formData={meta.budget}
@@ -359,11 +362,17 @@ function NodeInspector({
         )}
       </Section>
 
-      <Section title="Cost · tokens · duration">
+      <Section
+        title={kind === 'worker' ? 'Model usage and duration' : 'Execution timing'}
+      >
         <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-neutral-700">
-          <span>${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}</span>
-          <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
-          <span>{duration}</span>
+          {kind === 'worker' && (
+            <>
+              <span>${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}</span>
+              <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
+            </>
+          )}
+          <span>Duration: {duration}</span>
           {!!liveNode?.retries && (
             <span className="text-amber-700">
               {liveNode.retries} retr{liveNode.retries === 1 ? 'y' : 'ies'}
