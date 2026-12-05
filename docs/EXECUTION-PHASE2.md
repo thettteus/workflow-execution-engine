@@ -965,9 +965,10 @@ Tasks (each its own reviewed commit):
       cache key; an unchanged proposal is requested again; `engine.MaxRevisionRounds` (3) is the bound the
       control plane enforces. Verified by `TestChangeRequestRevisesOnlyTheTargetAndApprovesTheNewProposal`,
       `TestUnchangedProposalIsRequestedAgain`, and `TestRevisionTarget`.
-- [ ] Control plane: `POST /api/executions/{id}/approvals/{checkpoint}/request-changes` with feedback, an
+- [x] Control plane: `POST /api/executions/{id}/approvals/{checkpoint}/request-changes` with feedback, an
       optional reason on reject, and approvals that report the revision target and rounds left. Decisions
-      survive a restart.
+      survive a restart. One lock covers the check, the append, and the launch of each decision. Verified
+      by `TestRequestChangesRevisesTheWorkerUntilTheBound` and `TestRejectRecordsAnOptionalReason`.
 - [ ] UI: the review panel with the complete change and three decisions; run activity opens on pause; the
       paused node is marked on the canvas; the approval notification links to the panel; decision history
       in run activity; History shows runs waiting for a person.

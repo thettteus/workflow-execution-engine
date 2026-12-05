@@ -92,6 +92,7 @@ type Server struct {
 	defaultCache engine.CacheMode
 	runs         *runRegistry
 	libraryMu    sync.Mutex // serializes workflow library writes
+	decisionMu   sync.Mutex // makes check, append, and launch one step per approval decision
 	watchMu      sync.Mutex // serializes branch watch config and state
 	watchCheckMu sync.Mutex // serializes branch checks so a head is dispatched once
 	github       githubClient
@@ -178,6 +179,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/executions/{id}/approvals", s.handleListApprovals)
 	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/approve", s.handleApprove)
 	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/reject", s.handleReject)
+	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/request-changes", s.handleRequestChanges)
 	s.mux.HandleFunc("POST /api/cache/clear", s.handleCacheClear)
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
