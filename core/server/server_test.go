@@ -623,7 +623,7 @@ func TestImportTemplateWritesRunnableFilesAndReturnsWorkflow(t *testing.T) {
 	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	wantWorkflowPath, err := filepath.Rel(dir, filepath.Join(s.workspace, "imported-templates", "demo", "workflow.yaml"))
+	wantWorkflowPath, err := filepath.Rel(dir, filepath.Join(s.workspace, "workflows", "demo", "workflow.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -647,7 +647,7 @@ func TestImportTemplateWritesRunnableFilesAndReturnsWorkflow(t *testing.T) {
 	if !strings.Contains(string(wfBytes), "demo-template") {
 		t.Errorf("workflow.yaml doesn't mention the workflow id:\n%s", wfBytes)
 	}
-	workerBytes, err := os.ReadFile(filepath.Join(s.workspace, "imported-templates", "demo", "reviewer.worker.yaml"))
+	workerBytes, err := os.ReadFile(filepath.Join(s.workspace, "workflows", "demo", "reviewer.worker.yaml"))
 	if err != nil {
 		t.Fatalf("reviewer.worker.yaml was not written: %v", err)
 	}
@@ -690,7 +690,7 @@ func TestImportTemplateCopiesSidecarToolConfig(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "demo")); !os.IsNotExist(err) {
 		t.Fatalf("import should not create %s; stat err=%v", filepath.Join(dir, "demo"), err)
 	}
-	got, err := os.ReadFile(filepath.Join(s.workspace, "imported-templates", "demo", "wee.yaml"))
+	got, err := os.ReadFile(filepath.Join(s.workspace, "workflows", "demo", "wee.yaml"))
 	if err != nil {
 		t.Fatalf("wee.yaml was not copied: %v", err)
 	}

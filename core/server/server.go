@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coder/websocket"
@@ -90,6 +91,7 @@ type Server struct {
 	newID        func(workflowID string) string
 	defaultCache engine.CacheMode
 	runs         *runRegistry
+	libraryMu    sync.Mutex // serializes workflow library writes
 	mux          *http.ServeMux
 	poll         time.Duration
 }
@@ -175,6 +177,14 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
+	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
+	s.mux.HandleFunc("POST /api/workflows", s.handleLibraryCreate)
+	s.mux.HandleFunc("GET /api/workflows/{id}", s.handleLibraryGet)
+	s.mux.HandleFunc("PUT /api/workflows/{id}", s.handleLibrarySave)
+	s.mux.HandleFunc("DELETE /api/workflows/{id}", s.handleLibraryDelete)
+	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
+	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
+	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("GET /api/workers/{id}", s.handleListWorkerVersions)
 	s.mux.HandleFunc("POST /api/workers", s.handleSaveWorker)
 	s.mux.HandleFunc("GET /api/secrets", s.handleSecretsStatus)
@@ -524,6 +534,8 @@ type importTemplateResponse struct {
 	// since the files were just written there.
 	WorkflowPath string          `json:"workflowPath"`
 	Workflow     domain.Workflow `json:"workflow"`
+	// LibraryID is the workflow library entry the import created (REQ-CTRL-08).
+	LibraryID string `json:"libraryId"`
 }
 
 // handleImportTemplate unpacks a template bundle (registry.Import) and writes
@@ -555,20 +567,22 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	workers := reg.Workers(wf)
 
-	destDir := s.importedTemplateDir(name)
-	if err := os.MkdirAll(destDir, 0o755); err != nil {
+	// Each import is a new library entry, so importing again never overwrites
+	// a copy the user already edited.
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	libraryID, err := s.reserveLibraryID(name)
+	if err != nil {
 		http.Error(w, "create destination directory: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	wfYAML, err := serialize.MarshalYAML(wf)
-	if err != nil {
-		http.Error(w, "marshal workflow: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	if err := os.WriteFile(filepath.Join(destDir, "workflow.yaml"), wfYAML, 0o644); err != nil {
-		http.Error(w, "write workflow.yaml: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
+	destDir := s.libraryEntryDir(libraryID)
+	imported := false
+	defer func() {
+		if !imported {
+			_ = os.RemoveAll(destDir)
+		}
+	}()
 	for ref, worker := range workers {
 		data, err := serialize.MarshalYAML(worker)
 		if err != nil {
@@ -585,21 +599,18 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "write wee.yaml: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-
-	workflowPath, err := filepath.Rel(s.dir, filepath.Join(destDir, "workflow.yaml"))
-	if err != nil {
-		http.Error(w, "resolve imported workflow path: "+err.Error(), http.StatusInternalServerError)
+	entry := LibraryEntry{ID: libraryID, Name: name}
+	if err := s.saveLibraryVersion(&entry, wf); err != nil {
+		http.Error(w, "write workflow: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	imported = true
 
 	writeJSON(w, http.StatusOK, importTemplateResponse{
-		WorkflowPath: workflowPath,
+		WorkflowPath: entry.Path,
 		Workflow:     wf,
+		LibraryID:    libraryID,
 	})
-}
-
-func (s *Server) importedTemplateDir(name string) string {
-	return filepath.Join(s.workspace, "imported-templates", name)
 }
 
 // copyTemplateConfig carries a template's sidecar wee.yaml into the imported

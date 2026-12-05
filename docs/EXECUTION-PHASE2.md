@@ -30,10 +30,12 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.18 is active** (started 2026-12-05, owner decision): Workflow Library & Guided Product. Done: workflow
+  persistence (REQ-CTRL-08). Next: the workflow library screen with restored tabs.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
   routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
-  M2.18 depends only on M2.15; the owner sets its order relative to M2.14, M2.16, and M2.17.
+  The owner set the order on 2026-12-05: M2.18 first, then M2.14 → M2.16 → M2.17.
 - **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
   marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. It starts
   after M2.14 and M2.15 close.
@@ -903,8 +905,11 @@ Acceptance:
 
 Tasks (each its own reviewed commit):
 
-- [ ] Workflow persistence (REQ-CTRL-08): workspace-stored workflows with Workers, content-addressed
-      versions, atomic writes, and list/read/save/rename/duplicate/delete endpoints.
+- [x] Workflow persistence (REQ-CTRL-08): workspace-stored workflows with Workers, content-addressed
+      versions, atomic writes, and list/read/save/rename/duplicate/delete endpoints under
+      `/api/workflows`. Template imports create a library entry (`workflows/<id>`, suffixed on collision)
+      instead of overwriting `imported-templates/<name>`. Verified with `go test ./... -race`,
+      `go vet ./...`, and `make vocab`.
 - [ ] Workflow library (REQ-UI-28): a manager screen with search, last-run status, and the actions above;
       open tabs restored after reload; unsaved changes guarded.
 - [ ] Recorded demo (REQ-UI-27): ship a verified execution of a catalog template, play its events back on
