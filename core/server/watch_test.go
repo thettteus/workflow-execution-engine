@@ -1,0 +1,182 @@
+package server
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+)
+
+// fakeGitHub serves /repos/{owner}/{repo}/commits/{branch} with ETags.
+type fakeGitHub struct {
+	mu       sync.Mutex
+	head     string
+	requests int
+}
+
+func (f *fakeGitHub) set(sha string) { f.mu.Lock(); f.head = sha; f.mu.Unlock() }
+
+func (f *fakeGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.requests++
+	if r.URL.Path != "/repos/acme/app/commits/release/1.x" {
+		http.NotFound(w, r)
+		return
+	}
+	etag := `"` + f.head + `"`
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	fmt.Fprint(w, f.head)
+}
+
+func sha(c byte) string { return strings.Repeat(string(c), 40) }
+
+func watchServer(t *testing.T, ws, dir, github string) (*Server, *httptest.Server) {
+	t.Helper()
+	wf := &domain.Workflow{ID: "risk", Version: "1.0.0", Nodes: []domain.Node{{ID: "A"}}}
+	var n atomic.Int64
+	s := New(Config{
+		Workspace: ws, Dir: dir, GitHubAPI: github, DefaultCache: engine.CacheOff,
+		Assemble: sharedAssembler(ws, &countingExec{starts: map[string]int{}}, wf),
+		NewID:    func(string) string { return fmt.Sprintf("risk-%d-%d", time.Now().UnixNano(), n.Add(1)) },
+	})
+	s.Reconcile()
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	return s, ts
+}
+
+func TestBranchWatchStartsOneRunPerNewHeadAcrossRestart(t *testing.T) {
+	gh := &fakeGitHub{head: sha('a')}
+	ghs := httptest.NewServer(gh)
+	defer ghs.Close()
+	ws, dir := t.TempDir(), t.TempDir()
+	s, ts := watchServer(t, ws, dir, ghs.URL)
+
+	wf := libraryWorkflow("1.0.0")
+	wf.Inputs = []domain.InputDecl{{Name: "compareUrl", Required: true}}
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "change risk", Workflow: wf}, http.StatusCreated, nil)
+
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Branch: "release/1.x", Workflow: "change-risk", Input: "missing"}, http.StatusBadRequest, nil)
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "not a repo", Branch: "main", Workflow: "change-risk", Input: "compareUrl"}, http.StatusBadRequest, nil)
+
+	var view watchView
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Branch: "release/1.x", Workflow: "change-risk", Input: "compareUrl"}, http.StatusCreated, &view)
+	if view.State.Dispatched != sha('a') || len(view.State.Records) != 1 || view.State.Records[0].Kind != "baseline" {
+		t.Fatalf("first check must record a baseline and run nothing: %+v", view.State)
+	}
+	id := view.ID
+
+	libraryCall(t, ts, "POST", "/api/watches/"+id+"/check", nil, http.StatusOK, &view)
+	if len(view.State.Records) != 1 {
+		t.Fatalf("an unchanged head must start nothing: %+v", view.State.Records)
+	}
+
+	gh.set(sha('b'))
+	libraryCall(t, ts, "POST", "/api/watches/"+id+"/check", nil, http.StatusOK, &view)
+	last := view.State.Records[len(view.State.Records)-1]
+	if last.Kind != "started" || last.Commit != sha('b') || last.Base != sha('a') || last.ExecutionID == "" {
+		t.Fatalf("new head must start a run: %+v", view.State.Records)
+	}
+	waitForState(t, eventlog.New(ws), last.ExecutionID, string(domain.ExecutionSucceeded))
+	rp, err := s.readRunParams(last.ExecutionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantURL := ghs.URL + "/repos/acme/app/compare/" + sha('a') + "..." + sha('b')
+	if rp.Inputs["compareUrl"] != wantURL || rp.Trigger == nil || rp.Trigger.Commit != sha('b') {
+		t.Fatalf("run params = %+v, want input %s and trigger", rp, wantURL)
+	}
+
+	// A new process over the same workspace does not dispatch the head again.
+	_, ts2 := watchServer(t, ws, dir, ghs.URL)
+	libraryCall(t, ts2, "POST", "/api/watches/"+id+"/check", nil, http.StatusOK, &view)
+	if n := len(view.State.Records); n != 2 {
+		t.Fatalf("restart re-dispatched: %+v", view.State.Records)
+	}
+	var runs []ExecutionSummary
+	libraryCall(t, ts2, "GET", "/api/executions", nil, http.StatusOK, &runs)
+	if len(runs) != 1 || runs[0].Trigger == nil || runs[0].Trigger.Watch != id {
+		t.Fatalf("history must link the run to its watch: %+v", runs)
+	}
+
+	paused := true
+	libraryCall(t, ts2, "PATCH", "/api/watches/"+id, watchUpdateRequest{Paused: &paused}, http.StatusOK, nil)
+	gh.set(sha('c'))
+	libraryCall(t, ts2, "POST", "/api/watches/"+id+"/check", nil, http.StatusOK, &view)
+	if len(view.State.Records) != 2 || view.State.Head != sha('c') {
+		t.Fatalf("a paused watch observes but starts nothing: %+v", view.State)
+	}
+	libraryCall(t, ts2, "DELETE", "/api/watches/"+id, nil, http.StatusNoContent, nil)
+	libraryCall(t, ts2, "POST", "/api/watches/"+id+"/check", nil, http.StatusNotFound, nil)
+}
+
+func TestBranchWatchHonorsDailySpendCap(t *testing.T) {
+	gh := &fakeGitHub{head: sha('a')}
+	ghs := httptest.NewServer(gh)
+	defer ghs.Close()
+	ws := t.TempDir()
+	s, ts := watchServer(t, ws, t.TempDir(), ghs.URL)
+	wf := libraryWorkflow("1.0.0")
+	wf.Inputs = []domain.InputDecl{{Name: "compareUrl"}}
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, nil)
+	var view watchView
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Branch: "release/1.x", Workflow: "demo", Input: "compareUrl", DailyBudgetUSD: 0.5}, http.StatusCreated, &view)
+
+	// A run this watch started today already spent US$ 1.
+	log := eventlog.New(ws)
+	seed(t, log, "spent-1")
+	appendEvent(t, log, "spent-1", domain.WorkerFinished, "A", map[string]any{"costUsd": 1.0})
+	st := view.State
+	st.Records = append(st.Records, WatchRecord{At: time.Now().UTC(), Kind: "started", Commit: sha('a'), ExecutionID: "spent-1"})
+	if err := s.saveWatchState(view.ID, st); err != nil {
+		t.Fatal(err)
+	}
+
+	gh.set(sha('b'))
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	last := view.State.Records[len(view.State.Records)-1]
+	if last.Kind != "skipped" || !strings.Contains(last.Reason, "daily spend cap") || view.State.Dispatched != sha('a') {
+		t.Fatalf("cap must skip and keep the base for later: %+v", view.State)
+	}
+}
+
+func TestReconcileSettlesClaimedWatchDispatch(t *testing.T) {
+	ws := t.TempDir()
+	s := New(Config{Workspace: ws})
+	claimed := func(commit string) WatchState {
+		return WatchState{Dispatched: sha('a'), Pending: &WatchRecord{Kind: "started", Commit: commit, Base: sha('a')}}
+	}
+	s.watchMu.Lock()
+	err := s.saveWatches([]Watch{{ID: "ran"}, {ID: "never"}}, map[string]WatchState{"ran": claimed(sha('b')), "never": claimed(sha('c'))})
+	s.watchMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.writeRunParams("exec-b", runParams{Workflow: "w.yaml", Trigger: &RunTrigger{Watch: "ran", Commit: sha('b')}}); err != nil {
+		t.Fatal(err)
+	}
+
+	s.Reconcile()
+
+	_, ran, _ := s.watchByID("ran")
+	if ran.Pending != nil || ran.Dispatched != sha('b') || ran.Records[0].ExecutionID != "exec-b" {
+		t.Fatalf("a started dispatch must be recorded: %+v", ran)
+	}
+	_, never, _ := s.watchByID("never")
+	if never.Pending != nil || never.Dispatched != sha('a') || len(never.Records) != 0 {
+		t.Fatalf("a dispatch that never started must be released: %+v", never)
+	}
+}

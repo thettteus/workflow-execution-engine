@@ -337,19 +337,118 @@ body {
   font-weight: 640;
 }
 
-.workflow-guide li > span:not(.workflow-guide-edge),
-.workflow-guide-planned {
+.workflow-guide li > span:not(.workflow-guide-edge) {
   color: var(--color-text-muted);
 }
 
-.workflow-guide-planned {
-  margin-top: 5px;
+.workflow-guide-action {
+  justify-self: start;
+  margin-top: 4px;
+  color: var(--color-text);
   font-size: 12px;
+  text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-.workflow-guide-planned strong {
-  margin-right: 5px;
+.workflow-guide-action:hover {
+  text-decoration-color: currentColor;
+}
+
+.watch-list {
+  display: grid;
+  gap: 10px;
+}
+
+.watch-item {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.watch-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.watch-item-head strong {
+  overflow-wrap: anywhere;
+}
+
+.watch-status {
+  flex: none;
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-strong);
+  font-size: 11px;
+}
+
+.watch-status[data-state='active'] {
+  border-color: var(--color-accent-contrast);
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.watch-status[data-state='error'],
+.watch-error {
+  color: var(--color-danger);
+}
+
+.watch-records {
+  display: grid;
+  gap: 3px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border-strong);
+  color: var(--color-text-muted);
+}
+
+.watch-records li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  overflow-wrap: anywhere;
+}
+
+.watch-records .link-button {
   color: var(--color-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.watch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.watch-form {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.watch-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px 12px;
+}
+
+.watch-form-grid label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.watch-form .btn-primary {
+  justify-self: start;
 }
 
 .workspace-dialog {

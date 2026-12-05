@@ -4,9 +4,9 @@
 // and browser-API-free so the fold itself is unit-tested without a server
 // (ADR 0010, github.com/coder/websocket on the server side).
 
-import type { Audit, ExecutionSummary, ImportedTemplate, Settings, Template } from './core/audit'
+import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, Settings, Template } from './core/audit'
 import type { WFEvent } from './core/live'
-import type { Worker } from './core/model'
+import type { Workflow, Worker } from './core/model'
 
 export interface WatchHandlers {
   onEvent: (ev: WFEvent) => void
@@ -305,4 +305,63 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
     throw new Error((await res.text()) || `PUT /api/settings failed: ${res.status}`)
   }
   return (await res.json()) as Settings
+}
+
+async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!res.ok) {
+    throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T
+}
+
+/** fetchLibrary GETs /api/workflows: saved workflows, most recently changed first. */
+export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
+  return requestJSON(baseUrl, 'GET', '/api/workflows')
+}
+
+/** fetchLibraryWorkflow GETs /api/workflows/{id}: the entry and its current definition. */
+export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow }> {
+  return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
+}
+
+export interface NewBranchWatch {
+  repo: string
+  branch: string
+  workflow: string
+  input: string
+  connection?: string
+  dailyBudgetUsd?: number
+}
+
+/** fetchWatches GETs /api/watches: every branch watch with its ledger. */
+export function fetchWatches(baseUrl: string): Promise<BranchWatch[]> {
+  return requestJSON(baseUrl, 'GET', '/api/watches')
+}
+
+/** createWatch POSTs /api/watches; the server checks the branch once and
+ *  returns the baseline head or the reason it could not read it. */
+export function createWatch(baseUrl: string, watch: NewBranchWatch): Promise<BranchWatch> {
+  return requestJSON(baseUrl, 'POST', '/api/watches', watch)
+}
+
+export function updateWatch(
+  baseUrl: string,
+  id: string,
+  patch: { paused?: boolean; dailyBudgetUsd?: number },
+): Promise<BranchWatch> {
+  return requestJSON(baseUrl, 'PATCH', `/api/watches/${encodeURIComponent(id)}`, patch)
+}
+
+export function deleteWatch(baseUrl: string, id: string): Promise<void> {
+  return requestJSON(baseUrl, 'DELETE', `/api/watches/${encodeURIComponent(id)}`)
+}
+
+/** checkWatch asks the server to poll the branch now. */
+export function checkWatch(baseUrl: string, id: string): Promise<BranchWatch> {
+  return requestJSON(baseUrl, 'POST', `/api/watches/${encodeURIComponent(id)}/check`)
 }

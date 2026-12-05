@@ -126,13 +126,16 @@ association shall be omitted. The portable export shall exclude source content b
 ## Watcher
 
 ### REQ-ROUTE-12 — Change watcher
-`wee watch` shall poll the configured GitHub repositories and start runs on a running `wee serve`
-(`POST /api/run`) for two event kinds:
+The watcher shall poll the configured GitHub repositories and start runs for two event kinds. It runs
+inside `wee serve` (2026-12-05, owner decision), which starts runs through the same path as `POST /api/run`
+and keeps the ledger beside the executions it links to; a `wee watch` command is a client of the same
+configuration and ledger:
 - **`pull_request`**: a pull request opened or updated, keyed by (repo, number, head SHA). The run receives
   the pull request URL.
 - **`merge`**: new commits on a watched branch, keyed by (repo, branch, new head SHA). The run receives the
-  compare diff URL (`…/compare/<last seen head>...<new head>.diff`), so pushes and merges that never went
-  through a pull request are covered too.
+  GitHub compare API URL (`…/repos/<owner>/<repo>/compare/<last dispatched head>...<new head>`), the input
+  `change-risk` takes, so pushes and merges that never went through a pull request are covered too. At most
+  one run per watch is active; commits that land meanwhile are covered by the next compare.
 
 Each watch entry names its repo, event kind (and branch, for `merge`), the workflow to run, and the input
 that receives the URL. Behavior:
@@ -152,11 +155,16 @@ that receives the URL. Behavior:
   workflow it starts, behind that workflow's approval checkpoint (M2.5).
 - **Rationale:** the record today is 38 executions, most of them re-runs of one pull request. That is enough
   to rank models per Worker and not enough to learn routing per input; real traffic is the missing input.
-  The watcher is a client of the API, as CI already is, so it adds no trigger store to the server and no
-  core change. It polls because a local machine cannot receive webhooks without a public tunnel.
+  The watcher adds no engine change: it only starts runs. It polls because a local machine cannot receive
+  webhooks without a public tunnel. It moved into the service so the workspace can manage watches without a
+  second process (REQ-ROUTE-15).
   Exploration exists because a router trained only on what the gate let through learns to agree with the
   gate.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. The `merge` kind, ETag polling, the durable claim with restart reconciliation,
+  the daily spend cap, and read-only access shipped on 2026-12-05 (pulled forward): verified by
+  `server.TestBranchWatchStartsOneRunPerNewHeadAcrossRestart`, `server.TestBranchWatchHonorsDailySpendCap`,
+  and `server.TestReconcileSettlesClaimedWatchDispatch`. Pending: the `pull_request` kind, the other rule
+  gates, exploration, and the `wee watch` command.
 
 ### REQ-ROUTE-15 — Watcher configuration and status in the workspace
 When a local workspace user saves, pauses, or resumes a branch watch, the watcher shall use the same
@@ -165,9 +173,10 @@ declared workflow input, expose the last successful check and observed commit, a
 skips, failures, and unresolved dispatches with the triggering commit. A started workflow shall carry the
 watch source and a linkable execution ID. Credentials shall be resolved through the existing connection
 configuration and excluded from watch status and trigger records.
-- **Planned for:** M2.16. **Acceptance:** save a watch for an isolated repository, observe a new head,
-  inspect its input and execution from the workspace, then recreate the service with the same volumes and
-  verify the head is not dispatched again.
+- **Delivered by:** M2.16 for branch watches, pulled forward on 2026-12-05: `/api/watches` (create with a
+  baseline check, pause, resume, check now, remove), the Branch watches panel, and the trigger shown in
+  History. **Verified by:** the server tests under REQ-ROUTE-12 and `BranchWatches.test.tsx`. The live
+  acceptance against an isolated repository with a container recreation is still to be recorded.
 
 ### REQ-ROUTE-16 — Triage event kinds
 The watcher shall also accept two read-only event kinds: **`issue`**, an issue opened, keyed by (repo,

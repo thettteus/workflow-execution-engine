@@ -28,12 +28,14 @@ export function Canvas({
   onStartTour,
   onNewWorkflow,
   onOpenHistory,
+  onWatchBranch,
 }: {
   onBrowseTemplates?: () => void
   onImportWorkflow?: () => void
   onStartTour?: () => void
   onNewWorkflow?: () => void
   onOpenHistory?: () => void
+  onWatchBranch?: () => void
 }) {
   const nodes = useWorkspace((s) => s.nodes)
   const documentId = useWorkspace((s) => s.activeDocumentId)
@@ -107,10 +109,16 @@ export function Canvas({
             <li>
               <strong>Inputs</strong>
               <span>Provide a file path, a pull request, or other run inputs.</span>
-              <p className="workflow-guide-planned">
-                <strong>Planned</strong> Start a run when a watched GitHub branch
-                receives new commits.
-              </p>
+              {onWatchBranch && (
+                <button
+                  type="button"
+                  className="workflow-guide-action"
+                  onClick={onWatchBranch}
+                >
+                  Or start runs when a GitHub branch gets new commits
+                  <span aria-hidden="true"> →</span>
+                </button>
+              )}
               <span className="workflow-guide-edge" aria-hidden="true" />
             </li>
             <li>

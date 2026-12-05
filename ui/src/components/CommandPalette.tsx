@@ -14,6 +14,7 @@ export function CommandPalette({
   onOpenTemplates,
   onOpenSettings,
   onOpenHelp,
+  onOpenWatches,
   onToggleTheme,
 }: {
   open: boolean
@@ -21,6 +22,7 @@ export function CommandPalette({
   onOpenTemplates: () => void
   onOpenSettings: () => void
   onOpenHelp: () => void
+  onOpenWatches?: () => void
   onToggleTheme: () => void
 }) {
   const meta = useWorkspace((s) => s.meta)
@@ -164,6 +166,11 @@ export function CommandPalette({
             >
               Open settings
             </Item>
+            {onOpenWatches && (
+              <Item icon="⎇" hint="watch" onSelect={() => run(onOpenWatches)}>
+                Watch a GitHub branch
+              </Item>
+            )}
             <Item icon="◐" hint="theme" onSelect={() => run(onToggleTheme)}>
               Toggle theme
             </Item>

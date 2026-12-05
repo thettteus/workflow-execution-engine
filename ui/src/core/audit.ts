@@ -78,6 +78,60 @@ export interface ExecutionSummary {
   spentCostUsd: number
   spentTokens: number
   durationMs: number
+  /** Set when a branch watch started the run (core/server.RunTrigger). */
+  trigger?: RunTrigger
+}
+
+/** RunTrigger mirrors core/server.RunTrigger. */
+export interface RunTrigger {
+  watch: string
+  repo: string
+  branch: string
+  commit: string
+  base: string
+}
+
+/** LibraryEntry mirrors core/server.LibraryEntry (REQ-CTRL-08). */
+export interface LibraryEntry {
+  id: string
+  name: string
+  path: string
+  workflowId: string
+  version: string
+  hash: string
+  createdAt: string
+  updatedAt: string
+}
+
+/** WatchRecord mirrors core/server.WatchRecord. */
+export interface WatchRecord {
+  at: string
+  kind: 'baseline' | 'started' | 'skipped' | 'failed'
+  commit?: string
+  base?: string
+  executionId?: string
+  reason?: string
+}
+
+/** BranchWatch mirrors core/server's watch view: config, ledger, interval. */
+export interface BranchWatch {
+  id: string
+  repo: string
+  branch: string
+  workflow: string
+  input: string
+  connection?: string
+  dailyBudgetUsd?: number
+  paused?: boolean
+  createdAt: string
+  checkEverySeconds: number
+  state: {
+    head?: string
+    dispatched?: string
+    lastCheckedAt?: string
+    lastError?: string
+    records?: WatchRecord[]
+  }
 }
 
 /** Settings mirrors core/settings.Settings — the durable, non-secret
