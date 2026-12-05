@@ -156,6 +156,27 @@ func TestEventsReplaysThenClosesOnTerminal(t *testing.T) {
 	}
 }
 
+// TestEventsReplaysEveryFinishedSegment: a paused run that was resumed and
+// finished before the client connected has two ExecutionFinished events; the
+// stream replays both segments and closes only on the last.
+func TestEventsReplaysEveryFinishedSegment(t *testing.T) {
+	s, log := fastServer(t, nil)
+	const id = "wf-20261205T000000-eeee"
+	seed(t, log, id)
+	appendEvent(t, log, id, domain.ExecutionStarted, "", map[string]any{"workflow": "wf", "version": "1.0.0"})
+	appendEvent(t, log, id, domain.ApprovalRequested, "w", map[string]any{"checkpointId": "cp1"})
+	appendEvent(t, log, id, domain.ExecutionFinished, "", map[string]any{"state": "paused"})
+	appendEvent(t, log, id, domain.ApprovalGranted, "w", map[string]any{"checkpointId": "cp1"})
+	appendEvent(t, log, id, domain.ExecutionFinished, "", map[string]any{"state": "succeeded"})
+
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	events := readWS(t, ts.URL+"/api/executions/"+id+"/events", 2*time.Second)
+	if len(events) != 5 || events[4].Payload["state"] != "succeeded" {
+		t.Fatalf("want both segments (5 events), got %d: %+v", len(events), events)
+	}
+}
+
 func TestEventsTailsLiveEventsAppendedAfterConnect(t *testing.T) {
 	s, log := fastServer(t, nil)
 	const id = "wf-20260718T000001-bbbb"

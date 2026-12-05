@@ -338,11 +338,11 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
 					return // client disconnected mid-write
 				}
-				// Close on a terminal event only when the run is not (again) in
-				// flight: a resumed/retried run reuses its id and appends a second
-				// ExecutionFinished, so closing on the first would hide the new
-				// work. While it is in this process's run registry, keep tailing.
-				if events[sent].Type == domain.ExecutionFinished && !s.runs.running(id) {
+				// Close on a terminal event only when it is the last one recorded
+				// and the run is not (again) in flight: a resumed run reuses its id
+				// and appends another ExecutionFinished, so closing on an earlier one
+				// would hide the work after it, even when that work has finished.
+				if events[sent].Type == domain.ExecutionFinished && sent == len(events)-1 && !s.runs.running(id) {
 					_ = conn.Close(websocket.StatusNormalClosure, "")
 					return
 				}
