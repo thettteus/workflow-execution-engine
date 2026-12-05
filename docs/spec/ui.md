@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -338,6 +338,23 @@ prepares a run or inspects an execution, the UI shall offer the equivalent `wee`
   be one copy away.
 - **Planned for:** M2.18. **Acceptance:** a copied run command reproduces the run's inputs, budget, and
   cache mode from a terminal.
+
+### REQ-UI-30 — Approval review
+When an execution pauses at an approval checkpoint, the UI shall open run activity, mark the paused node on
+the canvas as waiting for a decision, notify the user, and show a review panel. The panel shall show the
+operation, the affected paths or request, the complete proposed change (a diff for file writes), and the
+remaining budget, and shall offer approve, request changes with required feedback when the checkpoint has a
+revision target and rounds remain, and reject with an optional reason.
+- **Rationale:** the M2.5 decision strip was easy to miss and truncated the change it asked about.
+- **Planned for:** M2.19. **Acceptance:** each decision from the panel reaches the server and the run
+  continues, re-runs the revision target, or stops, as recorded.
+
+### REQ-UI-31 — Decision history
+For a live or recorded execution, the UI shall list every approval checkpoint with its node, operation,
+decision, time, round, and feedback or reason. History shall show a run that waits for a decision as
+waiting for a person.
+- **Planned for:** M2.19. **Acceptance:** a recorded run with a change request, a new proposal, and an
+  approval shows all three entries in order after a reload.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

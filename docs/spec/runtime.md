@@ -1,7 +1,7 @@
 # Spec — Workflow Runtime
 
 **Prefix:** `REQ-RUNTIME` · **Status:** DELIVERED (M1.3; REQ-RUNTIME-07 in M2.5; REQ-RUNTIME-08 in
-M2.4) except resume-budget note · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
+M2.4) except resume-budget note; REQ-RUNTIME-09 planned for M2.19 · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
 **Implementation:** `core/engine/`
 
 The runtime executes a workflow graph deterministically: goroutine-native scheduling, dependency-driven
@@ -65,6 +65,20 @@ execution and checkpoint; rejection shall terminate the path without invoking th
   `TestRejectedApprovalFailsWithoutToolCalled`, `TestUnattendedMutationOptInBypassesApproval`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`,
   `TestRejectPendingMutationFailsWithoutToolCalled`, `TestStaleApprovalCheckpointIsConflict`.
+
+### REQ-RUNTIME-09 — Request changes at an approval checkpoint
+When a reviewer requests changes at an approval checkpoint that has a revision target, the runtime shall
+record the request with its feedback, re-run the revision target and its downstream nodes with the target's
+previous output and the feedback of every round in that Worker's context, reuse every other finished node,
+and pause again at the resulting checkpoint. The revision target is the node named by the gated node's
+`revise` field, or else its only direct upstream Worker node. A checkpoint without a revision target shall
+offer only approval and rejection. The runtime shall refuse a fourth change request for the same revision
+target in one execution, and a rejection may carry a reason.
+- **Rationale:** a proposal that is almost right should be corrected where it was produced, without paying
+  again for the steps that fed it ([ADR 0019](../adr/0019-request-changes-at-approval-checkpoints.md)).
+- **Planned for:** M2.19. **Acceptance:** a change request re-runs only the target and its downstream, the
+  target's model request contains the feedback, the cache does not return the pre-feedback output, the new
+  checkpoint pauses the run, the decision survives a restart, and a fourth request is refused.
 
 ### REQ-RUNTIME-08 — Structured runtime diagnostics
 When a runtime failure or retry is reported through existing events (`Retry`, `Failure`,

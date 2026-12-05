@@ -844,6 +844,31 @@ Acceptance:
 
 **Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17; the owner sets the order.
 
+### M2.19 — Human Review Checkpoints
+
+Delivers: REQ-RUNTIME-09, REQ-UI-30..31 · extends REQ-EVENT-01 (`ApprovalChangesRequested`,
+[ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)).
+
+A paused run asks a person to approve, request changes, or reject, and the run's history keeps every
+decision.
+
+* **Request changes:** the reviewer's feedback re-runs the Worker that produced the proposal, with its
+  previous output and the feedback in its context. Upstream work is reused. At most three rounds per target.
+* **Reject with a reason**, recorded with the decision.
+* **Review panel:** opens on its own when a run pauses, with the complete proposed change and the three
+  decisions; the canvas and notifications point to it.
+* **Decision history** for live and recorded runs.
+* **Template:** `pr-review-autofix` declares `revise: fixer` on its write steps.
+
+Acceptance:
+
+* A `pr-review-autofix` run with one change request writes the revised fix after approval, without
+  re-running the reviews, and its history shows the request, the new proposal, and the approval.
+* A decision survives a service restart, and a fourth change request for the same target is refused.
+
+**Depends on:** M2.5 (approval checkpoints) and M2.15 (workspace surfaces). Started 2026-12-05 by owner
+decision, pausing M2.18 after its first step.
+
 ---
 
 ## Dependency Overview
@@ -868,6 +893,7 @@ M2.13 → M2.15 (Visual Identity & Guided UX)
 M2.14 + M2.15 → M2.16 (Workspace Watches & Evaluation Jobs)
 M2.14 → M2.17 (Routing-Ready Template Catalog)
 M2.15 → M2.18 (Workflow Library & Guided Product)
+M2.5 + M2.15 → M2.19 (Human Review Checkpoints)
 ```
 
 ---

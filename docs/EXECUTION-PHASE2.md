@@ -30,8 +30,12 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
-- **M2.18 is active** (started 2026-12-05, owner decision): Workflow Library & Guided Product. Done: workflow
-  persistence (REQ-CTRL-08). Next: the workflow library screen with restored tabs.
+- **M2.19 is active** (started 2026-12-05, owner decision): Human Review Checkpoints. A paused run offers
+  approve, request changes, or reject, and keeps every decision in its history
+  ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
+  that produced the proposal. Next: events and schema.
+- **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
+  workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
   routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
@@ -934,4 +938,43 @@ Acceptance:
 - [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
 - [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
 - [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.19 — Human Review Checkpoints
+
+**Goal:** a paused run asks a person to approve, request changes, or reject, and keeps every decision.
+
+**Depends on:** M2.5 (approval checkpoints) and M2.15 (workspace surfaces).
+
+**Requirements:** REQ-RUNTIME-09 ([runtime](spec/runtime.md)), REQ-UI-30..31 ([UI spec](spec/ui.md)),
+REQ-EVENT-01 extension; decision: [ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md).
+
+Tasks (each its own reviewed commit):
+
+- [x] Scope: ADR 0019, REQ-RUNTIME-09, REQ-UI-30..31, the catalog entry, ROADMAP and this plan.
+- [ ] Events and schema: `ApprovalChangesRequested` in the domain, events schema, and UI types; optional
+      `reason` on `ApprovalRejected`; optional `revise` on workflow nodes in the domain, schema, and SDK,
+      validated as an upstream Worker node. Schema-drift and round-trip tests.
+- [ ] Engine: resolve the revision target; give the target Worker its previous output and every round's
+      feedback as always-admitted context items; include their hashes in the cache key; treat an unchanged
+      proposal as a new request; refuse a fourth round.
+- [ ] Control plane: `POST /api/executions/{id}/approvals/{checkpoint}/request-changes` with feedback, an
+      optional reason on reject, and approvals that report the revision target and rounds left. Decisions
+      survive a restart.
+- [ ] UI: the review panel with the complete change and three decisions; run activity opens on pause; the
+      paused node is marked on the canvas; the approval notification links to the panel; decision history
+      in run activity; History shows runs waiting for a person.
+- [ ] Template: `pr-review-autofix` declares `revise: fixer` on its write steps, with a version bump.
+- [ ] Proof: a real `pr-review-autofix` run with one change request in a disposable clone, spend recorded
+      here.
+
+Acceptance:
+
+- [ ] A change request re-runs only the revision target and its downstream; the reviews are reused, not
+      paid again.
+- [ ] The revised proposal pauses at a new checkpoint, and approving it applies the revised change.
+- [ ] A decision survives a service restart; a fourth change request for the same target is refused.
+- [ ] The run's history shows the request, the new proposal, and the approval in order after a reload.
 - [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
