@@ -240,7 +240,9 @@ export function createLiveStore(
         const audit = await deps.fetchAudit(get().serverUrl, execId)
         set((s) => {
           if (!s.tabs.some((t) => t.id === execId)) {
-            return { audit }
+            // A fetch can finish after its run tab was closed. It belongs to
+            // that tab, not the now-empty workspace.
+            return s
           }
           const tabs = s.tabs.map((t) =>
             t.id === execId ? { ...t, audit } : t,
