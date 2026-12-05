@@ -23,8 +23,10 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 // path, shown two ways, never a second implementation to keep in sync.
 export function NodeArtifactPreview({
   record,
+  compact,
 }: {
   record: NodeRecord | undefined
+  compact?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   if (!record?.hash) return null
@@ -40,15 +42,19 @@ export function NodeArtifactPreview({
         </span>
         <button
           type="button"
-          className="nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700"
+          className={
+            compact
+              ? 'nodrag rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 hover:bg-neutral-100'
+              : 'nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700'
+          }
           title="Expand this node's full output"
-          aria-label="Expand output"
+          aria-label={compact ? undefined : 'Expand output'}
           onClick={() => setExpanded(true)}
         >
-          ⤢
+          {compact ? 'View output' : '⤢'}
         </button>
       </div>
-      <Snippet record={record} />
+      {!compact && <Snippet record={record} />}
       {expanded && (
         <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
           <div className="dialog-content">

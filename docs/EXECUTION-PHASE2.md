@@ -773,6 +773,10 @@ Tasks:
 - [x] Distinguish measured model usage from deterministic tool timing in the canvas, Inspector, and
       Metrics (REQ-UI-17/18, REQ-BUDGET-03). Covered by `App.live.test.tsx`, `Inspector.test.tsx`,
       and `MetricsPanel.test.tsx`.
+- [x] Fix excessive space in the canvas by using dependency-based arrangement for imports and
+      existing nodes (REQ-UI-01, NFR-UI-02). Verify parallel lanes, folded chains, undo, and the
+      shipped PR Review Autofix graph. Its 21 steps use 1,156 CSS px of width at 100% zoom,
+      down from 5,656 CSS px on import.
 - [x] Ship template bundles with the sibling `wee.yaml` files their imports require (REQ-UI-05). Verify
       imported workflows, run data, and settings survive container recreation.
 - [ ] Walk through the workspace in a desktop and mobile browser with keyboard focus and both themes.

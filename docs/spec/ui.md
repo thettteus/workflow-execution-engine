@@ -37,6 +37,9 @@ the UI exports to the canonical format and runs unmodified via `wee run`, and vi
 ### REQ-UI-01 — Visual builder over the canonical format
 The UI shall provide a drag-and-drop graph builder (React Flow) that exports directly to the canonical
 workflow format — no proprietary format, round-trippable with `wee` (byte-identical content hash).
+- When importing or arranging a workflow, the canvas shall group connected steps by dependency,
+  keep parallel branches visible, and support undo for explicit rearrangement. Canvas layout
+  shall leave workflow serialization and execution order unchanged.
 - **Delivered by:** M1.11 — a single-workspace React Flow builder (`ui/src/components/Canvas.tsx`) over the
   canonical model (`ui/src/core/`). The canvas's only addition, node positions, is kept strictly UI-side
   (`fromGraph` drops it), so a round-trip is semantically lossless — differing only in formatting, hence the

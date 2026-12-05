@@ -62,16 +62,21 @@ describe('canvas round-trip', () => {
 
   it('a full import → canvas → export → import cycle is lossless', () => {
     const wf = parseWorkflow(sampleYAML, 'yaml')
-    const exported = serializeWorkflow(fromGraph(toGraph(wf), metaOf(wf)), 'yaml')
+    const exported = serializeWorkflow(
+      fromGraph(toGraph(wf), metaOf(wf)),
+      'yaml',
+    )
     expect(parseWorkflow(exported, 'yaml')).toEqual(wf)
   })
 
   it('leaves a readable routing gutter between imported workflow layers', () => {
     const graph = toGraph(parseWorkflow(sampleYAML, 'yaml'))
-    const x = Object.fromEntries(graph.nodes.map((node) => [node.id, node.position.x]))
+    const x = Object.fromEntries(
+      graph.nodes.map((node) => [node.id, node.position.x]),
+    )
 
-    expect(x.fix - x.review).toBe(360)
-    expect(x.test - x.fix).toBe(360)
+    expect(x.fix - x.review).toBe(300)
+    expect(x.test - x.fix).toBe(300)
   })
 })
 
@@ -82,8 +87,31 @@ describe('shipped example', () => {
   // vitest runs with cwd at ui/, so the repo's examples/ is one level up.
   const path = resolve(process.cwd(), '../examples/pr-review/workflow.yaml')
 
+  it('packs PR Review Autofix into a narrow top-to-bottom graph', () => {
+    const path = resolve(
+      process.cwd(),
+      '../examples/pr-review-autofix/workflow.yaml',
+    )
+    const original = parseWorkflow(readFileSync(path, 'utf8'), 'yaml')
+    const graph = toGraph(original)
+    const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
+    const xs = graph.nodes.map((node) => node.position.x)
+    const ys = graph.nodes.map((node) => node.position.y)
+    expect(Math.max(...xs) - Math.min(...xs) + 256).toBeLessThan(1200)
+    expect(Math.max(...ys) - Math.min(...ys) + 136).toBeLessThan(3200)
+    for (const edge of graph.edges) {
+      expect(nodes.get(edge.source)!.position.y).toBeLessThan(
+        nodes.get(edge.target)!.position.y,
+      )
+    }
+    expect(fromGraph(graph, metaOf(original))).toEqual(original)
+  })
+
   it('imports, round-trips through the canvas, and re-exports identically', () => {
-    const original = parseWorkflow(readFileSync(path, 'utf8'), 'yaml') as Workflow
+    const original = parseWorkflow(
+      readFileSync(path, 'utf8'),
+      'yaml',
+    ) as Workflow
     const exported = serializeWorkflow(
       fromGraph(toGraph(original), metaOf(original)),
       'yaml',

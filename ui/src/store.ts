@@ -23,6 +23,12 @@ import {
   toGraph,
   type WorkflowMeta,
 } from './core/graph'
+import {
+  arrangeGraph,
+  COMPACT_HEIGHT,
+  PREVIEW_HEIGHT,
+  STEP_WIDTH,
+} from './core/layout'
 import type { Node as WFNode, Workflow } from './core/model'
 import {
   type Format,
@@ -74,6 +80,7 @@ export interface WorkspaceState {
   documents: WorkspaceDocument[]
   activeDocumentId: string | null
   history: WorkspaceSnapshot[]
+  arrangement: number
 
   importText: (text: string, format: Format, fileName?: string) => void
   importFromPath: (text: string, path: string) => void
@@ -160,31 +167,29 @@ function pushHistory(state: WorkspaceState): WorkspaceSnapshot[] {
 }
 
 function nextNodePosition(nodes: CanvasNode[]) {
-  if (nodes.length === 0) return { x: 80, y: 80 }
   const columns = 3
-  const taken = new Set(
-    nodes.map(
-      (n) =>
-        `${Math.round(n.position.x / 280)}:${Math.round(n.position.y / 180)}`,
-    ),
+  const gap = 28
+  const column = STEP_WIDTH + gap
+  const row = PREVIEW_HEIGHT + gap
+  const below = Math.max(
+    0,
+    ...nodes.map((node) => node.position.y + PREVIEW_HEIGHT),
   )
-  for (let i = 0; i < nodes.length + 12; i++) {
-    const col = i % columns
-    const row = Math.floor(i / columns)
-    if (!taken.has(`${col}:${row}`))
-      return { x: 80 + col * 280, y: 80 + row * 180 }
+  for (let index = 0; index < nodes.length * 2 + columns; index++) {
+    const x = 80 + (index % columns) * column
+    const y = 80 + Math.floor(index / columns) * row
+    const occupied = nodes.some((node) => {
+      const height = node.data.compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT
+      return (
+        x < node.position.x + column &&
+        x + column > node.position.x &&
+        y < node.position.y + height + gap &&
+        y + row > node.position.y
+      )
+    })
+    if (!occupied) return { x, y }
   }
-  return { x: 80, y: 80 + Math.ceil(nodes.length / columns) * 180 }
-}
-
-function layoutNodes(nodes: CanvasNode[]) {
-  return nodes.map((node, index) => ({
-    ...node,
-    position: {
-      x: 80 + (index % 3) * 360,
-      y: 80 + Math.floor(index / 3) * 220,
-    },
-  }))
+  return { x: 80, y: below + gap }
 }
 
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
@@ -197,6 +202,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   documents: [],
   activeDocumentId: null,
   history: [],
+  arrangement: 0,
 
   importText: (text, format, fileName) => {
     try {
@@ -237,10 +243,19 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   onNodesChange: (changes) =>
     set((state) => {
       const next = { ...state, nodes: applyNodeChanges(changes, state.nodes) }
+      const authored = changes.some((change) =>
+        ['add', 'replace', 'remove'].includes(change.type),
+      )
+      const moved = changes.some(
+        (change) => change.type === 'position' && change.position,
+      )
+      const dirty =
+        state.documents.find(({ id }) => id === state.activeDocumentId)
+          ?.dirty ?? false
       return {
         nodes: next.nodes,
-        history: pushHistory(state),
-        ...applyCurrentDocument(next),
+        history: authored || moved ? pushHistory(state) : state.history,
+        ...applyCurrentDocument(next, authored || dirty),
       }
     }),
   onEdgesChange: (changes) =>
@@ -288,7 +303,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const next = {
         ...state,
         nodes: state.nodes.map((n) =>
-          n.id === id ? { ...n, id: node.id, data: { node } } : n,
+          n.id === id ? { ...n, id: node.id, data: { ...n.data, node } } : n,
         ),
         edges: state.edges.map((edge) => ({
           ...edge,
@@ -378,11 +393,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   markSaved: () => set((state) => applyCurrentDocument(state, false)),
   relayout: () =>
     set((state) => {
-      const next = { ...state, nodes: layoutNodes(state.nodes) }
+      if (state.nodes.length === 0) return state
+      const next = { ...state, nodes: arrangeGraph(state.nodes, state.edges) }
+      const arrangement = state.arrangement + 1
+      if (next.nodes.every((node, index) => node === state.nodes[index])) {
+        return { arrangement }
+      }
+      const dirty =
+        state.documents.find(({ id }) => id === state.activeDocumentId)
+          ?.dirty ?? false
       return {
         nodes: next.nodes,
         history: pushHistory(state),
-        ...applyCurrentDocument(next),
+        arrangement,
+        ...applyCurrentDocument(next, dirty),
       }
     }),
   undo: () =>

@@ -1,13 +1,18 @@
 import {
   Background,
   Controls,
+  MarkerType,
   MiniMap,
   ReactFlow,
   type NodeTypes,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 
-import { READABLE_FIT_VIEW } from '../core/canvas'
+import {
+  initialFitView,
+  OVERVIEW_MIN_ZOOM,
+  READABLE_FIT_VIEW,
+} from '../core/canvas'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { WorkflowNode } from './WorkflowNode'
@@ -31,7 +36,8 @@ export function Canvas({
   onOpenHistory?: () => void
 }) {
   const nodes = useWorkspace((s) => s.nodes)
-  const hasDocument = useWorkspace((s) => s.activeDocumentId !== null)
+  const documentId = useWorkspace((s) => s.activeDocumentId)
+  const arrangement = useWorkspace((s) => s.arrangement)
   const edges = useWorkspace((s) => s.edges)
   const onNodesChange = useWorkspace((s) => s.onNodesChange)
   const onEdgesChange = useWorkspace((s) => s.onEdgesChange)
@@ -51,7 +57,7 @@ export function Canvas({
         <section className="welcome-layout" aria-labelledby="welcome-title">
           <div className="welcome-copy">
             <h1 id="welcome-title">
-              {hasDocument ? 'Start this ' : 'Run your first '}
+              {documentId ? 'Start this ' : 'Run your first '}
               <mark>workflow.</mark>
             </h1>
             <p>
@@ -80,7 +86,7 @@ export function Canvas({
               )}
             </div>
             <div className="welcome-links">
-              {!hasDocument && onNewWorkflow && (
+              {!documentId && onNewWorkflow && (
                 <button type="button" onClick={onNewWorkflow}>
                   New blank workflow
                 </button>
@@ -120,6 +126,7 @@ export function Canvas({
   const typedNodes = nodes.map((n) => ({ ...n, type: 'workflow' }))
   const renderedEdges = edges.map((e) => ({
     ...e,
+    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
     animated: isWatching && liveNodes[e.target]?.status === 'running',
   }))
 
@@ -130,12 +137,13 @@ export function Canvas({
           type="button"
           className="btn"
           onClick={relayout}
-          title="Re-layout workflow nodes"
+          title="Arrange steps by dependency and recenter the canvas"
         >
           Arrange steps
         </button>
       </div>
       <ReactFlow
+        key={`${documentId}:${arrangement}`}
         className="wee-flow"
         nodes={typedNodes}
         edges={renderedEdges}
@@ -145,15 +153,16 @@ export function Canvas({
         onConnect={onConnect}
         onNodeClick={(_, n) => selectNode(n.id)}
         onPaneClick={() => selectNode(null)}
+        minZoom={OVERVIEW_MIN_ZOOM}
         fitView
-        fitViewOptions={READABLE_FIT_VIEW}
+        fitViewOptions={initialFitView(nodes)}
         proOptions={{ hideAttribution: true }}
       >
         <Background color="transparent" gap={18} />
         <Controls
           className="wee-flow-controls"
           showInteractive={false}
-          fitViewOptions={READABLE_FIT_VIEW}
+          fitViewOptions={{ ...READABLE_FIT_VIEW, minZoom: OVERVIEW_MIN_ZOOM }}
         />
         <MiniMap
           pannable

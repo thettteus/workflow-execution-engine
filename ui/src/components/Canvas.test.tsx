@@ -1,7 +1,7 @@
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { READABLE_FIT_VIEW } from '../core/canvas'
+import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
 import { useWorkspace } from '../store'
 import { Canvas } from './Canvas'
 
@@ -61,5 +61,31 @@ describe('Canvas', () => {
       minZoom: 0.8,
       maxZoom: 1,
     })
+  })
+
+  it('frames the first stages of tall workflows', () => {
+    const node = useWorkspace.getState().nodes[0]
+    const nodes = [0, 164, 328, 492].map((y) => ({
+      ...node,
+      id: String(y),
+      position: { x: 0, y },
+    }))
+    expect(initialFitView(nodes).nodes?.map(({ id }) => id)).toEqual([
+      '0',
+      '164',
+      '328',
+    ])
+  })
+
+  it('arranges the active workflow when requested from the canvas', () => {
+    useWorkspace
+      .getState()
+      .onNodesChange([
+        { type: 'position', id: 'a', position: { x: 640, y: 300 } },
+      ])
+    render(<Canvas />)
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange steps' }))
+
+    expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 0, y: 0 })
   })
 })
