@@ -279,7 +279,9 @@ export function reduceAll(events: WFEvent[], nodeIds: string[] = []): LiveState 
 }
 
 /** A node's Gantt bar as fractions [0,1] of the run's span, for the timeline.
- *  A still-running node extends to `now`. Returns null before the run starts. */
+ *  A node without a finish extends to `now` while the run is in flight, and to
+ *  the run's end once it stopped (paused for review, cancelled). Returns no
+ *  bars before the run starts. */
 export interface Bar {
   id: string
   left: number
@@ -296,7 +298,7 @@ export function bars(live: LiveState, now: number): Bar[] {
   for (const n of Object.values(live.nodes)) {
     if (n.startedAt == null) continue // never ran (pending/skipped) — no bar
     const a = n.startedAt
-    const b = n.endedAt ?? now
+    const b = n.endedAt ?? end
     out.push({
       id: n.id,
       left: (a - start) / span,

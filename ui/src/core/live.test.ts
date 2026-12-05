@@ -272,6 +272,20 @@ describe('bars', () => {
     expect(b.width).toBeCloseTo(0.5)
   })
 
+  it('ends an unfinished node at the run end once the run stops', () => {
+    const live = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', timestamp: '2026-07-18T00:00:00.000Z', payload: { workflow: 'wf', version: '1' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: '2026-07-18T00:00:01.000Z' }),
+        ev({ type: 'ExecutionFinished', timestamp: '2026-07-18T00:00:02.000Z', payload: { state: 'paused' } }),
+      ],
+      ['a'],
+    )
+    const [a] = bars(live, Date.parse('2026-07-18T00:01:00.000Z'))
+    expect(a.left).toBeCloseTo(0.5)
+    expect(a.width).toBeCloseTo(0.5)
+  })
+
   it('excludes nodes that never started (pending or skipped)', () => {
     const live = reduceAll(
       [ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1' } }), ev({ type: 'WorkerStarted', nodeId: 'a' })],
