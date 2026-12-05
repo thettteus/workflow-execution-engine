@@ -103,14 +103,20 @@ export function Canvas({
               )}
             </div>
           </div>
-          <ol className="workflow-guide" aria-label="How a workflow runs">
+          <ol className="workflow-guide" role="list" aria-label="How a workflow runs">
             <li>
               <strong>Inputs</strong>
-              <span>Choose a file, change, or other starting data.</span>
+              <span>Provide a file path, a pull request, or other run inputs.</span>
+              <p className="workflow-guide-planned">
+                <strong>Planned</strong> Start a run when a watched GitHub branch
+                receives new commits.
+              </p>
+              <span className="workflow-guide-edge" aria-hidden="true" />
             </li>
             <li>
               <strong>Workflow steps</strong>
               <span>Follow model calls and tool actions on the canvas.</span>
+              <span className="workflow-guide-edge" aria-hidden="true" />
             </li>
             <li>
               <strong>Results</strong>

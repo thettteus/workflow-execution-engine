@@ -248,8 +248,12 @@ body {
   text-wrap: balance;
 }
 
+/* inline-block keeps the highlight inside its own line box; an inline background
+   spans the font's full ascent and covers the line above at line-height 1.04. */
 .welcome-copy mark {
-  padding-inline: 0.08em;
+  display: inline-block;
+  padding: 0.02em 0.08em 0.06em;
+  line-height: 0.92;
   background: var(--color-accent);
   color: var(--color-accent-contrast);
 }
@@ -292,9 +296,9 @@ body {
 }
 
 .workflow-guide {
+  --edge-length: 22px;
   display: grid;
-  gap: 20px;
-  padding-left: 13px;
+  gap: var(--edge-length);
 }
 
 .workflow-guide li {
@@ -308,11 +312,24 @@ body {
   font-size: 13px;
 }
 
-.workflow-guide li:not(:last-child)::after {
+/* One centered edge per step, ending in a small closed arrow like the canvas edges. */
+.workflow-guide-edge {
   position: absolute;
-  inset: 100% auto auto 20px;
-  height: 21px;
-  border-left: 1px solid var(--color-border-strong);
+  inset: calc(100% + 1px) auto auto 50%;
+  width: 1px;
+  height: var(--edge-length);
+  background: var(--color-border-strong);
+  pointer-events: none;
+}
+
+.workflow-guide-edge::after {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  border-top: 5px solid var(--color-border-strong);
+  border-right: 3.5px solid transparent;
+  border-left: 3.5px solid transparent;
   content: '';
 }
 
@@ -320,8 +337,19 @@ body {
   font-weight: 640;
 }
 
-.workflow-guide span {
+.workflow-guide li > span:not(.workflow-guide-edge),
+.workflow-guide-planned {
   color: var(--color-text-muted);
+}
+
+.workflow-guide-planned {
+  margin-top: 5px;
+  font-size: 12px;
+}
+
+.workflow-guide-planned strong {
+  margin-right: 5px;
+  color: var(--color-text);
 }
 
 .workspace-dialog {
@@ -1115,9 +1143,6 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .workflow-guide {
-    padding-left: 0;
-  }
 }
 
 @media (max-width: 640px) {

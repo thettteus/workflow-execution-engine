@@ -165,8 +165,12 @@ export function EvaluationWorkspace({
               regressed, and which recorded examples explain the difference.
             </p>
             <p className="token-muted text-xs">
-              The report is read in this browser. The Report schema describes
-              the JSON fields your evaluator can produce.
+              WEE reads the report in this browser. Use Report schema to see
+              the JSON format.
+            </p>
+            <p className="token-muted text-xs">
+              <strong>Planned</strong> Run evaluations and reopen saved reports
+              from this workspace.
             </p>
           </div>
           <dl className="evaluation-evidence-index">
