@@ -1021,7 +1021,8 @@ Tasks (each its own commit):
 - [x] Scope: ADR 0020, REQ-MODEL-06..07, REQ-CLI-06, REQ-UI-32, ROADMAP and this plan.
 - [x] `wee run` resolves providers from the workspace settings through the same code as `wee serve`.
       Verified by `cmd.TestRunUsesTheWorkspaceModelConnections`.
-- [ ] `GET /api/connections/{id}/models` lists a saved OpenAI-compatible connection's models with its key.
+- [x] `GET /api/connections/{id}/models` lists a saved OpenAI-compatible connection's models with its key.
+      Verified by `server.TestConnectionModelsListsWithTheConnectionKey`.
 - [ ] Run-level model override: `model` on `POST /api/run`, recorded in the run parameters and reapplied
       on resume and re-run; `wee run --model provider:model`; unknown provider refused before the run.
 - [ ] UI: the local model preset and its model check in Settings; the model choice in run preparation.

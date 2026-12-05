@@ -183,6 +183,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/cache/clear", s.handleCacheClear)
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
+	s.mux.HandleFunc("GET /api/connections/{id}/models", s.handleConnectionModels)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
 	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
