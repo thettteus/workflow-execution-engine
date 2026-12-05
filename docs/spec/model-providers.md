@@ -60,7 +60,8 @@ its `/models` endpoint with the connection's own key, so a person can confirm th
 a model id. The key shall never appear in the response.
 - **Rationale:** PRIN-07 — a local model costs nothing per call; the person should not have to guess a base
   URL or a model id to try one.
-- **Planned for:** M2.20. **Acceptance:** with a local server running, the preset lists its models.
+- **Delivered by:** M2.20. **Verified by:** `server.TestConnectionModelsListsWithTheConnectionKey`, the local
+  model case in `SettingsModal.test.tsx`, and the M2.20 proof against a local MLX server.
 
 ### REQ-MODEL-07 — Run-level model override
 When a run names a model (a provider and a model id), every Worker node of that run shall call that model
@@ -70,5 +71,6 @@ key, and shall apply again on resume and re-run. A run that names an unknown pro
 node starts.
 - **Rationale:** any template runs on a local or another hosted model without editing it
   ([ADR 0020](../adr/0020-run-level-model-override.md)).
-- **Planned for:** M2.20. **Acceptance:** a shipped template runs on a local model with the override and
-  its snapshot shows that model.
+- **Delivered by:** M2.20. **Verified by:** `cmd.TestServeRecordsTheRunModelAndReappliesIt` (run and re-run
+  call the chosen model, unknown provider refused), `cmd.TestRunModelFlagOverridesEveryWorker` (snapshot pins
+  the model), and the M2.20 proof.

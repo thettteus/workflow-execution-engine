@@ -892,7 +892,7 @@ Acceptance:
   shows that model.
 * The same run works from `wee run --model`.
 
-**Depends on:** M2.9 (connections) and REQ-MODEL-04. Started 2026-12-05 by owner decision.
+**Depends on:** M2.9 (connections) and REQ-MODEL-04. Started and delivered 2026-12-05 by owner decision.
 
 ---
 

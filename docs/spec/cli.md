@@ -66,5 +66,7 @@ non-empty workspace unless the operator explicitly passes `--force`.
 (provider base URLs and model connections, each with its own key), and shall accept `--model
 provider:model` to override the model of every Worker node of the run (REQ-MODEL-07).
 - **Rationale:** a local model configured once works from the terminal and the UI alike.
-- **Planned for:** M2.20. **Acceptance:** `wee run --model <connection>:<model>` completes against a local
-  server.
+A `--resume` without `--model` shall be refused when the Workers now declare different models than the
+execution pinned, so a resume never switches models silently.
+- **Delivered by:** M2.20. **Verified by:** `cmd.TestRunUsesTheWorkspaceModelConnections`,
+  `cmd.TestRunModelFlagOverridesEveryWorker`, `cmd.TestParseModelFlag`, and the M2.20 proof.

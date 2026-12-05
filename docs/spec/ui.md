@@ -362,8 +362,8 @@ waiting for a person.
 Settings shall offer the local model preset and, for a saved OpenAI-compatible connection, a check that
 lists the models its server serves. Run preparation shall let the person keep the models the workflow
 declares or choose one connection and model for the whole run (REQ-MODEL-07).
-- **Planned for:** M2.20. **Acceptance:** from Settings and the run dialog alone, a person runs a template
-  on a local model.
+- **Delivered by:** M2.20. **Verified by:** `SettingsModal.test.tsx`, `RunInputsModal.test.tsx`,
+  `Toolbar.test.tsx`, `liveStore.test.ts`, and the M2.20 browser proof.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

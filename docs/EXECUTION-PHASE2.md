@@ -30,9 +30,10 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
-- **M2.20 is active** (started 2026-12-05, owner decision): Local Models. A local OpenAI-compatible model
+- **M2.20 is delivered** (2026-12-05, owner decision): Local Models. A local OpenAI-compatible model
   server (MLX, Ollama, llama.cpp) is a keyless connection, and any run can name one model for all its
-  Workers ([ADR 0020](adr/0020-run-level-model-override.md)).
+  Workers ([ADR 0020](adr/0020-run-level-model-override.md)). Proven against a local MLX server from the UI
+  and from `wee run`.
 - **M2.19 is active** (started 2026-12-05, owner decision): Human Review Checkpoints. A paused run offers
   approve, request changes, or reject, and keeps every decision in its history
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
@@ -1033,12 +1034,20 @@ Tasks (each its own commit):
       connection; otherwise it still runs at once. Verified by `SettingsModal.test.tsx`,
       `RunInputsModal.test.tsx`, `Toolbar.test.tsx`, and `liveStore.test.ts`.
 - [x] Guide: `docs/local-models.md`; links from the self-hosted guide, the CLI reference, and the README.
-- [ ] Proof: a shipped template run on a local MLX model from the UI and from `wee run`, recorded here.
+- [x] Proof (2026-12-05): `mlx_lm.server` 0.32.2 serving `mlx-community/Qwen3-4B-4bit` on
+      `127.0.0.1:8080` with `--chat-template-args '{"enable_thinking": false}'`, and `wee serve` with no
+      OpenAI key set. In the browser: Settings > Add Local model > Save > Check server listed the model;
+      the shipped `dependency-audit` template, imported unedited, ran from the run dialog with Model = Local
+      model. Execution `dependency-audit-20261205T191933-9be684` succeeded at $0.0000 and 1,628 tokens; its
+      snapshot pins `audit@1.0.0` on `local:mlx-community/Qwen3-4B-4bit` with the template's own
+      `max_tokens` and `temperature`, and its run parameters record the model. From the terminal,
+      `wee run examples/dependency-audit/workflow.yaml --model local:mlx-community/Qwen3-4B-4bit` succeeded
+      with the same totals.
 
 Acceptance:
 
-- [ ] A shipped template runs on a local model chosen in the run dialog, and its snapshot shows that model.
-- [ ] Resume and re-run of that execution use the same model.
-- [ ] No OpenAI-compatible endpoint receives a key its connection does not name.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] A shipped template runs on a local model chosen in the run dialog, and its snapshot shows that model.
+- [x] Resume and re-run of that execution use the same model.
+- [x] No OpenAI-compatible endpoint receives a key its connection does not name.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
