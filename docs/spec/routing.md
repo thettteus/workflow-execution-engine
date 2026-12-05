@@ -1,8 +1,8 @@
 # Spec — Model Routing & Evaluation
 
-**Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
+**Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14 and M2.16) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
 **Decisions:** [ADR 0018](../adr/0018-model-cascade.md) · **Implementation:** `core/engine/worker_executor.go`
-(cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `cli/cmd/watch.go` (M2.14)
+(cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `cli/cmd/watch.go` (M2.14); `core/server` watch and evaluation job endpoints (M2.16)
 
 Not every step of a workflow needs the most capable model. A Worker that classifies, extracts, or reviews a
 narrow slice often clears its Contract on a model ~13× cheaper; a Worker that writes a whole corrected file
@@ -104,10 +104,24 @@ content shall be excluded unless explicitly requested.
 ### REQ-ROUTE-09 — CLI surface
 Evaluation shall be available as `wee eval` and dataset export as `wee dataset export`, each a thin caller of
 `core/eval`.
-- **Rationale:** the CLI is the door CI and the watcher already use. The SDK and HTTP doors (REQ-ROUTE-13)
-  were moved to the backlog on 2026-12-03 to make room for the watcher; keeping the logic in `core/eval`
-  means adding them later is wiring, not a rewrite.
+- **Rationale:** the CLI is available to local workflows and CI. The workspace HTTP surface
+  (REQ-ROUTE-13) follows after the CLI and uses the same evaluator.
 - **Delivered by:** M2.14. **Verified by:** _pending_.
+
+### REQ-ROUTE-14 — Evaluation report export for labeled cases
+When a caller supplies a versioned rubric and an independently annotated cohort, the evaluator shall export
+the paired results in the versioned format that Evaluations reads (REQ-UI-25). It shall preserve candidate
+identity, expected and observed labels, missing or skipped outcomes, measured cost and latency, and trace
+identifiers where available. The unlabeled scorecard shall remain available for Contract and agreement
+metrics. A production model's prior decision shall never be substituted for an independent annotation.
+
+When supplied, a dataset split manifest, external training observations, and validation-selected routing
+metadata shall be associated by their dataset and model identities. A held-out report shall identify the
+frozen test split and the source of its labels. Optional measurements and evidence without a verified
+association shall be omitted. The portable export shall exclude source content by default.
+- **Planned for:** M2.14. **Acceptance:** load a report produced by the CLI in Evaluations and trace a
+  case back to its recorded input. Test a partial report and real optional evidence from the same dataset
+  and candidate. Verify that a missing annotation never produces a labeled quality claim.
 
 ## Watcher
 
@@ -124,9 +138,11 @@ Each watch entry names its repo, event kind (and branch, for `merge`), the workf
 that receives the URL. Behavior:
 - **Polling, conditional:** requests carry the last `ETag`, so an unchanged repo costs no rate limit. The
   token, when set, needs read access only.
-- **At most once per key:** state lives in the workspace (`watch/state.json`), so a restart or an unchanged
-  poll starts nothing. The first poll of a branch records its head as the baseline and runs nothing (no
-  backfill).
+- **At most once per key:** the watcher records a durable claim in the workspace (`watch/state.json`)
+  before requesting a run. The first poll of a branch records its head and runs nothing. After a restart,
+  an unchanged or already dispatched head is skipped. If the service may have accepted a request whose
+  response was lost, reconcile it against recorded runs or expose the unresolved dispatch for review before
+  another submission for that key.
 - **Rule gate:** before starting a run, rules may skip the event: draft, bot author, docs-only change, diff
   over a line limit, or the watcher's daily spend cap reached (summed from the runs it started, read back
   from the API). Every skip is recorded in the state with the rule that fired.
@@ -142,6 +158,30 @@ that receives the URL. Behavior:
   gate.
 - **Delivered by:** M2.14. **Verified by:** _pending_.
 
+### REQ-ROUTE-15 — Watcher configuration and status in the workspace
+When a local workspace user saves, pauses, or resumes a branch watch, the watcher shall use the same
+configuration and durable dispatch ledger as `wee watch`. It shall validate the source connection and
+declared workflow input, expose the last successful check and observed commit, and report starts, rule
+skips, failures, and unresolved dispatches with the triggering commit. A started workflow shall carry the
+watch source and a linkable execution ID. Credentials shall be resolved through the existing connection
+configuration and excluded from watch status and trigger records.
+- **Planned for:** M2.16. **Acceptance:** save a watch for an isolated repository, observe a new head,
+  inspect its input and execution from the workspace, then recreate the service with the same volumes and
+  verify the head is not dispatched again.
+
+## Workspace evaluation jobs
+
+### REQ-ROUTE-13 — SDK and HTTP evaluation surfaces
+When a user starts an evaluation from the workspace, the HTTP surface shall call the same evaluator as
+`wee eval` with a pinned source cohort, candidates, and spend cap. The service shall expose the job's
+progress and outcome by stable ID, support cancellation, and make completed or partial reports available
+after a restart. On interruption it shall preserve accounted spend and observed results, and expose the
+job as interrupted unless it can resume without repeating work. Opening a saved report shall not dispatch
+model calls. An SDK entry point may later call the same evaluator.
+- **Planned for:** M2.16 for the HTTP surface. The SDK entry point remains in the backlog.
+- **Acceptance:** open the produced report from the evaluation history after service recreation and verify
+  that partial results, the spend cap, and source execution links agree with the recorded job.
+
 ## Backlog (no delivering milestone yet)
 
 ### REQ-ROUTE-10 — Verifier-judged evaluation · backlog
@@ -150,7 +190,3 @@ The evaluator may score candidates with a declared verifier Worker in addition t
 ### REQ-ROUTE-11 — Learned per-invocation routing · backlog
 A Worker may delegate tier choice to an external router per invocation; the decision (model, score,
 router version) is recorded and replay reads the recorded decision, never re-calling the router.
-
-### REQ-ROUTE-13 — SDK and HTTP evaluation surfaces · backlog
-Evaluation may also be offered as `sdk.Evaluate` and `POST /api/evals` (with `GET /api/evals/{id}`), calling
-the same `core/eval` function as `wee eval`.

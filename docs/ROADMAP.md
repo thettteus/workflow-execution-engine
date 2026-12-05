@@ -716,7 +716,7 @@ and is pulled forward ahead of M2.7 by the owner. Spec IDs ([routing](spec/routi
 
 ### M2.14 — Model Routing & Evaluation
 
-Delivers: REQ-ROUTE-01..09, 12 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
+Delivers: REQ-ROUTE-01..09, 12, 14 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
 
 Deliverables:
 
@@ -730,7 +730,11 @@ Deliverables:
   interval), cost, latency; spend cap; a recommended model as a *proposal* a human versions.
 * **Dataset:** `wee dataset export` — one JSONL row per recorded invocation and per counterfactual result,
   hashes only by default.
-* **CLI:** `wee eval` and `wee dataset export` over `core/eval` (SDK + HTTP doors are backlog, REQ-ROUTE-13).
+* **CLI:** `wee eval` and `wee dataset export` over `core/eval`. The workspace HTTP surface follows in M2.16
+  (REQ-ROUTE-13); the SDK entry point stays in the backlog.
+* **Report export:** a labeled-cohort report in the versioned format the Evaluations workspace already reads
+  (REQ-ROUTE-14, REQ-UI-25), with candidate identity, expected and observed labels, cost, latency, and trace
+  links. Missing annotations never become a labeled quality claim.
 * **Watcher:** `wee watch` starts runs from real traffic: pull requests opened/updated and merges into a
   watched branch, deduped, rule-gated with a daily spend cap, read-only toward GitHub.
 * **Proof:** one real scorecard over recorded `pr-review-autofix` executions, under a US$ 3 total spend.
@@ -760,6 +764,34 @@ Delivers: REQ-UI-20..25 · preserves NFR-UI-01..02 and restores the bundled temp
 
 **Depends on:** M2.10 and M2.13. Prioritized by the owner before M2.14 resumes.
 
+### M2.16 — Workspace Watches & Evaluation Jobs
+
+Delivers: REQ-ROUTE-13 (HTTP surface), REQ-ROUTE-15.
+
+Every surface the M2.15 workspace marks as planned gets its real backend here, on top of the M2.14 watcher
+and evaluator. No new engine logic: the workspace calls the same code as `wee watch` and `wee eval`.
+
+* **Branch watches as an input source:** save, pause, and resume a watch on a GitHub branch or its pull
+  requests from the workspace. The watch uses the same configuration and dispatch ledger as `wee watch`,
+  validates the source connection and the workflow input it fills, and shows the last check, the observed
+  head, starts, rule skips, failures, and unresolved dispatches. Each started run names its watch and
+  triggering commit and links to its execution.
+* **Evaluation jobs:** start an evaluation from the workspace with a pinned cohort, candidates, and a spend
+  cap; follow progress; cancel. Completed, partial, and interrupted jobs survive a restart with their
+  accounted spend.
+* **Saved reports:** the Evaluations workspace opens reports from the evaluation history as well as from a
+  local file. Opening a saved report never dispatches a model call.
+
+Acceptance:
+
+* A watch saved for an isolated repository starts one run for a new head, the run's input and execution are
+  reachable from the watch, and after the service is recreated with the same volumes the head is not
+  dispatched again.
+* An evaluation started from the workspace respects its spend cap, can be cancelled, and its report (complete
+  or partial) reopens from history after the service is recreated, with source execution links intact.
+
+**Depends on:** M2.14 (watcher, evaluator, report export) and M2.15 (workspace surfaces).
+
 ---
 
 ## Dependency Overview
@@ -781,6 +813,7 @@ M2.3 ┬→ M2.9  (Connections)
 Model routing track (branches after M2.13; pulled forward ahead of M2.7):
 M2.13 → M2.14 (Model Routing & Evaluation)
 M2.13 → M2.15 (Visual Identity & Guided UX)
+M2.14 + M2.15 → M2.16 (Workspace Watches & Evaluation Jobs)
 ```
 
 ---

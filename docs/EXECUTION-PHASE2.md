@@ -30,6 +30,9 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
+  marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. It starts
+  after M2.14 and M2.15 close.
 - **M2.14 is paused** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
@@ -719,8 +722,13 @@ Tasks (each its own reviewed commit):
       enforces the spend cap, persists the report under the workspace, and names a recommendation.
 - [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
       unless `--include-content`.
-- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. SDK + HTTP moved to backlog
-      (REQ-ROUTE-13, owner decision 2026-12-03).
+- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned
+      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog.
+- [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
+      reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
+      trace IDs; optional split manifest, training observations, and routing metadata only when their
+      dataset/model identities match; source content excluded by default. A missing annotation never yields
+      a labeled quality claim, and a production decision is never used as a label.
 - [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
       branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
       exploration fraction, and starts runs through `POST /api/run`. Merge events reuse the patch-URL
@@ -734,6 +742,8 @@ Acceptance:
 - [ ] Cascade escalation is visible in the log with both models and the escalation's cost.
 - [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
       untouched.
+- [ ] A report produced by `wee eval` loads in Evaluations, and a case traces back to its recorded input;
+      a partial report and real optional evidence from the same dataset and candidate both load.
 - [ ] The recommendation applies nothing.
 - [ ] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
       without re-running, records every gated skip with its rule, and never writes to GitHub.
@@ -796,3 +806,45 @@ Acceptance:
 - [x] The evaluation workspace and activity changes pass 255 UI tests, lint, and the production build.
       Chrome inspection covered the idle activity dock, desktop comparison, and the routing view at
       440 CSS px using a synthetic report.
+
+---
+
+## M2.16 — Workspace Watches & Evaluation Jobs
+
+**Goal:** give every workspace surface that M2.15 marks as planned a real backend. Watches and evaluations
+started from the workspace use the same code and state as `wee watch` and `wee eval`.
+
+**Depends on:** M2.14 (watcher, evaluator, report export) and M2.15 (workspace surfaces).
+
+**Requirements:** REQ-ROUTE-13 (HTTP surface), REQ-ROUTE-15 ([routing spec](spec/routing.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Watch API (REQ-ROUTE-15): list, save, pause, resume, and delete watch entries over HTTP, persisted in
+      the same configuration and `watch/state.json` dispatch ledger `wee watch` uses. Saving validates the
+      source connection and that the target workflow declares the input the watch fills. The watch loop
+      runs inside `wee serve`, so a separate `wee watch` process is optional.
+- [ ] Watch status: last successful check, observed head, and a record per start, rule skip, failure, and
+      unresolved dispatch with its triggering commit. Credentials resolve through connections and never
+      appear in status or trigger records.
+- [ ] Run provenance: a watch-started run records its watch ID and commit in its run inputs, and History
+      and Inspector link it back to the watch.
+- [ ] Inputs UI: the canvas Inputs step and run preparation can bind a workflow input to a branch watch
+      instead of a typed value; replace the "Planned" note with the live control and status.
+- [ ] Evaluation job API (REQ-ROUTE-13): `POST /api/evals` with a pinned cohort, candidates, and spend
+      cap; `GET /api/evals/{id}` for progress and outcome; cancel; list history. Jobs call `core/eval`.
+      After a restart, completed and partial reports remain available; an interrupted job keeps its
+      accounted spend and observed results and is shown as interrupted unless it can resume without
+      repeating work.
+- [ ] Evaluations UI: start a job, follow progress, cancel, and open a saved report from history in the
+      existing workspace. Opening a report dispatches no model call. Replace the "Planned" note.
+- [ ] Proof: an isolated repository watch and a capped evaluation job, each survived across a container
+      recreation with the same volumes. Figures recorded here.
+
+Acceptance:
+
+- [ ] A saved watch starts one run per new head; its input and execution are reachable from the watch;
+      after the service is recreated with the same volumes, the head is not dispatched again.
+- [ ] An evaluation started from the workspace respects its spend cap, can be cancelled, and its complete
+      or partial report reopens from history after recreation with source execution links intact.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
