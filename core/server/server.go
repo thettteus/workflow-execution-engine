@@ -306,10 +306,10 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleEvents upgrades to WebSocket and streams an execution's events,
-// replaying everything recorded so far and then tailing live until the
-// terminal ExecutionFinished event (always the last event a run emits —
-// engine/scheduler.go), at which point the connection is closed with a normal
-// closure status. A transient read error (log not yet created, or a torn
+// replaying everything recorded so far and then tailing live until the log ends
+// with an ExecutionFinished (the last event of every run segment —
+// engine/scheduler.go) and the run is not in flight, at which point the
+// connection is closed with a normal closure status. A transient read error (log not yet created, or a torn
 // trailing line under a concurrent append) is retried on the next tick, never
 // surfaced — no event is lost or duplicated. OriginPatterns admits the same
 // loopback UI origins withCORS does (same-origin is always allowed by the
@@ -338,14 +338,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
 					return // client disconnected mid-write
 				}
-				// Close on a terminal event only when it is the last one recorded
-				// and the run is not (again) in flight: a resumed run reuses its id
-				// and appends another ExecutionFinished, so closing on an earlier one
-				// would hide the work after it, even when that work has finished.
-				if events[sent].Type == domain.ExecutionFinished && sent == len(events)-1 && !s.runs.running(id) {
-					_ = conn.Close(websocket.StatusNormalClosure, "")
-					return
-				}
+			}
+			// Close once the last recorded event is an ExecutionFinished and the
+			// run is not (again) in flight: a resumed run reuses its id and
+			// appends another ExecutionFinished, so an earlier one is not the end.
+			// Checked on every tick, because the run may still be registered when
+			// its ExecutionFinished is first sent.
+			if sent > 0 && events[sent-1].Type == domain.ExecutionFinished && !s.runs.running(id) {
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+				return
 			}
 		}
 		select {
