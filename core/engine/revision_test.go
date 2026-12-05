@@ -169,3 +169,29 @@ func TestRevisionTarget(t *testing.T) {
 		t.Errorf("no upstream Worker: got %q, want none", got)
 	}
 }
+
+// TestResumeAfterAChangeRequestRevisesTheTarget: a plain Resume after a change
+// request (what a restart that interrupted the revision leaves to the person)
+// re-runs the revision target with the feedback; it never reuses the output
+// the reviewer asked to change.
+func TestResumeAfterAChangeRequestRevisesTheTarget(t *testing.T) {
+	prov := &fakeProvider{outputs: []string{`{"score":1,"issues":[]}`, `{"content":"v1"}`, `{"content":"v2"}`}}
+	s, log, _ := reviseScheduler(t, prov)
+	ctx := context.Background()
+	if _, err := s.Run(ctx, reviseWorkflow(), engine.RunOptions{ExecutionID: "e1"}); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Run err = %v", err)
+	}
+	first, _ := lastCheckpoint(t, log, "e1")
+	decide(t, log, "e1", domain.ApprovalChangesRequested, map[string]any{
+		"checkpointId": first, "tool": "filesystem", "revise": "fixer", "round": 1, "feedback": "Write v2 instead.",
+	})
+	if _, err := s.Resume(ctx, "e1"); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Resume err = %v", err)
+	}
+	if prov.callCount() != 3 {
+		t.Fatalf("model calls = %d, want 3 (the fixer revised, the review reused)", prov.callCount())
+	}
+	if second, _ := lastCheckpoint(t, log, "e1"); second == first {
+		t.Fatal("Resume reused the output the reviewer asked to change")
+	}
+}

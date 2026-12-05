@@ -73,14 +73,16 @@ previous output and the feedback of every round in that Worker's context, reuse 
 and pause again at the resulting checkpoint. The revision target is the node named by the gated node's
 `revise` field, or else its only direct upstream Worker node. A checkpoint without a revision target shall
 offer only approval and rejection. The runtime shall refuse a fourth change request for the same revision
-target in one execution, and a rejection may carry a reason.
+target in one execution, and a rejection may carry a reason. Any later resume of the execution, including
+one after a restart that interrupted the revision, shall re-run the target rather than reuse the output the
+reviewer asked to change.
 - **Rationale:** a proposal that is almost right should be corrected where it was produced, without paying
   again for the steps that fed it ([ADR 0019](../adr/0019-request-changes-at-approval-checkpoints.md)).
 - **Delivered by:** M2.19. **Verified by:** `engine.TestChangeRequestRevisesOnlyTheTargetAndApprovesTheNewProposal`
   (only the target re-runs, its model request carries the feedback past its context policy, the cache does
   not return the pre-feedback output, the new checkpoint pauses the run), `engine.TestUnchangedProposalIsRequestedAgain`,
-  `engine.TestRevisionTarget`, and `server.TestRequestChangesRevisesTheWorkerUntilTheBound` (restart, fourth
-  request refused).
+  `engine.TestRevisionTarget`, `engine.TestResumeAfterAChangeRequestRevisesTheTarget`, and
+  `server.TestRequestChangesRevisesTheWorkerUntilTheBound` (restart, fourth request refused).
 
 ### REQ-RUNTIME-08 — Structured runtime diagnostics
 When a runtime failure or retry is reported through existing events (`Retry`, `Failure`,
