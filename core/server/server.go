@@ -92,6 +92,9 @@ type Server struct {
 	defaultCache engine.CacheMode
 	runs         *runRegistry
 	libraryMu    sync.Mutex // serializes workflow library writes
+	watchMu      sync.Mutex // serializes branch watch config and state
+	watchCheckMu sync.Mutex // serializes branch checks so a head is dispatched once
+	github       githubClient
 	mux          *http.ServeMux
 	poll         time.Duration
 }
@@ -122,6 +125,8 @@ type Config struct {
 	// UIDir, when set, serves a built UI from this directory at /. API routes
 	// remain under /api and /healthz; unknown UI paths fall back to index.html.
 	UIDir string
+	// GitHubAPI is the API root branch watches poll; "" means api.github.com.
+	GitHubAPI string
 }
 
 // New builds a Server per cfg. Config.Assemble may be nil (a read-only server
@@ -156,6 +161,7 @@ func New(cfg Config) *Server {
 		runs:         newRunRegistry(),
 		mux:          http.NewServeMux(),
 		poll:         defaultPoll,
+		github:       newGitHubClient(cfg.GitHubAPI),
 	}
 	// Go 1.22 method+wildcard routing — no router dependency.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -185,6 +191,11 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
+	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
+	s.mux.HandleFunc("POST /api/watches", s.handleWatchCreate)
+	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
+	s.mux.HandleFunc("DELETE /api/watches/{id}", s.handleWatchDelete)
+	s.mux.HandleFunc("POST /api/watches/{id}/check", s.handleWatchCheck)
 	s.mux.HandleFunc("GET /api/workers/{id}", s.handleListWorkerVersions)
 	s.mux.HandleFunc("POST /api/workers", s.handleSaveWorker)
 	s.mux.HandleFunc("GET /api/secrets", s.handleSecretsStatus)
@@ -209,7 +220,14 @@ func (s *Server) ListenAndServe(addr string) error {
 		h = withLoopbackHost(h)
 	}
 	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
-	return srv.ListenAndServe()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	// Branch watches start runs, so they begin only once this process owns the
+	// address: a second `wee serve` that fails to bind never dispatches.
+	go s.runWatches(context.Background())
+	return srv.Serve(ln)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
@@ -251,6 +269,8 @@ type ExecutionSummary struct {
 	// the live client's own concern, ticked from ExecutionStarted — the same
 	// pattern Timeline.tsx already uses for a running node's bar).
 	DurationMs int64 `json:"durationMs"`
+	// Trigger names the branch watch that started the run, when one did.
+	Trigger *RunTrigger `json:"trigger,omitempty"`
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
@@ -365,22 +385,34 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.Workflow == "" {
-		http.Error(w, "workflow is required", http.StatusBadRequest)
+	execID, status, err := s.startRun(req, nil)
+	if err != nil {
+		http.Error(w, err.Error(), status)
 		return
+	}
+	writeJSON(w, http.StatusOK, runResponse{ExecutionID: execID})
+}
+
+// startRun is the one path that starts a fresh execution, for the API and for
+// branch watches. trigger, when set, is recorded in the run params before the
+// run launches. The returned status is the HTTP code for err.
+func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, error) {
+	if s.assemble == nil || s.newID == nil {
+		return "", http.StatusNotImplemented, fmt.Errorf("run not configured on this server")
+	}
+	if req.Workflow == "" {
+		return "", http.StatusBadRequest, fmt.Errorf("workflow is required")
 	}
 	asm, err := s.assemble(req.Workflow)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return "", http.StatusBadRequest, err
 	}
 
 	cacheMode := s.effectiveCache(req.Cache)
 	budget := s.effectiveBudget(asm.Workflow, req.BudgetUsd)
 	connectionRefs, err := s.resolveConnectionRefs(asm, req.Connections)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return "", http.StatusBadRequest, err
 	}
 	execID := s.newID(asm.Workflow.ID)
 	if err := s.writeRunParams(execID, runParams{
@@ -389,9 +421,9 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 		Cache:                         string(cacheMode),
 		BudgetUSD:                     budget.MaxCostUSD,
 		AllowMutationsWithoutApproval: req.AllowMutationsWithoutApproval,
+		Trigger:                       trigger,
 	}); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return "", http.StatusInternalServerError, err
 	}
 
 	opts := engine.RunOptions{
@@ -407,7 +439,7 @@ func (s *Server) handleRun(w http.ResponseWriter, r *http.Request) {
 	s.launch(execID, func(ctx context.Context) (*engine.Result, error) {
 		return asm.Scheduler.Run(ctx, asm.Workflow, opts)
 	})
-	writeJSON(w, http.StatusOK, runResponse{ExecutionID: execID})
+	return execID, http.StatusOK, nil
 }
 
 func (s *Server) resolveConnectionRefs(asm *Assembly, requested []string) (map[string]engine.ConnectionRef, error) {
@@ -905,7 +937,11 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	if err != nil {
 		return ExecutionSummary{ID: id}
 	}
-	return summarize(id, events)
+	sum := summarize(id, events)
+	if rp, err := s.readRunParams(id); err == nil {
+		sum.Trigger = rp.Trigger
+	}
+	return sum
 }
 
 // summarize derives a run's summary from its events alone. State defaults to

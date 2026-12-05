@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
 import { EvaluationWorkspace } from './components/EvaluationWorkspace'
+import { BranchWatches } from './components/BranchWatches'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
@@ -30,6 +31,7 @@ export default function App() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [watchesOpen, setWatchesOpen] = useState(false)
   const [workspaceView, setWorkspaceView] = useState<
     'workflow' | 'evaluations'
   >('workflow')
@@ -176,6 +178,7 @@ export default function App() {
             onNewWorkflow={newDocument}
             onStartTour={() => setTourStep(0)}
             onOpenHistory={() => showActivity('history')}
+            onWatchBranch={() => setWatchesOpen(true)}
           />
         </main>
         {detailsOpen && !inspectorMaximized && (
@@ -252,8 +255,24 @@ export default function App() {
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
+        onOpenWatches={() => setWatchesOpen(true)}
         onToggleTheme={theme.toggleTheme}
       />
+      {watchesOpen && (
+        <BranchWatches
+          onClose={() => setWatchesOpen(false)}
+          onBrowseTemplates={() => {
+            setWatchesOpen(false)
+            setWorkspaceView('workflow')
+            setGalleryOpen(true)
+          }}
+          onOpenRun={async (id) => {
+            setWatchesOpen(false)
+            await useLive.getState().loadHistorical(id)
+            showActivity('timeline')
+          }}
+        />
+      )}
       <TemplateGallery open={galleryOpen} onOpenChange={setGalleryOpen} />
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
       {helpOpen && (

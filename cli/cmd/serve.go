@@ -40,7 +40,8 @@ func newServeCmd() *cobra.Command {
 			"  POST /api/cache/clear             clear cache (all / keys / a run's node)\n" +
 			"  GET|PUT /api/settings             durable, non-secret settings\n" +
 			"  GET  /api/templates               list `wee export` bundles under --templates\n" +
-			"  GET|POST /api/workflows           workflow library (saved, versioned workflows)\n\n" +
+			"  GET|POST /api/workflows           workflow library (saved, versioned workflows)\n" +
+			"  GET|POST /api/watches             branch watches that start runs on new commits\n\n" +
 			"Each event frame is byte-identical to one line of `wee run --json` and is\n" +
 			"pushed, not polled (ADR 0010). The UI is a pure client of it. With --ui-dir,\n" +
 			"serve also hosts the built React app at / for single-process self-hosting.",

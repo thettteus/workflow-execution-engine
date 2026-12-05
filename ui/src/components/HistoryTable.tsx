@@ -107,6 +107,14 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                 <td className="py-1 pr-2 text-neutral-900">
                   {e.workflow}
                   <span className="text-neutral-400">@{e.version}</span>
+                  {e.trigger && (
+                    <span
+                      className="block text-xs text-neutral-500"
+                      title={`Started by a watch on ${e.trigger.repo} ${e.trigger.branch}`}
+                    >
+                      {e.trigger.branch} @ {e.trigger.commit.slice(0, 7)}
+                    </span>
+                  )}
                 </td>
                 <td className="py-1 pr-2">
                   <button

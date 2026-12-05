@@ -100,6 +100,7 @@ func (s *Server) Reconcile() {
 		_ = s.log.Append(id, domain.Event{Type: domain.Cancelled, ExecutionID: id, Timestamp: now, Payload: map[string]any{"reason": "interrupted: wee serve restarted"}})
 		_ = s.log.Append(id, domain.Event{Type: domain.ExecutionFinished, ExecutionID: id, Timestamp: now, Payload: map[string]any{"state": string(domain.ExecutionCancelled), "reason": "interrupted"}})
 	}
+	s.reconcileWatches()
 }
 
 // handleCancel cancels an in-flight run (REQ-CTRL-03). Cancellation flows through
@@ -169,6 +170,7 @@ func (s *Server) handleReexecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	newID := s.newID(asm.Workflow.ID)
+	rp.Trigger = nil // a re-execution is started by the user, not by the original watch
 	if err := s.writeRunParams(newID, rp); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -414,6 +416,7 @@ type runParams struct {
 	Cache                         string            `json:"cache,omitempty"`
 	BudgetUSD                     float64           `json:"budgetUsd,omitempty"`
 	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
+	Trigger                       *RunTrigger       `json:"trigger,omitempty"`
 }
 
 const runParamsFile = "runparams.json"

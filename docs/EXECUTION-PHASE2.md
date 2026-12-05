@@ -37,8 +37,9 @@ Rules:
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
   The owner set the order on 2026-12-05: M2.18 first, then M2.14 → M2.16 → M2.17.
 - **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
-  marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. It starts
-  after M2.14 and M2.15 close.
+  marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. Branch
+  watches were pulled forward on 2026-12-05 at the owner's request and are delivered; evaluation jobs and
+  choosing a watch from run preparation remain for when M2.14 and M2.15 close.
 - **M2.14 is paused** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
@@ -735,7 +736,9 @@ Tasks (each its own reviewed commit):
       trace IDs; optional split manifest, training observations, and routing metadata only when their
       dataset/model identities match; source content excluded by default. A missing annotation never yields
       a labeled quality claim, and a production decision is never used as a label.
-- [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
+- [ ] Watcher (REQ-ROUTE-12). The `merge` kind is delivered in the service (see M2.16, 2026-12-05);
+      still open: the `pull_request` kind, the remaining rule gates, exploration, and `wee watch`.
+      Original scope: `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
       branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
       exploration fraction, and starts runs through `POST /api/run`. Merge events feed `change-risk`
       through its compare URL input. No core change.
@@ -828,17 +831,20 @@ started from the workspace use the same code and state as `wee watch` and `wee e
 
 Tasks (each its own reviewed commit):
 
-- [ ] Watch API (REQ-ROUTE-15): list, save, pause, resume, and delete watch entries over HTTP, persisted in
-      the same configuration and `watch/state.json` dispatch ledger `wee watch` uses. Saving validates the
-      source connection and that the target workflow declares the input the watch fills. The watch loop
-      runs inside `wee serve`, so a separate `wee watch` process is optional.
-- [ ] Watch status: last successful check, observed head, and a record per start, rule skip, failure, and
-      unresolved dispatch with its triggering commit. Credentials resolve through connections and never
-      appear in status or trigger records.
-- [ ] Run provenance: a watch-started run records its watch ID and commit in its run inputs, and History
-      and Inspector link it back to the watch.
-- [ ] Inputs UI: the canvas Inputs step and run preparation can bind a workflow input to a branch watch
-      instead of a typed value; replace the "Planned" note with the live control and status.
+- [x] Watch API (REQ-ROUTE-15), pulled forward 2026-12-05 by the owner: `/api/watches` list, create, pause,
+      resume, check now, and delete, persisted in `watch/watches.json` and the `watch/state.json` ledger.
+      Saving validates the repo, branch, change-source connection, and the library workflow's declared
+      input, then checks once to record the baseline. The loop runs inside `wee serve`: every minute with a
+      token, every five minutes without one. A daily spend cap skips and keeps the base for later.
+- [x] Watch status: last check, observed head, last error, and a bounded record of baseline, start, skip,
+      and failure with the triggering commit. A claimed head is settled on restart from the run params.
+      Tokens are read from the connection's env var per request and never stored.
+- [x] Run provenance: a watch-started run records its trigger (watch, repo, branch, commit, base) in its
+      run params; History shows the branch and commit. A re-execution drops the trigger.
+- [x] Inputs UI: the empty-canvas Inputs step opens the Branch watches panel (also in the command palette),
+      with status, recent activity, Open run, Check now, Pause/Resume, Remove, and a create form. Binding a
+      watch from run preparation remains open.
+      Verified with `go test ./... -race`, `go vet ./...`, `make vocab`, UI tests (266), lint, and build.
 - [ ] Evaluation job API (REQ-ROUTE-13): `POST /api/evals` with a pinned cohort, candidates, and spend
       cap; `GET /api/evals/{id}` for progress and outcome; cancel; list history. Jobs call `core/eval`.
       After a restart, completed and partial reports remain available; an interrupted job keeps its
