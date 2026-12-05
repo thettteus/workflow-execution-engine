@@ -977,7 +977,10 @@ Tasks (each its own reviewed commit):
       run shown as paused while it continued. Verified by `ReviewPanel.test.tsx`, `approvals.test.ts`,
       `live.test.ts`, `notifications.test.ts`, `TestEventsReplaysEveryFinishedSegment`, and a browser
       pass against `wee serve` with a local model stub: request changes, revised proposal, approve.
-- [ ] Template: `pr-review-autofix` declares `revise: fixer` on its write steps, with a version bump.
+- [x] Template: `pr-review-autofix@1.3.0` declares `revise: fixer` on the steps that write what `fixer`
+      produced (`apply-fix`, `stage`, `commit`, `create-blob`, `create-tree`, `create-commit`); steps fed only by
+      `push-plan` revise it by inference, and `test` offers approve and reject only. Bundle regenerated.
+      Verified by `TestFlagshipIsValid`.
 - [ ] Proof: a real `pr-review-autofix` run with one change request in a disposable clone, spend recorded
       here.
 

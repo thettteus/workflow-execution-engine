@@ -94,6 +94,14 @@
 # before it's sent, same as apply-fix/test/stage/commit; nothing here is
 # unattended by default.
 #
+# At each checkpoint the reviewer can also request changes (ADR 0019). The
+# steps that write what fixer produced declare `revise: fixer`, so feedback
+# re-runs fixer with its previous output and the feedback, and the reviews
+# upstream are reused. Steps fed only by push-plan (checkout-branch,
+# create-branch, open-pr) revise push-plan without a declaration, as its
+# only upstream Worker. test runs a fixed command and offers only approve
+# and reject.
+#
 # Requires (see README.md): OPENAI_API_KEY (or ANTHROPIC_API_KEY, per each
 # worker's model.provider) for the seven LLM Workers. GitHub public PR reads
 # are anonymous by default, with optional GITHUB_AUTH_HEADER when the public
@@ -105,7 +113,7 @@
 # (test command, timeouts, budget) is expected — see M1.15's validation notes
 # once run against real repositories.
 id: pr-review-autofix
-version: 1.2.1
+version: 1.3.0
 inputs:
   - name: prUrl
     required: true
@@ -167,6 +175,7 @@ nodes:
         name: "${push-plan.branchName}"
 
   - id: apply-fix
+    revise: fixer
     tool:
       toolName: filesystem
       input:
@@ -182,6 +191,7 @@ nodes:
         args: ["test", "./..."]
 
   - id: stage
+    revise: fixer
     tool:
       toolName: git
       input:
@@ -189,6 +199,7 @@ nodes:
         paths: ["${fixer.path}"]
 
   - id: commit
+    revise: fixer
     tool:
       toolName: git
       input:
@@ -206,6 +217,7 @@ nodes:
           Authorization: "${env:GITHUB_AUTH_HEADER:-}"
 
   - id: create-blob
+    revise: fixer
     tool:
       toolName: http
       input:
@@ -219,6 +231,7 @@ nodes:
           encoding: "utf-8"
 
   - id: create-tree
+    revise: fixer
     tool:
       toolName: http
       input:
@@ -236,6 +249,7 @@ nodes:
               sha: "${create-blob.bodyJson.sha}"
 
   - id: create-commit
+    revise: fixer
     tool:
       toolName: http
       input:

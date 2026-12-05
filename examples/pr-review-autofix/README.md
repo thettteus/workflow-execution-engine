@@ -122,6 +122,11 @@ stage, and commit after explicit approvals.
    requires `GITHUB_AUTH_HEADER` to carry write access to the target repo —
    without it, `create-blob` fails loud with GitHub's own 401/403 rather than
    silently skipping.
+7. At `apply-fix`, try **Request changes** with a short note (for example, "keep
+   the original comment"). `fixer` re-runs with its previous output and your
+   note, the reviews are reused rather than paid again, and the revised file
+   pauses at a new checkpoint. Each target accepts three change requests per
+   run; every decision stays in the run's review history.
 
 What this demo proves now: the real gallery bundle imports through the canonical
 workflow path; model/deterministic identity is visible and tied to the frozen
