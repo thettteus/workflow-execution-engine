@@ -180,3 +180,37 @@ func TestGraphAcceptsDeclaredInputRef(t *testing.T) {
 		t.Errorf("expected a declared input reference to validate cleanly, got: %v", err)
 	}
 }
+
+func TestGraphChecksReviseTarget(t *testing.T) {
+	// fix (Worker) -> apply (tool); sibling (Worker) is not upstream of apply.
+	build := func(revise string) *domain.Workflow {
+		return &domain.Workflow{
+			ID: "rev", Version: "1.0.0",
+			Nodes: []domain.Node{
+				{ID: "fetch", Tool: &domain.ToolCall{ToolName: "http"}},
+				{ID: "fix", Worker: "w@1"},
+				{ID: "sibling", Worker: "w@1"},
+				{ID: "apply", Tool: &domain.ToolCall{ToolName: "filesystem"}, Revise: revise},
+			},
+			Edges: []domain.Edge{
+				{From: "fetch", To: "fix"},
+				{From: "fetch", To: "sibling"},
+				{From: "fix", To: "apply"},
+			},
+			Budget: domain.Budget{MaxCostUSD: 1, MaxTokens: 1, MaxDurationMs: 1, MaxRetriesPerNode: 1},
+		}
+	}
+	if err := validate.Graph(build("fix"), nil); err != nil {
+		t.Errorf("an upstream Worker revise target was rejected: %v", err)
+	}
+	for revise, want := range map[string]string{
+		"missing": "unknown node",
+		"fetch":   "not a Worker node",
+		"sibling": "not upstream",
+	} {
+		err := validate.Graph(build(revise), nil)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("revise %q: want an error containing %q, got %v", revise, want, err)
+		}
+	}
+}

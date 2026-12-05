@@ -85,6 +85,7 @@ func Graph(wf *domain.Workflow, src LineResolver) error {
 		}))
 	} else {
 		problems = append(problems, checkContextArtifacts(wf, index, adj, src)...)
+		problems = append(problems, checkRevise(wf, index, adj, src)...)
 	}
 
 	if len(problems) == 0 {
@@ -255,6 +256,31 @@ func checkContextArtifacts(wf *domain.Workflow, index map[string]int, adj map[st
 					Message: fmt.Sprintf("node %q reads an artifact from %q, which is not upstream of it", n.ID, ref),
 				}))
 			}
+		}
+	}
+	return problems
+}
+
+// checkRevise requires a node's revise target to be a Worker node upstream of
+// it, the only kind of node a change request can re-run (ADR 0019).
+func checkRevise(wf *domain.Workflow, index map[string]int, adj map[string][]string, src LineResolver) []Problem {
+	var problems []Problem
+	for i, n := range wf.Nodes {
+		if n.Revise == "" {
+			continue
+		}
+		ptr := fmt.Sprintf("/nodes/%d/revise", i)
+		j, exists := index[n.Revise]
+		switch {
+		case !exists:
+			problems = append(problems, resolveLine(src, Problem{Pointer: ptr,
+				Message: fmt.Sprintf("node %q revises unknown node %q", n.ID, n.Revise)}))
+		case wf.Nodes[j].Worker == "":
+			problems = append(problems, resolveLine(src, Problem{Pointer: ptr,
+				Message: fmt.Sprintf("node %q revises %q, which is not a Worker node", n.ID, n.Revise)}))
+		case !ancestorsOf(n.ID, adj)[n.Revise]:
+			problems = append(problems, resolveLine(src, Problem{Pointer: ptr,
+				Message: fmt.Sprintf("node %q revises %q, which is not upstream of it", n.ID, n.Revise)}))
 		}
 	}
 	return problems

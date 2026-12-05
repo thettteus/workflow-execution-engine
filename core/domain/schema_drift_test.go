@@ -42,7 +42,7 @@ func TestSchemaDrift(t *testing.T) {
 	}
 	workflow := domain.Workflow{
 		ID: "pr-review", Version: "1.0.0",
-		Nodes:    []domain.Node{{ID: "a", Worker: "reviewer@1.0.0", ContextPolicy: &policy}},
+		Nodes:    []domain.Node{{ID: "a", Worker: "reviewer@1.0.0", ContextPolicy: &policy, Revise: "a"}},
 		Edges:    []domain.Edge{{From: "a", To: "a"}},
 		Defaults: &domain.Defaults{Model: &model.Tiers()[0], ContextPolicy: &domain.ContextPolicy{Mode: domain.ContextParentOnly}},
 		Inputs:   []domain.InputDecl{{Name: "prUrl", Required: true, Description: "PR diff URL to review"}},

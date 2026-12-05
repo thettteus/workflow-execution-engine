@@ -29,6 +29,7 @@ export type WFEventType =
   | 'ApprovalRequested'
   | 'ApprovalGranted'
   | 'ApprovalRejected'
+  | 'ApprovalChangesRequested'
   | 'Cancelled'
   | 'ModelEscalated'
 

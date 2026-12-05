@@ -101,6 +101,23 @@ func TestBuildRejectsDuplicateNodeID(t *testing.T) {
 	}
 }
 
+func TestReviseSetsTheNodeRevisionTarget(t *testing.T) {
+	wf, err := sdk.New("wf", "1.0.0").
+		Worker("fix", reviewer("wa")).
+		Worker("check", reviewer("wb")).
+		Revise("check", "fix").
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := wf.Definition().Nodes[1].Revise; got != "fix" {
+		t.Errorf("Revise = %q, want fix", got)
+	}
+	if _, err := sdk.New("wf", "1.0.0").Worker("fix", reviewer("wa")).Revise("nope", "fix").Build(); err == nil {
+		t.Error("expected an error for an unknown node")
+	}
+}
+
 // TestParallelMergeGraphShape checks the frontier wiring: Parallel fans out from
 // the frontier, Merge fans back in.
 func TestParallelMergeGraphShape(t *testing.T) {

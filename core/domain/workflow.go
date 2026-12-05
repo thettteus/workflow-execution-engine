@@ -21,13 +21,15 @@ type ToolCall struct {
 // ContextPolicy, when set, overrides the referenced Worker's policy for this
 // placement (Worker-backed nodes only) and is what graph validation reads.
 // OnFailure sets what the runtime does if the node fails (default: fail the
-// whole execution).
+// whole execution). Revise names the upstream Worker node that re-runs when a
+// reviewer requests changes at this node's approval checkpoint (ADR 0019).
 type Node struct {
 	ID            string         `json:"id" yaml:"id"`
 	Worker        string         `json:"worker,omitempty" yaml:"worker,omitempty"`
 	Tool          *ToolCall      `json:"tool,omitempty" yaml:"tool,omitempty"`
 	ContextPolicy *ContextPolicy `json:"contextPolicy,omitempty" yaml:"contextPolicy,omitempty"`
 	OnFailure     *FailurePolicy `json:"onFailure,omitempty" yaml:"onFailure,omitempty"`
+	Revise        string         `json:"revise,omitempty" yaml:"revise,omitempty"`
 }
 
 // Edge is a directed dependency: To runs after From and may read its output.

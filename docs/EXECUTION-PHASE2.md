@@ -954,9 +954,12 @@ REQ-EVENT-01 extension; decision: [ADR 0019](adr/0019-request-changes-at-approva
 Tasks (each its own reviewed commit):
 
 - [x] Scope: ADR 0019, REQ-RUNTIME-09, REQ-UI-30..31, the catalog entry, ROADMAP and this plan.
-- [ ] Events and schema: `ApprovalChangesRequested` in the domain, events schema, and UI types; optional
-      `reason` on `ApprovalRejected`; optional `revise` on workflow nodes in the domain, schema, and SDK,
-      validated as an upstream Worker node. Schema-drift and round-trip tests.
+- [x] Events and schema: `ApprovalChangesRequested` in the domain and UI event types (the event schema
+      keeps `type` an open string); optional `revise` on workflow nodes in the domain, workflow schema, UI
+      model, and SDK (`Builder.Revise`), validated by `validate.Graph` as an upstream Worker node. The
+      `reason` on `ApprovalRejected` is a payload field, written by the control-plane step. Verified by
+      `validate.TestGraphChecksReviseTarget`, `sdk.TestReviseSetsTheNodeRevisionTarget`, `TestSchemaDrift`,
+      and the UI canvas round-trip with `revise`.
 - [ ] Engine: resolve the revision target; give the target Worker its previous output and every round's
       feedback as always-admitted context items; include their hashes in the cache key; treat an unchanged
       proposal as a new request; refuse a fourth round.

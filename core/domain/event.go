@@ -27,7 +27,10 @@ const (
 	ApprovalRequested EventType = "ApprovalRequested"
 	ApprovalGranted   EventType = "ApprovalGranted"
 	ApprovalRejected  EventType = "ApprovalRejected"
-	Cancelled         EventType = "Cancelled"
+	// ApprovalChangesRequested: a reviewer asked for a revised proposal at a
+	// checkpoint; the node's revision target re-runs with the feedback (ADR 0019).
+	ApprovalChangesRequested EventType = "ApprovalChangesRequested"
+	Cancelled                EventType = "Cancelled"
 	// ModelEscalated: a contract violation moved a Worker's next attempt to
 	// its next cascade tier (ADR 0018, REQ-ROUTE-03).
 	ModelEscalated EventType = "ModelEscalated"

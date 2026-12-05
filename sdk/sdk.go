@@ -123,6 +123,23 @@ func (b *Builder) Tool(nodeID string, tc domain.ToolCall) *Builder {
 	return b
 }
 
+// Revise names the upstream Worker node that re-runs when a reviewer requests
+// changes at nodeID's approval checkpoint (ADR 0019). Graph validation
+// (validate.Graph, `wee validate`) checks that it names an upstream Worker node.
+func (b *Builder) Revise(nodeID, workerNodeID string) *Builder {
+	if b.err != nil {
+		return b
+	}
+	for i := range b.nodes {
+		if b.nodes[i].ID == nodeID {
+			b.nodes[i].Revise = workerNodeID
+			return b
+		}
+	}
+	b.err = fmt.Errorf("sdk: Revise: no node %q", nodeID)
+	return b
+}
+
 // Parallel adds several nodes that each depend on the current frontier, then
 // sets the frontier to all of them — the next step (typically Merge) fans them
 // back in.
