@@ -419,7 +419,7 @@ func (s *Server) assemblyFor(execID string) (*Assembly, runParams, error) {
 	if err != nil {
 		return nil, runParams{}, err
 	}
-	asm, err := s.assemble(rp.Workflow)
+	asm, err := s.assemble(rp.Workflow, rp.Model)
 	if err != nil {
 		return nil, runParams{}, err
 	}
@@ -495,6 +495,9 @@ type runParams struct {
 	BudgetUSD                     float64           `json:"budgetUsd,omitempty"`
 	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
 	Trigger                       *RunTrigger       `json:"trigger,omitempty"`
+	// Model is the run's model override; resume, retry, re-run, and approval
+	// decisions assemble with it again (REQ-MODEL-07).
+	Model *domain.ModelConfig `json:"model,omitempty"`
 }
 
 const runParamsFile = "runparams.json"

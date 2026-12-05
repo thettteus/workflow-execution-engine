@@ -351,7 +351,7 @@ func TestRunStartsExecutionAndReturnsID(t *testing.T) {
 	ws := t.TempDir()
 	var mu sync.Mutex
 	var gotRef string
-	asm := func(ref string) (*Assembly, error) {
+	asm := func(ref string, _ *domain.ModelConfig) (*Assembly, error) {
 		mu.Lock()
 		gotRef = ref
 		mu.Unlock()
@@ -405,7 +405,7 @@ func TestRunRecordsConnectionRefsWithoutSecretValues(t *testing.T) {
 	ws := t.TempDir()
 	const secret = "ghp-should-never-hit-disk"
 	t.Setenv("GITHUB_AUTH_HEADER", secret)
-	asm := func(string) (*Assembly, error) {
+	asm := func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
 		sched := engine.New(stubExec{}, store.New(ws), eventlog.New(ws), cache.New(ws))
 		wf := &domain.Workflow{ID: "connected", Version: "1.0.0", Nodes: []domain.Node{{ID: "a"}}}
 		return &Assembly{

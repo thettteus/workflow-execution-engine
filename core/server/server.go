@@ -64,7 +64,10 @@ type Assembly struct {
 // its sandboxed tools); it returns an error for a missing or invalid workflow. A
 // nil Assembler makes the server read-only: it still streams and audits existing
 // executions, but every run control returns 501.
-type Assembler func(ref string) (*Assembly, error)
+//
+// model is the run's model override (REQ-MODEL-07, ADR 0020), nil when the run
+// keeps the models its Workers declare.
+type Assembler func(ref string, model *domain.ModelConfig) (*Assembly, error)
 
 // defaultPoll is how often the live WebSocket handler re-reads the log for new
 // events. It matches `wee run`'s streamer tick: fast enough to feel live, cheap
@@ -368,6 +371,24 @@ type runRequest struct {
 	BudgetUsd                     float64           `json:"budgetUsd,omitempty"`
 	Connections                   []string          `json:"connections,omitempty"`
 	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
+	// Model, when set, is the one model every Worker of the run calls
+	// (REQ-MODEL-07, ADR 0020).
+	Model *RunModel `json:"model,omitempty"`
+}
+
+// RunModel is a run-level model override: a provider (a built-in provider or a
+// model connection id) and a model id.
+type RunModel struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+}
+
+// config returns the override as a model config, trimmed; nil when unset.
+func (m *RunModel) config() *domain.ModelConfig {
+	if m == nil {
+		return nil
+	}
+	return &domain.ModelConfig{Provider: strings.TrimSpace(m.Provider), Model: strings.TrimSpace(m.Model)}
 }
 
 type runResponse struct {
@@ -407,7 +428,8 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 	if req.Workflow == "" {
 		return "", http.StatusBadRequest, fmt.Errorf("workflow is required")
 	}
-	asm, err := s.assemble(req.Workflow)
+	model := req.Model.config()
+	asm, err := s.assemble(req.Workflow, model)
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
@@ -426,6 +448,7 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 		BudgetUSD:                     budget.MaxCostUSD,
 		AllowMutationsWithoutApproval: req.AllowMutationsWithoutApproval,
 		Trigger:                       trigger,
+		Model:                         model,
 	}); err != nil {
 		return "", http.StatusInternalServerError, err
 	}

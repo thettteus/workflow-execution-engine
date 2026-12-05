@@ -100,11 +100,11 @@ func newServeCmd() *cobra.Command {
 // self-hosted endpoint configured in the UI takes effect without a restart. The
 // concrete provider packages stay behind providers.Configured (REQ-MODEL-01).
 func runAssembler(dir, workspace string) server.Assembler {
-	return func(ref string) (*server.Assembly, error) {
+	return func(ref string, model *domain.ModelConfig) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
 		provReg := providers.Configured(providerConfig(set))
-		asm, err := runner.LoadWith(path, workspace, provReg)
+		asm, err := runner.LoadWithModel(path, workspace, provReg, model)
 		if err != nil {
 			return nil, err
 		}
@@ -115,8 +115,8 @@ func runAssembler(dir, workspace string) server.Assembler {
 			Scheduler:        asm.Scheduler,
 			Workflow:         asm.Workflow,
 			DefinitionHashes: asm.Registry.DefinitionHashes(*asm.Workflow),
-			Workers:          asm.Registry.Workers(*asm.Workflow),
-			ConnectionRefs:   connectionRefs(set, asm.Registry.Workers(*asm.Workflow)),
+			Workers:          asm.Workers(),
+			ConnectionRefs:   connectionRefs(set, asm.Workers()),
 		}, nil
 	}
 }

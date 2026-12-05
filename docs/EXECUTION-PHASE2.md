@@ -1023,8 +1023,11 @@ Tasks (each its own commit):
       Verified by `cmd.TestRunUsesTheWorkspaceModelConnections`.
 - [x] `GET /api/connections/{id}/models` lists a saved OpenAI-compatible connection's models with its key.
       Verified by `server.TestConnectionModelsListsWithTheConnectionKey`.
-- [ ] Run-level model override: `model` on `POST /api/run`, recorded in the run parameters and reapplied
-      on resume and re-run; `wee run --model provider:model`; unknown provider refused before the run.
+- [x] Run-level model override: `model` on `POST /api/run`, recorded in the run parameters and reapplied
+      on resume and re-run; `wee run --model provider:model`; unknown provider refused before the run. A
+      `wee run --resume` without `--model` whose pinned models differ from the Worker files is refused
+      rather than switching models. Verified by `cmd.TestServeRecordsTheRunModelAndReappliesIt`,
+      `cmd.TestRunModelFlagOverridesEveryWorker`, and `cmd.TestParseModelFlag`.
 - [ ] UI: the local model preset and its model check in Settings; the model choice in run preparation.
 - [ ] Guide: `docs/local-models.md`; links from the self-hosted guide and the CLI reference.
 - [ ] Proof: a shipped template run on a local MLX model from the UI and from `wee run`, recorded here.
