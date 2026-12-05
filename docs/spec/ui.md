@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -299,6 +299,45 @@ training, or routing evidence, the UI shall show those values and identify simul
 The UI shall read the report in the browser and shall not start training or apply a model change.
 - **Delivered by:** M2.15 frontend slice. **Verified by:** `EvaluationWorkspace.test.tsx` report import,
   paired metrics, case provenance, missing results, invalid reports, and fallback simulation.
+
+### REQ-UI-26 — Action-driven guided tour
+When the user starts the tour, the UI shall highlight the real control for each step, anchor its guidance to
+that control, and advance only when the user completes the step's action in the workspace: choose a
+template, provide its connection or use the recorded demo (REQ-UI-27), start a run, select a finished step,
+and open its result and cost. The tour shall be skippable and resumable, keep its position across a reload,
+and be operable by keyboard and screen reader. It shall never perform the step's action for the user.
+- **Rationale:** REQ-UI-23's tour describes controls in a dialog; a first-time user still has to find them.
+  Anchoring and advancing on observed workspace state is application logic either way, so the tour is built
+  on the existing store without a tour dependency.
+- **Planned for:** M2.18. **Acceptance:** a new user completes template → run → result from the tour alone
+  in a desktop and a mobile browser, with keyboard only, in both themes.
+
+### REQ-UI-27 — Recorded demo run without credentials
+When no model provider connection is configured, the UI shall offer a recorded demo: a shipped, previously
+recorded execution of a catalog template that plays back its recorded events on the canvas at their recorded
+pace. The UI shall label it as recorded, show its recorded outputs and cost, and dispatch no model or tool
+call. A demo execution shall pass event-log verification, carry no secret, and be excluded from metrics,
+evaluation cohorts, and dataset exports.
+- **Rationale:** the fastest path to understanding the product should not require an API key or spend.
+  Replay of recorded executions already exists in the engine; the demo reuses it.
+- **Planned for:** M2.18. **Acceptance:** on a fresh workspace with no connections, the demo plays to
+  completion, its log verifies, and no outbound request is made.
+
+### REQ-UI-28 — Workflow library
+The UI shall list the saved workflows with name, version, last-run status, and last change, with search. It
+shall create, open, rename, duplicate, import, export, and delete workflows, asking for confirmation before a
+delete. Open tabs shall be restored after a reload, and a workflow with unsaved changes shall be marked and
+never discarded without confirmation. Deleting a workflow shall not delete its recorded executions.
+- **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
+  same volumes, and reopen the workflow and its history unchanged.
+
+### REQ-UI-29 — CLI and SDK reference in the product
+Help shall include the CLI and SDK references, versioned with the running binary (REQ-UI-15). When the user
+prepares a run or inspects an execution, the UI shall offer the equivalent `wee` command to copy.
+- **Rationale:** experienced users move between the workspace, the terminal, and CI; the same action should
+  be one copy away.
+- **Planned for:** M2.18. **Acceptance:** a copied run command reproduces the run's inputs, budget, and
+  cache mode from a terminal.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

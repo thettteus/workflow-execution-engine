@@ -82,6 +82,15 @@ run, and record them in the frozen execution snapshot.
   settings > default), `server.TestRunStartsExecutionAndReturnsID` (run params, incl. resolved cache/budget,
   recorded).
 
+### REQ-CTRL-08 — Workflow library persistence
+The service shall list, read, save, rename, duplicate, and delete workflows stored in the workspace with
+their Workers. Each save shall produce a new content-addressed version, and earlier versions shall remain
+readable. Writes shall follow NFR-CTRL-01. Workflows shall survive a restart and a container recreation
+with the same volumes. Deleting a workflow shall keep the executions that recorded it.
+- **Rationale:** UI-edited workflows otherwise live only in browser state and are lost on reload.
+- **Planned for:** M2.18. **Acceptance:** save, rename, and duplicate through the API; restart; list and
+  read every version back with matching hashes.
+
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a
 process crash mid-write leaves the previous durable state intact rather than a truncated file.

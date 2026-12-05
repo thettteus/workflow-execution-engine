@@ -737,6 +737,8 @@ Deliverables:
   links. Missing annotations never become a labeled quality claim.
 * **Watcher:** `wee watch` starts runs from real traffic: pull requests opened/updated and merges into a
   watched branch, deduped, rule-gated with a daily spend cap, read-only toward GitHub.
+* **Reference templates:** `pr-review` declares a cascade and is the reference example for it;
+  `change-risk` runs from the merge watcher (compare URL) and is the second evaluation dataset.
 * **Proof:** one real scorecard over recorded `pr-review-autofix` executions, under a US$ 3 total spend.
 
 Acceptance:
@@ -792,6 +794,56 @@ Acceptance:
 
 **Depends on:** M2.14 (watcher, evaluator, report export) and M2.15 (workspace surfaces).
 
+### M2.17 — Routing-Ready Template Catalog
+
+Delivers: REQ-ROUTE-16, REQ-ROUTE-17.
+
+The shipped catalog becomes six templates. Each one produces comparable, labelable decisions from real
+traffic, so the workspace demonstrates routing and evaluation on its own data.
+
+* **Kept:** `change-risk`, `pr-review` (cascade reference), `pr-review-autofix` (flagship).
+* **New `issue-triage`:** classifies a new issue by type, priority, and area. Label source: the labels
+  maintainers apply later, read back from GitHub. Trigger: `issue` watch.
+* **New `ci-failure-triage`:** classifies a failed CI run as flaky, infrastructure, test, build, or
+  dependency. Label source: whether a later attempt on the same commit passed without a code change, read
+  from the CI API. Trigger: `workflow_failure` watch.
+* **New `api-break-check`:** classifies a Go pull request's public API impact as none, additive, or breaking.
+  Label source: `apidiff` between base and head, run by the terminal tool. Trigger: `pull_request` watch.
+* `dependency-audit`, `refactor-plan`, `release-notes`, and `test-generator` leave the shipped catalog and
+  stay in `examples/`. Model pins are reviewed against the current provider lineup.
+
+Acceptance:
+
+* Every shipped template passes the catalog check (agreement path, label source, trigger).
+* Each new template has one real run and one evaluation over at least ten labeled cases, within the spend
+  cap recorded in the execution plan.
+
+**Depends on:** M2.14 (watcher, evaluator, cascade).
+
+### M2.18 — Workflow Library & Guided Product
+
+Delivers: REQ-CTRL-08, REQ-UI-26..29.
+
+The product is easy for a first-time user and complete for an experienced one, with a premium presentation
+in the M2.15 visual direction.
+
+* **Workflow library:** a simple manager for saved workflows (list, search, create, open, rename, duplicate,
+  import, export, delete) persisted by the service, with versions and restored tabs.
+* **Guided tour:** anchored to real controls and advanced by the user's own actions.
+* **Recorded demo:** a shipped execution plays back on the canvas with no credentials and no spend.
+* **For experienced users:** CLI and SDK references in Help, a copyable `wee` command for each run, and
+  keyboard access to every workspace action.
+* **Presentation pass:** typography, spacing, motion, and empty states across the workspace, reviewed in a
+  desktop and mobile browser in both themes.
+
+Acceptance:
+
+* A new user goes from an empty workspace to a recorded result through the tour, with or without a key.
+* A workflow edited in the UI survives a reload and a container recreation, with its versions.
+* A copied `wee` command reproduces a run from the terminal.
+
+**Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17; the owner sets the order.
+
 ---
 
 ## Dependency Overview
@@ -814,6 +866,8 @@ Model routing track (branches after M2.13; pulled forward ahead of M2.7):
 M2.13 → M2.14 (Model Routing & Evaluation)
 M2.13 → M2.15 (Visual Identity & Guided UX)
 M2.14 + M2.15 → M2.16 (Workspace Watches & Evaluation Jobs)
+M2.14 → M2.17 (Routing-Ready Template Catalog)
+M2.15 → M2.18 (Workflow Library & Guided Product)
 ```
 
 ---

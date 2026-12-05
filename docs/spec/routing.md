@@ -1,6 +1,6 @@
 # Spec — Model Routing & Evaluation
 
-**Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14 and M2.16) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
+**Prefix:** `REQ-ROUTE` · **Status:** DRAFT (M2.14, M2.16, M2.17) · **Principles:** PRIN-01, PRIN-02, PRIN-05, PRIN-09 ·
 **Decisions:** [ADR 0018](../adr/0018-model-cascade.md) · **Implementation:** `core/engine/worker_executor.go`
 (cascade), `core/eval/` (evaluation, dataset), `cli/cmd/eval.go`, `cli/cmd/watch.go` (M2.14); `core/server` watch and evaluation job endpoints (M2.16)
 
@@ -168,6 +168,25 @@ configuration and excluded from watch status and trigger records.
 - **Planned for:** M2.16. **Acceptance:** save a watch for an isolated repository, observe a new head,
   inspect its input and execution from the workspace, then recreate the service with the same volumes and
   verify the head is not dispatched again.
+
+### REQ-ROUTE-16 — Triage event kinds
+The watcher shall also accept two read-only event kinds: **`issue`**, an issue opened, keyed by (repo,
+number), whose run receives the issue URL; and **`workflow_failure`**, a failed CI workflow run, keyed by
+(repo, run ID, attempt), whose run receives the run URL. Both follow REQ-ROUTE-12's dedupe, rule gate, and
+spend cap.
+- **Planned for:** M2.17. **Acceptance:** each kind starts exactly one run per key and none after a restart.
+
+## Template catalog
+
+### REQ-ROUTE-17 — Routing-ready template catalog
+Each template shipped in the workspace catalog shall declare at least one Worker whose Contract has discrete
+fields usable as agreement paths (REQ-ROUTE-05), name an independent label source for those fields, and name
+its trigger (a watch event kind or a manual input). A label source shall be a deterministic check or a
+human decision recorded outside the run, never the run's own output.
+- **Rationale:** the catalog is where routing and evaluation get their data. A template whose output cannot
+  be compared or labeled cannot show whether a cheaper model is good enough.
+- **Planned for:** M2.17. **Acceptance:** a catalog test fails for a shipped template that lacks an
+  agreement path, a label source, or a trigger.
 
 ## Workspace evaluation jobs
 

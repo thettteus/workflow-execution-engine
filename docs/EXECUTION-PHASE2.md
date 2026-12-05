@@ -30,6 +30,10 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
+  routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
+  tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
+  M2.18 depends only on M2.15; the owner sets its order relative to M2.14, M2.16, and M2.17.
 - **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
   marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. It starts
   after M2.14 and M2.15 close.
@@ -731,8 +735,10 @@ Tasks (each its own reviewed commit):
       a labeled quality claim, and a production decision is never used as a label.
 - [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
       branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
-      exploration fraction, and starts runs through `POST /api/run`. Merge events reuse the patch-URL
-      change source (`release-notes` shape) via the compare `.diff` URL. No core change.
+      exploration fraction, and starts runs through `POST /api/run`. Merge events feed `change-risk`
+      through its compare URL input. No core change.
+- [ ] Reference templates: `pr-review` declares a cascade (cheap tier first) and its README explains
+      escalation; `change-risk` runs from a merge watch and is the second evaluation dataset.
 - [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
       here.
 - [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
@@ -847,4 +853,74 @@ Acceptance:
       after the service is recreated with the same volumes, the head is not dispatched again.
 - [ ] An evaluation started from the workspace respects its spend cap, can be cancelled, and its complete
       or partial report reopens from history after recreation with source execution links intact.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.17 — Routing-Ready Template Catalog
+
+**Goal:** ship six templates that each produce comparable, labelable decisions from real traffic.
+
+**Depends on:** M2.14 (watcher, evaluator, cascade).
+
+**Requirements:** REQ-ROUTE-16, REQ-ROUTE-17 ([routing spec](spec/routing.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
+      label source, or a trigger. Each template README states all three.
+- [ ] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,
+      and spend cap as REQ-ROUTE-12.
+- [ ] `issue-triage`: one Worker classifies `type`, `priority`, and `area` from an issue URL. A label
+      reader collects the labels maintainers applied later. Read-only.
+- [ ] `ci-failure-triage`: fetch the failed run's jobs and log excerpts, classify the failure
+      (`flaky | infrastructure | test | build | dependency`). Label: a later attempt on the same commit
+      passed without a code change → `flaky`. Log download needs a read token. Read-only.
+- [ ] `api-break-check`: clone base and head of a Go pull request, classify public API impact
+      (`none | additive | breaking`), and label it with `apidiff` through the terminal tool. Needs the Go
+      toolchain where the run executes, as `pr-review-autofix` already does for `go test`.
+- [ ] Narrow the shipped catalog to the six templates; `dependency-audit`, `refactor-plan`,
+      `release-notes`, and `test-generator` stay in `examples/` and their tests keep passing.
+- [ ] Review model pins against the current provider lineup; record the choice per Worker.
+- [ ] Proof: one real run per new template and one evaluation over at least ten labeled cases each, spend
+      recorded here.
+
+Acceptance:
+
+- [ ] Every shipped template passes the catalog check.
+- [ ] Each new template's evaluation names its label source and reports agreement with an interval.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.18 — Workflow Library & Guided Product
+
+**Goal:** easy for a first-time user, complete for an experienced one, and presented like a premium product.
+
+**Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
+
+**Requirements:** REQ-CTRL-08 ([control plane](spec/control-plane.md)), REQ-UI-26..29 ([UI spec](spec/ui.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Workflow persistence (REQ-CTRL-08): workspace-stored workflows with Workers, content-addressed
+      versions, atomic writes, and list/read/save/rename/duplicate/delete endpoints.
+- [ ] Workflow library (REQ-UI-28): a manager screen with search, last-run status, and the actions above;
+      open tabs restored after reload; unsaved changes guarded.
+- [ ] Recorded demo (REQ-UI-27): ship a verified execution of a catalog template, play its events back on
+      the canvas at recorded pace, label it as recorded, and exclude it from metrics and datasets.
+- [ ] Guided tour (REQ-UI-26): anchored highlights on real controls, advanced by observed workspace state,
+      skippable, resumable, keyboard and screen-reader operable. Built on the existing store, no new
+      dependency.
+- [ ] CLI and SDK in the product (REQ-UI-29): references in Help, versioned with the binary; a copyable
+      `wee` command in run preparation and execution details. Bring `docs/cli-reference.md` and
+      `docs/sdk-reference.md` up to date with every command and entry point that exists at that time.
+- [ ] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
+      a browser walkthrough on desktop and mobile in both themes.
+
+Acceptance:
+
+- [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
+- [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
+- [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
 - [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
