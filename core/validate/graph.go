@@ -49,9 +49,9 @@ func Graph(wf *domain.Workflow, src LineResolver) error {
 
 	// Edge resolution. Only edges whose endpoints both exist feed the graph
 	// analysis below; unresolved endpoints are reported here.
-	adj := make(map[string][]string, len(index))    // from -> [to]
-	indeg := make(map[string]int, len(index))        // node -> incoming count
-	touched := make(map[string]bool, len(index))     // node participates in an edge
+	adj := make(map[string][]string, len(index)) // from -> [to]
+	indeg := make(map[string]int, len(index))    // node -> incoming count
+	touched := make(map[string]bool, len(index)) // node participates in an edge
 	for i, e := range wf.Edges {
 		fromOK := edgeEndpointOK(index, src, i, "from", e.From, &problems)
 		toOK := edgeEndpointOK(index, src, i, "to", e.To, &problems)

@@ -22,5 +22,5 @@ func JSON(w io.Writer) Renderer {
 	return &jsonRenderer{enc: json.NewEncoder(w)}
 }
 
-func (r *jsonRenderer) Event(ev domain.Event) { _ = r.enc.Encode(ev) }
+func (r *jsonRenderer) Event(ev domain.Event)   { _ = r.enc.Encode(ev) }
 func (r *jsonRenderer) Finish(_ *engine.Result) {}
