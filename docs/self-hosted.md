@@ -9,7 +9,9 @@ Compose. Hosted operation is later; this is the local/self-hosted product.
 - Docker state: `/data/.workflow`, persisted by the `wee-data` volume.
 - Workflow files: current directory by default, or `--dir <dir>`.
 - Docker workflow files: `/workflows`, persisted by the `wee-workflows` volume.
-- Templates: `--templates <dir>`; the Compose file mounts `./examples/templates` read-only.
+- Templates: `--templates <dir>`; Compose mounts `./examples` read-only at `/app/examples`.
+  The server reads bundles from `/app/examples/templates` and copies each example's adjacent
+  `wee.yaml` when importing it.
 - Built UI: `wee serve --ui-dir <ui/dist>` serves the React app at `/` and keeps APIs under `/api`.
 
 The state directory contains execution snapshots, event logs, artifacts, cache entries, and non-secret
@@ -52,7 +54,13 @@ Then open:
 http://localhost:7676
 ```
 
-Use the Templates picker to import a workflow into the `/workflows` volume.
+Use the Templates picker to import a workflow. The workflow and its settings are saved under
+`/data/.workflow/imported-templates` in this setup. Place your own definitions in the separate
+`/workflows` volume.
+
+The base image runs the WEE service. Templates that invoke tools such as Git or project test commands
+need those executables and a checkout available to the service. Use a local binary with those tools on
+`PATH`, or supply them in a derived image. The template gallery shows the required connections and inputs.
 
 The control plane has no authentication yet (planned for M2.7), so `compose.yaml` publishes port 7676 on
 `127.0.0.1` only. Do not change it to every interface, or put it behind a reverse proxy without
@@ -80,7 +88,9 @@ docker compose up
 ```
 
 The `wee-data` and `wee-workflows` volumes preserve history, artifacts, cache, settings, and imported
-workflow files. To remove everything deliberately:
+workflow files. Reopen recorded runs from **Run history** in the UI. A key entered in Settings only
+lasts for the running process. Pass keys through the environment on startup for use after a restart.
+To remove everything deliberately:
 
 ```sh
 docker compose down -v
