@@ -19,6 +19,15 @@ function rowTypeSpans(text: string) {
 }
 
 describe('EventList', () => {
+  it('names both models on a ModelEscalated row', () => {
+    const escalated: WFEvent = {
+      type: 'ModelEscalated', timestamp: '2026-01-01T00:00:03Z', executionId: 'x', nodeId: 'a', prevHash: '',
+      payload: { from: { provider: 'openai', model: 'gpt-4o-mini' }, to: { provider: 'openai', model: 'gpt-4.1' } },
+    }
+    render(<EventList events={[escalated]} nodeOptions={['a']} />)
+    expect(screen.getByText('gpt-4o-mini → gpt-4.1')).toBeInTheDocument()
+  })
+
   it('lists every event when unfiltered', () => {
     render(<EventList events={events} nodeOptions={['a', 'b']} />)
     expect(rowTypeSpans('WorkerStarted')).toHaveLength(2)

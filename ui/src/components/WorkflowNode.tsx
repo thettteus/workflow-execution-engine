@@ -88,6 +88,15 @@ export function WorkflowNode({ id, data, selected }: NodeProps<CanvasNode>) {
             pending
           </span>
         )}
+        {!!liveNode?.escalations && (
+          <span
+            className={signal('escalated').badgeClass}
+            title={`cascade moved this node to ${liveNode.model ?? 'a costlier tier'}`}
+          >
+            <span aria-hidden="true">{signal('escalated').icon}</span>
+            {signal('escalated').label}
+          </span>
+        )}
         <span className="truncate font-mono text-[10px] text-neutral-500">
           ${cost.toFixed(4)} · {tokens} tok
         </span>

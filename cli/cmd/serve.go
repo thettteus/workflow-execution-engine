@@ -150,15 +150,17 @@ func connectionRefs(set settings.Settings, workers map[string]domain.Worker) map
 	}
 	out := map[string]engine.ConnectionRef{}
 	for _, w := range workers {
-		if c, ok := byID[w.Model.Provider]; ok {
-			out[c.ID] = engine.ConnectionRef{
-				ID:        c.ID,
-				Label:     c.Label,
-				Kind:      string(c.Kind),
-				Type:      c.Type,
-				BaseURL:   c.BaseURL,
-				SecretEnv: c.SecretEnv,
-				Defaults:  c.Defaults,
+		for _, tier := range w.Model.Tiers() {
+			if c, ok := byID[tier.Provider]; ok {
+				out[c.ID] = engine.ConnectionRef{
+					ID:        c.ID,
+					Label:     c.Label,
+					Kind:      string(c.Kind),
+					Type:      c.Type,
+					BaseURL:   c.BaseURL,
+					SecretEnv: c.SecretEnv,
+					Defaults:  c.Defaults,
+				}
 			}
 		}
 	}

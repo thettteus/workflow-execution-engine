@@ -330,6 +330,8 @@ function NodeInspector({
           node={node}
           audit={audit}
           authoredWorker={authoredWorker}
+          answeredBy={liveNode?.model}
+          escalations={liveNode?.escalations ?? 0}
         />
       </Section>
 
@@ -436,10 +438,14 @@ function NodeExecutionIdentity({
   node,
   audit,
   authoredWorker,
+  answeredBy,
+  escalations = 0,
 }: {
   node: WFNode
   audit: Audit | null
   authoredWorker?: Worker
+  answeredBy?: string
+  escalations?: number
 }) {
   const kind = nodeKind(node)
   if (kind === 'tool') {
@@ -480,6 +486,18 @@ function NodeExecutionIdentity({
           <Field label="version" value={worker?.version ?? 'not loaded'} />
           <Field label="provider" value={provider} />
           <Field label="model id" value={model} />
+          {!!worker?.model.cascade?.length && (
+            <Field
+              label="cascade"
+              value={worker.model.cascade.map((t) => t.model).join(' → ')}
+            />
+          )}
+          {answeredBy && (
+            <Field
+              label="answered by"
+              value={escalations > 0 ? `${answeredBy} (escalated ×${escalations})` : answeredBy}
+            />
+          )}
           <Field
             label="source"
             value={frozen ? 'frozen execution snapshot' : 'authored definition'}

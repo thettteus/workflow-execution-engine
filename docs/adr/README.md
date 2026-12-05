@@ -31,7 +31,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0015](0015-ui-shell-and-visual-system.md) | UI product shell & visual system — expressive-but-disciplined visual law, design tokens + light/dark, multi-document tabs, a11y guardrails | Accepted | 2026-07-21 |
 | [0016](0016-safe-mutation-approval-checkpoints.md) | Persistent human-approval checkpoints before the first mutation — ApprovalRequested/Granted/Rejected events, decision recorded in the hash-chained log, surviving UI disconnect and `wee serve` restart | Accepted | 2026-07-22 |
 | [0017](0017-worker-description-field.md) | Optional human-facing `Worker.description` field, distinct from `objective`; hashed as part of the definition, never compiled into model context (narrow M1.6 domain-freeze exception) | Accepted | 2026-07-22 |
-| [0018](0018-model-cascade.md) | Model cascade on the Worker (cheaper tier first, escalate only on Contract violation), recorded as a new `ModelEscalated` event (narrow M1.6 domain-freeze exception + catalog extension) | Proposed | 2026-12-03 |
+| [0018](0018-model-cascade.md) | Model cascade on the Worker (cheaper tier first, escalate only on Contract violation), recorded as a new `ModelEscalated` event (narrow M1.6 domain-freeze exception + catalog extension) | Accepted | 2026-12-04 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:
 Superseded by ADR-NNNN` — see [spec/README.md](../spec/README.md) for the project-wide ID scheme (`ADR-NNNN`

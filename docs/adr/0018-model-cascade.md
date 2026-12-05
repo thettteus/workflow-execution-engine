@@ -1,7 +1,7 @@
 # ADR 0018: Model cascade on the Worker, recorded as `ModelEscalated`
 
-- **Status:** Proposed
-- **Date:** 2026-12-03
+- **Status:** Accepted
+- **Date:** 2026-12-03 (accepted 2026-12-04)
 
 ## Context
 

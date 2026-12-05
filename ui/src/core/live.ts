@@ -30,6 +30,7 @@ export type WFEventType =
   | 'ApprovalGranted'
   | 'ApprovalRejected'
   | 'Cancelled'
+  | 'ModelEscalated'
 
 /** WFEvent mirrors core/domain.Event by JSON tag — the exact object each
  *  WebSocket text frame carries (byte-identical to `wee run --json`). */
@@ -58,6 +59,10 @@ export interface NodeLive {
   tokens: number
   cached: boolean
   retries: number
+  // The model that answered (or last failed), and how many times a cascade
+  // moved this node to a costlier tier (REQ-ROUTE-03).
+  model?: string
+  escalations?: number
   error?: string
 }
 
@@ -165,6 +170,14 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
       }
       return next
 
+    case 'ModelEscalated':
+      if (ev.nodeId) {
+        const cur = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
+        const to = p.to as Record<string, unknown> | undefined
+        patchNode(ev.nodeId, { escalations: (cur.escalations ?? 0) + 1, model: str(to?.model) || cur.model })
+      }
+      return next
+
     case 'ArtifactCreated':
       if (ev.nodeId) {
         next.artifacts = [...next.artifacts, { nodeId: ev.nodeId, hash: str(p.hash), type: str(p.type), at }]
@@ -181,6 +194,7 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
           endedAt: at,
           costUsd: cost,
           tokens,
+          model: str(p.model) || cur.model,
         })
         next.totalCostUsd += cost
         next.totalTokens += tokens
@@ -195,6 +209,7 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
         const cost = num(p.costUsd)
         const tokens = num(p.tokens)
         patchNode(ev.nodeId, {
+          model: str(p.model) || cur.model,
           status: 'failed',
           endedAt: at,
           error: str(p.error),

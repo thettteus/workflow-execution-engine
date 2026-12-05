@@ -30,7 +30,7 @@ a Worker whose `cascade` is longer than its `contract.maxRetries` (a tier no ret
 configuration error, not a silent no-op).
 - **Rationale:** PRIN-02 (explicit over implicit), ADR 0018. The cascade is part of the Worker definition, so
   it participates in the content hash, versioning, and cache key like any other field.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `registry.TestCheckCascade`, `serialize.TestRoundTrip/worker`, `domain.TestSchemaDrift`, `WorkerEditor.test.tsx` (tier editor).
 
 ### REQ-ROUTE-02 — Escalate on contract violation only
 If a Worker's output violates its Contract and the Worker declares a cascade, then the engine shall make the
@@ -40,15 +40,16 @@ only the validation errors as feedback (REQ-CONTRACT-02). Transient provider err
 started once it is spent.
 - **Rationale:** a Contract violation is a deterministic, verifiable failure signal; a rate limit says
   nothing about the model's ability. Bounded by `contract.maxRetries`, so a cascade is never an open loop.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `engine.TestCascadeEscalatesOnContractViolation`, `engine.TestTransientErrorStaysOnTier`, `engine.TestCascadeStaysOnLastTier`.
 
 ### REQ-ROUTE-03 — Every escalation is recorded
-When the engine escalates to a new tier, it shall emit `ModelEscalated` with the attempt number, the `from`
-and `to` `{provider, model}`, and the reason. `WorkerFinished` and `Failure` shall carry the `provider` and
+When the engine escalates to a new tier, it shall emit `ModelEscalated`, right after that attempt's `Retry`,
+with the attempt number, the `from` and `to` `{provider, model}`, the reason, and the rejected attempt's
+cost and tokens. `WorkerFinished` and `Failure` shall carry the `provider` and
 `model` of the attempt that produced (or last failed) the output, so "which model answered" is answerable
 from the log alone.
 - **Rationale:** PRIN-01. Without it, replay and audit cannot tell which tier produced an artifact.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `engine.TestCascadeEscalatesOnContractViolation`, `engine.TestCascadeStaysOnLastTier`, `engine.TestNoCascadeNamesTheModel`, `live.test.ts`, `EventList.test.tsx`.
 
 ## Evaluation
 

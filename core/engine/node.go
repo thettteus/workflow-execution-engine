@@ -29,6 +29,10 @@ type NodeRequest struct {
 	Node          domain.Node
 	Inputs        []NodeInput
 	RetryFeedback string
+	// Tier is how many contract violations this node has had so far; a Worker
+	// with a cascade answers on tier min(Tier, last) (REQ-ROUTE-02). Transient
+	// retries do not advance it.
+	Tier int
 	// WorkflowInputs is the run's resolved "${input:NAME}" values (REQ-INPUT-01)
 	// — distinct from Inputs (upstream artifacts): this is the workflow-level,
 	// caller-supplied-or-defaulted parameter map, same for every node in the run.
@@ -60,6 +64,10 @@ type NodeResult struct {
 	Hash          string // set by the engine, not the executor
 	Validated     bool
 	ContextHashes []string
+	// Provider and Model name what answered, for model-backed nodes
+	// (REQ-ROUTE-03); empty otherwise.
+	Provider string
+	Model    string
 }
 
 // NodeExecutor runs a single node. It is the seam the Worker/Contract/model
@@ -153,6 +161,7 @@ func (s *Scheduler) executeNode(
 	// on a terminal failure, so retries are never free in the books.
 	var failedCost float64
 	var failedTokens int64
+	violations := 0 // contract violations so far: the cascade tier index
 	// nodeCtx carries the execution's duration deadline (REQ-BUDGET-04) into
 	// every attempt, the model call inside it, and the backoff between them.
 	nodeCtx := ctx
@@ -171,6 +180,7 @@ func (s *Scheduler) executeNode(
 			Node:                     runNode,
 			Inputs:                   inputs,
 			RetryFeedback:            feedback,
+			Tier:                     violations,
 			WorkflowInputs:           wfInputs,
 			ConnectionRefs:           connectionRefs,
 			ExecutionID:              execID,
@@ -194,6 +204,7 @@ func (s *Scheduler) executeNode(
 		var cve contractViolationError
 		if errors.As(e, &cve) {
 			feedback = cve.Feedback
+			violations++
 		}
 		return e
 	}, func(attempt int, err error) {
@@ -210,6 +221,22 @@ func (s *Scheduler) executeNode(
 			payload["remainingDurationMs"] = max(deadline.Sub(s.now()).Milliseconds(), 0)
 		}
 		s.emit(execID, domain.Retry, logicalID, payload)
+		// A contract violation that moves the next attempt to another model is
+		// an escalation, recorded with both models (REQ-ROUTE-03).
+		if am, ok := attemptModelOf(err); ok && isContractViolation(err) && am.Next != am.Used {
+			esc := map[string]any{
+				"attempt": attempt,
+				"from":    am.Used.payload(),
+				"to":      am.Next.payload(),
+				"reason":  "contract_violation",
+			}
+			for _, k := range []string{"attemptCostUsd", "attemptTokens", "remainingDurationMs"} {
+				if v, ok := payload[k]; ok {
+					esc[k] = v
+				}
+			}
+			s.emit(execID, domain.ModelEscalated, logicalID, esc)
+		}
 	})
 	// The allowance ran out (mid-call, between attempts, or in backoff) while
 	// the run itself was live: that is the execution's deadline, not a
@@ -230,6 +257,9 @@ func (s *Scheduler) executeNode(
 		failure := map[string]any{"error": err.Error(), "diagnostic": diagnostic.Payload(err, logicalID)}
 		if failedCost != 0 || failedTokens != 0 {
 			failure["costUsd"], failure["tokens"] = failedCost, failedTokens
+		}
+		if am, ok := attemptModelOf(err); ok {
+			failure["provider"], failure["model"] = am.Used.Provider, am.Used.Model
 		}
 		s.emit(execID, domain.Failure, logicalID, failure)
 		return spent, err
@@ -260,6 +290,9 @@ func (s *Scheduler) executeNode(
 		"type": string(res.Type),
 	})
 	finished := map[string]any{"costUsd": res.CostUSD, "tokens": res.Tokens}
+	if res.Model != "" {
+		finished["provider"], finished["model"] = res.Provider, res.Model
+	}
 	if len(res.ContextHashes) > 0 {
 		// What this Worker was actually allowed to see, by hash (REQ-CTXPOL-03).
 		finished["contextHashes"] = res.ContextHashes

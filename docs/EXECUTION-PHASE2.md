@@ -30,7 +30,7 @@ Rules:
 - **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
-  one reviewed commit each. Done: duration allowance (2026-12-03). Next: cascade.
+  one reviewed commit each. Done: duration allowance (2026-12-03), cascade (2026-12-04). Next: evaluation.
 - **M2.13 is complete** (2026-07-23). `pr-review-autofix@1.1.1` reviewed
   [go-chi/chi PR #1142](https://github.com/go-chi/chi/pull/1142) with a real OpenAI key and cache disabled,
   paused separately before write/test/stage/commit, passed `go test ./...`, and created local commit
@@ -704,11 +704,13 @@ Tasks (each its own reviewed commit):
       `BudgetExceeded` (`dimension: "duration"`), never a transient provider timeout; `remainingDurationMs`
       on `Retry`/`ModelEscalated`; a resumed segment seeds elapsed active time from the log instead of
       restarting the clock. Lands before the cascade commit, since the cascade is what multiplies attempts.
-- [ ] Cascade (REQ-ROUTE-01..03): `ModelConfig.cascade` in the domain, `worker.schema.json`, SDK;
+- [x] Cascade (REQ-ROUTE-01..03): `ModelConfig.cascade` in the domain, `worker.schema.json`, SDK;
       validation rejects nested cascades and cascades longer than `contract.maxRetries`; the executor picks
       the tier from the contract-attempt index; `ModelEscalated` added to the catalog and the events schema;
       `provider`/`model` on `WorkerFinished`/`Failure`; schema-drift and round-trip tests; the UI timeline
-      renders the new event.
+      renders the new event. Also (owner decision 2026-12-04): a tier editor in the Worker editor; an
+      escalation emits `Retry` and then `ModelEscalated`; a tier's missing credential fails at escalation
+      time, while every tier's provider is listed as a required connection up front.
 - [ ] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
       cache and no writes to originals, scores Contract + agreement on named JSON paths (Wilson 95%),
       enforces the spend cap, persists the report under the workspace, and names a recommendation.

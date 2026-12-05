@@ -21,7 +21,21 @@
       "properties": {
         "provider": { "type": "string" },
         "model": { "type": "string" },
-        "params": { "type": "object" }
+        "params": { "type": "object" },
+        "cascade": {
+          "type": "array",
+          "description": "Further model tiers, tried in order: each contract-violation retry moves to the next one (ADR 0018).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider", "model"],
+            "properties": {
+              "provider": { "type": "string" },
+              "model": { "type": "string", "minLength": 1 },
+              "params": { "type": "object" }
+            }
+          }
+        }
       }
     }
   }

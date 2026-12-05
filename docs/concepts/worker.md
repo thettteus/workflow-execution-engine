@@ -19,7 +19,7 @@ type Worker struct {
 	Tools         []string        // names of Tools this Worker may invoke
 	ContextPolicy ContextPolicy   // see context-policy.md
 	Contract      Contract        // see contract.md
-	Model         ModelConfig     // provider, model, params
+	Model         ModelConfig     // provider, model, params, optional cascade tiers
 }
 ```
 
@@ -36,7 +36,9 @@ see [event.md](event.md)):
 1. Resolve the Context Policy against the node's direct-parent Artifacts (`core/policy`).
 2. Compile the Contract into the model call (goal + rules + output schema + resolved context — the *only*
    place this compilation happens, never exposed as a raw string anywhere else).
-3. Call the model (`core/model`, one `Provider` interface, vendor SDKs never imported — ADR 0006).
+3. Call the model (`core/model`, one `Provider` interface, vendor SDKs never imported — ADR 0006). With a
+   `model.cascade`, the model is the tier for this attempt: one step up per contract violation so far
+   (ADR 0018).
 4. Validate the raw output against `contract.outputSchema`. On failure: retry with the validation error
    appended as feedback (never a re-inflated context), up to `contract.maxRetries` times; after that, fail
    the node with a `ContractViolation` event.

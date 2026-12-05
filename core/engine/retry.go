@@ -77,6 +77,30 @@ func spendOf(err error) (float64, int64) {
 	return 0, 0
 }
 
+// tierModel is one cascade tier as the log names it.
+type tierModel struct{ Provider, Model string }
+
+func (t tierModel) payload() map[string]any {
+	return map[string]any{"provider": t.Provider, "model": t.Model}
+}
+
+// attemptModelError records which model a failed attempt used and which one the
+// next contract-violation retry would use, so the engine can name both in
+// ModelEscalated and Failure (REQ-ROUTE-03). Like spendError, it wraps a
+// classified error without changing its class.
+type attemptModelError struct {
+	err        error
+	Used, Next tierModel
+}
+
+func (e attemptModelError) Error() string { return e.err.Error() }
+func (e attemptModelError) Unwrap() error { return e.err }
+
+func attemptModelOf(err error) (attemptModelError, bool) {
+	var am attemptModelError
+	return am, errors.As(err, &am)
+}
+
 type errorClass int
 
 const (

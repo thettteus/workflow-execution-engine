@@ -21,11 +21,14 @@ Failure
 CacheHit · CacheMiss
 BudgetWarning · BudgetExceeded
 Cancelled
+ModelEscalated
 ```
 
 A node's happy path (`core/engine/node.go`) emits, in order: `WorkerStarted` → `CacheHit` **or**
 `CacheMiss` → (`ToolCalled`/`ToolResult`, `Retry`/`ContractViolation` — zero or more, tool-backed and
-retry paths respectively) → `ArtifactCreated` → `WorkerFinished`. A terminal failure emits `Failure`
+retry paths respectively) → `ArtifactCreated` → `WorkerFinished`. When a Worker with a cascade retries
+after a `ContractViolation` on a different model, the `Retry` is followed by `ModelEscalated`, naming both
+models ([routing spec](../spec/routing.md)). A terminal failure emits `Failure`
 instead of `ArtifactCreated`/`WorkerFinished` — the absence of those two events, not a separate "failed"
 event type, is what the reducer treats as failure.
 
