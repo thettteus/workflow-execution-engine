@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 
 import type { InputDecl } from '../core/model'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 // RunInputsModal collects values for a Workflow's declared Inputs (REQ-INPUT-01)
 // before a run starts — the interface-side half of "pick which repo/PR to run
@@ -18,56 +19,77 @@ export function RunInputsModal({
   onCancel: () => void
   onSubmit: (values: Record<string, string>) => void
 }) {
+  const formId = useId()
   const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(inputs.map((d) => [d.name, d.default ?? '']))
+    Object.fromEntries(inputs.map((d) => [d.name, d.default ?? ''])),
   )
 
   const missing = inputs.filter((d) => d.required && !values[d.name]?.trim())
   const canRun = missing.length === 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24" onClick={onCancel}>
-      <div
-        className="w-[28rem] max-w-[90vw] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
+    <WorkspaceDialog
+      title="Run inputs"
+      description="Choose the data this execution will use."
+      onClose={onCancel}
+      compact
+    >
+      <form
+        id={formId}
+        className="dialog-content run-inputs"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (canRun) onSubmit(values)
+        }}
       >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <span className="text-sm font-semibold text-neutral-900">Run inputs</span>
-          <button type="button" className="btn" onClick={onCancel}>
-            cancel
-          </button>
-        </div>
-        <div className="max-h-96 space-y-3 overflow-auto p-3">
-          {inputs.map((d) => (
-            <label key={d.name} className="block">
+        {inputs.map((d, index) => {
+          const fieldId = `${formId}-${index}`
+          return (
+            <div key={d.name}>
               <div className="mb-1 flex items-baseline gap-1.5">
-                <span className="font-mono text-xs font-medium text-neutral-900">{d.name}</span>
-                {d.required && <span className="text-xs text-red-600">required</span>}
+                <label htmlFor={fieldId} className="font-medium">
+                  {d.name}
+                </label>
+                <span className="token-muted text-xs">
+                  {d.required ? 'Required' : 'Optional'}
+                </span>
               </div>
-              {d.description && <p className="mb-1 text-xs text-neutral-500">{d.description}</p>}
+              {d.description && (
+                <p id={`${fieldId}-hint`} className="mb-2 token-muted text-xs">
+                  {d.description}
+                </p>
+              )}
               <input
+                id={fieldId}
                 type="text"
-                aria-label={d.name}
+                required={d.required}
+                aria-describedby={d.description ? `${fieldId}-hint` : undefined}
                 value={values[d.name] ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, [d.name]: e.target.value }))}
+                onChange={(e) =>
+                  setValues((v) => ({ ...v, [d.name]: e.target.value }))
+                }
                 placeholder={d.default}
-                className="w-full rounded border border-neutral-300 px-2 py-1 font-mono text-xs text-neutral-800"
+                className="workspace-input"
               />
-            </label>
-          ))}
-        </div>
-        <div className="flex items-center justify-end gap-2 border-t border-neutral-200 px-3 py-2.5">
-          <button
-            type="button"
-            className="btn"
-            disabled={!canRun}
-            title={canRun ? undefined : `Missing required: ${missing.map((d) => d.name).join(', ')}`}
-            onClick={() => onSubmit(values)}
-          >
-            Run
-          </button>
-        </div>
+            </div>
+          )
+        })}
+      </form>
+      <div className="dialog-footer">
+        <p className="token-muted text-xs">
+          {canRun
+            ? 'Follow the run in Timeline.'
+            : 'Fill in all required fields to run.'}
+        </p>
+        <button
+          type="submit"
+          form={formId}
+          className="btn btn-primary"
+          disabled={!canRun}
+        >
+          Run
+        </button>
       </div>
-    </div>
+    </WorkspaceDialog>
   )
 }

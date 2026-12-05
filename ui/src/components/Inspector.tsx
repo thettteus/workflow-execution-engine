@@ -145,7 +145,7 @@ function WorkflowInspector({
           {meta.inputs && meta.inputs.length > 0 && (
             <div>
               <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-400">
-                Required inputs
+                Run inputs
               </div>
               <div className="flex flex-wrap gap-1">
                 {meta.inputs.map((input) => (
@@ -195,6 +195,7 @@ function WorkflowInspector({
       </Section>
 
       <Section title="Budget">
+        <p className="mb-2 text-xs token-muted">Limits for this workflow definition.</p>
         <SchemaForm
           schema={budgetSchema}
           formData={meta.budget}

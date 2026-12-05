@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
+import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
 import { ResizeHandle } from './components/ResizeHandle'
 import { SettingsModal } from './components/SettingsModal'
 import { TabBar } from './components/TabBar'
 import { TemplateGallery } from './components/TemplateGallery'
-import { Timeline } from './components/Timeline'
+import { Timeline, type ActivityView } from './components/Timeline'
 import { Toolbar } from './components/Toolbar'
 import { usePersistedSize } from './core/resizable'
 import { useThemeMode } from './core/theme'
@@ -23,6 +24,9 @@ export default function App() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [tourStep, setTourStep] = useState<number | null>(null)
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false)
+  const importInputRef = useRef<HTMLInputElement>(null)
   const theme = useThemeMode()
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
@@ -38,13 +42,18 @@ export default function App() {
   )
   const [timelineMaximized, setTimelineMaximized] = useState(false)
   const [timelineMinimized, setTimelineMinimized] = useState(false)
+  const [activityView, setActivityView] = useState<ActivityView>('timeline')
   const [inspectorMaximized, setInspectorMaximized] = useState(false)
   const [inspectorMinimized, setInspectorMinimized] = useState(false)
   const selectedNodeId = useWorkspace((s) => s.selectedNodeId)
+  const hasNodes = useWorkspace((s) => s.nodes.length > 0)
+  const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.target instanceof Element && e.target.closest('dialog[open]'))
+        return
       if (!(e.metaKey || e.ctrlKey)) return
 
       const key = e.key.toLowerCase()
@@ -68,9 +77,13 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  function showActivity(view: ActivityView) {
+    setActivityView(view)
+    setTimelineMinimized(false)
+  }
+
   return (
-    <div className="app-shell token-shell flex h-screen flex-col">
-      <TabBar />
+    <div className="app-shell token-shell flex flex-col">
       <Toolbar
         onOpenPalette={() => setPaletteOpen(true)}
         onOpenTemplates={() => setGalleryOpen(true)}
@@ -79,37 +92,67 @@ export default function App() {
         theme={theme.resolved}
         onToggleTheme={theme.toggleTheme}
         notificationsSlot={<NotificationCenter />}
+        importInputRef={importInputRef}
+        onOpenWorkflowDetails={() => setMobileDetailsOpen(true)}
       />
-      <div className="flex min-h-0 flex-1">
+      <TabBar />
+      <div className="relative flex min-h-0 flex-1">
         <main className="min-w-0 flex-1" aria-label="Canvas">
-          <Canvas />
+          <Canvas
+            onBrowseTemplates={() => setGalleryOpen(true)}
+            onImportWorkflow={() => importInputRef.current?.click()}
+            onNewWorkflow={newDocument}
+            onStartTour={() => setTourStep(0)}
+            onOpenHistory={() => showActivity('history')}
+          />
         </main>
-        <div className="hidden md:contents">
-          {!inspectorMinimized && !inspectorMaximized && (
-            <ResizeHandle
-              axis="x"
-              onDelta={(d) => setInspectorWidth(inspectorWidth - d)}
-            />
-          )}
-          {inspectorMinimized ? (
-            <PanelRail
-              side="right"
-              onRestore={() => setInspectorMinimized(false)}
-            />
-          ) : (
+        {hasNodes && (
+          <div className="hidden md:contents">
+            {!inspectorMinimized && !inspectorMaximized && (
+              <ResizeHandle
+                axis="x"
+                onDelta={(d) => setInspectorWidth(inspectorWidth - d)}
+              />
+            )}
+            {inspectorMinimized ? (
+              <PanelRail
+                side="right"
+                onRestore={() => setInspectorMinimized(false)}
+              />
+            ) : (
+              <Inspector
+                width={inspectorMaximized ? '70vw' : inspectorWidth}
+                actions={
+                  <PanelActions
+                    panel="right panel"
+                    maximized={inspectorMaximized}
+                    onMinimize={() => setInspectorMinimized(true)}
+                    onToggleMaximize={() => setInspectorMaximized((m) => !m)}
+                  />
+                }
+              />
+            )}
+          </div>
+        )}
+        {(selectedNodeId || mobileDetailsOpen) && (
+          <div className="absolute inset-0 z-30 md:hidden">
             <Inspector
-              width={inspectorMaximized ? '70vw' : inspectorWidth}
+              width="100%"
               actions={
-                <PanelActions
-                  panel="right panel"
-                  maximized={inspectorMaximized}
-                  onMinimize={() => setInspectorMinimized(true)}
-                  onToggleMaximize={() => setInspectorMaximized((m) => !m)}
-                />
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setMobileDetailsOpen(false)
+                    selectNode(null)
+                  }}
+                >
+                  Close details
+                </button>
               }
             />
-          )}
-        </div>
+          </div>
+        )}
       </div>
       {!timelineMaximized && !timelineMinimized && (
         <ResizeHandle
@@ -131,10 +174,12 @@ export default function App() {
         </div>
       ) : (
         <div
-          className="shrink-0"
-          style={{ height: timelineMaximized ? '70vh' : timelineHeight }}
+          className="timeline-dock shrink-0"
+          style={{ height: timelineMaximized ? '70dvh' : timelineHeight }}
         >
           <Timeline
+            view={activityView}
+            onViewChange={setActivityView}
             maximized={timelineMaximized}
             onToggleMaximize={() => setTimelineMaximized((m) => !m)}
             onToggleMinimize={() => {
@@ -142,20 +187,6 @@ export default function App() {
               setTimelineMinimized(true)
             }}
           />
-        </div>
-      )}
-      {selectedNodeId && (
-        <div className="fixed inset-x-0 bottom-0 top-20 z-30 md:hidden">
-          <button
-            type="button"
-            className="absolute right-2 top-1 z-10 flex h-7 w-7 items-center justify-center rounded border border-neutral-300 bg-white text-lg leading-none"
-            onClick={() => selectNode(null)}
-            title="Close node details"
-            aria-label="Close node details"
-          >
-            ×
-          </button>
-          <Inspector width="100%" />
         </div>
       )}
       <CommandPalette
@@ -168,7 +199,27 @@ export default function App() {
       />
       <TemplateGallery open={galleryOpen} onOpenChange={setGalleryOpen} />
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
-      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HelpModal
+          onClose={() => setHelpOpen(false)}
+          onStartTour={() => {
+            setHelpOpen(false)
+            setTourStep(0)
+          }}
+        />
+      )}
+      {tourStep !== null && (
+        <GuidedTour
+          step={tourStep}
+          onStep={setTourStep}
+          onTry={() => {
+            setTourStep(null)
+            if (tourStep === 0) setGalleryOpen(true)
+            if (tourStep === 1) setSettingsOpen(true)
+            if (tourStep === 2) showActivity('history')
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -285,51 +336,128 @@ function PanelIcon({ name }: { name: 'minimize' | 'expand' }) {
   )
 }
 
-function HelpModal({ onClose }: { onClose: () => void }) {
+function HelpModal({
+  onClose,
+  onStartTour,
+}: {
+  onClose: () => void
+  onStartTour: () => void
+}) {
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 pt-24"
-      onClick={onClose}
-    >
-      <div
-        className="token-card w-[42rem] max-w-[94vw] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <div>
-            <div className="text-sm font-semibold">WEE help</div>
-            <div className="token-subtle text-xs">
-              versioned with this running UI
-            </div>
-          </div>
-          <button type="button" className="btn" onClick={onClose}>
-            close
-          </button>
-        </div>
-        <div className="grid gap-3 p-3 text-sm md:grid-cols-3">
-          <HelpCard
-            title="Quickstart"
-            body="Import a workflow or pick a template, configure Connections and runtime defaults, then Run."
-          />
-          <HelpCard
-            title="Core concepts"
-            body="Contracts define output shape; Context Policy controls admitted artifacts; cache hits reuse recorded artifacts."
-          />
-          <HelpCard
-            title="Keyboard"
-            body="Use Cmd/Ctrl+K for commands, Cmd/Ctrl+Z for undo, Cmd/Ctrl+W for worker nodes, and Cmd/Ctrl+T for tool nodes."
-          />
-        </div>
+    <WorkspaceDialog title="Workspace help" onClose={onClose}>
+      <div className="dialog-content help-sections">
+        <button
+          type="button"
+          className="btn btn-primary justify-self-start"
+          onClick={onStartTour}
+        >
+          Take a guided tour
+        </button>
+        <section>
+          <h3>Run a workflow</h3>
+          <ol>
+            <li>
+              Browse templates or import a YAML or JSON workflow from the
+              server’s workflow folder.
+            </li>
+            <li>
+              If a template requires a provider, add it under Settings → Model
+              providers.
+            </li>
+            <li>
+              Choose Run and fill in any required inputs. Select a canvas step
+              to view its output.
+            </li>
+          </ol>
+        </section>
+        <section>
+          <h3>Read an execution</h3>
+          <p>
+            Timeline shows when each step ran. Logs show recorded events,
+            Metrics shows usage and cost, and History opens previous runs.
+          </p>
+          <p>
+            A Contract describes the expected output. Context Policy controls
+            which earlier outputs a step can read. A cache hit reuses a recorded
+            output.
+          </p>
+        </section>
+        <section>
+          <h3>Keyboard shortcuts</h3>
+          <p>
+            <kbd>Cmd/Ctrl + K</kbd> Open commands{' '}
+            <span aria-hidden="true">·</span> <kbd>Cmd/Ctrl + Z</kbd> Undo
+          </p>
+        </section>
       </div>
-    </div>
+    </WorkspaceDialog>
   )
 }
 
-function HelpCard({ title, body }: { title: string; body: string }) {
+const tourStops = [
+  {
+    title: 'Choose a workflow',
+    body: 'Start in Templates. Each option shows the task, what data you’ll need, and whether it can write changes.',
+    action: 'Browse templates',
+  },
+  {
+    title: 'Connect the services it needs',
+    body: 'Use Settings to configure the model provider listed on the template. Then choose Run and supply the file or URL requested by the workflow.',
+    action: 'Open Settings',
+  },
+  {
+    title: 'Find the result',
+    body: 'While a run is active, Timeline shows the steps and Logs shows recorded events. Open a past execution from History and select a step to see its output.',
+    action: 'Open run history',
+  },
+]
+
+function GuidedTour({
+  step,
+  onStep,
+  onTry,
+}: {
+  step: number
+  onStep: (step: number | null) => void
+  onTry: () => void
+}) {
+  const stop = tourStops[step]
+  const last = step === tourStops.length - 1
   return (
-    <div className="rounded border border-neutral-200 bg-neutral-50 p-2">
-      <div className="font-medium text-neutral-900">{title}</div>
-      <p className="mt-1 text-xs text-neutral-600">{body}</p>
-    </div>
+    <WorkspaceDialog title="Guided tour" onClose={() => onStep(null)} compact>
+      <div className="dialog-content help-sections" aria-live="polite">
+        <p>
+          Step {step + 1} of {tourStops.length}
+        </p>
+        <section>
+          <h3>{stop.title}</h3>
+          <p>{stop.body}</p>
+        </section>
+        <button
+          type="button"
+          className="btn justify-self-start"
+          onClick={onTry}
+        >
+          {stop.action}
+        </button>
+      </div>
+      <div className="dialog-footer">
+        <button
+          type="button"
+          className="btn"
+          disabled={step === 0}
+          onClick={() => onStep(step - 1)}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onStep(last ? null : step + 1)}
+        >
+          {last ? 'Finish' : 'Next'}
+        </button>
+      </div>
+    </WorkspaceDialog>
   )
 }

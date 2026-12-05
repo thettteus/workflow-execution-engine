@@ -162,8 +162,8 @@ describe('SettingsModal', () => {
     const onOpenChange = vi.fn()
     render(<SettingsModal open onOpenChange={onOpenChange} />)
 
-    expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
-    fireEvent.keyDown(window, { key: 'Escape' })
+    const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
 
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })

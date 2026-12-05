@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useLive } from '../liveStore'
@@ -122,7 +122,7 @@ describe('Toolbar', () => {
     expect(onOpenHelp).toHaveBeenCalled()
   })
 
-  it('orders toolbar actions by workflow', () => {
+  it('groups workflow actions separately from workspace utilities (REQ-UI-22)', () => {
     render(
       <Toolbar
         onOpenPalette={() => {}}
@@ -132,19 +132,17 @@ describe('Toolbar', () => {
       />,
     )
 
-    const labels = screen
+    const workflowActions = screen.getByRole('group', {
+      name: 'Workflow actions',
+    })
+    const utilities = screen.getByRole('group', { name: 'Workspace utilities' })
+    const labels = within(workflowActions)
       .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+      .map((button) => button.textContent)
 
-    expect(labels).toEqual([
-      'Run',
-      'Import',
-      'Templates',
-      'Export',
-      'Settings',
-      'Help',
-      'Switch to dark theme',
-      '⌘K',
-    ])
+    expect(labels).toEqual(['Templates', 'Import', 'Export', 'Run'])
+    expect(
+      within(utilities).getByRole('button', { name: 'Settings' }),
+    ).toBeInTheDocument()
   })
 })

@@ -146,6 +146,20 @@ describe('live execution renders end to end', () => {
     ).toBe(true)
   })
 
+  it('opens the selected step from run activity (REQ-UI-21)', () => {
+    render(<App />)
+
+    act(() => {
+      useLive.setState({ live: reduceAll(fullRun, ['a', 'b']) })
+    })
+
+    expect(
+      screen.getByText(/Select a step here or on the canvas/),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'a' }))
+    expect(useWorkspace.getState().selectedNodeId).toBe('a')
+  })
+
   it('marks a cache-hit node distinctly from a fresh success', () => {
     render(<App />)
 

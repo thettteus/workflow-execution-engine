@@ -1,6 +1,7 @@
 import type { RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
 import { useEffect, useState } from 'react'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 import { fetchSettings, fetchWorkerVersions, saveWorker } from '../liveClient'
 import type { Connection } from '../core/audit'
@@ -707,42 +708,21 @@ function LongTextModal({
 }) {
   const [draft, setDraft] = useState(value)
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 pt-20"
-      onClick={onCancel}
-    >
-      <div
-        className="token-card w-[48rem] max-w-[94vw] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <div>
-            <div className="text-sm font-semibold">{title}</div>
-            <div className="token-subtle text-xs">
-              Markdown/plain text, canonical value
-            </div>
-          </div>
-          <div className="flex gap-1.5">
-            <button type="button" className="btn" onClick={onCancel}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onSave(draft)}
-            >
-              Apply
-            </button>
-          </div>
-        </div>
+    <WorkspaceDialog title={title} description="Edit as plain text or Markdown." onClose={onCancel}>
+      <div className="dialog-content">
         <textarea
           autoFocus
+          aria-label={title}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="h-[50vh] w-full resize-none border-0 bg-white p-3 font-mono text-sm outline-none"
+          className="workspace-input min-h-48 resize-y font-mono text-sm"
         />
       </div>
-    </div>
+      <div className="dialog-footer">
+        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={() => onSave(draft)}>Apply</button>
+      </div>
+    </WorkspaceDialog>
   )
 }
 

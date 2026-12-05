@@ -22,19 +22,9 @@ function resetWorkspace() {
     selectedNodeId: null,
     fileName: null,
     error: null,
-    activeDocumentId: 'untitled',
+    activeDocumentId: null,
     history: [],
-    documents: [
-      {
-        id: 'untitled',
-        label: 'untitled',
-        meta,
-        nodes: [],
-        edges: [],
-        fileName: null,
-        dirty: false,
-      },
-    ],
+    documents: [],
   })
 }
 
@@ -43,6 +33,43 @@ function resetWorkspace() {
 // ResizeObserver stub in test/setup.ts.
 describe('App', () => {
   beforeEach(resetWorkspace)
+
+  it('opens templates directly from the empty canvas (REQ-UI-20)', () => {
+    render(<App />)
+    expect(
+      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Import workflow' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Browse templates' }))
+
+    expect(
+      screen.getByRole('dialog', { name: 'Workflow templates' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renames a tab inline and returns to the home screen after closing it', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'New blank workflow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename tab' }))
+    const name = screen.getByRole('textbox', { name: 'Tab name' })
+    fireEvent.change(name, { target: { value: 'Review queue' } })
+    fireEvent.keyDown(name, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close Review queue' }))
+    expect(
+      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+    ).toBeInTheDocument()
+  })
+
+  it('takes the user from the tour to the real settings dialog', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Take a guided tour' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+  })
 
   it('renders the workspace shell after importing a workflow', () => {
     useWorkspace

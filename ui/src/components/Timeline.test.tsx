@@ -22,6 +22,24 @@ afterEach(() => {
 })
 
 describe('Timeline run controls', () => {
+  it('shows the recorded output with every workflow tab closed (REQ-UI-24)', () => {
+    useWorkspace.setState({ nodes: [] })
+    useLive.setState({
+      live: { ...emptyLive(['read-fixture']), executionId: 'exec-history', state: 'succeeded' },
+      audit: {
+        executionId: 'exec-history',
+        workflow: { nodes: [{ id: 'read-fixture' }] },
+        nodes: { 'read-fixture': { state: 'succeeded', hash: 'recorded-hash', type: 'json', content: btoa('{"found":true}') } },
+      } as unknown as Audit,
+      connected: false,
+    })
+
+    render(<Timeline />)
+    fireEvent.click(screen.getByRole('button', { name: 'read-fixture' }))
+    expect(screen.getByRole('region', { name: 'Recorded step output' })).toBeInTheDocument()
+    expect(screen.getByText('recorded-hash')).toBeInTheDocument()
+  })
+
   it('Resume continues a failed execution via the durable retry action', () => {
     const retry = vi.fn(async () => undefined)
     useLive.setState({

@@ -17,8 +17,21 @@ const nodeTypes: NodeTypes = { workflow: WorkflowNode }
 // Canvas is the center pane: the workflow graph as a React Flow diagram, wired
 // straight to the store. Editing here (drag, connect) mutates the same graph
 // export reads — there is no separate canvas model.
-export function Canvas() {
+export function Canvas({
+  onBrowseTemplates,
+  onImportWorkflow,
+  onStartTour,
+  onNewWorkflow,
+  onOpenHistory,
+}: {
+  onBrowseTemplates?: () => void
+  onImportWorkflow?: () => void
+  onStartTour?: () => void
+  onNewWorkflow?: () => void
+  onOpenHistory?: () => void
+}) {
   const nodes = useWorkspace((s) => s.nodes)
+  const hasDocument = useWorkspace((s) => s.activeDocumentId !== null)
   const edges = useWorkspace((s) => s.edges)
   const onNodesChange = useWorkspace((s) => s.onNodesChange)
   const onEdgesChange = useWorkspace((s) => s.onEdgesChange)
@@ -31,6 +44,77 @@ export function Canvas() {
   // written back into the canonical edge (which carries no `animated` field).
   const liveNodes = useLive((s) => s.live.nodes)
   const isWatching = useLive((s) => s.live.state !== 'idle')
+
+  if (nodes.length === 0) {
+    return (
+      <div className="canvas-grid welcome-canvas">
+        <section className="welcome-layout" aria-labelledby="welcome-title">
+          <div className="welcome-copy">
+            <h1 id="welcome-title">
+              {hasDocument ? 'Start this ' : 'Run your first '}
+              <mark>workflow.</mark>
+            </h1>
+            <p>
+              Start with a template for a task like reviewing a change,
+              generating tests, or assessing risk. Follow each step and see what
+              it produces.
+            </p>
+            <div className="welcome-actions">
+              {onBrowseTemplates && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onBrowseTemplates}
+                >
+                  Browse templates <span aria-hidden="true">→</span>
+                </button>
+              )}
+              {onImportWorkflow && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={onImportWorkflow}
+                >
+                  Import workflow
+                </button>
+              )}
+            </div>
+            <div className="welcome-links">
+              {!hasDocument && onNewWorkflow && (
+                <button type="button" onClick={onNewWorkflow}>
+                  New blank workflow
+                </button>
+              )}
+              {onOpenHistory && (
+                <button type="button" onClick={onOpenHistory}>
+                  Run history
+                </button>
+              )}
+              {onStartTour && (
+                <button type="button" onClick={onStartTour}>
+                  Take a guided tour
+                </button>
+              )}
+            </div>
+          </div>
+          <ol className="workflow-guide" aria-label="How a workflow runs">
+            <li>
+              <strong>Inputs</strong>
+              <span>Choose a file, change, or other starting data.</span>
+            </li>
+            <li>
+              <strong>Workflow steps</strong>
+              <span>Follow model calls and tool actions on the canvas.</span>
+            </li>
+            <li>
+              <strong>Results</strong>
+              <span>Inspect outputs, cost, and the run history.</span>
+            </li>
+          </ol>
+        </section>
+      </div>
+    )
+  }
 
   // React Flow needs each node tagged with its registered type.
   const typedNodes = nodes.map((n) => ({ ...n, type: 'workflow' }))
@@ -46,10 +130,9 @@ export function Canvas() {
           type="button"
           className="btn"
           onClick={relayout}
-          disabled={nodes.length === 0}
           title="Re-layout workflow nodes"
         >
-          Re-layout
+          Arrange steps
         </button>
       </div>
       <ReactFlow
@@ -81,23 +164,6 @@ export function Canvas() {
           nodeStrokeColor="var(--color-border-strong)"
         />
       </ReactFlow>
-      {/* An empty canvas has no other affordance pointing at what to do next
-          (M1.14d) — this was the exact confusion behind "nada apareceu na
-          UI" earlier: DIR only configures backend path resolution, nothing
-          loads until Templates or Import is actually clicked. pointer-events-
-          none so it never blocks React Flow's own pane interactions. */}
-      {nodes.length === 0 && (
-        <div className="pointer-events-none absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-center">
-          <div className="empty-canvas-hint rounded-md border border-neutral-200 bg-white px-3 py-2 shadow-sm">
-            <p className="text-sm font-medium text-neutral-800">
-              No workflow loaded
-            </p>
-            <p className="mt-1 text-xs text-neutral-500">
-              Templates or Import start the workspace.
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   )
 }

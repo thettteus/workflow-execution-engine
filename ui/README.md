@@ -6,18 +6,18 @@ source of truth (PRIN-02, REQ-UI-01).
 
 ## Layout
 
-One workspace, no router, no page navigation (VISION "UI Philosophy" — neutral, dense, Linear/GitHub-like):
+One workspace with workflow tabs, run tabs, and a home screen when no workflow is open.
 
 - **Canvas** (center) — the workflow graph as a React Flow diagram. Drag nodes, draw dependency edges.
 - **Inspector** (right) — the selected node's details, or the workflow's metadata and a Budget form
   **generated from `schemas/budget.schema.json`** (the exact file the engine validates against, imported via
   the `@schemas` alias — never hand-copied).
-- **Timeline** (bottom) — Timeline / Artifacts / Logs tabs. While a `wee serve` execution is being watched,
-  these render live: a Gantt bar per node (parallel lanes, cache hits colored distinctly), a running cost
-  ticker, and artifacts/log lines as their events arrive. With no execution watched, Timeline falls back to
-  the workflow's static node list.
-- **⌘K command palette** — export, validate, add nodes, jump to a node.
-- **Live control** (toolbar) — a `wee serve` address field and a Run/Disconnect button. Run posts the
+- **Run activity** (bottom) — Timeline shows step status and output. Logs shows filterable recorded events.
+  Metrics shows cost and usage. History opens previous executions, including after the service restarts.
+- **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
+  click, F2, or its rename button. Help opens the guided tour.
+- **Settings** — model providers, source connections, run defaults, notifications, and the server address.
+- **Run** (workflow toolbar) — opens required inputs when the workflow declares them. Run posts the
   imported file to `POST /api/run` and watches the returned execution over WebSocket (ADR 0010). Unlike the
   browser's `EventSource`, `WebSocket` never auto-reconnects — a dropped connection ends the watch.
 

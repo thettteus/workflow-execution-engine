@@ -748,6 +748,17 @@ Acceptance:
 
 **Depends on:** M2.13 (recorded flagship executions to evaluate); M1.4 contract retry; M1.7 replay.
 
+### M2.15 — Visual Identity & Guided UX
+
+Delivers: REQ-UI-20..24 · preserves NFR-UI-01..02 and restores the bundled template path (REQ-UI-05).
+
+* A clearer workspace hierarchy with a distinct visual identity in both themes.
+* An actionable first-use canvas, browsable template requirements, and guidance from run inputs to results.
+* Responsive access to workflow details and run activity, with keyboard-operable dialogs.
+* A home screen with zero workflow tabs, inline tab renaming, a tour, and a clear path to recorded runs.
+
+**Depends on:** M2.10 and M2.13. Prioritized by the owner before M2.14 resumes.
+
 ---
 
 ## Dependency Overview
@@ -768,6 +779,7 @@ M2.3 ┬→ M2.9  (Connections)
 
 Model routing track (branches after M2.13; pulled forward ahead of M2.7):
 M2.13 → M2.14 (Model Routing & Evaluation)
+M2.13 → M2.15 (Visual Identity & Guided UX)
 ```
 
 ---

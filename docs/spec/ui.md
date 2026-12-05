@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
-**Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15; approval surface REQ-UI-06 in M2.5;
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12) · **Principles:** PRIN-02, PRIN-06 ·
+**Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..24 in M2.15) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -254,6 +254,35 @@ matches what actually executed rather than only an authored default.
   would be a misleading surface; ties the transparency to the audit record.
 - **Delivered by:** M2.12. **Verified by:** `core/audit.test.ts` frozen Worker/Connection resolver;
   `Inspector.test.tsx` resolved-vs-authored model case; `replay.TestAuditExposesFrozenConnectionRefs`.
+
+### REQ-UI-20 — Actionable first-use canvas
+When the canvas has no workflow steps, the UI shall explain the flow from inputs to results and offer
+direct actions to browse templates or import a workflow file.
+- **Delivered by:** M2.15. **Verified by:** `App.test.tsx` empty canvas template entry and last-tab close.
+
+### REQ-UI-21 — Guidance from template to result
+When a user browses templates or prepares a run, the UI shall show the applicable inputs and requirements.
+When a run records results, the UI shall explain how to open them from the canvas or run activity.
+- **Delivered by:** M2.15. **Verified by:** `TemplateGallery.test.tsx` requirements and retry,
+  `RunInputsModal.test.tsx` required inputs, and `App.live.test.tsx` opens a step from run activity.
+
+### REQ-UI-22 — Responsive workspace hierarchy
+The UI shall group workflow actions separately from workspace utilities and keep workflow details and
+run activity reachable on narrow screens in either theme.
+- **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups. Responsive layout awaits
+  browser inspection.
+
+### REQ-UI-23 — Workspace entry, tab labels, and guided tour
+When all workflow tabs are closed, the UI shall show entry points for a blank workflow, import,
+templates, and recorded runs. The UI shall let users rename a workflow tab without changing its
+canonical definition and shall offer a dismissible tour that opens real workspace controls.
+- **Delivered by:** M2.15. **Verified by:** `App.test.tsx` inline rename, last-tab close, and tour-to-settings.
+
+### REQ-UI-24 — Recorded run access and provenance
+When a previous run is opened, run activity shall display the recorded workflow's steps and outputs.
+The UI shall explain where recorded events can be retrieved and expose the execution bundle download.
+- **Delivered by:** M2.15. **Verified by:** `HistoryTable.test.tsx`, `Timeline.test.tsx`, `RunControls.test.tsx`,
+  `core/server.TestListAndAudit`, and the container recreation proof in the execution plan.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

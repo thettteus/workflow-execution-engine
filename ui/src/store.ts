@@ -45,6 +45,7 @@ const emptyMeta: WorkflowMeta = {
 export interface WorkspaceDocument {
   id: string
   label: string
+  customLabel?: string
   meta: WorkflowMeta
   nodes: CanvasNode[]
   edges: CanvasEdge[]
@@ -60,7 +61,7 @@ interface WorkspaceSnapshot {
   fileName: string | null
   error: string | null
   documents: WorkspaceDocument[]
-  activeDocumentId: string
+  activeDocumentId: string | null
 }
 
 export interface WorkspaceState {
@@ -71,7 +72,7 @@ export interface WorkspaceState {
   fileName: string | null
   error: string | null
   documents: WorkspaceDocument[]
-  activeDocumentId: string
+  activeDocumentId: string | null
   history: WorkspaceSnapshot[]
 
   importText: (text: string, format: Format, fileName?: string) => void
@@ -89,6 +90,7 @@ export interface WorkspaceState {
   setMeta: (meta: WorkflowMeta) => void
   newDocument: () => void
   switchDocument: (id: string) => void
+  renameDocument: (id: string, label: string) => void
   closeDocument: (id: string) => void
   markSaved: () => void
   relayout: () => void
@@ -101,11 +103,14 @@ function graphOf(state: WorkspaceState): CanvasGraph {
 
 function documentFromState(
   state: WorkspaceState,
+  id: string,
   dirty: boolean,
 ): WorkspaceDocument {
+  const customLabel = state.documents.find((doc) => doc.id === id)?.customLabel
   return {
-    id: state.activeDocumentId,
-    label: state.fileName ?? state.meta.id,
+    id,
+    label: customLabel ?? state.fileName ?? state.meta.id,
+    customLabel,
     meta: state.meta,
     nodes: state.nodes,
     edges: state.edges,
@@ -115,10 +120,13 @@ function documentFromState(
 }
 
 function applyCurrentDocument(state: WorkspaceState, dirty = true) {
+  const id = state.activeDocumentId ?? uniqueDocumentId(state.documents)
+  const current = documentFromState(state, id, dirty)
   return {
-    documents: state.documents.map((doc) =>
-      doc.id === state.activeDocumentId ? documentFromState(state, dirty) : doc,
-    ),
+    activeDocumentId: id,
+    documents: state.documents.some((doc) => doc.id === id)
+      ? state.documents.map((doc) => (doc.id === id ? current : doc))
+      : [...state.documents, current],
   }
 }
 
@@ -179,17 +187,15 @@ function layoutNodes(nodes: CanvasNode[]) {
   }))
 }
 
-const initialDocument = createDocument('untitled')
-
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
-  meta: initialDocument.meta,
+  meta: emptyMeta,
   nodes: [],
   edges: [],
   selectedNodeId: null,
   fileName: null,
   error: null,
-  documents: [initialDocument],
-  activeDocumentId: initialDocument.id,
+  documents: [],
+  activeDocumentId: null,
   history: [],
 
   importText: (text, format, fileName) => {
@@ -199,6 +205,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       set((state) => {
         const next = {
           ...state,
+          activeDocumentId:
+            state.fileName || state.nodes.length > 0
+              ? uniqueDocumentId(state.documents)
+              : state.activeDocumentId,
           meta: metaOf(wf),
           nodes: graph.nodes,
           edges: graph.edges,
@@ -337,24 +347,32 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         error: null,
       }
     }),
+  renameDocument: (id, label) =>
+    set((state) => {
+      const name = label.trim()
+      if (!name) return {}
+      return {
+        documents: state.documents.map((doc) =>
+          doc.id === id ? { ...doc, label: name, customLabel: name } : doc,
+        ),
+      }
+    }),
   closeDocument: (id) =>
     set((state) => {
-      if (state.documents.length <= 1) return {}
+      if (!state.documents.some((doc) => doc.id === id)) return {}
       const docs = state.documents.filter((doc) => doc.id !== id)
-      const active =
-        id === state.activeDocumentId
-          ? docs[0]
-          : (state.documents.find((doc) => doc.id === state.activeDocumentId) ??
-            docs[0])
+      if (id !== state.activeDocumentId) return { documents: docs }
+      const active = docs[0]
       return {
         documents: docs,
-        activeDocumentId: active.id,
-        meta: active.meta,
-        nodes: active.nodes,
-        edges: active.edges,
+        activeDocumentId: active?.id ?? null,
+        meta: active?.meta ?? emptyMeta,
+        nodes: active?.nodes ?? [],
+        edges: active?.edges ?? [],
         selectedNodeId: null,
-        fileName: active.fileName,
+        fileName: active?.fileName ?? null,
         error: null,
+        history: [],
       }
     }),
   markSaved: () => set((state) => applyCurrentDocument(state, false)),

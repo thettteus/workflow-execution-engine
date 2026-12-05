@@ -11,6 +11,7 @@ import {
   unsetSecret,
 } from '../liveClient'
 import { useLive } from '../liveStore'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 const CONNECTION_PRESETS = [
   {
@@ -102,15 +103,6 @@ export function SettingsModal({
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
   const secretsStatusLoadSeq = useRef(0)
-
-  useEffect(() => {
-    if (!open) return
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') onOpenChange(false)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onOpenChange])
 
   useEffect(() => {
     if (!open) return
@@ -269,26 +261,16 @@ export function SettingsModal({
   const notifications = mergeNotificationSettings(settings.notifications)
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24"
-      onClick={close}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="settings-title"
+    <WorkspaceDialog
+      title="Settings"
+      description="Manage connections, run defaults, and notifications for this workspace."
+      onClose={close}
     >
-      <div
-        className="w-[42rem] max-w-[94vw] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <span id="settings-title" className="text-sm font-semibold text-neutral-900">
-            Settings
-          </span>
-          <button type="button" className="btn" onClick={close}>
-            close
-          </button>
-        </div>
-        <div className="max-h-[70vh] space-y-4 overflow-auto p-3">
+        <div className="dialog-content space-y-4">
+          <details className="settings-server">
+            <summary>Server address <span className="token-muted">{serverUrl}</span></summary>
+            <ServerAddress key={serverUrl} current={serverUrl} />
+          </details>
           {loading && (
             <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
               Loading runtime settings from {serverUrl}
@@ -308,7 +290,8 @@ export function SettingsModal({
                     Connections
                   </div>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    Named provider and source references. Values stay write-only.
+                    Choose the provider shown on your template and save its API key.
+                    Keys entered here last until the server restarts.
                   </p>
                 </div>
               </div>
@@ -727,8 +710,7 @@ export function SettingsModal({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </WorkspaceDialog>
   )
 
   function patchNotifications(patch: NonNullable<Settings['notifications']>) {
@@ -741,6 +723,35 @@ export function SettingsModal({
       },
     }))
   }
+}
+
+function ServerAddress({ current }: { current: string }) {
+  const [address, setAddress] = useState(current)
+  const setServerUrl = useLive((s) => s.setServerUrl)
+
+  return (
+    <form className="mt-2 space-y-2" onSubmit={(event) => {
+      event.preventDefault()
+      const input = event.currentTarget.elements.namedItem('address') as HTMLInputElement
+      const next = URL.parse(address.trim())
+      if (!next || !['http:', 'https:'].includes(next.protocol) || next.username || next.password || next.search || next.hash) {
+        input.setCustomValidity('Enter an HTTP or HTTPS server address without credentials, a query, or a fragment.')
+        input.reportValidity()
+        return
+      }
+      setServerUrl(address.trim())
+    }}>
+      <label className="block" htmlFor="server-address">wee serve address</label>
+      <input
+        id="server-address" name="address" className="workspace-input" type="url" required
+        value={address} onChange={(event) => {
+          event.currentTarget.setCustomValidity('')
+          setAddress(event.target.value)
+        }}
+      />
+      <button className="btn" type="submit" disabled={address.trim() === current}>Use this server</button>
+    </form>
+  )
 }
 
 function normalizeGitHubAuthHeader(value: string) {

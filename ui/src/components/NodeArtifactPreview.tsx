@@ -13,6 +13,7 @@ import {
   riskReport,
 } from '../core/artifactPresentation'
 import { ArtifactViewer } from './ArtifactViewer'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 // NodeArtifactPreview is the canvas card's own view of what a node produced
 // (M1.14b) — a few truncated lines (or an image thumbnail) right on the
@@ -49,29 +50,11 @@ export function NodeArtifactPreview({
       </div>
       <Snippet record={record} />
       {expanded && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24"
-          onClick={() => setExpanded(false)}
-        >
-          <div
-            className="max-h-[70vh] w-[42rem] max-w-[90vw] overflow-auto rounded-lg border border-neutral-200 bg-white p-3 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-neutral-900">
-                Artifact
-              </span>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setExpanded(false)}
-              >
-                close
-              </button>
-            </div>
+        <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
+          <div className="dialog-content">
             <ArtifactViewer record={record} />
           </div>
-        </div>
+        </WorkspaceDialog>
       )}
     </div>
   )

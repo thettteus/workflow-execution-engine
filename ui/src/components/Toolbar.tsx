@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 
 import { downloadText } from '../download'
 import type { RunState } from '../core/live'
-import { signal, type SignalKey } from '../core/status'
+import { signal } from '../core/status'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { RunInputsModal } from './RunInputsModal'
@@ -21,6 +21,8 @@ export function Toolbar({
   theme = 'light',
   onToggleTheme = () => {},
   notificationsSlot,
+  importInputRef,
+  onOpenWorkflowDetails,
 }: {
   onOpenPalette: () => void
   onOpenTemplates: () => void
@@ -29,8 +31,11 @@ export function Toolbar({
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
   notificationsSlot?: ReactNode
+  importInputRef?: RefObject<HTMLInputElement | null>
+  onOpenWorkflowDetails?: () => void
 }) {
-  const fileRef = useRef<HTMLInputElement>(null)
+  const localFileRef = useRef<HTMLInputElement>(null)
+  const fileRef = importInputRef ?? localFileRef
   const meta = useWorkspace((s) => s.meta)
   const fileName = useWorkspace((s) => s.fileName)
   const nodes = useWorkspace((s) => s.nodes)
@@ -40,14 +45,13 @@ export function Toolbar({
   const markSaved = useWorkspace((s) => s.markSaved)
 
   const serverUrl = useLive((s) => s.serverUrl)
-  const setServerUrl = useLive((s) => s.setServerUrl)
   const connected = useLive((s) => s.connected)
   const liveError = useLive((s) => s.error)
   const live = useLive((s) => s.live)
-  const audit = useLive((s) => s.audit)
   const run = useLive((s) => s.run)
   const disconnect = useLive((s) => s.disconnect)
   const [inputsModalOpen, setInputsModalOpen] = useState(false)
+  const [starting, setStarting] = useState(false)
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -78,153 +82,62 @@ export function Toolbar({
       setInputsModalOpen(true)
       return
     }
-    void run(
-      fileName,
-      nodes.map((n) => n.id),
-    )
+    void startRun(fileName)
   }
 
   function onRunWithInputs(values: Record<string, string>) {
     setInputsModalOpen(false)
     if (!fileName) return
-    void run(
-      fileName,
-      nodes.map((n) => n.id),
-      values,
-    )
+    void startRun(fileName, values)
+  }
+
+  async function startRun(path: string, values?: Record<string, string>) {
+    setStarting(true)
+    try {
+      const nodeIds = nodes.map((n) => n.id)
+      if (values) await run(path, nodeIds, values)
+      else await run(path, nodeIds)
+    } finally {
+      setStarting(false)
+    }
   }
 
   const hasWorkflow = nodes.length > 0
   const requiresInputs = (meta.inputs?.length ?? 0) > 0
-  const providerReady = serverUrl.trim().length > 0
-  const canRun = Boolean(fileName && providerReady)
-  const runState =
-    live.state === 'idle'
-      ? connected
-        ? 'watching'
-        : hasWorkflow
-          ? 'ready'
-          : 'empty'
-      : live.state
-  const runSignal = signal(runState as SignalKey)
+  const hasServerAddress = serverUrl.trim().length > 0
+  const runSignal = signal(live.state)
   const issueText = error ?? liveError
-  const issue = issueText ? classifyIssue(issueText, live.state) : null
-  const runButtonTitle = !fileName
-    ? 'Import a workflow first'
-    : !providerReady
-      ? 'Set a wee serve address'
-      : requiresInputs
-        ? 'Run with workflow inputs'
-        : undefined
+  const issue = error
+    ? { label: 'Workflow needs attention', detail: error }
+    : liveError
+      ? classifyIssue(liveError, live.state)
+      : null
 
   return (
-    <header className="app-toolbar token-surface border-b px-2 py-1.5 md:px-3">
-      <div className="flex min-h-10 flex-col gap-2 md:flex-row md:items-center md:justify-between">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span
-            className={`h-2 w-2 shrink-0 rounded-full ${runSignal.dotClass}`}
-            title={runSignal.label}
-            aria-label={`run state ${runSignal.label}`}
-          />
-          <div className="min-w-0">
-            <div className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-sm font-semibold text-neutral-950">
-                {meta.id}
-              </span>
-              <span className="font-mono text-xs text-neutral-500">
-                @{meta.version}
-              </span>
-              {fileName && (
-                <span className="hidden truncate rounded border border-neutral-200 px-1.5 py-0.5 font-mono text-[11px] text-neutral-500 lg:inline">
-                  {fileName}
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 flex min-w-0 items-center gap-2 font-mono text-[11px] text-neutral-500">
-              <span>{nodes.length} nodes</span>
-              <span>${meta.budget.maxCostUsd}</span>
-              <span>{meta.budget.maxTokens} tok</span>
-              {requiresInputs && <span>{meta.inputs?.length} inputs</span>}
-              {live.executionId && (
-                <span className="truncate">exec {live.executionId}</span>
-              )}
-              {audit?.inputs && Object.keys(audit.inputs).length > 0 && (
-                <span>{Object.keys(audit.inputs).length} run inputs</span>
-              )}
-            </div>
-          </div>
+    <header className="app-toolbar">
+      <div className="workspace-masthead">
+        <div className="workspace-brand">
+          <span className="workspace-mark" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none">
+              <path
+                d="M5 6h10M5 6v8h10"
+                stroke="currentColor"
+                strokeWidth="1.4"
+              />
+              <path
+                d="M3 4h4v4H3zm10 0h4v4h-4zm0 8h4v4h-4z"
+                fill="currentColor"
+              />
+            </svg>
+          </span>
+          <span>WEE</span>
+          <span className="workspace-brand-caption">Workflow workspace</span>
         </div>
-        {issue && (
-          <div
-            className={`min-w-0 rounded border px-2 py-1 text-xs md:max-w-80 ${issue.className}`}
-          >
-            <div className="font-medium">{issue.label}</div>
-            <span className="block truncate" title={issueText ?? undefined}>
-              {issue.detail}
-            </span>
-          </div>
-        )}
-        <div className="toolbar-controls items-center gap-1.5">
-          <span
-            className={`hidden h-1.5 w-1.5 rounded-full md:block ${signal(connected ? 'connected' : 'disconnected').dotClass}`}
-            title={connected ? 'connected' : 'not connected'}
-          />
-          <input
-            type="text"
-            value={serverUrl}
-            onChange={(e) => setServerUrl(e.target.value)}
-            className="server-address w-full min-w-0 rounded border border-neutral-300 px-1.5 py-0.5 font-mono text-[11px] text-neutral-600 md:w-40 md:flex-none"
-            title="wee serve address"
-            aria-label="wee serve address"
-          />
-          {connected ? (
-            <button type="button" className="btn" onClick={disconnect}>
-              Disconnect
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onRun}
-              disabled={!canRun}
-              title={runButtonTitle}
-            >
-              Run
-            </button>
-          )}
-          <span className="mx-1 hidden h-4 w-px bg-neutral-200 md:block" />
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".yaml,.yml,.json"
-            className="hidden"
-            onChange={onFile}
-            data-testid="import-input"
-          />
-          <button
-            type="button"
-            className="btn"
-            onClick={() => fileRef.current?.click()}
-          >
-            Import
-          </button>
-          <button type="button" className="btn" onClick={onOpenTemplates}>
-            Templates
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={onExport}
-            disabled={nodes.length === 0}
-            title={
-              nodes.length === 0
-                ? 'Nothing to export yet — import or pick a template first'
-                : undefined
-            }
-          >
-            Export
-          </button>
-          <span className="mx-1 hidden h-4 w-px bg-neutral-200 md:block" />
+        <div
+          className="workspace-utilities"
+          aria-label="Workspace utilities"
+          role="group"
+        >
           <button
             type="button"
             className="btn"
@@ -257,11 +170,113 @@ export function Toolbar({
             className="btn"
             onClick={onOpenPalette}
             title="Command palette (⌘K)"
+            aria-label="Commands"
           >
-            ⌘K
+            <span className="command-label">Commands</span>
+            <kbd>⌘K</kbd>
           </button>
         </div>
       </div>
+      <input
+        ref={fileRef}
+        type="file"
+        accept=".yaml,.yml,.json"
+        className="hidden"
+        onChange={onFile}
+        data-testid="import-input"
+      />
+      {(hasWorkflow || fileName || connected) && (
+        <div className="workflow-toolbar">
+          <div className="min-w-0">
+            <h1 className="workflow-title" title={fileName ?? meta.id}>
+              {meta.id}
+            </h1>
+            <div className="workflow-summary">
+              <span>v{meta.version}</span>
+              <span>
+                {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
+              </span>
+              {requiresInputs && <span>{meta.inputs?.length} inputs</span>}
+              {live.state !== 'idle' && (
+                <span>
+                  <span aria-hidden="true">{runSignal.icon} </span>
+                  {runSignal.label[0].toUpperCase() + runSignal.label.slice(1)}
+                </span>
+              )}
+            </div>
+          </div>
+          <div
+            className="workflow-actions"
+            role="group"
+            aria-label="Workflow actions"
+          >
+            <button type="button" className="btn" onClick={onOpenTemplates}>
+              Templates
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => fileRef.current?.click()}
+            >
+              Import
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={onExport}
+              disabled={!hasWorkflow}
+            >
+              Export
+            </button>
+            {onOpenWorkflowDetails && (
+              <button
+                type="button"
+                className="btn md:hidden"
+                onClick={onOpenWorkflowDetails}
+              >
+                Details
+              </button>
+            )}
+            {connected ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={disconnect}
+                title="Stop watching this run"
+              >
+                Stop watching
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onRun}
+                disabled={!fileName || !hasServerAddress || starting}
+              >
+                {starting ? 'Starting…' : 'Run'}
+              </button>
+            )}
+          </div>
+          {!connected && (!fileName || !hasServerAddress) && (
+            <p className="workflow-run-hint">
+              {!fileName
+                ? 'To run this draft, export it into the server’s workflow folder and import that file.'
+                : 'Set the server address in Settings before starting a run.'}
+            </p>
+          )}
+        </div>
+      )}
+      {issue && (
+        <div className="workspace-issue" role="alert">
+          <strong>{issue.label}</strong>
+          <span title={issueText ?? undefined}>{issue.detail}</span>
+          {issue.label === 'Provider setup needed' && (
+            <button className="btn" type="button" onClick={onOpenSettings}>
+              Open Settings
+            </button>
+          )}
+        </div>
+      )}
       {inputsModalOpen && meta.inputs && (
         <RunInputsModal
           inputs={meta.inputs}
@@ -346,33 +361,28 @@ function classifyIssue(text: string, state: RunState) {
     return {
       label: 'Rate limited',
       detail: text,
-      className: 'border-amber-200 bg-amber-50 text-amber-800',
     }
   }
   if (isBudget) {
     return {
       label: 'Budget stopped the run',
       detail: text,
-      className: 'border-amber-200 bg-amber-50 text-amber-800',
     }
   }
   if (isProvider) {
     return {
       label: 'Provider setup needed',
       detail: text,
-      className: 'border-red-200 bg-red-50 text-red-700',
     }
   }
   if (state === 'cancelled') {
     return {
       label: 'Run cancelled',
       detail: text,
-      className: 'border-neutral-200 bg-neutral-50 text-neutral-700',
     }
   }
   return {
-    label: 'Run failed',
+    label: 'Could not complete the run',
     detail: text,
-    className: 'border-red-200 bg-red-50 text-red-700',
   }
 }

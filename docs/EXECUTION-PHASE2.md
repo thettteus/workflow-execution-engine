@@ -27,7 +27,10 @@ Rules:
 
 ## Status
 
-- **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
+- **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
+  workspace around choosing a template, preparing a run, and finding results. Implementation and container
+  recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.14 is paused** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
   one reviewed commit each. Done: duration allowance (2026-12-03), cascade (2026-12-04). Next: evaluation.
@@ -738,3 +741,40 @@ Acceptance:
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
       not count toward the allowance and a resume does not restart it.
 - [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.15 — Visual Identity & Guided UX
+
+**Goal:** make the existing workspace approachable on first use and easier to scan during repeated use.
+
+**Depends on:** M2.10 (visual system and onboarding), M2.13 (public proof). The owner prioritized this
+branch before resuming M2.14.
+
+**Requirements:** REQ-UI-20..24, NFR-UI-01..02 ([UI spec](spec/ui.md)).
+
+Tasks:
+
+- [x] Refine both themes with neutral surfaces, thin dividers, and a yellow accent guided by the owner’s
+      visual references. Separate workspace utilities from workflow actions.
+- [x] Put template and file entry points on the empty canvas. Explain template requirements and show
+      recovery actions when loading fails.
+- [x] Guide run preparation, output discovery, and contextual help. Add a home screen, inline tab rename,
+      a three-step tour, and Escape dismissal for workspace dialogs.
+- [x] Show recorded steps and result data from the selected run. Explain event storage and bundle export.
+- [x] Ship template bundles with the sibling `wee.yaml` files their imports require (REQ-UI-05). Verify
+      imported workflows, run data, and settings survive container recreation.
+- [ ] Walk through the workspace in a desktop and mobile browser with keyboard focus and both themes.
+- [ ] Review actual provider-backed outputs from the read-only templates.
+
+Acceptance:
+
+- [ ] From an empty workspace, a user can choose a template, understand what it needs, fill its required
+      inputs, and find the recorded output.
+- [ ] Desktop and mobile layouts retain access to the canvas, workflow settings, and run activity.
+- [x] A container recreated with the same volumes can audit and export a prior execution. An isolated
+      container loaded all seven template sidecars, ran a local file read, and was stopped and recreated.
+      Saved settings, imported workflows, execution history, events, and artifact data were recovered.
+- [x] Mechanical verification passed with `npm --prefix ui test` (245 tests), UI lint and build,
+      `go test ./...`, `make vocab`, `git diff --check`, `docker compose config --services`, and
+      `docker build -t wee:m215-check .`. The frontend build reports its existing bundle-size warning.

@@ -4,12 +4,13 @@ import { bars } from '../core/live'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { ArtifactViewer } from './ArtifactViewer'
 import { EventList } from './EventList'
 import { HistoryTable } from './HistoryTable'
 import { MetricsPanel } from './MetricsPanel'
 import { RunControls } from './RunControls'
 
-type Tab = 'timeline' | 'logs' | 'metrics' | 'history'
+export type ActivityView = 'timeline' | 'logs' | 'metrics' | 'history'
 
 // Timeline is the bottom panel with Timeline / Logs / Metrics / History tabs. While a
 // wee serve execution is being watched (liveStore), it renders a live Gantt
@@ -21,15 +22,31 @@ export function Timeline({
   maximized = false,
   onToggleMaximize,
   onToggleMinimize,
+  view,
+  onViewChange,
 }: {
   maximized?: boolean
   onToggleMaximize?: () => void
   onToggleMinimize?: () => void
+  view?: ActivityView
+  onViewChange?: (view: ActivityView) => void
 }) {
-  const [tab, setTab] = useState<Tab>('timeline')
+  const [localView, setLocalView] = useState<ActivityView>('timeline')
+  const tab = view ?? localView
+  const setTab = onViewChange ?? setLocalView
+  const [output, setOutput] = useState<{
+    executionId: string
+    nodeId: string
+  } | null>(null)
   const nodes = useWorkspace((s) => s.nodes)
+  const selectNode = useWorkspace((s) => s.selectNode)
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
+  const runNodes = audit?.workflow.nodes ?? nodes
+  const shownOutput =
+    output && audit?.executionId === output.executionId
+      ? audit.nodes[output.nodeId]
+      : undefined
   const isWatching = live.state !== 'idle'
   const failedNodes = Object.values(live.nodes).filter(
     (n) => n.status === 'failed',
@@ -91,37 +108,71 @@ export function Timeline({
   const rowByID = Object.fromEntries(rows.map((b) => [b.id, b]))
 
   return (
-    <section className="flex h-full flex-col border-t border-neutral-200 bg-white">
-      <div className="flex flex-col gap-1 border-b border-neutral-200 px-2 py-1 md:flex-row md:items-center md:justify-between md:gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="hidden text-xs font-semibold uppercase text-neutral-500 md:inline">
-            Run monitor
-          </span>
-          <div className="flex items-center gap-1">
-            {(['timeline', 'logs', 'metrics', 'history'] as Tab[]).map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTab(t)}
-                className={`px-2 py-1.5 text-xs capitalize ${
-                  tab === t
-                    ? 'border-b-2 border-neutral-900 font-medium text-neutral-900'
-                    : 'text-neutral-500'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
+    <section
+      className="run-monitor flex h-full flex-col border-t border-neutral-200 bg-white"
+      aria-label="Run activity"
+    >
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 border-b border-neutral-200 px-3 py-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+          <h2 className="hidden text-xs font-semibold md:inline">
+            Run activity
+          </h2>
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="group"
+            aria-label="Activity view"
+          >
+            {(['timeline', 'logs', 'metrics', 'history'] as ActivityView[]).map(
+              (t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  aria-pressed={tab === t}
+                  className="activity-tab"
+                >
+                  {t}
+                </button>
+              ),
+            )}
           </div>
         </div>
-        <div className="flex min-w-0 items-center justify-between gap-2 md:justify-end">
+        <div className="flex shrink-0 items-center gap-2">
+          {onToggleMinimize && (
+            <button
+              type="button"
+              className="btn flex h-7 w-7 items-center justify-center p-0"
+              onClick={onToggleMinimize}
+              aria-label="Minimize bottom panel"
+              title="Minimize run activity"
+            >
+              <TimelineIcon name="minimize" />
+            </button>
+          )}
+          {onToggleMaximize && (
+            <button
+              type="button"
+              className="btn flex h-7 w-7 items-center justify-center p-0"
+              onClick={onToggleMaximize}
+              aria-label={
+                maximized ? 'Restore bottom panel' : 'Maximize bottom panel'
+              }
+              title={maximized ? 'Restore panel height' : 'Expand run activity'}
+            >
+              <TimelineIcon name="expand" />
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-2 text-xs text-neutral-600">
+        <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
           {isWatching && (
-            <div className="flex min-w-0 items-center gap-2 py-1 font-mono text-[11px] text-neutral-600">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 font-mono text-[11px] text-neutral-600">
               <span className="uppercase tracking-wide text-neutral-400">
                 {live.state}
               </span>
               <span>
-                {completedNodes}/{nodes.length} done
+                {completedNodes}/{runNodes.length} done
               </span>
               {cachedNodes > 0 && <span>{cachedNodes} cached</span>}
               {failedNodes > 0 && (
@@ -137,31 +188,7 @@ export function Timeline({
             </div>
           )}
           <RunControls />
-          {onToggleMinimize && (
-            <button
-              type="button"
-              className="btn flex h-7 w-7 items-center justify-center p-0"
-              onClick={onToggleMinimize}
-              title="Minimize bottom panel"
-              aria-label="Minimize bottom panel"
-            >
-              <TimelineIcon name="minimize" />
-            </button>
-          )}
-          {onToggleMaximize && (
-            <button
-              type="button"
-              className="btn flex h-7 w-7 items-center justify-center p-0"
-              onClick={onToggleMaximize}
-              title={maximized ? 'Restore panel height' : 'Maximize this panel'}
-              aria-label={maximized ? 'Restore bottom panel' : 'Maximize bottom panel'}
-            >
-              <TimelineIcon name="expand" />
-            </button>
-          )}
         </div>
-      </div>
-      <div className="flex-1 overflow-auto p-2 text-xs text-neutral-600">
         {notice && (
           <div className={`mb-2 rounded border px-2 py-1 ${notice.tone}`}>
             <div className="font-medium">{notice.title}</div>
@@ -172,14 +199,32 @@ export function Timeline({
         {tab === 'timeline' &&
           (isWatching ? (
             <div className="space-y-1">
-              {nodes.map((n) => {
+              {completedNodes > 0 && (
+                <p className="py-1 token-muted">
+                  Select a step here or on the canvas to inspect its output.
+                </p>
+              )}
+              {runNodes.map((n) => {
                 const bar = rowByID[n.id]
                 const status = live.nodes[n.id]?.status ?? 'pending'
+                const statusLabel = signal(status).label
                 return (
                   <div key={n.id} className="flex items-center gap-2">
-                    <span className="w-24 shrink-0 truncate font-mono text-neutral-700">
+                    <button
+                      type="button"
+                      title={n.id}
+                      onClick={() => {
+                        if (audit)
+                          setOutput({
+                            executionId: audit.executionId,
+                            nodeId: n.id,
+                          })
+                        else selectNode(n.id)
+                      }}
+                      className="w-28 shrink-0 truncate py-1 text-left font-mono text-neutral-700 underline decoration-neutral-400 underline-offset-2"
+                    >
                       {n.id}
-                    </span>
+                    </button>
                     <div className="relative h-4 flex-1 rounded bg-neutral-100">
                       {bar && (
                         <div
@@ -192,43 +237,79 @@ export function Timeline({
                         />
                       )}
                     </div>
+                    <span className="w-20 shrink-0 capitalize token-muted">
+                      {statusLabel[0].toUpperCase() + statusLabel.slice(1)}
+                    </span>
                   </div>
                 )
               })}
-              {nodes.length === 0 && (
-                <p className="text-neutral-400">no nodes in this workflow</p>
+              {runNodes.length === 0 && (
+                <p className="token-muted">
+                  No steps recorded for this workflow.
+                </p>
+              )}
+              {output && audit?.executionId === output.executionId && (
+                <section
+                  className="mt-3 border-t border-neutral-200 pt-2"
+                  aria-label="Recorded step output"
+                >
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <strong>{output.nodeId} output</strong>
+                    <button
+                      className="btn"
+                      type="button"
+                      onClick={() => setOutput(null)}
+                    >
+                      Close output
+                    </button>
+                  </div>
+                  {shownOutput?.hash ? (
+                    <ArtifactViewer record={shownOutput} />
+                  ) : (
+                    <p className="token-muted">
+                      No output was recorded for this step.
+                    </p>
+                  )}
+                </section>
               )}
             </div>
           ) : (
-            <ol className="space-y-0.5">
-              {nodes.map((n) => (
-                <li key={n.id} className="font-mono">
-                  {n.id}
-                </li>
-              ))}
-              {nodes.length === 0 && (
-                <li className="text-neutral-400">no nodes yet</li>
-              )}
-            </ol>
+            <div className="activity-empty">
+              <strong>No run selected</strong>
+              <p>
+                {nodes.length === 0
+                  ? 'Start with a template or open a previous run from History.'
+                  : 'Select Run to follow each step, or open a previous run from History.'}
+              </p>
+            </div>
           ))}
 
-        {tab === 'logs' &&
-          (live.events.length > 0 ? (
-            <EventList
-              events={live.events}
-              nodeOptions={nodes.map((n) => n.id)}
-            />
-          ) : (
-            <p className="text-neutral-400">
-              {isWatching
-                ? 'no events yet'
-                : 'Event logs appear here once a run streams in.'}
+        {tab === 'logs' && (
+          <>
+            <p className="mb-2 token-muted">
+              Each run’s events are stored by the server. Reopen them from
+              History or download the run bundle.
             </p>
-          ))}
+            {live.events.length > 0 ? (
+              <EventList
+                events={live.events}
+                nodeOptions={runNodes.map((n) => n.id)}
+              />
+            ) : (
+              <p className="text-neutral-400">
+                {isWatching
+                  ? 'no events yet'
+                  : 'Event logs appear here once a run streams in.'}
+              </p>
+            )}
+          </>
+        )}
 
         {tab === 'metrics' && <MetricsPanel audit={audit} />}
 
-        {tab === 'history' && <HistoryTable />}
+        {tab === 'history' && (
+          <HistoryTable onOpen={() => setTab('timeline')} />
+        )}
       </div>
     </section>
   )
