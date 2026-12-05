@@ -226,6 +226,19 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
       if (ev.nodeId) patchNode(ev.nodeId, { status: 'paused' })
       return next
 
+    case 'ApprovalGranted':
+    case 'ApprovalRejected':
+    case 'ApprovalChangesRequested':
+      // A decision resumes the paused run; a resumed segment emits no new
+      // ExecutionStarted. After a change request the gated step waits for the
+      // revised proposal, not for a person.
+      if (next.state === 'paused') {
+        next.state = 'running'
+        next.endedAt = undefined
+      }
+      if (ev.type === 'ApprovalChangesRequested' && ev.nodeId) patchNode(ev.nodeId, { status: 'pending' })
+      return next
+
     case 'Cancelled':
       next.state = 'cancelled'
       return next

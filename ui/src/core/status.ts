@@ -91,7 +91,7 @@ export const signals: Record<SignalKey, Signal> = {
     textClass: 'text-neutral-800',
   },
   paused: {
-    label: 'approval needed',
+    label: 'needs review',
     icon: '!',
     dotClass: 'bg-amber-500',
     badgeClass: `${baseBadge} bg-amber-100 text-amber-800`,

@@ -35,6 +35,16 @@ describe('notifications', () => {
     expect(JSON.stringify(items)).not.toContain('payload text')
   })
 
+  it('asks for a review when a run pauses, without a "finished" for the pause', () => {
+    const live = reduceAll([
+      ev({ type: 'ExecutionStarted', payload: { workflow: 'demo', version: '1.0.0' } }),
+      ev({ type: 'ApprovalRequested', nodeId: 'apply-fix', payload: { checkpointId: 'cp1' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+    ])
+    const items = deriveNotifications(live)
+    expect(items.map((item) => [item.key, item.title])).toEqual([['approval-needed', 'Review needed']])
+  })
+
   it('applies event toggles, quiet hours, and success thresholds', () => {
     const live = reduceAll([
       ev({ type: 'ExecutionStarted', timestamp: '2026-07-22T10:00:00.000Z', payload: { workflow: 'demo', version: '1.0.0' } }),

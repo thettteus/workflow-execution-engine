@@ -416,7 +416,7 @@ function looksLikeDiff(text: string): boolean {
   return text.startsWith('diff --git ') || text.includes('\n@@ ')
 }
 
-function DiffContent({ text }: { text: string }) {
+export function DiffContent({ text }: { text: string }) {
   const [viewType, setViewType] = useState<'unified' | 'split'>('unified')
   let files: ReturnType<typeof parseDiff>
   try {

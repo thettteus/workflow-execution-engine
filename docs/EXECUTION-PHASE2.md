@@ -969,9 +969,14 @@ Tasks (each its own reviewed commit):
       optional reason on reject, and approvals that report the revision target and rounds left. Decisions
       survive a restart. One lock covers the check, the append, and the launch of each decision. Verified
       by `TestRequestChangesRevisesTheWorkerUntilTheBound` and `TestRejectRecordsAnOptionalReason`.
-- [ ] UI: the review panel with the complete change and three decisions; run activity opens on pause; the
+- [x] UI: the review panel with the complete change and three decisions; run activity opens on pause; the
       paused node is marked on the canvas; the approval notification links to the panel; decision history
-      in run activity; History shows runs waiting for a person.
+      in run activity; History shows runs waiting for a person. Filesystem writes now carry a real diff
+      against the current file. Two fixes found on the way: the live stream closed at the first recorded
+      `ExecutionFinished`, hiding a resumed segment that had already finished, and a decision left the
+      run shown as paused while it continued. Verified by `ReviewPanel.test.tsx`, `approvals.test.ts`,
+      `live.test.ts`, `notifications.test.ts`, `TestEventsReplaysEveryFinishedSegment`, and a browser
+      pass against `wee serve` with a local model stub: request changes, revised proposal, approve.
 - [ ] Template: `pr-review-autofix` declares `revise: fixer` on its write steps, with a version bump.
 - [ ] Proof: a real `pr-review-autofix` run with one change request in a disposable clone, spend recorded
       here.

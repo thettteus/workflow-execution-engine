@@ -72,10 +72,12 @@ function keyForEvent(ev: WFEvent): NotificationEventKey | null {
   if (ev.type === 'BudgetWarning') return 'budget-warning'
   if (ev.type === 'BudgetExceeded') return 'budget-exceeded'
   if (ev.type === 'ContractViolation') return 'contract-violation'
+  if (ev.type === 'ApprovalRequested') return 'approval-needed'
   if (ev.type === 'ExecutionFinished') {
     const state = typeof ev.payload?.state === 'string' ? ev.payload.state : ''
     if (state === 'failed') return 'failed'
     if (state === 'cancelled') return 'cancelled'
+    if (state === 'paused') return null // the ApprovalRequested before it already notified
     return 'finished'
   }
   return null
@@ -96,7 +98,7 @@ function notificationFor(
     'budget-warning': 'Budget warning',
     'budget-exceeded': 'Budget exceeded',
     'contract-violation': 'Contract violation',
-    'approval-needed': 'Approval needed',
+    'approval-needed': 'Review needed',
   }
   return {
     id: `${ev.executionId}:${ev.type}:${ev.nodeId ?? ''}:${ev.timestamp}`,

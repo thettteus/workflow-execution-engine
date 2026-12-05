@@ -17,6 +17,7 @@ import {
   fetchTemplates as defaultFetchTemplates,
   reexecuteExecution as defaultReexecuteExecution,
   rejectExecution as defaultRejectExecution,
+  requestChanges as defaultRequestChanges,
   retryExecution as defaultRetryExecution,
   startRun as defaultStartRun,
   watchExecution as defaultWatchExecution,
@@ -31,6 +32,7 @@ export interface LiveDeps {
   cancelExecution: typeof defaultCancelExecution
   approveExecution: typeof defaultApproveExecution
   rejectExecution: typeof defaultRejectExecution
+  requestChanges: typeof defaultRequestChanges
   retryExecution: typeof defaultRetryExecution
   reexecuteExecution: typeof defaultReexecuteExecution
   clearCache: typeof defaultClearCache
@@ -45,6 +47,7 @@ const defaultDeps: LiveDeps = {
   cancelExecution: defaultCancelExecution,
   approveExecution: defaultApproveExecution,
   rejectExecution: defaultRejectExecution,
+  requestChanges: defaultRequestChanges,
   retryExecution: defaultRetryExecution,
   reexecuteExecution: defaultReexecuteExecution,
   clearCache: defaultClearCache,
@@ -106,7 +109,9 @@ export interface LiveStoreState {
    *  the live stream closes on the resulting terminal event. */
   cancel: () => Promise<void>
   approve: (checkpoint: string) => Promise<void>
-  reject: (checkpoint: string) => Promise<void>
+  reject: (checkpoint: string, reason?: string) => Promise<void>
+  /** Ask for a revised proposal; the server re-runs the producing Worker. */
+  requestChanges: (checkpoint: string, feedback: string) => Promise<void>
   /** Resume/retry the current execution in place (REQ-CTRL-03/04): completed
    *  nodes are reused, the rest re-run. With `from`, that node and its
    *  downstream re-run too. Re-watches the same id so the new work streams in. */
@@ -332,13 +337,26 @@ export function createLiveStore(
       }
     },
 
-    reject: async (checkpoint) => {
+    reject: async (checkpoint, reason) => {
       const id = currentExecId(get())
       if (!id) return
       const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(get().live.nodes)
       set({ error: null })
       try {
-        await deps.rejectExecution(get().serverUrl, id, checkpoint)
+        await deps.rejectExecution(get().serverUrl, id, checkpoint, reason)
+        get().watch(id, nodeIds)
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : String(e) })
+      }
+    },
+
+    requestChanges: async (checkpoint, feedback) => {
+      const id = currentExecId(get())
+      if (!id) return
+      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(get().live.nodes)
+      set({ error: null })
+      try {
+        await deps.requestChanges(get().serverUrl, id, checkpoint, feedback)
         get().watch(id, nodeIds)
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) })

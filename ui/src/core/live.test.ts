@@ -158,6 +158,28 @@ describe('live reduce', () => {
     expect(live.nodes.a.status).toBe('paused')
   })
 
+  it('resumes on a change request and pauses again at the revised proposal', () => {
+    const paused = [
+      ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+      ev({ type: 'ApprovalRequested', nodeId: 'write', payload: { checkpointId: 'cp1' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ev({ type: 'ApprovalChangesRequested', nodeId: 'write', payload: { checkpointId: 'cp1', revise: 'fixer' } }),
+    ]
+    const revising = reduceAll(paused, ['fixer', 'write'])
+    expect(revising.state).toBe('running')
+    expect(revising.nodes.write.status).toBe('pending')
+    const again = reduceAll(
+      [
+        ...paused,
+        ev({ type: 'ApprovalRequested', nodeId: 'write', payload: { checkpointId: 'cp2' } }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ],
+      ['fixer', 'write'],
+    )
+    expect(again.state).toBe('paused')
+    expect(again.nodes.write.status).toBe('paused')
+  })
+
   it('leaves nodes untouched by ToolCalled/ToolResult/ContractValidated (recorded, no state change)', () => {
     const live = reduceAll(
       [

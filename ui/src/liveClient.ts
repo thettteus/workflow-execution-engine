@@ -265,14 +265,49 @@ export async function approveExecution(baseUrl: string, id: string, checkpoint: 
   }
 }
 
-export async function rejectExecution(baseUrl: string, id: string, checkpoint: string): Promise<void> {
+export async function rejectExecution(
+  baseUrl: string,
+  id: string,
+  checkpoint: string,
+  reason = '',
+): Promise<void> {
   const res = await fetch(
     `${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}/reject`,
-    { method: 'POST' },
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reason ? { reason } : {}) },
   )
   if (!res.ok) {
     throw new Error((await res.text()) || `reject ${checkpoint} failed: ${res.status}`)
   }
+}
+
+/** requestChanges sends a reviewer's feedback; the server re-runs the Worker
+ *  that produced the proposal (ADR 0019). */
+export async function requestChanges(baseUrl: string, id: string, checkpoint: string, feedback: string): Promise<void> {
+  const res = await fetch(
+    `${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}/request-changes`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feedback }) },
+  )
+  if (!res.ok) {
+    throw new Error((await res.text()) || `request changes ${checkpoint} failed: ${res.status}`)
+  }
+}
+
+/** ApprovalInfo is the server's view of one checkpoint: which Worker a change
+ *  request re-runs, and how many requests remain. */
+export interface ApprovalInfo {
+  checkpointId: string
+  nodeId: string
+  status: string
+  revise?: string
+  roundsLeft: number
+}
+
+export async function fetchApprovals(baseUrl: string, id: string): Promise<ApprovalInfo[]> {
+  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals`)
+  if (!res.ok) {
+    throw new Error((await res.text()) || `approvals ${id} failed: ${res.status}`)
+  }
+  return (await res.json()) as ApprovalInfo[]
 }
 
 /** bundleUrl is the GET download URL for an execution's portable bundle (tar) —
