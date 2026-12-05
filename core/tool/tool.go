@@ -41,6 +41,8 @@ type Mutation struct {
 	Command   []string `json:"command,omitempty"`
 	Method    string   `json:"method,omitempty"`
 	URL       string   `json:"url,omitempty"`
+	// Diff is the unified diff a file write would apply, for review.
+	Diff string `json:"diff,omitempty"`
 }
 
 // MutationDescriber is an optional tool capability used by the engine to pause

@@ -46,10 +46,13 @@ workflow definitions, not in the HTTP tool implementation.
 The built-in filesystem, terminal, git, and HTTP tools shall classify validated inputs as mutating or
 read-only before invocation, so the runtime can persist an approval checkpoint before any local or remote
 mutation. Filesystem writes, terminal commands, git add/commit/branch-create, and non-GET HTTP calls are
-mutating; filesystem read/list, git status/diff/branch-list, and HTTP GET are read-only.
-- **Delivered by:** M2.5. **Verified by:** per-tool `DescribeMutation` coverage through
-  `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
-  `TestUnattendedMutationOptInBypassesApproval`, and the existing built-in tool test suites.
+mutating; filesystem read/list, git status/diff/branch-list, and HTTP GET are read-only. A filesystem write
+also describes the unified diff against the file as it is now, for review, unless either side is over
+512 KiB or binary; resolved secret values in that diff are redacted like the rest of the payload.
+- **Delivered by:** M2.5; the write diff by M2.19 (REQ-UI-30). **Verified by:** per-tool `DescribeMutation`
+  coverage through `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
+  `TestUnattendedMutationOptInBypassesApproval`, `filesystem.TestDescribeWriteCarriesTheDiffAgainstTheCurrentFile`,
+  and the existing built-in tool test suites.
 
 ### REQ-TOOL-06 — Structured JSON request bodies
 The HTTP tool shall accept an optional `bodyJson` object input alongside its existing string `body`, so a

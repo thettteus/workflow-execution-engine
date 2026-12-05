@@ -141,7 +141,22 @@ func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 		Operation: "filesystem.write",
 		Summary:   fmt.Sprintf("write %d bytes to %s", len(req.Content), req.Path),
 		Paths:     []string{req.Path},
+		Diff:      t.writeDiff(req.Path, req.Content),
 	}, nil
+}
+
+// writeDiff is the review diff of a write against the file as it is now, or ""
+// when the path is unsafe, unreadable, binary, or too large to show.
+func (t *Tool) writeDiff(rel, content string) string {
+	path, err := t.safePath(rel)
+	if err != nil || len(content) > maxDiffBytes || strings.ContainsRune(content, 0) {
+		return ""
+	}
+	before, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) || len(before) > maxDiffBytes || strings.ContainsRune(string(before), 0) {
+		return ""
+	}
+	return unifiedDiff(rel, string(before), content)
 }
 
 // safePath resolves rel against the root and rejects anything that would escape
