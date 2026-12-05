@@ -33,7 +33,8 @@ Rules:
 - **M2.19 is active** (started 2026-12-05, owner decision): Human Review Checkpoints. A paused run offers
   approve, request changes, or reject, and keeps every decision in its history
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
-  that produced the proposal. Next: events and schema.
+  that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
+  with one change request, which needs the owner's model key.
 - **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
   workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
@@ -765,7 +766,7 @@ Acceptance:
 - [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
       not count toward the allowance and a resume does not restart it.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -865,7 +866,7 @@ Acceptance:
       after the service is recreated with the same volumes, the head is not dispatched again.
 - [ ] An evaluation started from the workspace respects its spend cap, can be cancelled, and its complete
       or partial report reopens from history after recreation with source execution links intact.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -901,7 +902,7 @@ Acceptance:
 
 - [ ] Every shipped template passes the catalog check.
 - [ ] Each new template's evaluation names its label source and reports agreement with an interval.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -938,7 +939,7 @@ Acceptance:
 - [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
 - [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
 - [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -986,9 +987,9 @@ Tasks (each its own reviewed commit):
 
 Acceptance:
 
-- [ ] A change request re-runs only the revision target and its downstream; the reviews are reused, not
+- [x] A change request re-runs only the revision target and its downstream; the reviews are reused, not
       paid again.
-- [ ] The revised proposal pauses at a new checkpoint, and approving it applies the revised change.
-- [ ] A decision survives a service restart; a fourth change request for the same target is refused.
-- [ ] The run's history shows the request, the new proposal, and the approval in order after a reload.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] The revised proposal pauses at a new checkpoint, and approving it applies the revised change.
+- [x] A decision survives a service restart; a fourth change request for the same target is refused.
+- [x] The run's history shows the request, the new proposal, and the approval in order after a reload.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.

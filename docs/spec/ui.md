@@ -120,8 +120,8 @@ closing or reconnecting the client shall preserve the pending state and shall ne
 - **Rationale:** review and proposal can be automated, but repository writes need informed human control
   until a user deliberately opts into unattended execution.
 - **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see EXECUTION-PHASE2.md Status).
-  **Verified by:** `ui/src/components/RunControls.test.tsx` (pending checkpoint details and
-  Approve/Reject controls), `ui/src/core/live.test.ts` (paused reducer state),
+  **Verified by:** `ui/src/components/ReviewPanel.test.tsx` (pending checkpoint details and
+  decision controls, since M2.19), `ui/src/core/live.test.ts` (paused reducer state),
   `ui/src/liveStore.test.ts` (approval client wiring).
 
 ---
@@ -346,15 +346,17 @@ operation, the affected paths or request, the complete proposed change (a diff f
 remaining budget, and shall offer approve, request changes with required feedback when the checkpoint has a
 revision target and rounds remain, and reject with an optional reason.
 - **Rationale:** the M2.5 decision strip was easy to miss and truncated the change it asked about.
-- **Planned for:** M2.19. **Acceptance:** each decision from the panel reaches the server and the run
-  continues, re-runs the revision target, or stops, as recorded.
+- **Delivered by:** M2.19. **Verified by:** `ui/src/components/ReviewPanel.test.tsx`,
+  `ui/src/core/notifications.test.ts`, `ui/src/liveStore.test.ts`, and a browser pass against `wee serve`
+  (request changes, revised proposal, approve; see EXECUTION-PHASE2.md M2.19).
 
 ### REQ-UI-31 — Decision history
 For a live or recorded execution, the UI shall list every approval checkpoint with its node, operation,
 decision, time, round, and feedback or reason. History shall show a run that waits for a decision as
 waiting for a person.
-- **Planned for:** M2.19. **Acceptance:** a recorded run with a change request, a new proposal, and an
-  approval shows all three entries in order after a reload.
+- **Delivered by:** M2.19. **Verified by:** `ui/src/core/approvals.test.ts`, the recorded-run case in
+  `ui/src/components/ReviewPanel.test.tsx`, `server.TestEventsReplaysEveryFinishedSegment`, and the same
+  browser pass.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate
