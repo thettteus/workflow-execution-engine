@@ -104,8 +104,9 @@ stage, and commit after explicit approvals.
    card says **write-capable**, requires the `openai` model connection, declares
    the required `prUrl` input, and lists filesystem/Git/HTTP/terminal tools.
 3. In **Settings → Model providers**, add or update the `openai` connection and
-   set its key. In the Run dialog, supply a public GitHub PR API URL such as
-   `https://api.github.com/repos/OWNER/REPO/pulls/N`.
+   set its key. In the Run dialog, paste a public GitHub PR link such as
+   `https://github.com/OWNER/REPO/pull/N` (the API URL
+   `https://api.github.com/repos/OWNER/REPO/pulls/N` works too).
 4. On the imported canvas, point out the published split: **7 model** nodes and
    **14 deterministic** nodes. Select one of each. The Inspector shows the
    Worker's name/version/description and resolved `provider / model-id`, or an

@@ -3,6 +3,7 @@ package examples_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -461,4 +462,37 @@ func readFile(t *testing.T, rel string) []byte {
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	return data
+}
+
+// TestPRTemplatesAcceptABrowserPRURL: every node that fetches the prUrl input
+// of a PR template rewrites the link a person copies from the browser to the
+// API URL, the only GitHub host the templates allow.
+func TestPRTemplatesAcceptABrowserPRURL(t *testing.T) {
+	const browser, api = "https://github.com/o/r/pull/7/files", "https://api.github.com/repos/o/r/pulls/7"
+	for _, rel := range []string{"pr-review/workflow.yaml", "pr-review-autofix/workflow.yaml"} {
+		wf := readWorkflow(t, rel)
+		fetches := 0
+		for _, n := range wf.Nodes {
+			if n.Tool == nil || n.Tool.Input["url"] != "${input:prUrl}" {
+				continue
+			}
+			fetches++
+			rules, _ := n.Tool.Input["urlRewrite"].([]any)
+			got := ""
+			for _, r := range rules {
+				rule, _ := r.(map[string]any)
+				re := regexp.MustCompile(rule["match"].(string))
+				if re.MatchString(browser) {
+					got = re.ReplaceAllString(browser, rule["replace"].(string))
+					break
+				}
+			}
+			if got != api {
+				t.Errorf("%s %s rewrites %s to %q, want %s", rel, n.ID, browser, got, api)
+			}
+		}
+		if fetches == 0 {
+			t.Errorf("%s: no node fetches prUrl", rel)
+		}
+	}
 }
