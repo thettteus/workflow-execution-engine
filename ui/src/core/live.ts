@@ -29,6 +29,7 @@ export type WFEventType =
   | 'ApprovalRequested'
   | 'ApprovalGranted'
   | 'ApprovalRejected'
+  | 'ApprovalChangesRequested'
   | 'Cancelled'
   | 'ModelEscalated'
 
@@ -151,6 +152,12 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
       return next
 
     case 'WorkerStarted':
+      if (next.endedAt !== undefined) {
+        // Work after an ExecutionFinished is a resumed segment, which emits no
+        // new ExecutionStarted: the run is running again until it finishes.
+        next.state = 'running'
+        next.endedAt = undefined
+      }
       if (ev.nodeId) {
         const cur = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
         patchNode(ev.nodeId, { status: 'running', startedAt: cur.startedAt ?? at })
@@ -225,6 +232,19 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
       if (ev.nodeId) patchNode(ev.nodeId, { status: 'paused' })
       return next
 
+    case 'ApprovalGranted':
+    case 'ApprovalRejected':
+    case 'ApprovalChangesRequested':
+      // A decision resumes the paused run; a resumed segment emits no new
+      // ExecutionStarted. After a change request the gated step waits for the
+      // revised proposal, not for a person.
+      if (next.state === 'paused') {
+        next.state = 'running'
+        next.endedAt = undefined
+      }
+      if (ev.type === 'ApprovalChangesRequested' && ev.nodeId) patchNode(ev.nodeId, { status: 'pending' })
+      return next
+
     case 'Cancelled':
       next.state = 'cancelled'
       return next
@@ -259,7 +279,9 @@ export function reduceAll(events: WFEvent[], nodeIds: string[] = []): LiveState 
 }
 
 /** A node's Gantt bar as fractions [0,1] of the run's span, for the timeline.
- *  A still-running node extends to `now`. Returns null before the run starts. */
+ *  A node without a finish extends to `now` while the run is in flight, and to
+ *  the run's end once it stopped (paused for review, cancelled). Returns no
+ *  bars before the run starts. */
 export interface Bar {
   id: string
   left: number
@@ -276,7 +298,7 @@ export function bars(live: LiveState, now: number): Bar[] {
   for (const n of Object.values(live.nodes)) {
     if (n.startedAt == null) continue // never ran (pending/skipped) — no bar
     const a = n.startedAt
-    const b = n.endedAt ?? now
+    const b = n.endedAt ?? end
     out.push({
       id: n.id,
       left: (a - start) / span,

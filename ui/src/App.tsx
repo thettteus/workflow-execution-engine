@@ -71,6 +71,13 @@ export default function App() {
   useEffect(
     () =>
       useLive.subscribe((next, previous) => {
+        // A run that waits for a person opens its review (REQ-UI-30).
+        if (next.live.state === 'paused' && previous.live.state !== 'paused') {
+          setActivityView('timeline')
+          setActivityOpen(true)
+          setTimelineMaximized(true)
+          return
+        }
         const id = startedRunId(next)
         if (id === startedRunId(previous)) return
         setActivityOpen(id !== null)
@@ -143,7 +150,15 @@ export default function App() {
         onOpenHelp={() => setHelpOpen(true)}
         theme={theme.resolved}
         onToggleTheme={theme.toggleTheme}
-        notificationsSlot={<NotificationCenter />}
+        notificationsSlot={
+          <NotificationCenter
+            onReview={(id) =>
+              void openSourceRun(id).then(
+                (opened) => opened && setTimelineMaximized(true),
+              )
+            }
+          />
+        }
         importInputRef={importInputRef}
         workspaceView={workspaceView}
         onWorkspaceViewChange={setWorkspaceView}

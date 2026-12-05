@@ -35,6 +35,10 @@
               "mode": { "enum": ["fail-execution", "continue", "fallback-node"] },
               "fallbackNode": { "type": "string" }
             }
+          },
+          "revise": {
+            "type": "string",
+            "description": "Upstream Worker node that re-runs when a reviewer requests changes at this node's approval checkpoint (ADR 0019)."
           }
         }
       }

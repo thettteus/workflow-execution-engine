@@ -92,6 +92,7 @@ type Server struct {
 	defaultCache engine.CacheMode
 	runs         *runRegistry
 	libraryMu    sync.Mutex // serializes workflow library writes
+	decisionMu   sync.Mutex // makes check, append, and launch one step per approval decision
 	watchMu      sync.Mutex // serializes branch watch config and state
 	watchCheckMu sync.Mutex // serializes branch checks so a head is dispatched once
 	github       githubClient
@@ -178,6 +179,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/executions/{id}/approvals", s.handleListApprovals)
 	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/approve", s.handleApprove)
 	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/reject", s.handleReject)
+	s.mux.HandleFunc("POST /api/executions/{id}/approvals/{checkpoint}/request-changes", s.handleRequestChanges)
 	s.mux.HandleFunc("POST /api/cache/clear", s.handleCacheClear)
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
@@ -251,9 +253,9 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 }
 
 // ExecutionSummary is one row of GET /api/executions. Workflow/Version come from
-// the ExecutionStarted event; State is "running" until an ExecutionFinished
-// event carries the terminal state (PRIN-02: derived from the log, not a
-// separate status store). SpentCostUSD/SpentTokens/DurationMs are cheap to
+// the ExecutionStarted event; State is "running" unless the log ends with an
+// ExecutionFinished, whose state it then is (PRIN-02: derived from the log, not
+// a separate status store). SpentCostUSD/SpentTokens/DurationMs are cheap to
 // derive from the same event read as everything else here (M1.14's history
 // table, REQ-METRIC-01/02) — unlike the Inspector's per-node metrics (M1.13's
 // richer Audit), a list row never needs artifact bytes, so this stays a plain
@@ -304,10 +306,10 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleEvents upgrades to WebSocket and streams an execution's events,
-// replaying everything recorded so far and then tailing live until the
-// terminal ExecutionFinished event (always the last event a run emits —
-// engine/scheduler.go), at which point the connection is closed with a normal
-// closure status. A transient read error (log not yet created, or a torn
+// replaying everything recorded so far and then tailing live until the log ends
+// with an ExecutionFinished (the last event of every run segment —
+// engine/scheduler.go) and the run is not in flight, at which point the
+// connection is closed with a normal closure status. A transient read error (log not yet created, or a torn
 // trailing line under a concurrent append) is retried on the next tick, never
 // surfaced — no event is lost or duplicated. OriginPatterns admits the same
 // loopback UI origins withCORS does (same-origin is always allowed by the
@@ -336,14 +338,15 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 				if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
 					return // client disconnected mid-write
 				}
-				// Close on a terminal event only when the run is not (again) in
-				// flight: a resumed/retried run reuses its id and appends a second
-				// ExecutionFinished, so closing on the first would hide the new
-				// work. While it is in this process's run registry, keep tailing.
-				if events[sent].Type == domain.ExecutionFinished && !s.runs.running(id) {
-					_ = conn.Close(websocket.StatusNormalClosure, "")
-					return
-				}
+			}
+			// Close once the last recorded event is an ExecutionFinished and the
+			// run is not (again) in flight: a resumed run reuses its id and
+			// appends another ExecutionFinished, so an earlier one is not the end.
+			// Checked on every tick, because the run may still be registered when
+			// its ExecutionFinished is first sent.
+			if sent > 0 && events[sent-1].Type == domain.ExecutionFinished && !s.runs.running(id) {
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+				return
 			}
 		}
 		select {
@@ -944,8 +947,15 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	return sum
 }
 
-// summarize derives a run's summary from its events alone. State defaults to
-// "running" and is overwritten only by a terminal ExecutionFinished.
+// inFlight reports whether a run is still going by its log alone: it has no
+// ExecutionFinished yet, or a resume (after a pause, a decision, or a failure)
+// recorded events after its last one.
+func inFlight(events []domain.Event) bool {
+	return len(events) == 0 || events[len(events)-1].Type != domain.ExecutionFinished
+}
+
+// summarize derives a run's summary from its events alone. State is the last
+// ExecutionFinished's state while the log ends with it, and "running" otherwise.
 func summarize(id string, events []domain.Event) ExecutionSummary {
 	sum := ExecutionSummary{ID: id, State: "running"}
 	var startedAt, finishedAt time.Time
@@ -970,6 +980,9 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 				sum.SpentTokens += int64(t)
 			}
 		}
+	}
+	if inFlight(events) {
+		sum.State, finishedAt = "running", time.Time{}
 	}
 	if !startedAt.IsZero() && !finishedAt.IsZero() {
 		sum.DurationMs = finishedAt.Sub(startedAt).Milliseconds()

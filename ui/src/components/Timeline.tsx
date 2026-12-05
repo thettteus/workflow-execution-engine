@@ -8,6 +8,7 @@ import { ArtifactViewer } from './ArtifactViewer'
 import { EventList } from './EventList'
 import { HistoryTable } from './HistoryTable'
 import { MetricsPanel } from './MetricsPanel'
+import { DecisionHistory, ReviewPanel } from './ReviewPanel'
 import { RunControls } from './RunControls'
 
 export type ActivityView = 'timeline' | 'logs' | 'metrics' | 'history'
@@ -97,7 +98,7 @@ export function Timeline({
           {collapsed ? (
             (state !== 'idle' || approvalPending) && (
               <span className="activity-dock-status" role="status">
-                {approvalPending ? 'Approval needed' : signal(state).label}
+                {approvalPending ? 'Review needed' : signal(state).label}
               </span>
             )
           ) : (
@@ -265,6 +266,7 @@ function ActivityContent({
         )}
         <RunControls />
       </div>
+      <ReviewPanel />
       {notice && (
         <div className={`mb-2 rounded border px-2 py-1 ${notice.tone}`}>
           <div className="font-medium">{notice.title}</div>
@@ -324,6 +326,7 @@ function ActivityContent({
                 No steps recorded for this workflow.
               </p>
             )}
+            <DecisionHistory />
             {output && audit?.executionId === output.executionId && (
               <section
                 className="mt-3 border-t border-neutral-200 pt-2"

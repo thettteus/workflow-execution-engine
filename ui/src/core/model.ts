@@ -59,6 +59,8 @@ export interface Node {
   tool?: ToolCall
   contextPolicy?: ContextPolicy
   onFailure?: FailurePolicy
+  /** Upstream Worker node that re-runs on a change request (ADR 0019). */
+  revise?: string
 }
 
 export interface Defaults {

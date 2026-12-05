@@ -30,8 +30,13 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
-- **M2.18 is active** (started 2026-12-05, owner decision): Workflow Library & Guided Product. Done: workflow
-  persistence (REQ-CTRL-08). Next: the workflow library screen with restored tabs.
+- **M2.19 is active** (started 2026-12-05, owner decision): Human Review Checkpoints. A paused run offers
+  approve, request changes, or reject, and keeps every decision in its history
+  ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
+  that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
+  with one change request, which needs the owner's model key.
+- **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
+  workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
   routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
@@ -761,7 +766,7 @@ Acceptance:
 - [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
       not count toward the allowance and a resume does not restart it.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -861,7 +866,7 @@ Acceptance:
       after the service is recreated with the same volumes, the head is not dispatched again.
 - [ ] An evaluation started from the workspace respects its spend cap, can be cancelled, and its complete
       or partial report reopens from history after recreation with source execution links intact.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -897,7 +902,7 @@ Acceptance:
 
 - [ ] Every shipped template passes the catalog check.
 - [ ] Each new template's evaluation names its label source and reports agreement with an interval.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
 
@@ -934,4 +939,57 @@ Acceptance:
 - [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
 - [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
 - [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
-- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.19 — Human Review Checkpoints
+
+**Goal:** a paused run asks a person to approve, request changes, or reject, and keeps every decision.
+
+**Depends on:** M2.5 (approval checkpoints) and M2.15 (workspace surfaces).
+
+**Requirements:** REQ-RUNTIME-09 ([runtime](spec/runtime.md)), REQ-UI-30..31 ([UI spec](spec/ui.md)),
+REQ-EVENT-01 extension; decision: [ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md).
+
+Tasks (each its own reviewed commit):
+
+- [x] Scope: ADR 0019, REQ-RUNTIME-09, REQ-UI-30..31, the catalog entry, ROADMAP and this plan.
+- [x] Events and schema: `ApprovalChangesRequested` in the domain and UI event types (the event schema
+      keeps `type` an open string); optional `revise` on workflow nodes in the domain, workflow schema, UI
+      model, and SDK (`Builder.Revise`), validated by `validate.Graph` as an upstream Worker node. The
+      `reason` on `ApprovalRejected` is a payload field, written by the control-plane step. Verified by
+      `validate.TestGraphChecksReviseTarget`, `sdk.TestReviseSetsTheNodeRevisionTarget`, `TestSchemaDrift`,
+      and the UI canvas round-trip with `revise`.
+- [x] Engine: `engine.RevisionTarget` resolves the revision target; the target Worker re-runs with its
+      previous output and every round's feedback as always-admitted context items whose hashes enter the
+      cache key; an unchanged proposal is requested again; `engine.MaxRevisionRounds` (3) is the bound the
+      control plane enforces. Verified by `TestChangeRequestRevisesOnlyTheTargetAndApprovesTheNewProposal`,
+      `TestUnchangedProposalIsRequestedAgain`, and `TestRevisionTarget`.
+- [x] Control plane: `POST /api/executions/{id}/approvals/{checkpoint}/request-changes` with feedback, an
+      optional reason on reject, and approvals that report the revision target and rounds left. Decisions
+      survive a restart. One lock covers the check, the append, and the launch of each decision. Verified
+      by `TestRequestChangesRevisesTheWorkerUntilTheBound` and `TestRejectRecordsAnOptionalReason`.
+- [x] UI: the review panel with the complete change and three decisions; run activity opens on pause; the
+      paused node is marked on the canvas; the approval notification links to the panel; decision history
+      in run activity; History shows runs waiting for a person. Filesystem writes now carry a real diff
+      against the current file. Two fixes found on the way: the live stream closed at the first recorded
+      `ExecutionFinished`, hiding a resumed segment that had already finished, and a decision left the
+      run shown as paused while it continued. Verified by `ReviewPanel.test.tsx`, `approvals.test.ts`,
+      `live.test.ts`, `notifications.test.ts`, `TestEventsReplaysEveryFinishedSegment`, and a browser
+      pass against `wee serve` with a local model stub: request changes, revised proposal, approve.
+- [x] Template: `pr-review-autofix@1.3.0` declares `revise: fixer` on the steps that write what `fixer`
+      produced (`apply-fix`, `stage`, `commit`, `create-blob`, `create-tree`, `create-commit`); steps fed only by
+      `push-plan` revise it by inference, and `test` offers approve and reject only. Bundle regenerated.
+      Verified by `TestFlagshipIsValid`.
+- [ ] Proof: a real `pr-review-autofix` run with one change request in a disposable clone, spend recorded
+      here.
+
+Acceptance:
+
+- [x] A change request re-runs only the revision target and its downstream; the reviews are reused, not
+      paid again.
+- [x] The revised proposal pauses at a new checkpoint, and approving it applies the revised change.
+- [x] A decision survives a service restart; a fourth change request for the same target is refused.
+- [x] The run's history shows the request, the new proposal, and the approval in order after a reload.
+- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.

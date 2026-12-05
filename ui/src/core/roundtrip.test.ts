@@ -18,6 +18,7 @@ nodes:
     onFailure:
       mode: continue
   - id: test
+    revise: fix
     tool:
       toolName: terminal
       input:

@@ -451,6 +451,151 @@ body {
   justify-self: start;
 }
 
+.review-panel {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 12px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-warning);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.review-panel-kicker {
+  color: var(--color-warning);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.review-panel-title {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+
+.review-panel-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 4px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.review-panel-request,
+.review-panel-input {
+  display: block;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.review-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.review-panel-reject {
+  color: var(--color-danger);
+}
+
+.review-panel-hint {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.review-panel-form {
+  display: grid;
+  gap: 8px;
+}
+
+.review-panel-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.review-panel-form textarea {
+  resize: vertical;
+  font-weight: 400;
+}
+
+.decision-history {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.decision-history-title {
+  margin-bottom: 6px;
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 620;
+}
+
+.decision-history ol {
+  display: grid;
+  gap: 6px;
+  padding-left: 10px;
+  border-left: 1px solid var(--color-border-strong);
+}
+
+.decision-history-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.decision-history-kind {
+  flex: none;
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.decision-history li[data-kind='granted'] .decision-history-kind {
+  color: var(--color-success);
+}
+
+.decision-history li[data-kind='rejected'] .decision-history-kind {
+  color: var(--color-danger);
+}
+
+.decision-history li[data-kind='changes-requested'] .decision-history-kind {
+  color: var(--color-warning);
+}
+
+.decision-history time {
+  flex: none;
+  margin-left: auto;
+  color: var(--color-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.decision-history-note {
+  margin-top: 2px;
+  color: var(--color-text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-waiting {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
 .workspace-dialog {
   width: min(44rem, calc(100% - 24px));
   max-height: calc(100dvh - 24px);

@@ -158,6 +158,60 @@ describe('live reduce', () => {
     expect(live.nodes.a.status).toBe('paused')
   })
 
+  it('shows a resumed run as running until its next ExecutionFinished', () => {
+    const failed = [
+      ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+      ev({ type: 'WorkerStarted', nodeId: 'a' }),
+      ev({ type: 'Failure', nodeId: 'a', payload: { error: 'boom' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
+    ]
+    const resumed = reduceAll([...failed, ev({ type: 'WorkerStarted', nodeId: 'a' })], ['a'])
+    expect(resumed.state).toBe('running')
+    expect(resumed.endedAt).toBeUndefined()
+    const done = reduceAll(
+      [
+        ...failed,
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', payload: {} }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'succeeded' } }),
+      ],
+      ['a'],
+    )
+    expect(done.state).toBe('succeeded')
+    // A node starting after Cancelled, within the same segment, does not revive it.
+    const cancelling = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+        ev({ type: 'Cancelled' }),
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+      ],
+      ['a'],
+    )
+    expect(cancelling.state).toBe('cancelled')
+  })
+
+  it('resumes on a change request and pauses again at the revised proposal', () => {
+    const paused = [
+      ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+      ev({ type: 'ApprovalRequested', nodeId: 'write', payload: { checkpointId: 'cp1' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ev({ type: 'ApprovalChangesRequested', nodeId: 'write', payload: { checkpointId: 'cp1', revise: 'fixer' } }),
+    ]
+    const revising = reduceAll(paused, ['fixer', 'write'])
+    expect(revising.state).toBe('running')
+    expect(revising.nodes.write.status).toBe('pending')
+    const again = reduceAll(
+      [
+        ...paused,
+        ev({ type: 'ApprovalRequested', nodeId: 'write', payload: { checkpointId: 'cp2' } }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ],
+      ['fixer', 'write'],
+    )
+    expect(again.state).toBe('paused')
+    expect(again.nodes.write.status).toBe('paused')
+  })
+
   it('leaves nodes untouched by ToolCalled/ToolResult/ContractValidated (recorded, no state change)', () => {
     const live = reduceAll(
       [
@@ -216,6 +270,20 @@ describe('bars', () => {
     expect(a.width).toBeCloseTo(0.5)
     expect(b.left).toBeCloseTo(0.5)
     expect(b.width).toBeCloseTo(0.5)
+  })
+
+  it('ends an unfinished node at the run end once the run stops', () => {
+    const live = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', timestamp: '2026-07-18T00:00:00.000Z', payload: { workflow: 'wf', version: '1' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: '2026-07-18T00:00:01.000Z' }),
+        ev({ type: 'ExecutionFinished', timestamp: '2026-07-18T00:00:02.000Z', payload: { state: 'paused' } }),
+      ],
+      ['a'],
+    )
+    const [a] = bars(live, Date.parse('2026-07-18T00:01:00.000Z'))
+    expect(a.left).toBeCloseTo(0.5)
+    expect(a.width).toBeCloseTo(0.5)
   })
 
   it('excludes nodes that never started (pending or skipped)', () => {

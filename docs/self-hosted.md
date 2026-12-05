@@ -12,7 +12,9 @@ Compose. Hosted operation is later; this is the local/self-hosted product.
 - Templates: `--templates <dir>`; Compose mounts `./examples` read-only at `/app/examples`.
   The server reads bundles from `/app/examples/templates` and copies each example's adjacent
   `wee.yaml` when importing it.
-- Built UI: `wee serve --ui-dir <ui/dist>` serves the React app at `/` and keeps APIs under `/api`.
+- Built UI: `wee serve --ui-dir <ui/dist>` serves the React app at `/` and keeps APIs under `/api`. The app
+  talks to the service that serves it, on any address or published port. Under the Vite dev server it uses
+  `http://127.0.0.1:7676`; change it in Settings > Server address.
 
 The state directory contains execution snapshots, event logs, artifacts, cache entries, and non-secret
 settings. Secret values remain OS environment variables and are not stored in backups.

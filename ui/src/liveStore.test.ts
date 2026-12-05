@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Audit } from './core/audit'
 import type { WFEvent } from './core/live'
-import { createLiveStore, type LiveDeps } from './liveStore'
+import { createLiveStore, defaultServerUrl, type LiveDeps } from './liveStore'
 
 function fakeAudit(executionId: string): Audit {
   return {
@@ -72,6 +72,9 @@ function fakeDeps() {
   const rejectExecution = vi.fn(
     async () => undefined,
   ) as unknown as LiveDeps['rejectExecution']
+  const requestChanges = vi.fn(
+    async () => undefined,
+  ) as unknown as LiveDeps['requestChanges']
   const retryExecution = vi.fn(
     async (_url: string, id: string) => id,
   ) as unknown as LiveDeps['retryExecution']
@@ -90,6 +93,7 @@ function fakeDeps() {
       cancelExecution,
       approveExecution,
       rejectExecution,
+      requestChanges,
       retryExecution,
       reexecuteExecution,
       clearCache,
@@ -99,6 +103,14 @@ function fakeDeps() {
     done: () => capturedOnDone?.(),
   }
 }
+
+describe('defaultServerUrl', () => {
+  it('uses the hosting wee serve for a built UI and the local default otherwise', () => {
+    expect(defaultServerUrl(false, 'http://localhost:8080')).toBe('http://localhost:8080')
+    expect(defaultServerUrl(true, 'http://localhost:5173')).toBe('http://127.0.0.1:7676')
+    expect(defaultServerUrl(false, 'null')).toBe('http://127.0.0.1:7676')
+  })
+})
 
 describe('liveStore', () => {
   it('does not attach an audit that resolves after the run tab is closed', async () => {
@@ -110,6 +122,16 @@ describe('liveStore', () => {
     await audit
     expect(store.getState().audit).toBeNull()
     expect(store.getState().activeTabId).toBeNull()
+  })
+
+  it('requestChanges sends the feedback and watches the revision', async () => {
+    const { deps } = fakeDeps()
+    const store = createLiveStore(deps)
+    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().requestChanges('cp1', 'Use the helper.')
+    expect(deps.requestChanges).toHaveBeenCalledWith('http://127.0.0.1:7676', 'exec-1', 'cp1', 'Use the helper.')
+    expect(deps.watchExecution).toHaveBeenCalled()
+    expect(store.getState().error).toBeNull()
   })
 
   it('watch resets state seeded with the given node ids and marks connected', () => {
@@ -235,6 +257,7 @@ describe('liveStore', () => {
       reexecuteExecution: vi.fn() as unknown as LiveDeps['reexecuteExecution'],
       approveExecution: vi.fn() as unknown as LiveDeps['approveExecution'],
       rejectExecution: vi.fn() as unknown as LiveDeps['rejectExecution'],
+      requestChanges: vi.fn() as unknown as LiveDeps['requestChanges'],
       clearCache: vi.fn() as unknown as LiveDeps['clearCache'],
     }
     const store = createLiveStore(deps)

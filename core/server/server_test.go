@@ -156,6 +156,54 @@ func TestEventsReplaysThenClosesOnTerminal(t *testing.T) {
 	}
 }
 
+// TestEventsReplaysEveryFinishedSegment: a paused run that was resumed and
+// finished before the client connected has two ExecutionFinished events; the
+// stream replays both segments and closes only on the last.
+func TestEventsReplaysEveryFinishedSegment(t *testing.T) {
+	s, log := fastServer(t, nil)
+	const id = "wf-20261205T000000-eeee"
+	seed(t, log, id)
+	appendEvent(t, log, id, domain.ExecutionStarted, "", map[string]any{"workflow": "wf", "version": "1.0.0"})
+	appendEvent(t, log, id, domain.ApprovalRequested, "w", map[string]any{"checkpointId": "cp1"})
+	appendEvent(t, log, id, domain.ExecutionFinished, "", map[string]any{"state": "paused"})
+	appendEvent(t, log, id, domain.ApprovalGranted, "w", map[string]any{"checkpointId": "cp1"})
+	appendEvent(t, log, id, domain.ExecutionFinished, "", map[string]any{"state": "succeeded"})
+
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	events := readWS(t, ts.URL+"/api/executions/"+id+"/events", 2*time.Second)
+	if len(events) != 5 || events[4].Payload["state"] != "succeeded" {
+		t.Fatalf("want both segments (5 events), got %d: %+v", len(events), events)
+	}
+}
+
+// TestEventsCloseOnceTheRunStops: when the last ExecutionFinished is sent while
+// its run is still registered (the run's goroutine has not returned yet), the
+// stream closes as soon as the run stops, without waiting for another event.
+func TestEventsCloseOnceTheRunStops(t *testing.T) {
+	s, log := fastServer(t, nil)
+	const id = "wf-20261205T000001-ffff"
+	seed(t, log, id)
+	appendEvent(t, log, id, domain.ExecutionStarted, "", map[string]any{"workflow": "wf", "version": "1.0.0"})
+	appendEvent(t, log, id, domain.ExecutionFinished, "", map[string]any{"state": "paused"})
+	s.runs.add(id, func() {})
+
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+		s.runs.done(id)
+	}()
+	start := time.Now()
+	events := readWS(t, ts.URL+"/api/executions/"+id+"/events", 3*time.Second)
+	if len(events) != 2 {
+		t.Fatalf("want 2 events, got %d", len(events))
+	}
+	if open := time.Since(start); open > time.Second {
+		t.Fatalf("stream stayed open %v after its run stopped", open)
+	}
+}
+
 func TestEventsTailsLiveEventsAppendedAfterConnect(t *testing.T) {
 	s, log := fastServer(t, nil)
 	const id = "wf-20260718T000001-bbbb"

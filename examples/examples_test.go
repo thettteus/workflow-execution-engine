@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/registry"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
 	"github.com/thettteus/workflow-execution-engine/core/validate"
@@ -314,6 +315,22 @@ func TestFlagshipIsValid(t *testing.T) {
 	}
 	if facts := registry.DeriveTemplateFacts(wf); !facts.WriteCapable {
 		t.Error("pr-review-autofix must remain visibly write-capable; approval checkpoints guard its mutations")
+	}
+
+	// ADR 0019: a change request at a write step re-runs the Worker that
+	// produced what the step writes.
+	revise := map[string]string{
+		"checkout-branch": "push-plan", "apply-fix": "fixer", "stage": "fixer", "commit": "fixer",
+		"create-blob": "fixer", "create-tree": "fixer", "create-commit": "fixer",
+		"create-branch": "push-plan", "open-pr": "push-plan",
+	}
+	for node, want := range revise {
+		if got, _ := engine.RevisionTarget(&wf, node); got != want {
+			t.Errorf("%s revises %q, want %q", node, got, want)
+		}
+	}
+	if got, ok := engine.RevisionTarget(&wf, "test"); ok {
+		t.Errorf("test revises %q; its fixed command has no producer to revise", got)
 	}
 }
 

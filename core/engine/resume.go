@@ -71,7 +71,8 @@ func (s *Scheduler) ResumeFrom(ctx context.Context, executionID, fromNodeID stri
 
 // reconstruct reads an execution's frozen snapshot and rebuilds the set of nodes
 // already completed on a prior run (those with a recorded WorkerFinished and a
-// reloadable artifact) — the shared precondition for Resume and ResumeFrom.
+// reloadable artifact, not voided by a later change request) — the shared
+// precondition for Resume and ResumeFrom.
 func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOutput, error) {
 	var snap Snapshot
 	if err := s.log.ReadSnapshot(executionID, &snap); err != nil {
@@ -98,6 +99,14 @@ func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOu
 			}
 		case domain.WorkerFinished:
 			finished[ev.NodeID] = true
+		case domain.ApprovalChangesRequested:
+			// A change request voids the revision target's output and everything
+			// downstream of it (ADR 0019), so any resume revises the target.
+			if target := stringPayload(ev.Payload, "revise"); target != "" {
+				for id := range descendantsInclusive(&snap.Workflow, target) {
+					delete(finished, id)
+				}
+			}
 		}
 	}
 

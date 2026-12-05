@@ -14,8 +14,11 @@ import { useLive } from '../liveStore'
 export function NotificationCenter({
   notificationApi = globalThis.Notification as
     BrowserNotificationAPI | undefined,
+  onReview,
 }: {
   notificationApi?: BrowserNotificationAPI
+  /** Opens the review panel of the run a "Review needed" item is about. */
+  onReview?: (executionId: string) => void
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
   const live = useLive((s) => s.live)
@@ -74,6 +77,29 @@ export function NotificationCenter({
     setItems((prev) => prev.map((item) => ({ ...item, read: true })))
   }
 
+  function review(item: AppNotification) {
+    setItems((prev) =>
+      prev.map((i) => (i.id === item.id ? { ...i, read: true } : i)),
+    )
+    setOpen(false)
+    onReview?.(item.executionId)
+  }
+
+  function reviewButton(item: AppNotification) {
+    return (
+      item.key === 'approval-needed' &&
+      onReview && (
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => review(item)}
+        >
+          Review
+        </button>
+      )
+    )
+  }
+
   async function enableBrowser() {
     const next = await requestBrowserPermission(notificationApi)
     setPermission(next)
@@ -90,13 +116,16 @@ export function NotificationCenter({
               </div>
               <div className="mt-1 text-xs text-neutral-600">{latest.body}</div>
             </div>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => dismiss(latest.id)}
-            >
-              dismiss
-            </button>
+            <div className="flex shrink-0 gap-1">
+              {reviewButton(latest)}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => dismiss(latest.id)}
+              >
+                dismiss
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -153,13 +182,16 @@ export function NotificationCenter({
                           {item.body}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => dismiss(item.id)}
-                      >
-                        dismiss
-                      </button>
+                      <div className="flex shrink-0 gap-1">
+                        {reviewButton(item)}
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={() => dismiss(item.id)}
+                        >
+                          dismiss
+                        </button>
+                      </div>
                     </div>
                   </li>
                 ))}

@@ -81,7 +81,7 @@ func (e *ToolExecutor) execute(ctx context.Context, req NodeRequest, emit func(d
 	// log — this is the fix that keeps a resolved ${env:...} secret out of
 	// persisted events (NFR-SEC-01); see redactPayload's doc comment.
 	redactedInput := redactBytes(inputBytes, secrets)
-	if err := e.checkApproval(req, t, inputBytes, redactedInput, emit); err != nil {
+	if err := e.checkApproval(req, t, inputBytes, redactedInput, secrets, emit); err != nil {
 		return NodeResult{}, err
 	}
 	out, invokeErr := tool.Invoke(ctx, t, inputBytes, func(evType domain.EventType, payload map[string]any) {
@@ -122,7 +122,7 @@ func (e *ToolExecutor) execute(ctx context.Context, req NodeRequest, emit func(d
 	}, nil
 }
 
-func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, redactedInput []byte, emit func(domain.EventType, map[string]any)) error {
+func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, redactedInput []byte, secrets map[string]string, emit func(domain.EventType, map[string]any)) error {
 	if req.AllowUnattendedMutations {
 		return nil
 	}
@@ -140,6 +140,7 @@ func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, r
 	if !mutation.Mutating {
 		return nil
 	}
+	mutation.Diff = redactString(mutation.Diff, secrets) // the file on disk may hold a resolved secret
 	id, err := checkpointID(req.ExecutionID, req.Node.ID, t.Name(), mutation, redactedInput)
 	if err != nil {
 		return Fatal(fmt.Errorf("engine: node %q: approval checkpoint: %w", req.Node.ID, err))
@@ -151,7 +152,7 @@ func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, r
 		return Fatal(approvalRejectedError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name()})
 	case approvalPending:
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
-	default:
+	default: // first time here, or changes were requested and the proposal is unchanged
 		emit(domain.ApprovalRequested, map[string]any{
 			"checkpointId": id,
 			"tool":         t.Name(),

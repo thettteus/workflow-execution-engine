@@ -126,7 +126,13 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                     {e.id}
                   </button>
                 </td>
-                <td className="py-1 pr-2">{e.state}</td>
+                <td className="py-1 pr-2">
+                  {e.state === 'paused' ? (
+                    <span className="history-waiting">needs review</span>
+                  ) : (
+                    e.state
+                  )}
+                </td>
                 <td className="py-1 pr-2">${e.spentCostUsd.toFixed(4)}</td>
                 <td className="py-1">{fmtMs(e.durationMs)}</td>
               </tr>

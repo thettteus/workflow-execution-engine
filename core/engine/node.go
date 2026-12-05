@@ -19,6 +19,10 @@ type NodeInput struct {
 	Content  []byte
 	Type     domain.ArtifactType
 	Hash     string
+	// Revision marks review context for a revision target (ADR 0019): its
+	// previous output or the reviewer feedback. Its context policy always
+	// admits it.
+	Revision bool
 }
 
 // NodeRequest is the input to one NodeExecutor call. RetryFeedback is empty on
