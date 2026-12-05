@@ -179,6 +179,16 @@ function makeTab(execId: string, nodeIds: string[], stop: () => void): RunTab {
   }
 }
 
+/** defaultServerUrl is the `wee serve` the UI talks to: the one hosting it for
+ *  a built UI (`wee serve --ui-dir`, on whatever port it was given), or the
+ *  default local address under the Vite dev server and in tests. */
+export function defaultServerUrl(
+  dev: boolean = import.meta.env.DEV,
+  origin: string | undefined = globalThis.location?.origin,
+): string {
+  return !dev && origin && /^https?:/.test(origin) ? origin : 'http://127.0.0.1:7676'
+}
+
 /** createLiveStore takes injectable transport deps so the store's own logic —
  *  resetting state, folding events, tearing down the prior stream — is unit
  *  tested without a real WebSocket or network call. useLive below is the one
@@ -187,7 +197,7 @@ export function createLiveStore(
   deps: LiveDeps = defaultDeps,
 ): UseBoundStore<StoreApi<LiveStoreState>> {
   return create<LiveStoreState>((set, get) => ({
-    serverUrl: 'http://127.0.0.1:7676',
+    serverUrl: defaultServerUrl(),
     tabs: [],
     activeTabId: null,
     live: emptyLive(),

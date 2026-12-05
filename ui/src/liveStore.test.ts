@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Audit } from './core/audit'
 import type { WFEvent } from './core/live'
-import { createLiveStore, type LiveDeps } from './liveStore'
+import { createLiveStore, defaultServerUrl, type LiveDeps } from './liveStore'
 
 function fakeAudit(executionId: string): Audit {
   return {
@@ -103,6 +103,14 @@ function fakeDeps() {
     done: () => capturedOnDone?.(),
   }
 }
+
+describe('defaultServerUrl', () => {
+  it('uses the hosting wee serve for a built UI and the local default otherwise', () => {
+    expect(defaultServerUrl(false, 'http://localhost:8080')).toBe('http://localhost:8080')
+    expect(defaultServerUrl(true, 'http://localhost:5173')).toBe('http://127.0.0.1:7676')
+    expect(defaultServerUrl(false, 'null')).toBe('http://127.0.0.1:7676')
+  })
+})
 
 describe('liveStore', () => {
   it('does not attach an audit that resolves after the run tab is closed', async () => {
