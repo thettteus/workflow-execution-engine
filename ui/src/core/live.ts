@@ -152,6 +152,12 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
       return next
 
     case 'WorkerStarted':
+      if (next.endedAt !== undefined) {
+        // Work after an ExecutionFinished is a resumed segment, which emits no
+        // new ExecutionStarted: the run is running again until it finishes.
+        next.state = 'running'
+        next.endedAt = undefined
+      }
       if (ev.nodeId) {
         const cur = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
         patchNode(ev.nodeId, { status: 'running', startedAt: cur.startedAt ?? at })

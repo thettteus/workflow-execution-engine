@@ -158,6 +158,38 @@ describe('live reduce', () => {
     expect(live.nodes.a.status).toBe('paused')
   })
 
+  it('shows a resumed run as running until its next ExecutionFinished', () => {
+    const failed = [
+      ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+      ev({ type: 'WorkerStarted', nodeId: 'a' }),
+      ev({ type: 'Failure', nodeId: 'a', payload: { error: 'boom' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
+    ]
+    const resumed = reduceAll([...failed, ev({ type: 'WorkerStarted', nodeId: 'a' })], ['a'])
+    expect(resumed.state).toBe('running')
+    expect(resumed.endedAt).toBeUndefined()
+    const done = reduceAll(
+      [
+        ...failed,
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', payload: {} }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'succeeded' } }),
+      ],
+      ['a'],
+    )
+    expect(done.state).toBe('succeeded')
+    // A node starting after Cancelled, within the same segment, does not revive it.
+    const cancelling = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
+        ev({ type: 'Cancelled' }),
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+      ],
+      ['a'],
+    )
+    expect(cancelling.state).toBe('cancelled')
+  })
+
   it('resumes on a change request and pauses again at the revised proposal', () => {
     const paused = [
       ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1.0.0' } }),
