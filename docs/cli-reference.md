@@ -63,6 +63,7 @@ WebSocket transport consumes (ADR 0010).
 | `--concurrency` | `0` | max nodes to run in parallel (`0` = engine default) |
 | `--input`, `-i` | | workflow input `KEY=VALUE` (repeatable — see [concepts/workflow.md](concepts/workflow.md)'s Inputs section, REQ-INPUT-01) |
 | `--json` | | emit line-delimited event JSON instead of live status |
+| `--model` | | run every Worker on one model, as `provider:model`; the provider is `openai`, `anthropic`, or a model connection id from Settings (see [local-models.md](local-models.md), REQ-MODEL-07) |
 | `--resume` | | resume a prior execution by id instead of starting fresh |
 | `--workspace` | `".workflow"` | workspace state directory |
 | `--allow-mutations-without-approval` | | explicitly allow mutating tool calls without approval checkpoints |
@@ -76,7 +77,11 @@ wee run examples/hello.yaml
 wee run workflow.yaml --budget 0.01 --json > run.ndjson
 wee run workflow.yaml --resume exec-abc123
 wee run examples/bug-investigation/workflow.yaml --input logPath=/var/log/app.log
+wee run workflow.yaml --model local:mlx-community/Qwen3-4B-4bit
 ```
+
+`wee run` resolves providers from the workspace settings, like `wee serve`: a Worker or `--model` can name
+any model connection saved there (REQ-CLI-06).
 
 ## `wee list`
 
@@ -220,3 +225,4 @@ wee serve --workspace .workflow --dir . --templates examples/templates --ui-dir 
 - [TUTORIAL.md](TUTORIAL.md) — the same commands, in the order a first run actually uses them
 - [concepts/](concepts/) — what each noun in this reference (Workflow, Worker, Execution, Budget) means
 - [cache-deep-dive.md](cache-deep-dive.md) — `wee cache`'s data model
+- [local-models.md](local-models.md) — running Workers on MLX, Ollama, or a llama.cpp server

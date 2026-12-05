@@ -74,6 +74,9 @@ The control plane has no authentication yet (planned for M2.7), so `compose.yaml
 authentication. Anything that can reach the port can change settings, set secrets, approve mutations, and
 start runs ([threat-model.md](threat-model.md) §6).
 
+To run on a model served from this machine (MLX, Ollama, llama.cpp), see [local-models.md](local-models.md);
+from the container, its base URL is `http://host.docker.internal:<port>/v1`.
+
 Provider keys are optional until a workflow needs them. Put them in a local, untracked
 `compose.override.yaml`; Compose passes them to the container, and `wee` still treats those values as
 environment secrets rather than persisted settings.

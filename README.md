@@ -185,6 +185,7 @@ Start here, in order:
 - [docs/CASE-STUDY.md](docs/CASE-STUDY.md) — the flagship run against a public repo, in narrative form
 - [docs/writing-contracts.md](docs/writing-contracts.md) — authoring your own Workers and Contracts
 - [docs/self-hosted.md](docs/self-hosted.md) — running it as a service, with backup/restore and upgrades
+- [docs/local-models.md](docs/local-models.md) — running Workers on a model served from your own machine
 
 Reference:
 
