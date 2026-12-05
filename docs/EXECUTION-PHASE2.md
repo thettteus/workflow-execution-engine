@@ -30,6 +30,9 @@ Rules:
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.20 is active** (started 2026-12-05, owner decision): Local Models. A local OpenAI-compatible model
+  server (MLX, Ollama, llama.cpp) is a keyless connection, and any run can name one model for all its
+  Workers ([ADR 0020](adr/0020-run-level-model-override.md)).
 - **M2.19 is active** (started 2026-12-05, owner decision): Human Review Checkpoints. A paused run offers
   approve, request changes, or reject, and keeps every decision in its history
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
@@ -993,3 +996,41 @@ Acceptance:
 - [x] A decision survives a service restart; a fourth change request for the same target is refused.
 - [x] The run's history shows the request, the new proposal, and the approval in order after a reload.
 - [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.20 — Local Models
+
+**Goal:** any template runs on a model served from the person's own machine, without editing it.
+
+**Depends on:** M2.9 (connections) and REQ-MODEL-04 (configurable base URL).
+
+**Requirements:** REQ-MODEL-06..07 ([model providers](spec/model-providers.md)), REQ-CLI-06
+([CLI](spec/cli.md)), REQ-UI-32 ([UI spec](spec/ui.md)); decision:
+[ADR 0020](adr/0020-run-level-model-override.md).
+
+Found before scoping, against a local MLX server: the model path already works through an
+OpenAI-compatible connection and Worker `provider`/`model`; an OpenAI-compatible connection received
+`OPENAI_API_KEY` (fixed first, REQ-CONN-02); a model that reasons before answering can spend its whole
+`max_tokens` budget and return empty content; `wee run` ignored the workspace's connections.
+
+Tasks (each its own commit):
+
+- [x] Fix: an OpenAI-compatible endpoint gets only its own key. Verified by
+      `providers.TestCompatibleEndpointGetsOnlyItsOwnKey`.
+- [x] Scope: ADR 0020, REQ-MODEL-06..07, REQ-CLI-06, REQ-UI-32, ROADMAP and this plan.
+- [ ] `wee run` resolves providers from the workspace settings through the same code as `wee serve`.
+- [ ] `GET /api/connections/{id}/models` lists a saved OpenAI-compatible connection's models with its key.
+- [ ] Run-level model override: `model` on `POST /api/run`, recorded in the run parameters and reapplied
+      on resume and re-run; `wee run --model provider:model`; unknown provider refused before the run.
+- [ ] UI: the local model preset and its model check in Settings; the model choice in run preparation.
+- [ ] Guide: `docs/local-models.md`; links from the self-hosted guide and the CLI reference.
+- [ ] Proof: a shipped template run on a local MLX model from the UI and from `wee run`, recorded here.
+
+Acceptance:
+
+- [ ] A shipped template runs on a local model chosen in the run dialog, and its snapshot shows that model.
+- [ ] Resume and re-run of that execution use the same model.
+- [ ] No OpenAI-compatible endpoint receives a key its connection does not name.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+

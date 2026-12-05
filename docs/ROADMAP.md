@@ -869,6 +869,31 @@ Acceptance:
 **Depends on:** M2.5 (approval checkpoints) and M2.15 (workspace surfaces). Started 2026-12-05 by owner
 decision, pausing M2.18 after its first step.
 
+### M2.20 — Local Models
+
+Delivers: REQ-MODEL-06..07, REQ-CLI-06, REQ-UI-32 · decision:
+[ADR 0020](adr/0020-run-level-model-override.md).
+
+Any template runs on a model served from the person's own machine, without editing it.
+
+* **Local model preset:** a keyless OpenAI-compatible connection for MLX, Ollama, or llama.cpp server, with a
+  check that lists the models the server serves.
+* **Run-level model override:** one connection and model for every Worker of a run, from the run dialog,
+  the API, or `wee run --model`. Recorded with the run, reapplied on resume and re-run, and part of the
+  cache key.
+* **`wee run` reads the workspace's connections**, so a local model works from the terminal too.
+* **Guide:** `docs/local-models.md` covers MLX, Ollama, Docker networking, and models that reason before
+  answering.
+* **Fix found on the way:** an OpenAI-compatible connection received `OPENAI_API_KEY` instead of its own key.
+
+Acceptance:
+
+* A shipped template runs on a local MLX model chosen in the run dialog, at no model cost, and its snapshot
+  shows that model.
+* The same run works from `wee run --model`.
+
+**Depends on:** M2.9 (connections) and REQ-MODEL-04. Started 2026-12-05 by owner decision.
+
 ---
 
 ## Dependency Overview
@@ -894,6 +919,7 @@ M2.14 + M2.15 → M2.16 (Workspace Watches & Evaluation Jobs)
 M2.14 → M2.17 (Routing-Ready Template Catalog)
 M2.15 → M2.18 (Workflow Library & Guided Product)
 M2.5 + M2.15 → M2.19 (Human Review Checkpoints)
+M2.9 → M2.20 (Local Models)
 ```
 
 ---

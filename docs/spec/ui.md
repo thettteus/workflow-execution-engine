@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -357,6 +357,13 @@ waiting for a person.
 - **Delivered by:** M2.19. **Verified by:** `ui/src/core/approvals.test.ts`, the recorded-run case in
   `ui/src/components/ReviewPanel.test.tsx`, `server.TestEventsReplaysEveryFinishedSegment`, and the same
   browser pass.
+
+### REQ-UI-32 — Local models in Settings and run preparation
+Settings shall offer the local model preset and, for a saved OpenAI-compatible connection, a check that
+lists the models its server serves. Run preparation shall let the person keep the models the workflow
+declares or choose one connection and model for the whole run (REQ-MODEL-07).
+- **Planned for:** M2.20. **Acceptance:** from Settings and the run dialog alone, a person runs a template
+  on a local model.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate
