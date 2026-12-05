@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import App from './App'
@@ -22,27 +22,84 @@ function resetWorkspace() {
     selectedNodeId: null,
     fileName: null,
     error: null,
-    activeDocumentId: 'untitled',
+    activeDocumentId: null,
     history: [],
-    documents: [
-      {
-        id: 'untitled',
-        label: 'untitled',
-        meta,
-        nodes: [],
-        edges: [],
-        fileName: null,
-        dirty: false,
-      },
-    ],
+    documents: [],
   })
 }
 
-// Smoke test for the single-workspace shell: the toolbar, canvas, inspector,
-// and timeline panels all mount together. React Flow renders via the
-// ResizeObserver stub in test/setup.ts.
+// React Flow renders via the ResizeObserver stub in test/setup.ts.
 describe('App', () => {
   beforeEach(resetWorkspace)
+
+  it('offers evaluations as a workspace view while run activity stays collapsed', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Evaluations' }))
+    expect(
+      screen.getByRole('heading', { name: 'Model evaluations' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('main', { name: 'Canvas' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Run activity' }),
+    ).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'Workflows' }))
+    expect(screen.getByRole('main', { name: 'Canvas' })).toBeInTheDocument()
+  })
+
+  it('keeps the workspace quiet until the user opens run history', () => {
+    render(<App />)
+    const activity = screen.getByRole('button', { name: 'Run activity' })
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+    expect(
+      screen.queryByRole('group', { name: 'Activity view' }),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'History' }))
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
+    expect(
+      screen.getByRole('button', { name: 'history', pressed: true }),
+    ).toBeInTheDocument()
+  })
+
+  it('opens templates directly from the empty canvas (REQ-UI-20)', () => {
+    render(<App />)
+    expect(
+      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Import workflow' }),
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Browse templates' }))
+
+    expect(
+      screen.getByRole('dialog', { name: 'Workflow templates' }),
+    ).toBeInTheDocument()
+  })
+
+  it('renames a tab inline and returns to the home screen after closing it', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'New blank workflow' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename tab' }))
+    const name = screen.getByRole('textbox', { name: 'Tab name' })
+    fireEvent.change(name, { target: { value: 'Review queue' } })
+    fireEvent.keyDown(name, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close Review queue' }))
+    expect(
+      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+    ).toBeInTheDocument()
+  })
+
+  it('takes the user from the tour to the real settings dialog', () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Take a guided tour' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }))
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+  })
 
   it('renders the workspace shell after importing a workflow', () => {
     useWorkspace
@@ -53,14 +110,20 @@ describe('App', () => {
       )
     render(<App />)
 
-    // The workflow id shows (toolbar + inspector); the canvas region and the
-    // import control are present — the four panels mounted together.
-    expect(screen.getAllByText('demo').length).toBeGreaterThan(0)
+    expect(screen.getByRole('heading', { name: 'demo' })).toBeInTheDocument()
     expect(screen.getByRole('main', { name: /canvas/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Run activity' }),
+    ).toHaveAttribute('aria-expanded', 'false')
   })
 
-  it('minimizes and restores the right and bottom panels with icon controls', () => {
+  it('opens one inspector for a selected node or workflow details and returns focus on close', () => {
     useWorkspace
       .getState()
       .importText(
@@ -69,23 +132,18 @@ describe('App', () => {
       )
     render(<App />)
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Minimize right panel' }),
-    )
-    expect(
-      screen.getByRole('button', { name: 'Restore right panel' }),
-    ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Restore right panel' }))
-    expect(
-      screen.getByRole('button', { name: 'Maximize right panel' }),
-    ).toBeInTheDocument()
+    const details = screen.getByRole('button', { name: 'Details' })
+    act(() => useWorkspace.getState().selectNode('a'))
+    expect(screen.getAllByRole('complementary')).toHaveLength(1)
+    expect(screen.getByText('Execution identity')).toBeInTheDocument()
 
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Minimize bottom panel' }),
-    )
-    expect(
-      screen.getByRole('button', { name: 'Restore bottom panel' }),
-    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
+    expect(details).toHaveFocus()
+
+    fireEvent.click(details)
+    expect(screen.getByText('Workflow budget')).toBeInTheDocument()
+    expect(details).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('adds nodes and undoes authoring actions with keyboard shortcuts', () => {

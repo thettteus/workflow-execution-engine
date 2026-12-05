@@ -7,6 +7,7 @@ export function WorkspaceTabs() {
   const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
   const switchDocument = useWorkspace((s) => s.switchDocument)
   const closeDocument = useWorkspace((s) => s.closeDocument)
+  const renameDocument = useWorkspace((s) => s.renameDocument)
   const newDocument = useWorkspace((s) => s.newDocument)
   const liveState = useLive((s) => s.live.state)
   const running = liveState === 'running'
@@ -14,7 +15,12 @@ export function WorkspaceTabs() {
   function requestClose(id: string) {
     const doc = documents.find((d) => d.id === id)
     if (!doc) return
-    if ((doc.dirty || running) && !window.confirm('Close this workflow document? Unsaved edits or a running execution may be lost from view.')) {
+    if (
+      (doc.dirty || running) &&
+      !window.confirm(
+        'Close this workflow document? Unsaved edits or a running execution may be lost from view.',
+      )
+    ) {
       return
     }
     closeDocument(id)
@@ -35,7 +41,7 @@ export function WorkspaceTabs() {
             onClose={() => requestClose(doc.id)}
             closeTitle="Close document"
             closeAriaLabel={`Close ${doc.label}`}
-            closeDisabled={documents.length <= 1}
+            onRename={(label) => renameDocument(doc.id, label)}
           />
         )
       })}

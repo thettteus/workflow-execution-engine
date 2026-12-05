@@ -10,7 +10,8 @@ services:
     volumes:
       - wee-data:/data/.workflow
       - wee-workflows:/workflows
-      - ./examples/templates:/templates:ro
+      # Keep each bundle next to its example's wee.yaml tool configuration.
+      - ./examples:/app/examples:ro
     restart: unless-stopped
 
 volumes:

@@ -1,5 +1,6 @@
 import type { Audit } from '../core/audit'
 import { computeMetrics } from '../core/metrics'
+import { nodeKind } from '../core/model'
 
 function fmtMs(ms: number | undefined): string {
   if (ms == null) return '—'
@@ -19,12 +20,17 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
     )
   }
   const m = computeMetrics(audit)
+  const toolNodes = new Set(
+    audit.workflow.nodes
+      .filter((node) => nodeKind(node) === 'tool')
+      .map((node) => node.id),
+  )
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        <Stat primary label="cost" value={`$${m.totalCostUsd.toFixed(4)}`} />
-        <Stat primary label="tokens" value={String(m.totalTokens)} />
+        <Stat primary label="model cost" value={`$${m.totalCostUsd.toFixed(4)}`} />
+        <Stat primary label="model tokens" value={String(m.totalTokens)} />
         <Stat primary label="duration" value={fmtMs(m.durationMs)} />
         <Stat
           primary
@@ -51,16 +57,23 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
       </div>
       </details>
 
-      <NodeUsageChart nodes={m.nodes} />
+      <NodeUsageChart
+        nodes={m.nodes.filter((node) => !toolNodes.has(node.nodeId))}
+      />
       <ExecutionHealthChart metrics={m} />
       <ReplayComparison metrics={m} />
 
       <table className="w-full border-collapse text-left font-mono text-[11px]">
+        {toolNodes.size > 0 && (
+          <caption className="pb-1 text-left token-muted">
+            Tool steps show duration and status. Model cost and tokens don’t apply.
+          </caption>
+        )}
         <thead>
           <tr className="border-b border-neutral-200 text-neutral-500">
             <th className="py-1 pr-2 font-medium">node</th>
             <th className="py-1 pr-2 font-medium">state</th>
-            <th className="py-1 pr-2 font-medium">cost</th>
+            <th className="py-1 pr-2 font-medium">model cost</th>
             <th className="py-1 pr-2 font-medium">tokens</th>
             <th className="py-1 pr-2 font-medium">duration</th>
             <th className="py-1 pr-2 font-medium">retries</th>
@@ -84,8 +97,10 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
                 )}
               </td>
               <td className="py-1 pr-2">{n.state}</td>
-              <td className="py-1 pr-2">${n.costUsd.toFixed(4)}</td>
-              <td className="py-1 pr-2">{n.tokens}</td>
+              <td className="py-1 pr-2">
+                {toolNodes.has(n.nodeId) ? '—' : `$${n.costUsd.toFixed(4)}`}
+              </td>
+              <td className="py-1 pr-2">{toolNodes.has(n.nodeId) ? '—' : n.tokens}</td>
               <td className="py-1 pr-2">{fmtMs(n.durationMs)}</td>
               <td className="py-1 pr-2">{n.retries}</td>
               <td className="py-1 pr-2">{n.contractViolations}</td>

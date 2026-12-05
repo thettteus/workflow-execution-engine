@@ -27,7 +27,17 @@ Rules:
 
 ## Status
 
-- **M2.14 is active** (started 2026-12-03, owner decision): Model Routing & Evaluation, pulled forward
+- **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
+  workspace around choosing a template, preparing a run, and finding results. Implementation and container
+  recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
+- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
+  routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
+  tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
+  M2.18 depends only on M2.15; the owner sets its order relative to M2.14, M2.16, and M2.17.
+- **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
+  marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. It starts
+  after M2.14 and M2.15 close.
+- **M2.14 is paused** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
   one reviewed commit each. Done: duration allowance (2026-12-03), cascade (2026-12-04). Next: evaluation.
@@ -716,12 +726,19 @@ Tasks (each its own reviewed commit):
       enforces the spend cap, persists the report under the workspace, and names a recommendation.
 - [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
       unless `--include-content`.
-- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. SDK + HTTP moved to backlog
-      (REQ-ROUTE-13, owner decision 2026-12-03).
+- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned
+      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog.
+- [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
+      reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
+      trace IDs; optional split manifest, training observations, and routing metadata only when their
+      dataset/model identities match; source content excluded by default. A missing annotation never yields
+      a labeled quality claim, and a production decision is never used as a label.
 - [ ] Watcher (REQ-ROUTE-12): `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
       branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
-      exploration fraction, and starts runs through `POST /api/run`. Merge events reuse the patch-URL
-      change source (`release-notes` shape) via the compare `.diff` URL. No core change.
+      exploration fraction, and starts runs through `POST /api/run`. Merge events feed `change-risk`
+      through its compare URL input. No core change.
+- [ ] Reference templates: `pr-review` declares a cascade (cheap tier first) and its README explains
+      escalation; `change-risk` runs from a merge watch and is the second evaluation dataset.
 - [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
       here.
 - [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
@@ -731,10 +748,179 @@ Acceptance:
 - [ ] Cascade escalation is visible in the log with both models and the escalation's cost.
 - [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
       untouched.
+- [ ] A report produced by `wee eval` loads in Evaluations, and a case traces back to its recorded input;
+      a partial report and real optional evidence from the same dataset and candidate both load.
 - [ ] The recommendation applies nothing.
 - [ ] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
       without re-running, records every gated skip with its rule, and never writes to GitHub.
 - [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
       not count toward the allowance and a resume does not restart it.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.15 — Visual Identity & Guided UX
+
+**Goal:** make the existing workspace approachable on first use and easier to scan during repeated use.
+
+**Depends on:** M2.10 (visual system and onboarding), M2.13 (public proof). The owner prioritized this
+branch before resuming M2.14.
+
+**Requirements:** REQ-UI-20..25, NFR-UI-01..02 ([UI spec](spec/ui.md)).
+
+Tasks:
+
+- [x] Refine both themes with neutral surfaces, thin dividers, and a yellow accent guided by the owner’s
+      visual references. Separate workspace utilities from workflow actions.
+- [x] Put template and file entry points on the empty canvas. Explain template requirements and show
+      recovery actions when loading fails.
+- [x] Guide run preparation, output discovery, and contextual help. Add a home screen, inline tab rename,
+      a three-step tour, and Escape dismissal for workspace dialogs.
+- [x] Show recorded steps and result data from the selected run. Explain event storage and bundle export.
+- [x] Add a frontend evaluation workspace for inspecting a local, versioned report (REQ-UI-25,
+      owner-approved frontend slice). Show paired comparisons, case provenance, dataset checks,
+      training observations, and recorded-score fallback simulations. The M2.14 evaluator remains a
+      separate producer.
+- [x] Keep run activity collapsed until an execution starts or the user opens the panel. Keep History
+      available while collapsed, including while a run is connecting.
+      Open the Inspector on node selection or explicit request and reclaim the canvas when it closes
+      (REQ-UI-22, `App.test.tsx` and `App.live.test.tsx`).
+- [x] Distinguish measured model usage from deterministic tool timing in the canvas, Inspector, and
+      Metrics (REQ-UI-17/18, REQ-BUDGET-03). Covered by `App.live.test.tsx`, `Inspector.test.tsx`,
+      and `MetricsPanel.test.tsx`.
+- [x] Fix excessive space in the canvas by using dependency-based arrangement for imports and
+      existing nodes (REQ-UI-01, NFR-UI-02). Verify parallel lanes, folded chains, undo, and the
+      shipped PR Review Autofix graph. Its 21 steps use 1,156 CSS px of width at 100% zoom,
+      down from 5,656 CSS px on import.
+- [x] Ship template bundles with the sibling `wee.yaml` files their imports require (REQ-UI-05). Verify
+      imported workflows, run data, and settings survive container recreation.
+- [ ] Walk through the workspace in a desktop and mobile browser with keyboard focus and both themes.
+- [ ] Review actual provider-backed outputs from the read-only templates.
+
+Acceptance:
+
+- [ ] From an empty workspace, a user can choose a template, understand what it needs, fill its required
+      inputs, and find the recorded output.
+- [ ] Desktop and mobile layouts retain access to the canvas, workflow settings, and run activity.
+- [x] A container recreated with the same volumes can audit and export a prior execution. An isolated
+      container loaded all seven template sidecars, ran a local file read, and was stopped and recreated.
+      Saved settings, imported workflows, execution history, events, and artifact data were recovered.
+- [x] Mechanical verification passed with `npm --prefix ui test` (245 tests), UI lint and build,
+      `go test ./...`, `make vocab`, `git diff --check`, `docker compose config --services`, and
+      `docker build -t wee:m215-check .`. The frontend build reports its existing bundle-size warning.
+- [x] The evaluation workspace and activity changes pass 255 UI tests, lint, and the production build.
+      Chrome inspection covered the idle activity dock, desktop comparison, and the routing view at
+      440 CSS px using a synthetic report.
+
+---
+
+## M2.16 — Workspace Watches & Evaluation Jobs
+
+**Goal:** give every workspace surface that M2.15 marks as planned a real backend. Watches and evaluations
+started from the workspace use the same code and state as `wee watch` and `wee eval`.
+
+**Depends on:** M2.14 (watcher, evaluator, report export) and M2.15 (workspace surfaces).
+
+**Requirements:** REQ-ROUTE-13 (HTTP surface), REQ-ROUTE-15 ([routing spec](spec/routing.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Watch API (REQ-ROUTE-15): list, save, pause, resume, and delete watch entries over HTTP, persisted in
+      the same configuration and `watch/state.json` dispatch ledger `wee watch` uses. Saving validates the
+      source connection and that the target workflow declares the input the watch fills. The watch loop
+      runs inside `wee serve`, so a separate `wee watch` process is optional.
+- [ ] Watch status: last successful check, observed head, and a record per start, rule skip, failure, and
+      unresolved dispatch with its triggering commit. Credentials resolve through connections and never
+      appear in status or trigger records.
+- [ ] Run provenance: a watch-started run records its watch ID and commit in its run inputs, and History
+      and Inspector link it back to the watch.
+- [ ] Inputs UI: the canvas Inputs step and run preparation can bind a workflow input to a branch watch
+      instead of a typed value; replace the "Planned" note with the live control and status.
+- [ ] Evaluation job API (REQ-ROUTE-13): `POST /api/evals` with a pinned cohort, candidates, and spend
+      cap; `GET /api/evals/{id}` for progress and outcome; cancel; list history. Jobs call `core/eval`.
+      After a restart, completed and partial reports remain available; an interrupted job keeps its
+      accounted spend and observed results and is shown as interrupted unless it can resume without
+      repeating work.
+- [ ] Evaluations UI: start a job, follow progress, cancel, and open a saved report from history in the
+      existing workspace. Opening a report dispatches no model call. Replace the "Planned" note.
+- [ ] Proof: an isolated repository watch and a capped evaluation job, each survived across a container
+      recreation with the same volumes. Figures recorded here.
+
+Acceptance:
+
+- [ ] A saved watch starts one run per new head; its input and execution are reachable from the watch;
+      after the service is recreated with the same volumes, the head is not dispatched again.
+- [ ] An evaluation started from the workspace respects its spend cap, can be cancelled, and its complete
+      or partial report reopens from history after recreation with source execution links intact.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.17 — Routing-Ready Template Catalog
+
+**Goal:** ship six templates that each produce comparable, labelable decisions from real traffic.
+
+**Depends on:** M2.14 (watcher, evaluator, cascade).
+
+**Requirements:** REQ-ROUTE-16, REQ-ROUTE-17 ([routing spec](spec/routing.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
+      label source, or a trigger. Each template README states all three.
+- [ ] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,
+      and spend cap as REQ-ROUTE-12.
+- [ ] `issue-triage`: one Worker classifies `type`, `priority`, and `area` from an issue URL. A label
+      reader collects the labels maintainers applied later. Read-only.
+- [ ] `ci-failure-triage`: fetch the failed run's jobs and log excerpts, classify the failure
+      (`flaky | infrastructure | test | build | dependency`). Label: a later attempt on the same commit
+      passed without a code change → `flaky`. Log download needs a read token. Read-only.
+- [ ] `api-break-check`: clone base and head of a Go pull request, classify public API impact
+      (`none | additive | breaking`), and label it with `apidiff` through the terminal tool. Needs the Go
+      toolchain where the run executes, as `pr-review-autofix` already does for `go test`.
+- [ ] Narrow the shipped catalog to the six templates; `dependency-audit`, `refactor-plan`,
+      `release-notes`, and `test-generator` stay in `examples/` and their tests keep passing.
+- [ ] Review model pins against the current provider lineup; record the choice per Worker.
+- [ ] Proof: one real run per new template and one evaluation over at least ten labeled cases each, spend
+      recorded here.
+
+Acceptance:
+
+- [ ] Every shipped template passes the catalog check.
+- [ ] Each new template's evaluation names its label source and reports agreement with an interval.
+- [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+
+---
+
+## M2.18 — Workflow Library & Guided Product
+
+**Goal:** easy for a first-time user, complete for an experienced one, and presented like a premium product.
+
+**Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
+
+**Requirements:** REQ-CTRL-08 ([control plane](spec/control-plane.md)), REQ-UI-26..29 ([UI spec](spec/ui.md)).
+
+Tasks (each its own reviewed commit):
+
+- [ ] Workflow persistence (REQ-CTRL-08): workspace-stored workflows with Workers, content-addressed
+      versions, atomic writes, and list/read/save/rename/duplicate/delete endpoints.
+- [ ] Workflow library (REQ-UI-28): a manager screen with search, last-run status, and the actions above;
+      open tabs restored after reload; unsaved changes guarded.
+- [ ] Recorded demo (REQ-UI-27): ship a verified execution of a catalog template, play its events back on
+      the canvas at recorded pace, label it as recorded, and exclude it from metrics and datasets.
+- [ ] Guided tour (REQ-UI-26): anchored highlights on real controls, advanced by observed workspace state,
+      skippable, resumable, keyboard and screen-reader operable. Built on the existing store, no new
+      dependency.
+- [ ] CLI and SDK in the product (REQ-UI-29): references in Help, versioned with the binary; a copyable
+      `wee` command in run preparation and execution details. Bring `docs/cli-reference.md` and
+      `docs/sdk-reference.md` up to date with every command and entry point that exists at that time.
+- [ ] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
+      a browser walkthrough on desktop and mobile in both themes.
+
+Acceptance:
+
+- [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
+- [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
+- [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
 - [ ] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.

@@ -96,7 +96,13 @@ function resetWorkspace() {
 
 function resetLive() {
   useLive.getState().disconnect()
-  useLive.setState({ live: emptyLive(), error: null })
+  useLive.setState({
+    live: emptyLive(),
+    tabs: [],
+    activeTabId: null,
+    audit: null,
+    error: null,
+  })
 }
 
 describe('live execution renders end to end', () => {
@@ -110,6 +116,44 @@ describe('live execution renders end to end', () => {
     render(<App />)
     expect(screen.queryByText('running')).not.toBeInTheDocument()
     expect(screen.queryByText('done')).not.toBeInTheDocument()
+  })
+
+  it('reveals activity for a new run and honors collapse while that same run updates', () => {
+    render(<App />)
+    const activity = screen.getByRole('button', { name: 'Run activity' })
+    const live = reduceAll(fullRun, ['a', 'b'])
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() => useLive.setState({ live }))
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(activity)
+    act(() => useLive.setState({ live: { ...live, totalTokens: 20 } }))
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() =>
+      useLive.setState({ live: { ...live, executionId: 'another-run' } }),
+    )
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
+    act(() => useLive.setState({ live: emptyLive(), audit: null }))
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps activity collapsed after a run tab is created and before ExecutionStarted', () => {
+    render(<App />)
+    act(() =>
+      useLive.setState({
+        activeTabId: execId,
+        live: emptyLive(['a', 'b']),
+        connected: true,
+      }),
+    )
+    const activity = screen.getByRole('button', { name: 'Run activity' })
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+
+    act(() =>
+      useLive.setState({ live: reduceAll(fullRun.slice(0, 1), ['a', 'b']) }),
+    )
+    expect(activity).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
@@ -130,6 +174,8 @@ describe('live execution renders end to end', () => {
 
     // Both nodes succeeded (neither was a cache hit) — WorkflowNode badges.
     expect(screen.getAllByText('done')).toHaveLength(2)
+    expect(screen.getByText('$0.0200 · 10 tok')).toBeInTheDocument()
+    expect(screen.queryByText('$0.0000 · 0 tok')).not.toBeInTheDocument()
 
     // The running-cost ticker in the Timeline header.
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
@@ -144,6 +190,20 @@ describe('live execution renders end to end', () => {
         .getAllByText('ExecutionFinished')
         .some((el) => el.tagName === 'SPAN'),
     ).toBe(true)
+  })
+
+  it('opens the selected step from run activity (REQ-UI-21)', () => {
+    render(<App />)
+
+    act(() => {
+      useLive.setState({ live: reduceAll(fullRun, ['a', 'b']) })
+    })
+
+    expect(
+      screen.getByText(/Select a step here or on the canvas/),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'a' }))
+    expect(useWorkspace.getState().selectedNodeId).toBe('a')
   })
 
   it('marks a cache-hit node distinctly from a fresh success', () => {

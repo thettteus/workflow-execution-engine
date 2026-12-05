@@ -1,18 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
+import { EvaluationWorkspace } from './components/EvaluationWorkspace'
+import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
 import { ResizeHandle } from './components/ResizeHandle'
 import { SettingsModal } from './components/SettingsModal'
 import { TabBar } from './components/TabBar'
 import { TemplateGallery } from './components/TemplateGallery'
-import { Timeline } from './components/Timeline'
+import { Timeline, type ActivityView } from './components/Timeline'
 import { Toolbar } from './components/Toolbar'
 import { usePersistedSize } from './core/resizable'
 import { useThemeMode } from './core/theme'
+import { useLive, type LiveStoreState } from './liveStore'
 import { useWorkspace } from './store'
+
+function startedRunId(state: LiveStoreState) {
+  return state.live.state === 'idle' ? null : state.live.executionId
+}
 
 // App is the single workspace — one screen, no router, no page navigation
 // (VISION UI Philosophy). Toolbar on top, Canvas center, Inspector right,
@@ -23,6 +30,15 @@ export default function App() {
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [workspaceView, setWorkspaceView] = useState<
+    'workflow' | 'evaluations'
+  >('workflow')
+  const [tourStep, setTourStep] = useState<number | null>(null)
+  const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(
+    null,
+  )
+  const importInputRef = useRef<HTMLInputElement>(null)
+  const detailsButtonRef = useRef<HTMLButtonElement>(null)
   const theme = useThemeMode()
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
@@ -37,14 +53,34 @@ export default function App() {
     600,
   )
   const [timelineMaximized, setTimelineMaximized] = useState(false)
-  const [timelineMinimized, setTimelineMinimized] = useState(false)
+  const [activityOpen, setActivityOpen] = useState(
+    () => startedRunId(useLive.getState()) !== null,
+  )
+  const [activityView, setActivityView] = useState<ActivityView>('timeline')
   const [inspectorMaximized, setInspectorMaximized] = useState(false)
-  const [inspectorMinimized, setInspectorMinimized] = useState(false)
   const selectedNodeId = useWorkspace((s) => s.selectedNodeId)
+  const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
+  const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
+  const detailsOpen =
+    selectedNodeId !== null ||
+    (activeDocumentId !== null && activeDocumentId === workflowDetailsFor)
+
+  useEffect(
+    () =>
+      useLive.subscribe((next, previous) => {
+        const id = startedRunId(next)
+        if (id === startedRunId(previous)) return
+        setActivityOpen(id !== null)
+        setTimelineMaximized(false)
+      }),
+    [],
+  )
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      if (e.target instanceof Element && e.target.closest('dialog[open]'))
+        return
       if (!(e.metaKey || e.ctrlKey)) return
 
       const key = e.key.toLowerCase()
@@ -54,6 +90,7 @@ export default function App() {
         return
       }
       if (isEditableTarget(e.target)) return
+      if (workspaceView !== 'workflow') return
       if (key === 'z') {
         e.preventDefault()
         useWorkspace.getState().undo()
@@ -66,44 +103,108 @@ export default function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [workspaceView])
+
+  function showActivity(view: ActivityView) {
+    setActivityView(view)
+    setActivityOpen(true)
+  }
+
+  function closeDetails() {
+    setWorkflowDetailsFor(null)
+    setInspectorMaximized(false)
+    selectNode(null)
+    detailsButtonRef.current?.focus()
+  }
+
+  async function openSourceRun(id: string) {
+    const live = useLive.getState()
+    if (live.tabs.some((tab) => tab.id === id)) {
+      live.switchTab(id)
+    } else {
+      await live.loadHistorical(id)
+      if (useLive.getState().audit?.executionId !== id) return false
+    }
+    showActivity('timeline')
+    return true
+  }
 
   return (
-    <div className="app-shell token-shell flex h-screen flex-col">
-      <TabBar />
+    <div className="app-shell token-shell flex flex-col">
       <Toolbar
         onOpenPalette={() => setPaletteOpen(true)}
-        onOpenTemplates={() => setGalleryOpen(true)}
+        onOpenTemplates={() => {
+          setWorkspaceView('workflow')
+          setGalleryOpen(true)
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
         theme={theme.resolved}
         onToggleTheme={theme.toggleTheme}
         notificationsSlot={<NotificationCenter />}
+        importInputRef={importInputRef}
+        workspaceView={workspaceView}
+        onWorkspaceViewChange={setWorkspaceView}
+        detailsButtonRef={detailsButtonRef}
+        workflowDetailsOpen={detailsOpen}
+        onToggleWorkflowDetails={
+          activeDocumentId === null
+            ? undefined
+            : () => {
+                if (detailsOpen) closeDetails()
+                else setWorkflowDetailsFor(activeDocumentId)
+              }
+        }
       />
-      <div className="flex min-h-0 flex-1">
-        <main className="min-w-0 flex-1" aria-label="Canvas">
-          <Canvas />
+      {workspaceView === 'workflow' && <TabBar />}
+      <div
+        hidden={workspaceView !== 'workflow'}
+        className={
+          workspaceView === 'workflow'
+            ? 'relative flex min-h-0 flex-1'
+            : 'hidden'
+        }
+      >
+        <main
+          className="workspace-canvas min-w-0 flex-1"
+          data-details-open={detailsOpen}
+          aria-label="Canvas"
+        >
+          <Canvas
+            onBrowseTemplates={() => setGalleryOpen(true)}
+            onImportWorkflow={() => importInputRef.current?.click()}
+            onNewWorkflow={newDocument}
+            onStartTour={() => setTourStep(0)}
+            onOpenHistory={() => showActivity('history')}
+          />
         </main>
-        <div className="hidden md:contents">
-          {!inspectorMinimized && !inspectorMaximized && (
+        {detailsOpen && !inspectorMaximized && (
+          <div className="hidden md:contents">
             <ResizeHandle
               axis="x"
               onDelta={(d) => setInspectorWidth(inspectorWidth - d)}
             />
-          )}
-          {inspectorMinimized ? (
-            <PanelRail
-              side="right"
-              onRestore={() => setInspectorMinimized(false)}
-            />
-          ) : (
+          </div>
+        )}
+        <div
+          id="workflow-details"
+          className="inspector-dock"
+          hidden={!detailsOpen}
+          style={
+            {
+              '--inspector-width': inspectorMaximized
+                ? '70vw'
+                : `min(${inspectorWidth}px, 55vw)`,
+            } as CSSProperties
+          }
+        >
+          {detailsOpen && (
             <Inspector
-              width={inspectorMaximized ? '70vw' : inspectorWidth}
+              width="100%"
               actions={
                 <PanelActions
-                  panel="right panel"
                   maximized={inspectorMaximized}
-                  onMinimize={() => setInspectorMinimized(true)}
+                  onClose={closeDetails}
                   onToggleMaximize={() => setInspectorMaximized((m) => !m)}
                 />
               }
@@ -111,64 +212,71 @@ export default function App() {
           )}
         </div>
       </div>
-      {!timelineMaximized && !timelineMinimized && (
+      <EvaluationWorkspace
+        visible={workspaceView === 'evaluations'}
+        onOpenSourceRun={openSourceRun}
+      />
+      {activityOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
           onDelta={(d) => setTimelineHeight(timelineHeight - d)}
         />
       )}
-      {timelineMinimized ? (
-        <div className="flex h-9 shrink-0 items-center justify-end border-t border-neutral-200 bg-white px-2">
-          <button
-            type="button"
-            className="btn flex h-7 w-7 items-center justify-center p-0"
-            onClick={() => setTimelineMinimized(false)}
-            title="Restore bottom panel"
-            aria-label="Restore bottom panel"
-          >
-            <PanelIcon name="expand" />
-          </button>
-        </div>
-      ) : (
-        <div
-          className="shrink-0"
-          style={{ height: timelineMaximized ? '70vh' : timelineHeight }}
-        >
-          <Timeline
-            maximized={timelineMaximized}
-            onToggleMaximize={() => setTimelineMaximized((m) => !m)}
-            onToggleMinimize={() => {
-              setTimelineMaximized(false)
-              setTimelineMinimized(true)
-            }}
-          />
-        </div>
-      )}
-      {selectedNodeId && (
-        <div className="fixed inset-x-0 bottom-0 top-20 z-30 md:hidden">
-          <button
-            type="button"
-            className="absolute right-2 top-1 z-10 flex h-7 w-7 items-center justify-center rounded border border-neutral-300 bg-white text-lg leading-none"
-            onClick={() => selectNode(null)}
-            title="Close node details"
-            aria-label="Close node details"
-          >
-            ×
-          </button>
-          <Inspector width="100%" />
-        </div>
-      )}
+      <div
+        className="timeline-dock shrink-0"
+        data-expanded={activityOpen}
+        style={
+          activityOpen
+            ? { height: timelineMaximized ? '70dvh' : timelineHeight }
+            : undefined
+        }
+      >
+        <Timeline
+          view={activityView}
+          onViewChange={setActivityView}
+          collapsed={!activityOpen}
+          maximized={timelineMaximized}
+          onToggleMaximize={() => setTimelineMaximized((m) => !m)}
+          onToggleCollapsed={() => {
+            setTimelineMaximized(false)
+            setActivityOpen((open) => !open)
+          }}
+        />
+      </div>
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
-        onOpenTemplates={() => setGalleryOpen(true)}
+        onOpenTemplates={() => {
+          setWorkspaceView('workflow')
+          setGalleryOpen(true)
+        }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
         onToggleTheme={theme.toggleTheme}
       />
       <TemplateGallery open={galleryOpen} onOpenChange={setGalleryOpen} />
       <SettingsModal open={settingsOpen} onOpenChange={setSettingsOpen} />
-      {helpOpen && <HelpModal onClose={() => setHelpOpen(false)} />}
+      {helpOpen && (
+        <HelpModal
+          onClose={() => setHelpOpen(false)}
+          onStartTour={() => {
+            setHelpOpen(false)
+            setTourStep(0)
+          }}
+        />
+      )}
+      {tourStep !== null && (
+        <GuidedTour
+          step={tourStep}
+          onStep={setTourStep}
+          onTry={() => {
+            setTourStep(null)
+            if (tourStep === 0) setGalleryOpen(true)
+            if (tourStep === 1) setSettingsOpen(true)
+            if (tourStep === 2) showActivity('history')
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -201,135 +309,163 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 function PanelActions({
-  panel,
   maximized,
-  onMinimize,
+  onClose,
   onToggleMaximize,
 }: {
-  panel: string
   maximized: boolean
-  onMinimize: () => void
+  onClose: () => void
   onToggleMaximize: () => void
 }) {
   return (
     <div className="flex items-center gap-1">
       <button
         type="button"
-        className="btn flex h-6 w-6 items-center justify-center p-0"
-        onClick={onMinimize}
-        title={`Minimize ${panel}`}
-        aria-label={`Minimize ${panel}`}
-      >
-        <PanelIcon name="minimize" />
-      </button>
-      <button
-        type="button"
-        className="btn flex h-6 w-6 items-center justify-center p-0"
+        className="btn hidden h-8 w-8 items-center justify-center p-0 md:flex"
         onClick={onToggleMaximize}
-        title={maximized ? `Restore ${panel}` : `Maximize ${panel}`}
-        aria-label={maximized ? `Restore ${panel}` : `Maximize ${panel}`}
+        title={maximized ? 'Restore details width' : 'Expand details'}
+        aria-label={maximized ? 'Restore details width' : 'Expand details'}
       >
-        <PanelIcon name="expand" />
+        <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
+          <path
+            d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10"
+            fill="none"
+            stroke="currentColor"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth="1.5"
+          />
+        </svg>
+      </button>
+      <button type="button" className="btn" onClick={onClose}>
+        Close details
       </button>
     </div>
   )
 }
 
-function PanelRail({
-  side,
-  onRestore,
+function HelpModal({
+  onClose,
+  onStartTour,
 }: {
-  side: 'right'
-  onRestore: () => void
+  onClose: () => void
+  onStartTour: () => void
 }) {
   return (
-    <div className="flex w-9 shrink-0 items-start justify-center border-l border-neutral-200 bg-white p-1">
-      <button
-        type="button"
-        className="btn flex h-7 w-7 items-center justify-center p-0"
-        onClick={onRestore}
-        title={`Restore ${side} panel`}
-        aria-label={`Restore ${side} panel`}
-      >
-        <PanelIcon name="expand" />
-      </button>
-    </div>
-  )
-}
-
-function PanelIcon({ name }: { name: 'minimize' | 'expand' }) {
-  if (name === 'minimize') {
-    return (
-      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-        <path
-          d="M4 8h8"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.5"
-        />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-      <path
-        d="M3.5 6V3.5H6M10 3.5h2.5V6M12.5 10v2.5H10M6 12.5H3.5V10"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-      />
-    </svg>
-  )
-}
-
-function HelpModal({ onClose }: { onClose: () => void }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/25 pt-24"
-      onClick={onClose}
-    >
-      <div
-        className="token-card w-[42rem] max-w-[94vw] overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <div>
-            <div className="text-sm font-semibold">WEE help</div>
-            <div className="token-subtle text-xs">
-              versioned with this running UI
-            </div>
-          </div>
-          <button type="button" className="btn" onClick={onClose}>
-            close
-          </button>
-        </div>
-        <div className="grid gap-3 p-3 text-sm md:grid-cols-3">
-          <HelpCard
-            title="Quickstart"
-            body="Import a workflow or pick a template, configure Connections and runtime defaults, then Run."
-          />
-          <HelpCard
-            title="Core concepts"
-            body="Contracts define output shape; Context Policy controls admitted artifacts; cache hits reuse recorded artifacts."
-          />
-          <HelpCard
-            title="Keyboard"
-            body="Use Cmd/Ctrl+K for commands, Cmd/Ctrl+Z for undo, Cmd/Ctrl+W for worker nodes, and Cmd/Ctrl+T for tool nodes."
-          />
-        </div>
+    <WorkspaceDialog title="Workspace help" onClose={onClose}>
+      <div className="dialog-content help-sections">
+        <button
+          type="button"
+          className="btn btn-primary justify-self-start"
+          onClick={onStartTour}
+        >
+          Take a guided tour
+        </button>
+        <section>
+          <h3>Run a workflow</h3>
+          <ol>
+            <li>
+              Browse templates or import a YAML or JSON workflow from the
+              server’s workflow folder.
+            </li>
+            <li>
+              If a template requires a provider, add it under Settings → Model
+              providers.
+            </li>
+            <li>
+              Choose Run and fill in any required inputs. Select a canvas step
+              to view its output.
+            </li>
+          </ol>
+        </section>
+        <section>
+          <h3>Read an execution</h3>
+          <p>
+            Timeline shows when each step ran. Logs show recorded events,
+            Metrics shows usage and cost, and History opens previous runs.
+          </p>
+          <p>
+            A Contract describes the expected output. Context Policy controls
+            which earlier outputs a step can read. A cache hit reuses a recorded
+            output.
+          </p>
+        </section>
+        <section>
+          <h3>Keyboard shortcuts</h3>
+          <p>
+            <kbd>Cmd/Ctrl + K</kbd> Open commands{' '}
+            <span aria-hidden="true">·</span> <kbd>Cmd/Ctrl + Z</kbd> Undo
+          </p>
+        </section>
       </div>
-    </div>
+    </WorkspaceDialog>
   )
 }
 
-function HelpCard({ title, body }: { title: string; body: string }) {
+const tourStops = [
+  {
+    title: 'Choose a workflow',
+    body: 'Start in Templates. Each option shows the task, what data you’ll need, and whether it can write changes.',
+    action: 'Browse templates',
+  },
+  {
+    title: 'Connect the services it needs',
+    body: 'Use Settings to configure the model provider listed on the template. Then choose Run and supply the file or URL requested by the workflow.',
+    action: 'Open Settings',
+  },
+  {
+    title: 'Find the result',
+    body: 'While a run is active, Timeline shows the steps and Logs shows recorded events. Open a past execution from History and select a step to see its output.',
+    action: 'Open run history',
+  },
+]
+
+function GuidedTour({
+  step,
+  onStep,
+  onTry,
+}: {
+  step: number
+  onStep: (step: number | null) => void
+  onTry: () => void
+}) {
+  const stop = tourStops[step]
+  const last = step === tourStops.length - 1
   return (
-    <div className="rounded border border-neutral-200 bg-neutral-50 p-2">
-      <div className="font-medium text-neutral-900">{title}</div>
-      <p className="mt-1 text-xs text-neutral-600">{body}</p>
-    </div>
+    <WorkspaceDialog title="Guided tour" onClose={() => onStep(null)} compact>
+      <div className="dialog-content help-sections" aria-live="polite">
+        <p>
+          Step {step + 1} of {tourStops.length}
+        </p>
+        <section>
+          <h3>{stop.title}</h3>
+          <p>{stop.body}</p>
+        </section>
+        <button
+          type="button"
+          className="btn justify-self-start"
+          onClick={onTry}
+        >
+          {stop.action}
+        </button>
+      </div>
+      <div className="dialog-footer">
+        <button
+          type="button"
+          className="btn"
+          disabled={step === 0}
+          onClick={() => onStep(step - 1)}
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onStep(last ? null : step + 1)}
+        >
+          {last ? 'Finish' : 'Next'}
+        </button>
+      </div>
+    </WorkspaceDialog>
   )
 }

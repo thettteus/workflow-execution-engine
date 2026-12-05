@@ -101,6 +101,17 @@ function fakeDeps() {
 }
 
 describe('liveStore', () => {
+  it('does not attach an audit that resolves after the run tab is closed', async () => {
+    const { deps } = fakeDeps()
+    const store = createLiveStore(deps)
+    store.getState().watch('exec-1', ['a'])
+    const audit = store.getState().loadAudit('exec-1')
+    store.getState().closeTab('exec-1')
+    await audit
+    expect(store.getState().audit).toBeNull()
+    expect(store.getState().activeTabId).toBeNull()
+  })
+
   it('watch resets state seeded with the given node ids and marks connected', () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)

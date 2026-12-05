@@ -716,7 +716,7 @@ and is pulled forward ahead of M2.7 by the owner. Spec IDs ([routing](spec/routi
 
 ### M2.14 — Model Routing & Evaluation
 
-Delivers: REQ-ROUTE-01..09, 12 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
+Delivers: REQ-ROUTE-01..09, 12, 14 · REQ-BUDGET-04 · REQ-EVENT-01 (`ModelEscalated` catalog extension).
 
 Deliverables:
 
@@ -730,9 +730,15 @@ Deliverables:
   interval), cost, latency; spend cap; a recommended model as a *proposal* a human versions.
 * **Dataset:** `wee dataset export` — one JSONL row per recorded invocation and per counterfactual result,
   hashes only by default.
-* **CLI:** `wee eval` and `wee dataset export` over `core/eval` (SDK + HTTP doors are backlog, REQ-ROUTE-13).
+* **CLI:** `wee eval` and `wee dataset export` over `core/eval`. The workspace HTTP surface follows in M2.16
+  (REQ-ROUTE-13); the SDK entry point stays in the backlog.
+* **Report export:** a labeled-cohort report in the versioned format the Evaluations workspace already reads
+  (REQ-ROUTE-14, REQ-UI-25), with candidate identity, expected and observed labels, cost, latency, and trace
+  links. Missing annotations never become a labeled quality claim.
 * **Watcher:** `wee watch` starts runs from real traffic: pull requests opened/updated and merges into a
   watched branch, deduped, rule-gated with a daily spend cap, read-only toward GitHub.
+* **Reference templates:** `pr-review` declares a cascade and is the reference example for it;
+  `change-risk` runs from the merge watcher (compare URL) and is the second evaluation dataset.
 * **Proof:** one real scorecard over recorded `pr-review-autofix` executions, under a US$ 3 total spend.
 
 Acceptance:
@@ -747,6 +753,96 @@ Acceptance:
 * `wee watch` starts one run per new PR head and per new watched-branch head, and none again after a restart.
 
 **Depends on:** M2.13 (recorded flagship executions to evaluate); M1.4 contract retry; M1.7 replay.
+
+### M2.15 — Visual Identity & Guided UX
+
+Delivers: REQ-UI-20..25 · preserves NFR-UI-01..02 and restores the bundled template path (REQ-UI-05).
+
+* A clearer workspace hierarchy with a distinct visual identity in both themes.
+* An actionable first-use canvas, browsable template requirements, and guidance from run inputs to results.
+* Responsive access to workflow details and run activity, with keyboard-operable dialogs.
+* A home screen with zero workflow tabs, inline tab renaming, a tour, and a clear path to recorded runs.
+* A frontend workspace for comparing model candidates and inspecting evidence from local evaluation reports.
+
+**Depends on:** M2.10 and M2.13. Prioritized by the owner before M2.14 resumes.
+
+### M2.16 — Workspace Watches & Evaluation Jobs
+
+Delivers: REQ-ROUTE-13 (HTTP surface), REQ-ROUTE-15.
+
+Every surface the M2.15 workspace marks as planned gets its real backend here, on top of the M2.14 watcher
+and evaluator. No new engine logic: the workspace calls the same code as `wee watch` and `wee eval`.
+
+* **Branch watches as an input source:** save, pause, and resume a watch on a GitHub branch or its pull
+  requests from the workspace. The watch uses the same configuration and dispatch ledger as `wee watch`,
+  validates the source connection and the workflow input it fills, and shows the last check, the observed
+  head, starts, rule skips, failures, and unresolved dispatches. Each started run names its watch and
+  triggering commit and links to its execution.
+* **Evaluation jobs:** start an evaluation from the workspace with a pinned cohort, candidates, and a spend
+  cap; follow progress; cancel. Completed, partial, and interrupted jobs survive a restart with their
+  accounted spend.
+* **Saved reports:** the Evaluations workspace opens reports from the evaluation history as well as from a
+  local file. Opening a saved report never dispatches a model call.
+
+Acceptance:
+
+* A watch saved for an isolated repository starts one run for a new head, the run's input and execution are
+  reachable from the watch, and after the service is recreated with the same volumes the head is not
+  dispatched again.
+* An evaluation started from the workspace respects its spend cap, can be cancelled, and its report (complete
+  or partial) reopens from history after the service is recreated, with source execution links intact.
+
+**Depends on:** M2.14 (watcher, evaluator, report export) and M2.15 (workspace surfaces).
+
+### M2.17 — Routing-Ready Template Catalog
+
+Delivers: REQ-ROUTE-16, REQ-ROUTE-17.
+
+The shipped catalog becomes six templates. Each one produces comparable, labelable decisions from real
+traffic, so the workspace demonstrates routing and evaluation on its own data.
+
+* **Kept:** `change-risk`, `pr-review` (cascade reference), `pr-review-autofix` (flagship).
+* **New `issue-triage`:** classifies a new issue by type, priority, and area. Label source: the labels
+  maintainers apply later, read back from GitHub. Trigger: `issue` watch.
+* **New `ci-failure-triage`:** classifies a failed CI run as flaky, infrastructure, test, build, or
+  dependency. Label source: whether a later attempt on the same commit passed without a code change, read
+  from the CI API. Trigger: `workflow_failure` watch.
+* **New `api-break-check`:** classifies a Go pull request's public API impact as none, additive, or breaking.
+  Label source: `apidiff` between base and head, run by the terminal tool. Trigger: `pull_request` watch.
+* `dependency-audit`, `refactor-plan`, `release-notes`, and `test-generator` leave the shipped catalog and
+  stay in `examples/`. Model pins are reviewed against the current provider lineup.
+
+Acceptance:
+
+* Every shipped template passes the catalog check (agreement path, label source, trigger).
+* Each new template has one real run and one evaluation over at least ten labeled cases, within the spend
+  cap recorded in the execution plan.
+
+**Depends on:** M2.14 (watcher, evaluator, cascade).
+
+### M2.18 — Workflow Library & Guided Product
+
+Delivers: REQ-CTRL-08, REQ-UI-26..29.
+
+The product is easy for a first-time user and complete for an experienced one, with a premium presentation
+in the M2.15 visual direction.
+
+* **Workflow library:** a simple manager for saved workflows (list, search, create, open, rename, duplicate,
+  import, export, delete) persisted by the service, with versions and restored tabs.
+* **Guided tour:** anchored to real controls and advanced by the user's own actions.
+* **Recorded demo:** a shipped execution plays back on the canvas with no credentials and no spend.
+* **For experienced users:** CLI and SDK references in Help, a copyable `wee` command for each run, and
+  keyboard access to every workspace action.
+* **Presentation pass:** typography, spacing, motion, and empty states across the workspace, reviewed in a
+  desktop and mobile browser in both themes.
+
+Acceptance:
+
+* A new user goes from an empty workspace to a recorded result through the tour, with or without a key.
+* A workflow edited in the UI survives a reload and a container recreation, with its versions.
+* A copied `wee` command reproduces a run from the terminal.
+
+**Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17; the owner sets the order.
 
 ---
 
@@ -768,6 +864,10 @@ M2.3 ┬→ M2.9  (Connections)
 
 Model routing track (branches after M2.13; pulled forward ahead of M2.7):
 M2.13 → M2.14 (Model Routing & Evaluation)
+M2.13 → M2.15 (Visual Identity & Guided UX)
+M2.14 + M2.15 → M2.16 (Workspace Watches & Evaluation Jobs)
+M2.14 → M2.17 (Routing-Ready Template Catalog)
+M2.15 → M2.18 (Workflow Library & Guided Product)
 ```
 
 ---

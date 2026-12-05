@@ -141,8 +141,29 @@ describe('workspace store', () => {
     expect(new Set(positions.map((p) => `${p.x}:${p.y}`)).size).toBe(2)
 
     useWorkspace.getState().relayout()
-    expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 80, y: 80 })
-    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: 440, y: 80 })
+    expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 0, y: 0 })
+    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: 304, y: 0 })
+  })
+
+  it('arranges by dependency and undoes the move without dirtying the definition', () => {
+    const s = useWorkspace.getState()
+    s.importText(yaml, 'yaml', 'demo.yaml')
+    s.onNodesChange([
+      { type: 'position', id: 'a', position: { x: 500, y: 230 } },
+    ])
+    const before = useWorkspace.getState().nodes
+    s.relayout()
+    const [source, target] = useWorkspace.getState().nodes
+    expect(source.position.x).toBeLessThan(target.position.x)
+    expect(useWorkspace.getState().documents[0].dirty).toBe(false)
+    s.onNodesChange([
+      { type: 'dimensions', id: 'a', dimensions: { width: 256, height: 84 } },
+    ])
+    s.undo()
+    expect(useWorkspace.getState().nodes).toEqual(before)
+    expect(useWorkspace.getState().workflow()).toEqual(
+      parseWorkflow(yaml, 'yaml'),
+    )
   })
 
   it('keeps a 200-node canvas layout non-overlapping', () => {

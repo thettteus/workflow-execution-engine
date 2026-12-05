@@ -13,6 +13,7 @@ function resetStores() {
     templates: [],
     templatesError: null,
     serverUrl: 'http://127.0.0.1:7676',
+    loadTemplates: async () => {},
   })
   useWorkspace.setState({
     meta: {
@@ -41,10 +42,10 @@ describe('TemplateGallery', () => {
 
   it('renders nothing when closed', () => {
     render(<TemplateGallery open={false} onOpenChange={() => {}} />)
-    expect(screen.queryByText('Templates')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('loads the small ready-to-run template catalog', () => {
+  it('shows template requirements before opening a workflow (REQ-UI-21)', async () => {
     useLive.setState({
       templates: [
         {
@@ -70,7 +71,7 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(screen.getByText('pr-review')).toBeInTheDocument()
+    expect(await screen.findByText('pr-review')).toBeInTheDocument()
     expect(screen.getByText('2 nodes')).toBeInTheDocument()
     expect(screen.getByText('read-only')).toBeInTheDocument()
     expect(screen.getByText('≤ $0.03')).toBeInTheDocument()
@@ -82,7 +83,7 @@ describe('TemplateGallery', () => {
     expect(screen.getByText(/PR diff URL/)).toBeInTheDocument()
   })
 
-  it('renders without crashing when tools/inputs arrive as null (server contract drift)', () => {
+  it('renders without crashing when tools/inputs arrive as null (server contract drift)', async () => {
     // Regression: a nil Go slice marshals to JSON `null`, not `[]` — caught
     // live when refactor-plan (no declared inputs) round-tripped through a
     // real GET /api/templates as "inputs": null before core/registry's
@@ -105,11 +106,11 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(screen.getByText('refactor-plan')).toBeInTheDocument()
+    expect(await screen.findByText('refactor-plan')).toBeInTheDocument()
     expect(screen.getByText('no tools')).toBeInTheDocument()
   })
 
-  it('shows a write-capable badge for a template with a write-capable tool call', () => {
+  it('shows a write-capable badge for a template with a write-capable tool call', async () => {
     useLive.setState({
       templates: [
         {
@@ -127,13 +128,35 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(screen.getByText('write-capable')).toBeInTheDocument()
+    expect(await screen.findByText('write-capable')).toBeInTheDocument()
     expect(screen.getByText('filesystem, terminal')).toBeInTheDocument()
   })
 
-  it('shows a placeholder when no templates are configured', () => {
+  it('shows a next step when no templates are configured (REQ-UI-20)', async () => {
     render(<TemplateGallery open onOpenChange={() => {}} />)
-    expect(screen.getByText(/No templates configured/)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/No templates configured/),
+    ).toBeInTheDocument()
+  })
+
+  it('clears the template load error when a retry succeeds (REQ-UI-21)', async () => {
+    const loadTemplates = vi
+      .fn()
+      .mockImplementationOnce(async () =>
+        useLive.setState({ templatesError: 'Server unavailable' }),
+      )
+      .mockImplementationOnce(async () =>
+        useLive.setState({ templatesError: null }),
+      )
+    useLive.setState({ loadTemplates })
+    render(<TemplateGallery open onOpenChange={() => {}} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }))
+
+    expect(
+      await screen.findByText('No templates configured'),
+    ).toBeInTheDocument()
+    expect(loadTemplates).toHaveBeenCalledTimes(2)
   })
 
   it('clicking a card imports the template into the workspace and closes the gallery', async () => {
@@ -178,10 +201,10 @@ describe('TemplateGallery', () => {
     const onOpenChange = vi.fn()
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
-    expect(screen.getByText('write-capable')).toBeInTheDocument()
+    expect(await screen.findByText('write-capable')).toBeInTheDocument()
     expect(screen.getByText('connections: openai')).toBeInTheDocument()
     expect(screen.getByText('prUrl')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('pr-review-autofix'))
+    fireEvent.click(await screen.findByText('pr-review-autofix'))
 
     await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(useWorkspace.getState().meta.id).toBe('pr-review-autofix')
@@ -213,7 +236,7 @@ describe('TemplateGallery', () => {
     const onOpenChange = vi.fn()
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
-    fireEvent.click(screen.getByText('pr-review-autofix'))
+    fireEvent.click(await screen.findByText('pr-review-autofix'))
 
     await vi.waitFor(() =>
       expect(screen.getByText('unknown template')).toBeInTheDocument(),

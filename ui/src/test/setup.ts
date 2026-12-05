@@ -9,6 +9,16 @@ class ResizeObserverStub {
   unobserve() {}
   disconnect() {}
 }
-globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver
+globalThis.ResizeObserver ??=
+  ResizeObserverStub as unknown as typeof ResizeObserver
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+
+// jsdom does not implement the native dialog top layer. Keep the open state
+// representative for component tests. Browser checks cover focus and Escape.
+HTMLDialogElement.prototype.showModal ??= function showModal() {
+  this.setAttribute('open', '')
+}
+HTMLDialogElement.prototype.close ??= function close() {
+  this.removeAttribute('open')
+}

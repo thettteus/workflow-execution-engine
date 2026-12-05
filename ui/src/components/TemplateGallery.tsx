@@ -3,6 +3,24 @@ import { useEffect, useState } from 'react'
 import { importTemplate } from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { WorkspaceDialog } from './WorkspaceDialog'
+
+const templateDescriptions: Record<string, string> = {
+  'pr-review':
+    'Review a public GitHub pull request and get a verdict with prioritized findings.',
+  'test-generator':
+    'Generate a test file from the raw URL of a public GitHub source file.',
+  'change-risk':
+    'Turn a GitHub compare API URL into a scored risk report and suggested actions.',
+  'refactor-plan':
+    'Turn uncommitted changes into a refactor plan. Requires Git and a local checkout in the server workspace.',
+  'release-notes':
+    'Draft release notes from a patch or diff URL on a host allowed by the workflow.',
+  'dependency-audit':
+    'Review a dependency manifest such as go.mod or package.json in the server workspace.',
+  'pr-review-autofix':
+    'Review a pull request and propose a fix. Any repository changes require approval.',
+}
 
 function formatDuration(ms: number): string {
   if (ms >= 1000) return `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s`
@@ -30,27 +48,28 @@ export function TemplateGallery({
   const loadTemplates = useLive((s) => s.loadTemplates)
   const serverUrl = useLive((s) => s.serverUrl)
   const importText = useWorkspace((s) => s.importText)
-  const [loading, setLoading] = useState(false)
   const [importingName, setImportingName] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
+  const [loadedAddress, setLoadedAddress] = useState<string | null>(null)
+  const loading = loadedAddress !== serverUrl
 
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    void Promise.resolve()
-      .then(() => {
-        if (!cancelled) setLoading(true)
-      })
-      .then(loadTemplates)
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+    void loadTemplates().finally(() => {
+      if (!cancelled) setLoadedAddress(serverUrl)
+    })
     return () => {
       cancelled = true
     }
-  }, [open, loadTemplates])
+  }, [open, loadTemplates, serverUrl])
 
   if (!open) return null
+  function close() {
+    setLoadedAddress(null)
+    setImportError(null)
+    onOpenChange(false)
+  }
 
   async function pick(name: string) {
     setImportingName(name)
@@ -58,7 +77,7 @@ export function TemplateGallery({
     try {
       const { workflowPath, workflow } = await importTemplate(serverUrl, name)
       importText(JSON.stringify(workflow), 'json', workflowPath)
-      onOpenChange(false)
+      close()
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -67,129 +86,148 @@ export function TemplateGallery({
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24"
-      onClick={() => onOpenChange(false)}
+    <WorkspaceDialog
+      title="Workflow templates"
+      description="Choose a starting point. Check its inputs and connections before opening it."
+      onClose={close}
     >
-      <div
-        className="w-[42rem] max-w-[90vw] overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-neutral-200 px-3 py-2.5">
-          <span className="text-sm font-semibold text-neutral-900">
-            Templates
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => onOpenChange(false)}
-          >
-            close
-          </button>
-        </div>
-        <div className="max-h-96 overflow-auto p-3">
-          {loading && (
-            <div className="mb-2 rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
-              Loading templates from {serverUrl}
-            </div>
-          )}
-          {templatesError && (
-            <div className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">
-              <div className="font-medium">Could not load templates</div>
-              <div>{templatesError}</div>
-            </div>
-          )}
-          {importError && (
-            <div className="mb-2 rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">
-              <div className="font-medium">Import failed</div>
-              <div>{importError}</div>
-            </div>
-          )}
-          {templates.length === 0 && !templatesError && (
-            <div className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-              No templates configured on this server. Start `wee serve` with
-              --templates pointed at a directory of exported bundles.
-            </div>
-          )}
-          <div className="grid grid-cols-1 gap-2">
-            {templates.map((t) => {
-              // Defensive: tools/inputs are server-guaranteed non-null arrays
-              // (core/registry.DeriveTemplateFacts), but a client shouldn't
-              // crash on .length if that guarantee ever drifts.
-              const tools = t.tools ?? []
-              const inputs = t.inputs ?? []
-              const connections = t.requiredConnections ?? []
-              return (
-                <button
-                  key={t.name}
-                  type="button"
-                  disabled={importingName !== null}
-                  onClick={() => void pick(t.name)}
-                  className="rounded-md border border-neutral-200 p-3 text-left hover:border-neutral-400 disabled:opacity-50"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-medium text-neutral-900">{t.name}</div>
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                        t.writeCapable
-                          ? 'bg-amber-50 text-amber-700'
-                          : 'bg-emerald-50 text-emerald-700'
-                      }`}
-                    >
-                      {t.writeCapable ? 'write-capable' : 'read-only'}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 font-mono text-xs text-neutral-500">
-                    {t.workflowId}@{t.version}
-                  </div>
-                  <div className="mt-1 flex flex-wrap gap-2 text-xs text-neutral-400">
-                    <span>
-                      {t.nodeCount} node{t.nodeCount === 1 ? '' : 's'}
-                    </span>
-                    <span>≤ ${t.expectedCostUsd.toFixed(2)}</span>
-                    <span>≤ {formatDuration(t.expectedDurationMs)}</span>
-                    <span>
-                      {tools.length > 0 ? tools.join(', ') : 'no tools'}
-                    </span>
-                    <span>
-                      {connections.length > 0
-                        ? `connections: ${connections.join(', ')}`
-                        : 'no model connection'}
-                    </span>
-                  </div>
-                  {inputs.length > 0 && (
-                    <ul className="mt-1.5 space-y-0.5 border-t border-neutral-100 pt-1.5">
-                      {inputs.map((input) => (
-                        <li
-                          key={input.name}
-                          className="text-xs text-neutral-500"
-                        >
-                          <span className="font-mono text-neutral-700">
-                            {input.name}
-                          </span>
-                          {input.required && (
-                            <span className="ml-1 text-[10px] text-red-600">
-                              required
-                            </span>
-                          )}
-                          {input.description && (
-                            <span> — {input.description}</span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {importingName === t.name && (
-                    <div className="mt-1 text-xs text-neutral-400">
-                      importing…
-                    </div>
-                  )}
-                </button>
-              )
-            })}
+      <div className="dialog-content">
+        {loading && (
+          <div className="dialog-message" role="status">
+            Loading templates…
           </div>
+        )}
+        {!loading && templatesError && (
+          <div className="dialog-message dialog-error" role="alert">
+            <div className="font-medium">Could not load templates</div>
+            <div>{templatesError}</div>
+            <p>
+              Check that wee serve is running and that the address in Settings
+              is correct.
+            </p>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                setLoadedAddress(null)
+                void loadTemplates().finally(() => setLoadedAddress(serverUrl))
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {importError && (
+          <div className="dialog-message dialog-error" role="alert">
+            <div className="font-medium">Import failed</div>
+            <div>{importError}</div>
+          </div>
+        )}
+        {templates.length === 0 && !templatesError && !loading && (
+          <div className="dialog-message">
+            <strong>No templates configured</strong>
+            <p>
+              Import a workflow file from the canvas, or start{' '}
+              <code>wee serve --templates</code> with a directory of exported
+              bundles.
+            </p>
+          </div>
+        )}
+        <div className="template-list">
+          {!loading &&
+            !templatesError &&
+            [...templates]
+              .sort((a, b) => Number(a.writeCapable) - Number(b.writeCapable))
+              .map((t) => {
+                // Defensive: tools/inputs are server-guaranteed non-null arrays
+                // (core/registry.DeriveTemplateFacts), but a client shouldn't
+                // crash on .length if that guarantee ever drifts.
+                const tools = t.tools ?? []
+                const inputs = t.inputs ?? []
+                const connections = t.requiredConnections ?? []
+                return (
+                  <button
+                    key={t.name}
+                    type="button"
+                    disabled={importingName !== null}
+                    onClick={() => void pick(t.name)}
+                    className="template-option"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="template-name">{t.name}</div>
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                          t.writeCapable
+                            ? 'bg-amber-50 text-amber-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {t.writeCapable ? 'write-capable' : 'read-only'}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-xs text-neutral-500">
+                      {t.workflowId}@{t.version}
+                    </div>
+                    {templateDescriptions[t.workflowId] && (
+                      <p className="mt-2 text-sm token-muted">
+                        {templateDescriptions[t.workflowId]}
+                      </p>
+                    )}
+                    <div className="template-facts">
+                      <span>
+                        {t.nodeCount} node{t.nodeCount === 1 ? '' : 's'}
+                      </span>
+                      <span title="Cost limit">
+                        {t.expectedCostUsd > 0
+                          ? `≤ $${t.expectedCostUsd.toFixed(2)}`
+                          : 'No cost limit'}
+                      </span>
+                      <span title="Time limit">
+                        {t.expectedDurationMs > 0
+                          ? `≤ ${formatDuration(t.expectedDurationMs)}`
+                          : 'No time limit'}
+                      </span>
+                      <span>
+                        {tools.length > 0 ? tools.join(', ') : 'no tools'}
+                      </span>
+                      <span>
+                        {connections.length > 0
+                          ? `connections: ${connections.join(', ')}`
+                          : 'no model connection'}
+                      </span>
+                    </div>
+                    {inputs.length > 0 && (
+                      <ul className="mt-1.5 space-y-0.5 border-t border-neutral-100 pt-1.5">
+                        {inputs.map((input) => (
+                          <li
+                            key={input.name}
+                            className="text-xs text-neutral-500"
+                          >
+                            <span className="font-mono text-neutral-700">
+                              {input.name}
+                            </span>
+                            {input.required && (
+                              <span className="ml-1 text-[10px] text-red-600">
+                                required
+                              </span>
+                            )}
+                            {input.description && (
+                              <span> — {input.description}</span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="template-open">
+                      {importingName === t.name
+                        ? 'Opening template…'
+                        : 'Open workflow →'}
+                    </div>
+                  </button>
+                )
+              })}
         </div>
       </div>
-    </div>
+    </WorkspaceDialog>
   )
 }

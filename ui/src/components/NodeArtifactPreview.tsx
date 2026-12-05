@@ -13,6 +13,7 @@ import {
   riskReport,
 } from '../core/artifactPresentation'
 import { ArtifactViewer } from './ArtifactViewer'
+import { WorkspaceDialog } from './WorkspaceDialog'
 
 // NodeArtifactPreview is the canvas card's own view of what a node produced
 // (M1.14b) — a few truncated lines (or an image thumbnail) right on the
@@ -22,8 +23,10 @@ import { ArtifactViewer } from './ArtifactViewer'
 // path, shown two ways, never a second implementation to keep in sync.
 export function NodeArtifactPreview({
   record,
+  compact,
 }: {
   record: NodeRecord | undefined
+  compact?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   if (!record?.hash) return null
@@ -39,39 +42,25 @@ export function NodeArtifactPreview({
         </span>
         <button
           type="button"
-          className="nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700"
+          className={
+            compact
+              ? 'nodrag rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 hover:bg-neutral-100'
+              : 'nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700'
+          }
           title="Expand this node's full output"
-          aria-label="Expand output"
+          aria-label={compact ? undefined : 'Expand output'}
           onClick={() => setExpanded(true)}
         >
-          ⤢
+          {compact ? 'View output' : '⤢'}
         </button>
       </div>
-      <Snippet record={record} />
+      {!compact && <Snippet record={record} />}
       {expanded && (
-        <div
-          className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-24"
-          onClick={() => setExpanded(false)}
-        >
-          <div
-            className="max-h-[70vh] w-[42rem] max-w-[90vw] overflow-auto rounded-lg border border-neutral-200 bg-white p-3 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-sm font-semibold text-neutral-900">
-                Artifact
-              </span>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setExpanded(false)}
-              >
-                close
-              </button>
-            </div>
+        <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
+          <div className="dialog-content">
             <ArtifactViewer record={record} />
           </div>
-        </div>
+        </WorkspaceDialog>
       )}
     </div>
   )

@@ -241,7 +241,7 @@ describe('Inspector', () => {
     // Cost/tokens/duration.
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
     expect(screen.getByText('10 tok')).toBeInTheDocument()
-    expect(screen.getByText('2.0s')).toBeInTheDocument()
+    expect(screen.getByText('Duration: 2.0s')).toBeInTheDocument()
     // Execution identity comes from the frozen Worker snapshot, not only the
     // editor's current disk copy (REQ-UI-18/19).
     expect(
@@ -352,6 +352,9 @@ describe('Inspector', () => {
     render(<Inspector />)
     expect(screen.getByText('deterministic')).toBeInTheDocument()
     expect(screen.getByText('no model')).toBeInTheDocument()
+    expect(screen.getByText('Execution timing')).toBeInTheDocument()
+    expect(screen.queryByText('$0.0000')).not.toBeInTheDocument()
+    expect(screen.queryByText('0 tok')).not.toBeInTheDocument()
     expect(screen.getByText('terminal')).toBeInTheDocument()
     expect(screen.getByText('1.0.0')).toBeInTheDocument()
   })

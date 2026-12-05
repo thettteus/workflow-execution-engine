@@ -13,7 +13,13 @@ import { NodeArtifactPreview } from './NodeArtifactPreview'
 // `wee serve` execution is being watched (liveStore), the node's border and a
 // small status pill reflect that node's live state — a pure rendering overlay,
 // never written back into the canonical graph (graph.ts stays untouched).
-export function WorkflowNode({ id, data, selected }: NodeProps<CanvasNode>) {
+export function WorkflowNode({
+  id,
+  data,
+  selected,
+  sourcePosition = Position.Right,
+  targetPosition = Position.Left,
+}: NodeProps<CanvasNode>) {
   const node = data.node
   const kind = nodeKind(node)
   const detail =
@@ -55,14 +61,11 @@ export function WorkflowNode({ id, data, selected }: NodeProps<CanvasNode>) {
     >
       <Handle
         type="target"
-        position={Position.Left}
+        position={targetPosition}
         className="!bg-neutral-400"
       />
       <div className="flex items-center justify-between gap-2">
-        <span
-          className="truncate font-medium text-neutral-900"
-          title={node.id}
-        >
+        <span className="truncate font-medium text-neutral-900" title={node.id}>
           {node.id}
         </span>
         <span className={kindSignal.badgeClass}>
@@ -97,19 +100,23 @@ export function WorkflowNode({ id, data, selected }: NodeProps<CanvasNode>) {
             {signal('escalated').label}
           </span>
         )}
-        <span className="truncate font-mono text-[10px] text-neutral-500">
-          ${cost.toFixed(4)} · {tokens} tok
-        </span>
+        {kind === 'worker' && (
+          <span className="truncate font-mono text-[10px] text-neutral-500">
+            ${cost.toFixed(4)} · {tokens} tok
+          </span>
+        )}
       </div>
       {error && (
-        <div className="mt-1 max-h-10 overflow-hidden rounded border border-red-100 bg-red-50 px-1.5 py-1 text-[10px] leading-tight text-red-700">
+        <div
+          className={`mt-1 max-h-10 rounded border border-red-100 bg-red-50 px-1.5 py-1 text-[10px] leading-tight text-red-700 ${data.compact ? 'truncate' : 'overflow-hidden'}`}
+        >
           <span title={error}>{error}</span>
         </div>
       )}
-      <NodeArtifactPreview record={record} />
+      <NodeArtifactPreview record={record} compact={data.compact} />
       <Handle
         type="source"
-        position={Position.Right}
+        position={sourcePosition}
         className="!bg-neutral-400"
       />
     </div>

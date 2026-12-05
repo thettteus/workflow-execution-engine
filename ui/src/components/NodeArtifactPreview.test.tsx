@@ -72,17 +72,17 @@ describe('NodeArtifactPreview', () => {
     expect(screen.getByText('State can be lost here.')).toBeInTheDocument()
   })
 
-  it('opens a modal with the full ArtifactViewer on expand, closes on backdrop click', () => {
+  it('opens the full output and closes it when Escape cancels the dialog', () => {
     render(<NodeArtifactPreview record={record('json', '{"a":1}')} />)
-    expect(screen.queryByText('close')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Expand output' }))
-    expect(screen.getByText('close')).toBeInTheDocument()
+    const dialog = screen.getByRole('dialog', { name: 'Step output' })
     // The full ArtifactViewer's own JSON tree renders here too — same
     // component, not a re-implementation.
     expect(screen.getByText('a:')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByText('close'))
-    expect(screen.queryByText('close')).not.toBeInTheDocument()
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

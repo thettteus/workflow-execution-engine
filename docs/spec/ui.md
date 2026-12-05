@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
-**Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15; approval surface REQ-UI-06 in M2.5;
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12) · **Principles:** PRIN-02, PRIN-06 ·
+**Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -37,6 +37,9 @@ the UI exports to the canonical format and runs unmodified via `wee run`, and vi
 ### REQ-UI-01 — Visual builder over the canonical format
 The UI shall provide a drag-and-drop graph builder (React Flow) that exports directly to the canonical
 workflow format — no proprietary format, round-trippable with `wee` (byte-identical content hash).
+- When importing or arranging a workflow, the canvas shall group connected steps by dependency,
+  keep parallel branches visible, and support undo for explicit rearrangement. Canvas layout
+  shall leave workflow serialization and execution order unchanged.
 - **Delivered by:** M1.11 — a single-workspace React Flow builder (`ui/src/components/Canvas.tsx`) over the
   canonical model (`ui/src/core/`). The canvas's only addition, node positions, is kept strictly UI-side
   (`fromGraph` drops it), so a round-trip is semantically lossless — differing only in formatting, hence the
@@ -254,6 +257,87 @@ matches what actually executed rather than only an authored default.
   would be a misleading surface; ties the transparency to the audit record.
 - **Delivered by:** M2.12. **Verified by:** `core/audit.test.ts` frozen Worker/Connection resolver;
   `Inspector.test.tsx` resolved-vs-authored model case; `replay.TestAuditExposesFrozenConnectionRefs`.
+
+### REQ-UI-20 — Actionable first-use canvas
+When the canvas has no workflow steps, the UI shall explain the flow from inputs to results and offer
+direct actions to browse templates or import a workflow file.
+- **Delivered by:** M2.15. **Verified by:** `App.test.tsx` empty canvas template entry and last-tab close.
+
+### REQ-UI-21 — Guidance from template to result
+When a user browses templates or prepares a run, the UI shall show the applicable inputs and requirements.
+When a run records results, the UI shall explain how to open them from the canvas or run activity.
+- **Delivered by:** M2.15. **Verified by:** `TemplateGallery.test.tsx` requirements and retry,
+  `RunInputsModal.test.tsx` required inputs, and `App.live.test.tsx` opens a step from run activity.
+
+### REQ-UI-22 — Responsive workspace hierarchy
+The UI shall group workflow actions separately from workspace utilities and keep workflow details and
+run activity reachable on narrow screens in either theme.
+Before an execution starts, run activity shall stay collapsed while keeping History reachable.
+The UI shall reveal activity when it receives a started execution, or when the user opens the panel.
+A pending connection or background audit fetch shall not expand it. The Inspector shall
+open when a node is selected or the user requests workflow details.
+- **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups, `App.test.tsx` idle layout
+  and inspector controls, `App.live.test.tsx` idle connection and execution start, and `liveStore.test.ts`
+  audit completion after tab close. The full responsive and keyboard walkthrough remains pending.
+
+### REQ-UI-23 — Workspace entry, tab labels, and guided tour
+When all workflow tabs are closed, the UI shall show entry points for a blank workflow, import,
+templates, and recorded runs. The UI shall let users rename a workflow tab without changing its
+canonical definition and shall offer a dismissible tour that opens real workspace controls.
+- **Delivered by:** M2.15. **Verified by:** `App.test.tsx` inline rename, last-tab close, and tour-to-settings.
+
+### REQ-UI-24 — Recorded run access and provenance
+When a previous run is opened, run activity shall display the recorded workflow's steps and outputs.
+The UI shall explain where recorded events can be retrieved and expose the execution bundle download.
+- **Delivered by:** M2.15. **Verified by:** `HistoryTable.test.tsx`, `Timeline.test.tsx`, `RunControls.test.tsx`,
+  `core/server.TestListAndAudit`, and the container recreation proof in the execution plan.
+
+### REQ-UI-25 — Local evaluation report inspection
+When the user opens a compatible local evaluation report, the UI shall compare candidates on labeled
+cases, show source identifiers, and disclose missing comparisons. When the report contains dataset,
+training, or routing evidence, the UI shall show those values and identify simulations as such.
+The UI shall read the report in the browser and shall not start training or apply a model change.
+- **Delivered by:** M2.15 frontend slice. **Verified by:** `EvaluationWorkspace.test.tsx` report import,
+  paired metrics, case provenance, missing results, invalid reports, and fallback simulation.
+
+### REQ-UI-26 — Action-driven guided tour
+When the user starts the tour, the UI shall highlight the real control for each step, anchor its guidance to
+that control, and advance only when the user completes the step's action in the workspace: choose a
+template, provide its connection or use the recorded demo (REQ-UI-27), start a run, select a finished step,
+and open its result and cost. The tour shall be skippable and resumable, keep its position across a reload,
+and be operable by keyboard and screen reader. It shall never perform the step's action for the user.
+- **Rationale:** REQ-UI-23's tour describes controls in a dialog; a first-time user still has to find them.
+  Anchoring and advancing on observed workspace state is application logic either way, so the tour is built
+  on the existing store without a tour dependency.
+- **Planned for:** M2.18. **Acceptance:** a new user completes template → run → result from the tour alone
+  in a desktop and a mobile browser, with keyboard only, in both themes.
+
+### REQ-UI-27 — Recorded demo run without credentials
+When no model provider connection is configured, the UI shall offer a recorded demo: a shipped, previously
+recorded execution of a catalog template that plays back its recorded events on the canvas at their recorded
+pace. The UI shall label it as recorded, show its recorded outputs and cost, and dispatch no model or tool
+call. A demo execution shall pass event-log verification, carry no secret, and be excluded from metrics,
+evaluation cohorts, and dataset exports.
+- **Rationale:** the fastest path to understanding the product should not require an API key or spend.
+  Replay of recorded executions already exists in the engine; the demo reuses it.
+- **Planned for:** M2.18. **Acceptance:** on a fresh workspace with no connections, the demo plays to
+  completion, its log verifies, and no outbound request is made.
+
+### REQ-UI-28 — Workflow library
+The UI shall list the saved workflows with name, version, last-run status, and last change, with search. It
+shall create, open, rename, duplicate, import, export, and delete workflows, asking for confirmation before a
+delete. Open tabs shall be restored after a reload, and a workflow with unsaved changes shall be marked and
+never discarded without confirmation. Deleting a workflow shall not delete its recorded executions.
+- **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
+  same volumes, and reopen the workflow and its history unchanged.
+
+### REQ-UI-29 — CLI and SDK reference in the product
+Help shall include the CLI and SDK references, versioned with the running binary (REQ-UI-15). When the user
+prepares a run or inspects an execution, the UI shall offer the equivalent `wee` command to copy.
+- **Rationale:** experienced users move between the workspace, the terminal, and CI; the same action should
+  be one copy away.
+- **Planned for:** M2.18. **Acceptance:** a copied run command reproduces the run's inputs, budget, and
+  cache mode from a terminal.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

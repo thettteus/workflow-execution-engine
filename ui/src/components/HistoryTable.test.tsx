@@ -7,7 +7,13 @@ import { HistoryTable } from './HistoryTable'
 
 function resetLive() {
   useLive.getState().disconnect()
-  useLive.setState({ live: emptyLive(), audit: null, executions: [], executionsError: null, error: null })
+  useLive.setState({
+    live: emptyLive(),
+    audit: null,
+    executions: [],
+    executionsError: null,
+    error: null,
+  })
 }
 
 describe('HistoryTable', () => {
@@ -18,8 +24,24 @@ describe('HistoryTable', () => {
   it('loads executions on mount and renders a row per execution', async () => {
     useLive.setState({
       executions: [
-        { id: 'wf-1', workflow: 'demo', version: '1.0.0', state: 'succeeded', spentCostUsd: 0.02, spentTokens: 10, durationMs: 4000 },
-        { id: 'wf-2', workflow: 'demo', version: '1.0.0', state: 'failed', spentCostUsd: 0.01, spentTokens: 5, durationMs: 1000 },
+        {
+          id: 'wf-1',
+          workflow: 'demo',
+          version: '1.0.0',
+          state: 'succeeded',
+          spentCostUsd: 0.02,
+          spentTokens: 10,
+          durationMs: 4000,
+        },
+        {
+          id: 'wf-2',
+          workflow: 'demo',
+          version: '1.0.0',
+          state: 'failed',
+          spentCostUsd: 0.01,
+          spentTokens: 5,
+          durationMs: 1000,
+        },
       ],
     })
     render(<HistoryTable />)
@@ -33,20 +55,40 @@ describe('HistoryTable', () => {
   it('shows the executionsError and a placeholder for an empty list', () => {
     useLive.setState({ executionsError: 'server unreachable' })
     render(<HistoryTable />)
-    expect(screen.getByText('server unreachable')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('server unreachable')
     expect(screen.getByText('no executions recorded yet')).toBeInTheDocument()
   })
 
   it('sorts by a clicked column, toggling direction on a second click', () => {
     useLive.setState({
       executions: [
-        { id: 'a', workflow: 'demo', version: '1.0.0', state: 'succeeded', spentCostUsd: 0.05, spentTokens: 10, durationMs: 1000 },
-        { id: 'b', workflow: 'demo', version: '1.0.0', state: 'succeeded', spentCostUsd: 0.01, spentTokens: 5, durationMs: 2000 },
+        {
+          id: 'a',
+          workflow: 'demo',
+          version: '1.0.0',
+          state: 'succeeded',
+          spentCostUsd: 0.05,
+          spentTokens: 10,
+          durationMs: 1000,
+        },
+        {
+          id: 'b',
+          workflow: 'demo',
+          version: '1.0.0',
+          state: 'succeeded',
+          spentCostUsd: 0.01,
+          spentTokens: 5,
+          durationMs: 2000,
+        },
       ],
     })
     render(<HistoryTable />)
 
-    const rowsInOrder = () => screen.getAllByRole('row').slice(1).map((r) => r.textContent ?? '')
+    const rowsInOrder = () =>
+      screen
+        .getAllByRole('row')
+        .slice(1)
+        .map((r) => r.textContent ?? '')
 
     fireEvent.click(screen.getByRole('button', { name: /cost/ }))
     expect(rowsInOrder()[0]).toContain('a') // desc by default: 0.05 before 0.01
@@ -57,7 +99,17 @@ describe('HistoryTable', () => {
 
   it('clicking a row loads it as the historical execution', () => {
     useLive.setState({
-      executions: [{ id: 'wf-1', workflow: 'demo', version: '1.0.0', state: 'succeeded', spentCostUsd: 0.02, spentTokens: 10, durationMs: 4000 }],
+      executions: [
+        {
+          id: 'wf-1',
+          workflow: 'demo',
+          version: '1.0.0',
+          state: 'succeeded',
+          spentCostUsd: 0.02,
+          spentTokens: 10,
+          durationMs: 4000,
+        },
+      ],
     })
     const loadHistorical = vi.fn(async () => {})
     useLive.setState({ loadHistorical })
@@ -73,7 +125,7 @@ describe('HistoryTable', () => {
     render(<HistoryTable />)
 
     loadExecutions.mockClear() // clear the mount-time call so this only asserts the click
-    fireEvent.click(screen.getByRole('button', { name: 'refresh' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
     expect(loadExecutions).toHaveBeenCalledTimes(1)
   })
 })

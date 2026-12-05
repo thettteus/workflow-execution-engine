@@ -82,7 +82,7 @@ export function NotificationCenter({
   return (
     <>
       {latest && !latest.read && (
-        <div className="fixed bottom-4 right-4 z-50 w-80 rounded border border-neutral-200 bg-white p-3 text-sm shadow-lg">
+        <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded border border-neutral-200 bg-white p-3 text-sm shadow-lg">
           <div className="flex items-start justify-between gap-2">
             <div>
               <div className="font-semibold text-neutral-900">
@@ -100,7 +100,7 @@ export function NotificationCenter({
           </div>
         </div>
       )}
-      <div className="relative">
+      <div className="notification-anchor relative">
         <button
           type="button"
           className="btn toolbar-icon-button relative"
@@ -119,7 +119,7 @@ export function NotificationCenter({
           )}
         </button>
         {open && (
-          <div className="absolute right-0 top-full z-50 mt-2 w-96 max-w-[calc(100vw-1.5rem)] rounded border border-neutral-200 bg-white p-2 text-sm shadow-lg">
+          <div className="notification-popover absolute right-0 top-full z-50 mt-2 w-96 max-w-[calc(100vw-1.5rem)] rounded border border-neutral-200 bg-white p-2 text-sm shadow-lg">
             <div className="mb-2 flex items-center justify-between gap-2 border-b border-neutral-200 pb-2">
               <div className="font-semibold text-neutral-900">
                 Notifications

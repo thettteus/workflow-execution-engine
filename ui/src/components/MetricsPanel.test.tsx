@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import type { Audit } from '../core/audit'
@@ -90,5 +90,32 @@ describe('MetricsPanel', () => {
       screen.getByLabelText('Replay and cache comparison'),
     ).toBeInTheDocument()
     expect(screen.getByText('audit view, zero model calls')).toBeInTheDocument()
+  })
+
+  it('keeps deterministic steps out of model usage while retaining their metrics row', () => {
+    render(
+      <MetricsPanel
+        audit={{
+          ...audit,
+          workflow: {
+            ...audit.workflow,
+            nodes: [
+              ...audit.workflow.nodes,
+              { id: 'read-file', tool: { toolName: 'filesystem', input: {} } },
+            ],
+          },
+          nodes: {
+            ...audit.nodes,
+            'read-file': { state: 'succeeded', costUsd: 0, tokens: 0 },
+          },
+        }}
+      />,
+    )
+    const chart = screen.getByLabelText('Cost and token usage by node')
+    expect(within(chart).queryByText('read-file')).not.toBeInTheDocument()
+    const row = screen.getByRole('row', { name: /^read-file/ })
+    const usage = within(row).getAllByRole('cell').slice(2, 4)
+    expect(usage.map((cell) => cell.textContent)).toEqual(['—', '—'])
+    expect(screen.queryByText('$0.0000', { selector: 'td' })).not.toBeInTheDocument()
   })
 })

@@ -48,7 +48,7 @@ export function RunControls() {
   const budgetRemaining = approvalBudget(audit?.workflow?.budget, live.totalCostUsd, live.totalTokens)
 
   return (
-    <div className="flex min-w-0 items-center gap-1.5">
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
       {pendingApproval && (
         <div className="flex max-w-[min(44rem,calc(100vw_-_1rem))] min-w-0 items-center gap-2 rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] text-amber-900">
           <div className="min-w-0">
@@ -140,7 +140,7 @@ export function RunControls() {
           title="Download a portable bundle (snapshot + events + artifacts) for this execution"
           data-testid="export-bundle"
         >
-          Export
+          Download bundle
         </a>
       )}
     </div>

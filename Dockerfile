@@ -21,10 +21,10 @@ RUN addgroup -S wee && adduser -S -G wee wee
 WORKDIR /workflows
 COPY --from=cli-build /out/wee /usr/local/bin/wee
 COPY --from=ui-build /src/ui/dist /app/ui
-COPY examples/templates /templates
+COPY examples /app/examples
 RUN mkdir -p /data/.workflow /workflows && chown -R wee:wee /data /workflows
 USER wee
 EXPOSE 7676
 VOLUME ["/data/.workflow", "/workflows"]
 ENTRYPOINT ["wee"]
-CMD ["serve", "--addr", "0.0.0.0:7676", "--workspace", "/data/.workflow", "--dir", "/workflows", "--templates", "/templates", "--ui-dir", "/app/ui"]
+CMD ["serve", "--addr", "0.0.0.0:7676", "--workspace", "/data/.workflow", "--dir", "/workflows", "--templates", "/app/examples/templates", "--ui-dir", "/app/ui"]
