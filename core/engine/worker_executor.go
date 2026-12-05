@@ -60,11 +60,20 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 	if req.Node.ContextPolicy != nil {
 		pol = *req.Node.ContextPolicy
 	}
-	admitted, err := policy.Resolve(pol, toPolicyItems(req.Inputs))
+	var upstream, review []NodeInput
+	for _, in := range req.Inputs {
+		if in.Revision {
+			review = append(review, in)
+		} else {
+			upstream = append(upstream, in)
+		}
+	}
+	admitted, err := policy.Resolve(pol, toPolicyItems(upstream))
 	if err != nil {
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, err)
 		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "context_policy_invalid", req.Node.ID, "context.resolve", "context policy could not be resolved", "check the node's Context Policy filters and upstream artifact types"))
 	}
+	admitted = append(admitted, toPolicyItems(review)...) // review context is always admitted (ADR 0019)
 
 	messages := contract.Compile(w, admitted, req.RetryFeedback)
 

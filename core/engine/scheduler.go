@@ -288,6 +288,10 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		err = diagnostic.Wrap(err, diagnostic.KindValidation, "workflow_input_missing", "", "inputs.resolve", "required workflow input is missing", "provide the input value or define a default")
 		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err
 	}
+	revisions, err := s.revisionInputs(execID)
+	if err != nil {
+		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err
+	}
 
 	if fresh {
 		if err := s.log.WriteSnapshot(execID, Snapshot{Workflow: *wf, Budget: opts.Budget, Concurrency: opts.Concurrency, DefinitionHashes: opts.DefinitionHashes, Workers: opts.Workers, Inputs: wfInputs, ConnectionRefs: opts.ConnectionRefs, AllowUnattendedMutations: opts.AllowUnattendedMutations}); err != nil {
@@ -367,6 +371,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 				inputs = append(inputs, NodeInput{FromNode: e.From, Content: po.Content, Type: po.Type, Hash: po.Hash})
 			}
 			if active {
+				inputs = append(inputs, revisions[id]...)
 				state[id] = StateRunning
 				inputsUsed[id] = inputs
 				ready = append(ready, task{node: nodesByID[id], inputs: inputs, attrTo: id})

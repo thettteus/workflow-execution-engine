@@ -960,9 +960,11 @@ Tasks (each its own reviewed commit):
       `reason` on `ApprovalRejected` is a payload field, written by the control-plane step. Verified by
       `validate.TestGraphChecksReviseTarget`, `sdk.TestReviseSetsTheNodeRevisionTarget`, `TestSchemaDrift`,
       and the UI canvas round-trip with `revise`.
-- [ ] Engine: resolve the revision target; give the target Worker its previous output and every round's
-      feedback as always-admitted context items; include their hashes in the cache key; treat an unchanged
-      proposal as a new request; refuse a fourth round.
+- [x] Engine: `engine.RevisionTarget` resolves the revision target; the target Worker re-runs with its
+      previous output and every round's feedback as always-admitted context items whose hashes enter the
+      cache key; an unchanged proposal is requested again; `engine.MaxRevisionRounds` (3) is the bound the
+      control plane enforces. Verified by `TestChangeRequestRevisesOnlyTheTargetAndApprovesTheNewProposal`,
+      `TestUnchangedProposalIsRequestedAgain`, and `TestRevisionTarget`.
 - [ ] Control plane: `POST /api/executions/{id}/approvals/{checkpoint}/request-changes` with feedback, an
       optional reason on reject, and approvals that report the revision target and rounds left. Decisions
       survive a restart.

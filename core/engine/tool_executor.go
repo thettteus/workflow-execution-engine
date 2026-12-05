@@ -151,7 +151,7 @@ func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, r
 		return Fatal(approvalRejectedError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name()})
 	case approvalPending:
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
-	default:
+	default: // first time here, or changes were requested and the proposal is unchanged
 		emit(domain.ApprovalRequested, map[string]any{
 			"checkpointId": id,
 			"tool":         t.Name(),
