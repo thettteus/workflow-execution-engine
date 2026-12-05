@@ -200,3 +200,52 @@ func TestRejectRecordsAnOptionalReason(t *testing.T) {
 	}
 	t.Fatal("no ApprovalRejected event")
 }
+
+// TestRestartDuringARevisionLeavesTheRunResumable: a service that stops while
+// a decision's resume runs leaves a log that ends after the pause's
+// ExecutionFinished. Reconcile settles it as cancelled, so it is not shown
+// waiting for a decision nobody can make, and resuming it revises the target.
+func TestRestartDuringARevisionLeavesTheRunResumable(t *testing.T) {
+	s, log, exec, _ := reviewServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"fix.yaml"}`)
+	a := pendingApproval(t, s, log, 1)
+
+	// What the control plane records before the process stops mid-revision.
+	now := time.Now().UTC()
+	for _, ev := range []domain.Event{
+		{Type: domain.ApprovalChangesRequested, NodeID: "write", Payload: map[string]any{
+			"checkpointId": a.CheckpointID, "tool": "filesystem", "status": "changes-requested",
+			"revise": "fixer", "round": 1, "feedback": "Name the constant.",
+		}},
+		{Type: domain.WorkerStarted, NodeID: "fixer"},
+	} {
+		ev.ExecutionID, ev.Timestamp = "fix-e1", now
+		if err := log.Append("fix-e1", ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if got := s.summarize("fix-e1").State; got != "running" {
+		t.Fatalf("state during the revision = %q, want running", got)
+	}
+
+	s2 := New(Config{Workspace: s.workspace, Assemble: s.assemble, NewID: s.newID, DefaultCache: engine.CacheOff})
+	s2.Reconcile()
+	if got := s2.summarize("fix-e1").State; got != string(domain.ExecutionCancelled) {
+		t.Fatalf("state after restart = %q, want cancelled (resumable)", got)
+	}
+	ts2 := httptest.NewServer(s2.Handler())
+	defer ts2.Close()
+	if got := post(t, ts2.URL+"/api/executions/fix-e1/retry", ``); got != http.StatusOK {
+		t.Fatalf("resume = %d, want 200", got)
+	}
+	next := pendingApproval(t, s2, log, 3)
+	if next.CheckpointID == a.CheckpointID {
+		t.Fatal("resume asked about the proposal the reviewer wanted changed")
+	}
+	if got := exec.feedback[len(exec.feedback)-1]; !strings.Contains(got, "Name the constant.") {
+		t.Fatalf("the revision saw feedback %q", got)
+	}
+}

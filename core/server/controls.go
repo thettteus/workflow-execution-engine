@@ -75,28 +75,26 @@ func (s *Server) launch(execID string, fn func(context.Context) (*engine.Result,
 	}()
 }
 
-// Reconcile settles executions a prior process left in flight: any run with an
-// ExecutionStarted but no terminal event (the process died mid-run) is closed
-// with a Cancelled + terminal ExecutionFinished pair — existing catalog events,
-// so REQ-EVENT-01 stays closed and the hash chain (ADR 0007) continues — leaving
-// it resumable and never reported as silently running (REQ-CTRL-02). Call once
-// before serving; safe to call when nothing needs reconciling.
+// Reconcile settles executions a prior process left in flight: any started run
+// whose log does not end with an ExecutionFinished (the process died mid-run,
+// including during a resume after a pause, approval decision, or failure) is
+// closed with a Cancelled + terminal ExecutionFinished pair — existing catalog
+// events, so REQ-EVENT-01 stays closed and the hash chain (ADR 0007) continues —
+// leaving it resumable and never reported as silently running (REQ-CTRL-02).
+// Call once before serving; safe to call when nothing needs reconciling.
 func (s *Server) Reconcile() {
 	for _, id := range s.listExecutionIDs() {
 		events, err := s.log.ReadAll(id)
 		if err != nil {
 			continue
 		}
-		started, terminal := false, false
+		started := false
 		for _, ev := range events {
-			switch ev.Type {
-			case domain.ExecutionStarted:
+			if ev.Type == domain.ExecutionStarted {
 				started = true
-			case domain.ExecutionFinished:
-				terminal = true
 			}
 		}
-		if !started || terminal {
+		if !started || !inFlight(events) {
 			continue
 		}
 		now := time.Now().UTC()

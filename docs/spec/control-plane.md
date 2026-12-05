@@ -22,14 +22,16 @@ settings, the cache index, and its derived execution index from disk alone, losi
 
 ### REQ-CTRL-02 — In-flight registry and orphan reconciliation
 While an execution it started is in flight, the service shall hold a cancel handle for it; and on startup,
-if an execution has an `ExecutionStarted` event but no terminal event and is not in the live registry, the
-service shall reconcile it to a terminal, resumable state (appending a `Cancelled` event from the existing
-catalog) and shall never report it as silently running.
+if an execution has an `ExecutionStarted` event, its log does not end with an `ExecutionFinished` (no
+terminal event yet, or a resume after a pause or failure recorded events after the last one), and it is not
+in the live registry, the service shall reconcile it to a terminal, resumable state (appending a `Cancelled`
+event from the existing catalog) and shall never report it as silently running or as still paused.
 - **Rationale:** PRIN-02 — an interrupted run must not masquerade as live; reuses REQ-RUNTIME-05's
   cancellation path and REQ-EVENT-01's closed catalog (no new event type — ADR 0012).
-- **Delivered by:** M2.2. **Verified by:** `server.TestReconcileMarksInterruptedRunCancelled` (idempotent),
-  `server.TestCancelInFlightRunFinalizesCancelled`, and the M2.2 walkthrough (a hard-killed in-flight run is
-  `cancelled`, `running:false` after restart).
+- **Delivered by:** M2.2; interrupted resumes by M2.19. **Verified by:**
+  `server.TestReconcileMarksInterruptedRunCancelled` (idempotent), `server.TestCancelInFlightRunFinalizesCancelled`,
+  `server.TestRestartDuringARevisionLeavesTheRunResumable`, and the M2.2 walkthrough (a hard-killed in-flight
+  run is `cancelled`, `running:false` after restart).
 
 ### REQ-CTRL-03 — Run controls over the API
 The service shall expose start, cancel, retry-failed, retry-from-node, resume, replay, clear-cache (for a

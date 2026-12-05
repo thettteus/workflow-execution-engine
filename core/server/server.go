@@ -253,9 +253,9 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 }
 
 // ExecutionSummary is one row of GET /api/executions. Workflow/Version come from
-// the ExecutionStarted event; State is "running" until an ExecutionFinished
-// event carries the terminal state (PRIN-02: derived from the log, not a
-// separate status store). SpentCostUSD/SpentTokens/DurationMs are cheap to
+// the ExecutionStarted event; State is "running" unless the log ends with an
+// ExecutionFinished, whose state it then is (PRIN-02: derived from the log, not
+// a separate status store). SpentCostUSD/SpentTokens/DurationMs are cheap to
 // derive from the same event read as everything else here (M1.14's history
 // table, REQ-METRIC-01/02) — unlike the Inspector's per-node metrics (M1.13's
 // richer Audit), a list row never needs artifact bytes, so this stays a plain
@@ -947,8 +947,15 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	return sum
 }
 
-// summarize derives a run's summary from its events alone. State defaults to
-// "running" and is overwritten only by a terminal ExecutionFinished.
+// inFlight reports whether a run is still going by its log alone: it has no
+// ExecutionFinished yet, or a resume (after a pause, a decision, or a failure)
+// recorded events after its last one.
+func inFlight(events []domain.Event) bool {
+	return len(events) == 0 || events[len(events)-1].Type != domain.ExecutionFinished
+}
+
+// summarize derives a run's summary from its events alone. State is the last
+// ExecutionFinished's state while the log ends with it, and "running" otherwise.
 func summarize(id string, events []domain.Event) ExecutionSummary {
 	sum := ExecutionSummary{ID: id, State: "running"}
 	var startedAt, finishedAt time.Time
@@ -973,6 +980,9 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 				sum.SpentTokens += int64(t)
 			}
 		}
+	}
+	if inFlight(events) {
+		sum.State, finishedAt = "running", time.Time{}
 	}
 	if !startedAt.IsZero() && !finishedAt.IsZero() {
 		sum.DurationMs = finishedAt.Sub(startedAt).Milliseconds()
