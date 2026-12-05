@@ -103,31 +103,7 @@ func runAssembler(dir, workspace string) server.Assembler {
 	return func(ref string) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
-		openAICompatible := map[string]providers.Compatible{}
-		openAIBaseURL := set.ProviderBaseURLs["openai"]
-		anthropicBaseURL := set.ProviderBaseURLs["anthropic"]
-		for _, c := range set.Connections {
-			if c.Kind != settings.ConnectionKindModelProvider || c.ID == "" {
-				continue
-			}
-			switch c.Type {
-			case "openai":
-				if c.ID == "openai" && c.BaseURL != "" {
-					openAIBaseURL = c.BaseURL
-				}
-			case "anthropic":
-				if c.ID == "anthropic" && c.BaseURL != "" {
-					anthropicBaseURL = c.BaseURL
-				}
-			case "openai-compatible":
-				openAICompatible[c.ID] = providers.Compatible{BaseURL: c.BaseURL, KeyEnv: c.SecretEnv}
-			}
-		}
-		provReg := providers.Configured(providers.Config{
-			OpenAIBaseURL:    openAIBaseURL,
-			AnthropicBaseURL: anthropicBaseURL,
-			OpenAICompatible: openAICompatible,
-		})
+		provReg := providers.Configured(providerConfig(set))
 		asm, err := runner.LoadWith(path, workspace, provReg)
 		if err != nil {
 			return nil, err
@@ -142,6 +118,38 @@ func runAssembler(dir, workspace string) server.Assembler {
 			Workers:          asm.Registry.Workers(*asm.Workflow),
 			ConnectionRefs:   connectionRefs(set, asm.Registry.Workers(*asm.Workflow)),
 		}, nil
+	}
+}
+
+// providerConfig turns the workspace's persisted provider settings into the
+// provider registry's configuration: base URL overrides (REQ-MODEL-04) and
+// model connections, each OpenAI-compatible one with its own key (REQ-CONN-02).
+// wee serve and wee run resolve providers through this one path (REQ-CLI-06).
+func providerConfig(set settings.Settings) providers.Config {
+	openAICompatible := map[string]providers.Compatible{}
+	openAIBaseURL := set.ProviderBaseURLs["openai"]
+	anthropicBaseURL := set.ProviderBaseURLs["anthropic"]
+	for _, c := range set.Connections {
+		if c.Kind != settings.ConnectionKindModelProvider || c.ID == "" {
+			continue
+		}
+		switch c.Type {
+		case "openai":
+			if c.ID == "openai" && c.BaseURL != "" {
+				openAIBaseURL = c.BaseURL
+			}
+		case "anthropic":
+			if c.ID == "anthropic" && c.BaseURL != "" {
+				anthropicBaseURL = c.BaseURL
+			}
+		case "openai-compatible":
+			openAICompatible[c.ID] = providers.Compatible{BaseURL: c.BaseURL, KeyEnv: c.SecretEnv}
+		}
+	}
+	return providers.Config{
+		OpenAIBaseURL:    openAIBaseURL,
+		AnthropicBaseURL: anthropicBaseURL,
+		OpenAICompatible: openAICompatible,
 	}
 }
 

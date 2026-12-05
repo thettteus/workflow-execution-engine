@@ -14,6 +14,8 @@ import (
 	"github.com/thettteus/workflow-execution-engine/cli/internal/runner"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/model/providers"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
 type runFlags struct {
@@ -67,7 +69,8 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		return coded(ExitValidation, err)
 	}
 
-	asm, err := runner.Load(path, f.workspace)
+	set, _ := settings.New(f.workspace).Load()
+	asm, err := runner.LoadWith(path, f.workspace, providers.Configured(providerConfig(set)))
 	if err != nil {
 		return coded(ExitValidation, err)
 	}
