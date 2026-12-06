@@ -247,17 +247,17 @@ export function Toolbar({
             <nav className="workspace-nav" aria-label="Workspace views">
               <button
                 type="button"
-                aria-pressed={workspaceView === 'orchestrator'}
-                onClick={() => onWorkspaceViewChange('orchestrator')}
-              >
-                Orchestrator
-              </button>
-              <button
-                type="button"
                 aria-pressed={workspaceView === 'workflow'}
                 onClick={() => onWorkspaceViewChange('workflow')}
               >
                 Editor
+              </button>
+              <button
+                type="button"
+                aria-pressed={workspaceView === 'orchestrator'}
+                onClick={() => onWorkspaceViewChange('orchestrator')}
+              >
+                Orchestrator
               </button>
               <button
                 type="button"

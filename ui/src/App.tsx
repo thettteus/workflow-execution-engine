@@ -33,7 +33,7 @@ export default function App() {
   )
   const [helpOpen, setHelpOpen] = useState(false)
   const [watchesOpen, setWatchesOpen] = useState(false)
-  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('orchestrator')
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workflow')
   const [requestedRun, setRequestedRun] = useState<{ server: string; documentId: string } | null>(null)
   const [tourStep, setTourStep] = useState<number | null>(null)
   const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(

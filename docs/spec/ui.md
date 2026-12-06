@@ -331,6 +331,9 @@ never discarded without confirmation. Deleting a workflow shall not delete its r
 - The Orchestrator shall show saved workflows alongside recent executions and workspace settings.
   For a saved workflow, it shall show the next-run model and saved input count. Editing the workflow or
   saving its run setup shall persist those changes without starting an execution.
+- The Editor shall open on startup. The Orchestrator shall show current activity and seven days of
+  recorded runs and usage. Dashboard cards shall support pointer and keyboard reordering, with order
+  saved in the browser for the current workspace.
 - **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
   same volumes, and reopen the workflow and its history unchanged.
 

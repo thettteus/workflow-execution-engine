@@ -74,7 +74,9 @@ describe('App', () => {
 
   it('opens templates directly from the empty canvas (REQ-UI-20)', () => {
     render(<App />)
-    openEditor()
+    expect(
+      screen.getByRole('button', { name: 'Editor', pressed: true }),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('heading', { name: 'Run your first workflow.' }),
     ).toBeInTheDocument()
@@ -231,6 +233,7 @@ describe('App', () => {
     const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
     try {
       const first = render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'Orchestrator' }))
       await screen.findByRole('heading', { name: 'Team workflow' })
       fireEvent.click(
         screen.getByRole('button', { name: 'Prepare run for Team workflow' }),

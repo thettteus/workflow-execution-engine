@@ -1089,3 +1089,8 @@ Acceptance:
 - [x] Verified in Chrome at desktop and 440px. Restored the renamed PR Review workflow, its 60,000-token
       budget, an MLX model, and a saved PR input after reload. A read-only smoke run appeared on its
       own workflow row and in recent activity. Passed Go race and vet, plus UI build, lint, and 296 tests.
+- [x] Returned startup to the Editor. The separate Orchestrator dashboard shows saved workflows,
+      running executions, approvals, and seven days of recorded runs, tokens, and spend. Dashboard
+      card order is saved per workspace in the browser (REQ-UI-28, REQ-METRIC-01).
+- [x] Verified Editor startup, the saved workflow list, and card order after dragging and reloading
+      in Chrome. Checked desktop and 440px layout. UI build, lint, and all 299 tests passed.
