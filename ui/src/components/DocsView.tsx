@@ -2,18 +2,41 @@ import DOMPurify from 'dompurify'
 import { Marked, type Tokens } from 'marked'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
-// The repository's reference pages, bundled with the UI build so the Docs view
-// always describes the binary it ships with (REQ-UI-29). Go tests keep both
-// pages in step with the commands and the SDK's exported API.
+// The repository's doc pages, bundled with the UI build so the Docs view always
+// describes the binary it ships with (REQ-UI-29). Go tests keep the two
+// references in step with the commands and the SDK's exported API.
+import overview from '../../../docs/overview.md?raw'
 import cliReference from '../../../docs/cli-reference.md?raw'
 import sdkReference from '../../../docs/sdk-reference.md?raw'
 
 const PAGES = [
-  { id: 'cli', label: 'CLI', file: 'cli-reference.md', text: cliReference },
-  { id: 'sdk', label: 'Go SDK', file: 'sdk-reference.md', text: sdkReference },
+  {
+    id: 'overview',
+    group: 'Get started',
+    label: 'What is wee',
+    file: 'overview.md',
+    text: overview,
+  },
+  {
+    id: 'cli',
+    group: 'Reference',
+    label: 'CLI',
+    file: 'cli-reference.md',
+    text: cliReference,
+  },
+  {
+    id: 'sdk',
+    group: 'Reference',
+    label: 'Go SDK',
+    file: 'sdk-reference.md',
+    text: sdkReference,
+  },
 ] as const
 
-type PageId = (typeof PAGES)[number]['id']
+type Page = (typeof PAGES)[number]
+type PageId = Page['id']
+
+const GROUPS = [...new Set(PAGES.map((p) => p.group))]
 
 const plain = (s: string) => s.replace(/[`*_]/g, '')
 const slug = (page: PageId, s: string) =>
@@ -23,7 +46,7 @@ const slug = (page: PageId, s: string) =>
     .replace(/^-|-$/g, '')}`
 const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
 
-function sections(page: (typeof PAGES)[number]) {
+function sections(page: Page) {
   return new Marked()
     .lexer(page.text)
     .filter((t): t is Tokens.Heading => t.type === 'heading' && t.depth === 2)
@@ -31,9 +54,9 @@ function sections(page: (typeof PAGES)[number]) {
 }
 
 /** render turns a page into sanitized HTML: headings get ids for the section
- *  list, links to the other page stay in the view, and links to repository
+ *  list, links to another page stay in the view, and links to repository
  *  files the view does not carry read as plain text. */
-function render(page: (typeof PAGES)[number]) {
+function render(page: Page) {
   const marked = new Marked({
     renderer: {
       heading({ tokens, depth, text }) {
@@ -55,90 +78,113 @@ function render(page: (typeof PAGES)[number]) {
 }
 
 export function DocsView() {
-  const [pageId, setPageId] = useState<PageId>('cli')
+  const [pageId, setPageId] = useState<PageId>('overview')
   const [active, setActive] = useState<string | null>(null)
-  const contentRef = useRef<HTMLDivElement>(null)
-  const page = PAGES.find((p) => p.id === pageId)!
-  const html = useMemo(() => render(page), [page])
-  const toc = useMemo(
-    () => PAGES.map((p) => ({ ...p, sections: sections(p) })),
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const pages = useMemo(
+    () => PAGES.map((p) => ({ ...p, html: render(p), sections: sections(p) })),
     [],
   )
+  const toc = pages.find((p) => p.id === pageId)!.sections
 
-  function open(id: PageId, section?: string) {
+  // Every page is one continuous scroll: the page list and the section list
+  // jump within it, and follow it as the reader scrolls.
+  function go(id: PageId, section?: string) {
     setPageId(id)
     setActive(section ?? null)
-    // The page renders first; then the section (or the top) comes into view.
-    requestAnimationFrame(() => {
-      const el = section ? document.getElementById(section) : null
-      if (el) el.scrollIntoView({ block: 'start' })
-      else contentRef.current?.scrollTo({ top: 0 })
-    })
+    document
+      .getElementById(section ?? `doc-${id}`)
+      ?.scrollIntoView({ block: 'start' })
   }
 
-  // The section list follows the reader: the last heading scrolled past wins.
   useEffect(() => {
-    const content = contentRef.current
-    if (!content) return
+    const scroller = scrollRef.current
+    if (!scroller) return
     const onScroll = () => {
-      const top = content.getBoundingClientRect().top + 24
-      let current: string | null = null
-      for (const h of content.querySelectorAll<HTMLElement>('h2[id]'))
-        if (h.getBoundingClientRect().top <= top) current = h.id
-      setActive(current)
+      const line = scroller.getBoundingClientRect().top + 48
+      const passed = (selector: string) =>
+        [...scroller.querySelectorAll<HTMLElement>(selector)].filter(
+          (el) => el.getBoundingClientRect().top <= line,
+        )
+      // At the bottom the last page and section win even if short.
+      const atEnd =
+        scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2
+      const page = atEnd
+        ? PAGES[PAGES.length - 1].id
+        : (passed('article[data-page]').at(-1)?.dataset.page as PageId)
+      const sections = atEnd
+        ? [...scroller.querySelectorAll<HTMLElement>('h2[id]')]
+        : passed('h2[id]')
+      setPageId(page ?? PAGES[0].id)
+      setActive(sections.at(-1)?.id ?? null)
     }
-    content.addEventListener('scroll', onScroll, { passive: true })
-    return () => content.removeEventListener('scroll', onScroll)
-  }, [pageId])
+    scroller.addEventListener('scroll', onScroll, { passive: true })
+    return () => scroller.removeEventListener('scroll', onScroll)
+  }, [])
 
   return (
     <main className="docs" aria-label="Docs">
       <nav className="docs-nav" aria-label="Docs pages">
-        {toc.map((p) => (
-          <div key={p.id} className="docs-nav-group">
-            <button
-              type="button"
-              className="docs-nav-page"
-              aria-current={p.id === pageId ? 'page' : undefined}
-              onClick={() => open(p.id)}
-            >
-              {p.label}
-            </button>
-            {p.id === pageId && (
-              <ul>
-                {p.sections.map((s) => (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      aria-current={s.id === active ? 'location' : undefined}
-                      onClick={() => open(p.id, s.id)}
-                    >
-                      {s.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        {GROUPS.map((group) => (
+          <section key={group}>
+            <h2>{group}</h2>
+            <ul>
+              {PAGES.filter((p) => p.group === group).map((p) => (
+                <li key={p.id}>
+                  <button
+                    type="button"
+                    aria-current={p.id === pageId ? 'page' : undefined}
+                    onClick={() => go(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         ))}
       </nav>
-      <div className="docs-scroll" ref={contentRef}>
-        <article
-          className="docs-content"
-          // Bundled repository Markdown, sanitized like every rendered page.
-          dangerouslySetInnerHTML={{ __html: html }}
+      <div className="docs-scroll" ref={scrollRef}>
+        <div
+          className="docs-page"
           onClick={(e) => {
             const link = (e.target as Element).closest<HTMLElement>(
               'a[data-doc-page]',
             )
             if (!link) return
             e.preventDefault()
-            open(link.dataset.docPage as PageId)
+            go(link.dataset.docPage as PageId)
           }}
-        />
-        <p className="docs-source">
-          From <code>docs/{page.file}</code> in this build
-        </p>
+        >
+          {pages.map((p) => (
+            <article
+              key={p.id}
+              id={`doc-${p.id}`}
+              data-page={p.id}
+              className="docs-content"
+              // Bundled repository Markdown, sanitized like every rendered page.
+              dangerouslySetInnerHTML={{ __html: p.html }}
+            />
+          ))}
+        </div>
+        {toc.length > 1 && (
+          <nav className="docs-toc" aria-label="On this page">
+            <h2>On this page</h2>
+            <ul>
+              {toc.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    aria-current={s.id === active ? 'location' : undefined}
+                    onClick={() => go(pageId, s.id)}
+                  >
+                    {s.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
       </div>
     </main>
   )

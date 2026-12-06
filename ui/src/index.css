@@ -172,11 +172,12 @@ select:not([multiple]):not([size]) {
   background: var(--color-bg);
 }
 
-/* Docs: the section list beside one reference page in a readable column. */
+/* Docs: every page listed on the left, the open page in a readable column,
+   and its sections on the right. */
 .docs {
   display: grid;
   flex: 1;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   min-height: 0;
   background: var(--color-bg);
 }
@@ -184,76 +185,97 @@ select:not([multiple]):not([size]) {
 .docs-nav {
   display: grid;
   align-content: start;
-  gap: 12px;
-  padding: 24px 16px;
+  gap: 24px;
+  padding: 32px 16px;
   overflow: auto;
   border-inline-end: 1px solid var(--color-border);
   background: var(--color-surface);
 }
 
-.docs-nav-group {
-  display: grid;
-  gap: 4px;
+.docs-nav h2,
+.docs-toc h2 {
+  margin-bottom: 8px;
+  padding-inline: 10px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
-.docs-nav-page {
+.docs-nav ul,
+.docs-toc ul {
+  display: grid;
+  gap: 2px;
+}
+
+.docs-nav button {
+  width: 100%;
   min-height: 34px;
   padding: 6px 10px;
   border-radius: var(--radius-md);
   color: var(--color-text-muted);
   font-size: 14px;
+  text-align: start;
+}
+
+.docs-nav button:hover,
+.docs-nav button[aria-current='page'] {
+  color: var(--color-text);
+}
+
+.docs-nav button[aria-current='page'] {
+  background: var(--color-surface-muted);
   font-weight: 500;
-  text-align: start;
-}
-
-.docs-nav-page:hover,
-.docs-nav-page[aria-current='page'] {
-  color: var(--color-text);
-}
-
-.docs-nav-page[aria-current='page'] {
-  background: var(--color-surface-muted);
-}
-
-.docs-nav ul {
-  display: grid;
-  gap: 2px;
-  margin-inline-start: 10px;
-  padding-inline-start: 8px;
-  border-inline-start: 1px solid var(--color-border);
-}
-
-.docs-nav li button {
-  width: 100%;
-  min-height: 30px;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: 13px;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-
-.docs-nav li button:hover,
-.docs-nav li button[aria-current='location'] {
-  color: var(--color-text);
-}
-
-.docs-nav li button[aria-current='location'] {
-  background: var(--color-surface-muted);
 }
 
 .docs-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 760px) 220px;
+  align-items: start;
+  justify-content: center;
+  gap: 56px;
   min-height: 0;
-  padding: 40px 48px 64px;
+  padding: 48px 40px 64px;
   overflow: auto;
   overscroll-behavior: contain;
 }
 
-.docs-content,
-.docs-source {
-  max-width: 760px;
-  margin-inline: auto;
+.docs-toc {
+  position: sticky;
+  top: 0;
+  max-height: calc(100dvh - 200px);
+  padding-inline-start: 12px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.docs-toc h2 {
+  padding-inline: 0;
+}
+
+.docs-toc button {
+  width: 100%;
+  padding: 4px 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.docs-toc button:hover,
+.docs-toc button[aria-current='location'] {
+  color: var(--color-text);
+}
+
+.docs-toc button[aria-current='location'] {
+  font-weight: 500;
+}
+
+/* Pages follow each other in one scroll; each opens on a clear break. */
+.docs-content + .docs-content {
+  margin-top: 96px;
+  padding-top: 48px;
+  border-top: 1px solid var(--color-border-strong);
 }
 
 .docs-content {
@@ -319,8 +341,7 @@ select:not([multiple]):not([size]) {
   text-decoration-style: dotted;
 }
 
-.docs-content code,
-.docs-source code {
+.docs-content code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 0.88em;
 }
@@ -372,10 +393,27 @@ select:not([multiple]):not([size]) {
   color: var(--color-text-muted);
 }
 
-.docs-source {
-  margin-top: 48px;
-  color: var(--color-text-muted);
-  font-size: 12px;
+/* Narrower windows put the section list above the page. */
+@media (max-width: 1120px) {
+  .docs-scroll {
+    grid-template-columns: minmax(0, 760px);
+    align-content: start;
+    gap: 0;
+  }
+
+  /* Out of the side column it is a plain box: no own scroll, so its row keeps
+     its full height. */
+  .docs-toc {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 32px;
+    padding: 12px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
 }
 
 @media (max-width: 720px) {
@@ -385,9 +423,24 @@ select:not([multiple]):not([size]) {
   }
 
   .docs-nav {
-    max-height: 40dvh;
+    display: flex;
+    gap: 16px;
+    padding: 12px 16px;
+    overflow-x: auto;
     border-inline-end: 0;
     border-block-end: 1px solid var(--color-border);
+  }
+
+  .docs-nav section {
+    flex: none;
+  }
+
+  .docs-nav ul {
+    display: flex;
+  }
+
+  .docs-nav button {
+    white-space: nowrap;
   }
 
   .docs-scroll {

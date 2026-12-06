@@ -4,25 +4,40 @@ import { describe, expect, it } from 'vitest'
 import { DocsView } from './DocsView'
 
 describe('DocsView', () => {
-  it('shows the CLI reference with its sections and moves to the SDK', () => {
+  it('shows every page in one scroll, starting with what wee is', () => {
     render(<DocsView />)
     expect(
-      screen.getByRole('heading', { level: 1, name: 'CLI Reference' }),
-    ).toBeInTheDocument()
-    const nav = screen.getByRole('navigation', { name: 'Docs pages' })
+      screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent),
+    ).toEqual(['What is wee', 'CLI Reference', 'SDK Reference'])
+    const pages = screen.getByRole('navigation', { name: 'Docs pages' })
     expect(
-      within(nav).getByRole('button', { name: 'wee run <workflow.yaml>' }),
+      within(pages)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['What is wee', 'CLI', 'Go SDK'])
+    expect(
+      within(pages).getByRole('button', { name: 'What is wee' }),
+    ).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('jumps to a page from the page list or a link and lists its sections', () => {
+    render(<DocsView />)
+    fireEvent.click(screen.getByRole('link', { name: 'CLI reference' }))
+    const pages = screen.getByRole('navigation', { name: 'Docs pages' })
+    expect(within(pages).getByRole('button', { name: 'CLI' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    const sections = screen.getByRole('navigation', { name: 'On this page' })
+    expect(
+      within(sections).getByRole('button', { name: 'wee run <workflow.yaml>' }),
     ).toBeInTheDocument()
 
-    fireEvent.click(within(nav).getByRole('button', { name: 'Go SDK' }))
+    fireEvent.click(within(pages).getByRole('button', { name: 'Go SDK' }))
     expect(
-      screen.getByRole('heading', { level: 1, name: 'SDK Reference' }),
-    ).toBeInTheDocument()
-
-    // A link to the other reference page stays in the view.
-    fireEvent.click(screen.getByRole('link', { name: 'cli-reference.md' }))
-    expect(
-      screen.getByRole('heading', { level: 1, name: 'CLI Reference' }),
+      within(
+        screen.getByRole('navigation', { name: 'On this page' }),
+      ).getByRole('button', { name: 'Run on a local model' }),
     ).toBeInTheDocument()
   })
 })

@@ -942,8 +942,9 @@ Tasks (each its own reviewed commit):
 - [ ] CLI and SDK in the product (REQ-UI-29): a Docs view in the main navigation with both references,
       versioned with the binary; a copyable `wee` command in run preparation and execution details. Bring
       `docs/cli-reference.md` and `docs/sdk-reference.md` up to date with every command and entry point
-      that exists at that time. Docs view done 2026-12-06: the references ship with the UI build, both
-      are complete, and Go tests fail when a command, flag, or exported SDK name is missing. Remaining: the
+      that exists at that time. Docs view done 2026-12-06: it opens on what wee is, shows every page in one
+      scroll that marks the page and section in view, the references ship with the UI build, both are
+      complete, and Go tests fail when a command, flag, or exported SDK name is missing. Remaining: the
       copyable command.
 - [ ] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
       a browser walkthrough on desktop and mobile in both themes. Done on 2026-12-06: theme-only status
