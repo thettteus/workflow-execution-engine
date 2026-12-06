@@ -11,6 +11,6 @@ The app ships four read-only starters. Choose **Templates** to open one, or run 
 
 Run `wee models` to discover local models, then pass a listed ID to `wee run --model`. Local models still use the workflow's token and time limits. For Dependency Audit, set `WEE_WORKSPACE_ROOT="$PWD"` before running from a local checkout. In Docker, put the manifest in the mounted `/workflows` directory.
 
-The repository also keeps advanced source examples for building your own workflows. For example, the [approval checkpoint example](pr-review-autofix) may change a local checkout and asks for review before applying changes.
+The gallery also ships [PR Review Autofix](pr-review-autofix) under **Templates → Advanced**. It proposes a change to one Go file and waits for approval at each write step.
 
 [Quickstart](../docs/quickstart.md)

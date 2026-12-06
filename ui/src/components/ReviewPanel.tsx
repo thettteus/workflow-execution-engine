@@ -26,30 +26,42 @@ export function ReviewPanel() {
   const serverUrl = useLive((s) => s.serverUrl)
   const pending = useMemo(() => pendingApproval(events), [events])
   const pendingId = pending?.id
+  const runState = useLive((s) => s.live.state)
   const [info, setInfo] = useState<ApprovalInfo | null>(null)
+  const [unavailableFor, setUnavailableFor] = useState<string | null>(null)
+  const [request, setRequest] = useState(0)
 
   useEffect(() => {
     if (!execId || !pendingId) return
     let cancelled = false
     fetchApprovals(serverUrl, execId)
       .then((list) => {
-        if (!cancelled)
-          setInfo(list.find((a) => a.checkpointId === pendingId) ?? null)
+        if (cancelled) return
+        setInfo(list.find((a) => a.checkpointId === pendingId) ?? null)
+        setUnavailableFor(null)
       })
       .catch(() => {
-        if (!cancelled) setInfo(null)
+        if (cancelled) return
+        setInfo(null)
+        setUnavailableFor(pendingId)
       })
     return () => {
       cancelled = true
     }
-  }, [serverUrl, execId, pendingId])
+  }, [serverUrl, execId, pendingId, request])
 
-  if (!pending) return null
+  if (!pending || runState === 'cancelled' || runState === 'succeeded')
+    return null
   return (
     <ReviewCard
       key={pending.id}
       pending={pending}
       info={info?.checkpointId === pending.id ? info : null}
+      detailsUnavailable={unavailableFor === pending.id}
+      onRetryDetails={() => {
+        setUnavailableFor(null)
+        setRequest((value) => value + 1)
+      }}
     />
   )
 }
@@ -57,9 +69,13 @@ export function ReviewPanel() {
 function ReviewCard({
   pending,
   info,
+  detailsUnavailable,
+  onRetryDetails,
 }: {
   pending: PendingApproval
   info: ApprovalInfo | null
+  detailsUnavailable: boolean
+  onRetryDetails: () => void
 }) {
   const connected = useLive((s) => s.connected)
   const budget = useLive((s) => s.audit?.workflow?.budget)
@@ -71,22 +87,27 @@ function ReviewCard({
   const [mode, setMode] = useState<'decide' | 'changes' | 'reject'>('decide')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [decisionError, setDecisionError] = useState<string | null>(null)
 
   const left = budgetLeft(budget, spentCost, spentTokens)
   const canRevise = Boolean(info?.revise) && (info?.roundsLeft ?? 0) > 0
   const reviseHint = !info
     ? ''
     : !info.revise
-      ? 'This step has no single Worker to revise; approve or reject it.'
+      ? 'This action has no AI step to revise.'
       : info.roundsLeft > 0
-        ? `Request changes re-runs ${info.revise} · ${info.roundsLeft} of 3 rounds left`
-        : `${info.revise} was revised 3 times; approve or reject this version.`
+        ? `Request changes sends feedback to ${info.revise}. ${info.roundsLeft} of 3 revisions left.`
+        : `${info.revise} has used all 3 revisions. Approve or reject this step.`
   const disabled = busy || connected
 
   async function decide(action: () => Promise<void>) {
     setBusy(true)
+    setDecisionError(null)
     try {
       await action()
+      setDecisionError(useLive.getState().error)
+    } catch (error) {
+      setDecisionError(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(false)
     }
@@ -114,15 +135,45 @@ function ReviewCard({
         </div>
       </header>
 
-      {pending.request && (
-        <code className="review-panel-request">{pending.request}</code>
+      <div className="review-payload">
+        {pending.paths.length > 0 && (
+          <dl className="review-paths">
+            <dt>Affected paths</dt>
+            <dd>{pending.paths.join(', ')}</dd>
+          </dl>
+        )}
+        {pending.request && (
+          <code className="review-panel-request">{pending.request}</code>
+        )}
+        {pending.diff && <DiffContent text={pending.diff} />}
+        {!pending.diff &&
+          pending.input !== undefined &&
+          (pending.request ? (
+            <details className="review-request-details" open>
+              <summary>Tool input</summary>
+              <pre className="review-panel-input">
+                {JSON.stringify(pending.input, null, 2)}
+              </pre>
+            </details>
+          ) : (
+            <pre className="review-panel-input">
+              {JSON.stringify(pending.input, null, 2)}
+            </pre>
+          ))}
+      </div>
+
+      {decisionError && (
+        <p className="prepare-field-error" role="alert">
+          {decisionError}
+        </p>
       )}
-      {pending.diff ? (
-        <DiffContent text={pending.diff} />
-      ) : (
-        <pre className="review-panel-input">
-          {JSON.stringify(pending.input, null, 2)}
-        </pre>
+      {detailsUnavailable && (
+        <div className="review-details-status" role="status">
+          <span>Revision options could not load.</span>
+          <button type="button" className="btn" onClick={onRetryDetails}>
+            Try again
+          </button>
+        </div>
       )}
 
       {mode === 'decide' ? (
@@ -138,7 +189,7 @@ function ReviewCard({
               disabled={disabled}
               onClick={() => void decide(() => approve(pending.id))}
             >
-              Approve
+              {busy ? 'Saving decision…' : 'Approve this step'}
             </button>
             <button
               type="button"
@@ -158,6 +209,9 @@ function ReviewCard({
               Reject
             </button>
           </div>
+          <p className="review-panel-hint">
+            Approval applies to this step only.
+          </p>
           {reviseHint && <p className="review-panel-hint">{reviseHint}</p>}
         </div>
       ) : (
@@ -192,7 +246,7 @@ function ReviewCard({
             >
               {mode === 'changes'
                 ? `Send to ${info?.revise ?? 'the step'}`
-                : 'Reject change'}
+                : 'Reject and stop run'}
             </button>
             <button
               type="button"

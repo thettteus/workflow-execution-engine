@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 
 import type { Connection } from '../core/audit'
+import { inputLabel } from '../core/labels'
 import type { InputDecl } from '../core/model'
 import {
   fetchConnectionModels,
@@ -18,9 +19,13 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 
 const stepModels = 'steps'
 const manualModel = 'manual'
+const githubPullRequest =
+  /^(https:\/\/(?:github\.com\/[^/]+\/[^/]+\/pull|api\.github\.com\/repos\/[^/]+\/[^/]+\/pulls)\/[0-9]+)(?:[/?#].*)?$/
+const pullRequestExample = 'https://github.com/owner/repo/pull/42'
 
 export function RunInputsModal({
   inputs,
+  workflowId,
   workflowName,
   aiSteps,
   defaultModels = [],
@@ -28,12 +33,14 @@ export function RunInputsModal({
   savedModel,
   onModelChange,
   onSettings,
+  onSourceSettings = onSettings,
   onCancel,
   onSubmit,
   busy = false,
   error,
 }: {
   inputs: InputDecl[]
+  workflowId?: string
   workflowName: string
   aiSteps: string[]
   defaultModels?: string[]
@@ -44,6 +51,7 @@ export function RunInputsModal({
   savedModel?: RunModel | null
   onModelChange: (model: RunModel | null) => void
   onSettings: () => void
+  onSourceSettings?: () => void
   onCancel: () => void
   onSubmit: (values: Record<string, string>, model?: RunModel) => void
   busy?: boolean
@@ -131,8 +139,16 @@ export function RunInputsModal({
   )
   const selected = manual ? manualModel : model ? keyFor(model) : stepModels
   const missing = inputs.filter((d) => d.required && !values[d.name]?.trim())
+  const autofix = workflowId === 'pr-review-autofix'
+  const expectsGitHubPR =
+    (autofix || workflowId === 'pr-review') &&
+    inputs.some((input) => input.name === 'prUrl')
+  const prUrl = values.prUrl?.trim() ?? ''
+  const canonicalPrUrl = githubPullRequest.exec(prUrl)?.[1] ?? ''
+  const invalidPR = Boolean(expectsGitHubPR && prUrl && !canonicalPrUrl)
   const canRun =
     missing.length === 0 &&
+    !invalidPR &&
     (!model || Boolean(model.model.trim() && model.provider.trim())) &&
     !unavailable
   const smallModels = (model ? [model.model] : defaultModels).filter(
@@ -182,46 +198,84 @@ export function RunInputsModal({
             ? { provider: model.provider.trim(), model: model.model.trim() }
             : null
           if (manual) onModelChange(selection)
-          onSubmit(values, selection ?? undefined)
+          onSubmit(
+            expectsGitHubPR ? { ...values, prUrl: canonicalPrUrl } : values,
+            selection ?? undefined,
+          )
         }}
       >
+        {autofix && (
+          <div className="prepare-approval-info">
+            <strong>Changes need approval</strong>
+            <p>
+              The run reviews the PR and proposes a fix before it asks to modify
+              files or publish to GitHub.
+            </p>
+            <details>
+              <summary>Setup for applying and publishing a fix</summary>
+              <ul>
+                <li>
+                  Start WEE with <code>WEE_WORKSPACE_ROOT</code> pointing to a
+                  disposable checkout of the target Go repository.
+                </li>
+                <li>
+                  To publish, configure a GitHub connection with write access to
+                  the target repository.
+                </li>
+              </ul>
+              <button type="button" className="btn" onClick={onSourceSettings}>
+                Configure GitHub
+              </button>
+            </details>
+          </div>
+        )}
         {inputs.length > 0 && (
           <fieldset className="prepare-inputs">
             <legend>Workflow inputs</legend>
             {inputs.map((d, index) => {
               const fieldId = `${formId}-${index}`
-              const label = d.name
-                .replace(/([a-z])([A-Z])/g, '$1 $2')
-                .replace(/[_-]/g, ' ')
-                .replace(/^./, (letter) => letter.toUpperCase())
-                .replace(/\b(Pr|Url|url|pr)\b/g, (word) => word.toUpperCase())
+              const isPRLink = expectsGitHubPR && d.name === 'prUrl'
+              const hint = isPRLink
+                ? 'Paste the pull request link from GitHub or its API.'
+                : d.description
               return (
                 <div className="prepare-field" key={d.name}>
                   <div className="prepare-field-heading">
-                    <label htmlFor={fieldId}>{label}</label>
+                    <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
                     {d.required && (
                       <span className="token-muted">Required</span>
                     )}
                   </div>
-                  {d.description && (
+                  {hint && (
                     <p id={`${fieldId}-hint`} className="token-muted">
-                      {d.description}
+                      {hint}
                     </p>
                   )}
                   <input
                     id={fieldId}
                     type={/url$/i.test(d.name) ? 'url' : 'text'}
                     required={d.required}
+                    autoFocus={index === 0}
+                    aria-invalid={isPRLink && invalidPR ? true : undefined}
                     aria-describedby={
-                      d.description ? `${fieldId}-hint` : undefined
+                      isPRLink && invalidPR
+                        ? `${fieldId}-error`
+                        : hint
+                          ? `${fieldId}-hint`
+                          : undefined
                     }
                     value={values[d.name] ?? ''}
                     onChange={(e) =>
                       setValues((v) => ({ ...v, [d.name]: e.target.value }))
                     }
-                    placeholder={d.default}
+                    placeholder={isPRLink ? pullRequestExample : d.default}
                     className="workspace-input"
                   />
+                  {isPRLink && invalidPR && (
+                    <p id={`${fieldId}-error`} className="prepare-field-error">
+                      Enter a GitHub pull request URL with its PR number.
+                    </p>
+                  )}
                 </div>
               )
             })}
@@ -270,9 +324,7 @@ export function RunInputsModal({
               value={selected}
               onChange={(event) => changeSelection(event.target.value)}
             >
-              <option value={stepModels}>
-                Use the models set on each AI step
-              </option>
+              <option value={stepModels}>Use each step’s model</option>
               {model && !manual && !known && (
                 <option value={keyFor(model)}>
                   {model.model} · {model.provider}
@@ -358,7 +410,11 @@ export function RunInputsModal({
                 {!model && defaultModels.length > 1 && (
                   <span>{smallModels.join(' · ')}</span>
                 )}
-                <span>{qualityNote}</span>
+                <span>
+                  {autofix && model
+                    ? 'This replaces the models on every step, including the fix and verification steps. Choose each step’s model or a larger model for longer diffs.'
+                    : qualityNote}
+                </span>
               </div>
             )}
             <div className="prepare-model-actions">
@@ -380,8 +436,14 @@ export function RunInputsModal({
       <div className="dialog-footer">
         <p className="token-muted text-xs" aria-live="polite">
           {missing.length
-            ? `Fill in ${missing.length === 1 ? 'the required input' : 'the required inputs'}.`
-            : ''}
+            ? missing.length === 1
+              ? `Enter ${inputLabel(missing[0].name)} to run.`
+              : `Fill in ${missing.length} required inputs.`
+            : invalidPR
+              ? 'Check the PR URL.'
+              : autofix
+                ? 'Writes require approval.'
+                : ''}
         </p>
         <button
           type="submit"

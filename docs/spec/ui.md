@@ -402,6 +402,7 @@ When a person prepares a run, the UI shall show available local models, required
 - **Verified by:** `RunInputsModal.test.tsx`.
 
 ### REQ-UI-36 — Clear workspace tabs and curated templates
-The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four shipped starter templates.
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four read-only starters. The UI shall list PR Review Autofix separately as an advanced
+template and explain its approval checkpoints before a run starts.
 - **Delivered by:** M2.21.
-- **Verified by:** `examples.TestPublishedTemplateCatalog` and the browser tab walkthrough.
+- **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.

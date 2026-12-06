@@ -27,6 +27,7 @@ export function Toolbar({
   onOpenPalette,
   onOpenTemplates,
   onOpenSettings,
+  onOpenSourceSettings,
   onOpenHelp = () => {},
   theme = 'light',
   onToggleTheme = () => {},
@@ -42,6 +43,7 @@ export function Toolbar({
   onOpenPalette: () => void
   onOpenTemplates: () => void
   onOpenSettings: () => void
+  onOpenSourceSettings?: () => void
   onOpenHelp?: () => void
   theme?: 'light' | 'dark'
   onToggleTheme?: () => void
@@ -344,6 +346,7 @@ export function Toolbar({
       {preparing && fileName && activeId && (
         <RunInputsModal
           key={activeId}
+          workflowId={meta.id}
           workflowName={workflowLabel(meta.id)}
           inputs={meta.inputs ?? []}
           aiSteps={aiSteps}
@@ -354,6 +357,7 @@ export function Toolbar({
             chooseModel(modelPreferenceKey(serverUrl, fileName), choice)
           }
           onSettings={onOpenSettings}
+          onSourceSettings={onOpenSourceSettings}
           onCancel={() => setPrepareFor(null)}
           onSubmit={(values, model) =>
             void startRun(fileName, activeId, values, model)

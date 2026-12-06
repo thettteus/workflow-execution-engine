@@ -686,44 +686,128 @@ body {
   border: 1px solid var(--color-border);
 }
 
+.workflow-picker,
+.workflow-picker-section {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+
+.workflow-picker-section {
+  gap: 8px;
+}
+
+.workflow-picker-section > h3 {
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.workflow-picker-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-block-end: 9px;
+  border-block-end: 1px solid var(--color-border);
+}
+
+.workflow-picker-nav .btn[aria-pressed='true'] {
+  background: var(--color-surface-muted);
+  border-color: var(--color-border-strong);
+  font-weight: 650;
+}
+
 .template-option {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  gap: 7px;
+  min-width: 0;
   padding: 12px 14px;
-  text-align: left;
-  cursor: pointer;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
   overflow-wrap: anywhere;
 }
 
-.template-option:hover {
-  border-color: var(--color-border-strong);
-  background: var(--color-bg);
+.template-option[data-advanced='true'] {
+  border-color: color-mix(in srgb, var(--color-warning) 34%, var(--color-border));
 }
 
-.template-option:disabled {
-  opacity: 0.65;
-  cursor: wait;
+.template-heading,
+.template-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.template-card-footer {
+  padding-block-start: 8px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.template-card-footer .btn {
+  min-height: 34px;
+  margin-inline-start: auto;
+  font-weight: 600;
 }
 
 .template-name {
   font-size: 15px;
-  font-weight: 640;
+  font-weight: 650;
+}
+
+.template-description {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.template-requirements {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.template-requirements span {
+  margin-inline-start: 4px;
+}
+
+.template-requirements strong {
+  font-weight: 600;
+}
+
+.template-details,
+.template-facts {
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.template-details summary {
+  cursor: pointer;
 }
 
 .template-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 6px;
-  color: var(--color-text-muted);
-  font-size: 12px;
+  align-items: center;
+  gap: 3px 8px;
   font-variant-numeric: tabular-nums;
 }
 
-.template-open {
-  margin-top: 8px;
+.template-approval-badge {
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
+  color: var(--color-warning);
+  font-size: 11px;
   font-weight: 630;
-  font-size: 12px;
+}
+
+@media (min-width: 39rem) {
+  .workflow-picker-section[aria-label='Read-only starters'] .template-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .help-sections h3 {
@@ -2327,20 +2411,6 @@ body {
   border-radius: 6px;
 }
 
-.template-inputs {
-  display: grid;
-  gap: 3px;
-  margin-block-start: 6px;
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--color-border);
-}
-
-.template-inputs-label {
-  color: var(--color-text);
-  font-size: 11px;
-  font-weight: 630;
-}
-
 @media (max-width: 420px) {
   .settings-field-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -2382,4 +2452,83 @@ body {
   color: var(--color-text-muted);
   font-size: 11px;
   font-weight: 450;
+}
+
+
+.prepare-approval-info {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--color-warning) 34%, var(--color-border));
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-warning) 6%, var(--color-surface));
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.prepare-approval-info > strong {
+  color: var(--color-warning);
+}
+
+.prepare-approval-info details {
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--color-border);
+}
+
+.prepare-approval-info summary,
+.review-request-details summary {
+  padding-block: 3px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.prepare-approval-info ul {
+  display: grid;
+  gap: 3px;
+  padding-inline-start: 1.25em;
+  list-style: disc;
+}
+
+.prepare-approval-info .btn {
+  margin-block-start: 7px;
+}
+
+.prepare-field-error {
+  color: var(--color-danger);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.prepare-run .workspace-input[aria-invalid='true'] {
+  border-color: var(--color-danger);
+}
+
+.review-payload {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.review-paths,
+.review-details-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.review-paths dd {
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.review-request-details {
+  font-size: 12px;
+}
+
+.review-request-details[open] > summary {
+  margin-block-end: 4px;
 }

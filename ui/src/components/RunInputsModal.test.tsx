@@ -104,7 +104,9 @@ describe('RunInputsModal', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
       target: { value: JSON.stringify(['local-ollama', 'qwen3:4b']) },
     })
-    expect(screen.getByText('Small model · use shorter inputs')).toBeInTheDocument()
+    expect(
+      screen.getByText('Small model · use shorter inputs'),
+    ).toBeInTheDocument()
     expect(onModelChange).toHaveBeenCalledWith(model)
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
     expect(onSubmit).toHaveBeenCalledWith({}, model)
@@ -126,6 +128,38 @@ describe('RunInputsModal', () => {
       'The saved local model is unavailable',
     )
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+  })
+
+  it('checks Autofix PR links before starting and keeps setup guidance nearby', () => {
+    const onSubmit = vi.fn()
+    render(
+      <RunInputsModal
+        {...base}
+        workflowId="pr-review-autofix"
+        aiSteps={['review']}
+        inputs={[{ name: 'prUrl', required: true }]}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />,
+    )
+    const field = screen.getByRole('textbox', { name: 'PR URL' })
+    const run = screen.getByRole('button', { name: 'Run' })
+    expect(screen.getByText('Changes need approval')).toBeInTheDocument()
+    fireEvent.change(field, {
+      target: { value: 'https://github.com/example/repo/issues/42' },
+    })
+    expect(run).toBeDisabled()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(field, {
+      target: {
+        value: 'https://github.com/example/repo/pull/42/files?diff=split',
+      },
+    })
+    fireEvent.click(run)
+    expect(onSubmit).toHaveBeenCalledWith(
+      { prUrl: 'https://github.com/example/repo/pull/42' },
+      undefined,
+    )
   })
 
   it('allows entering a model ID manually', () => {

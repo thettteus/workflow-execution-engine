@@ -1079,3 +1079,7 @@ Acceptance:
       and upcoming models, and place configuration and execution actions with the data they affect.
       Verified on the canvas, run preparation, Settings, and recorded run activity in Chrome
       at desktop and 440px mobile widths.
+- [x] Restored PR Review Autofix as an advanced template alongside the four starters. Added a separate
+      Advanced view, PR link validation, checkout and GitHub setup guidance, and clearer per-step approval
+      controls (REQ-UI-36, REQ-UI-30). Imported the restored 21-step bundle in Chrome, checked Run at 440px,
+      and verified the changed approval panel on an isolated pending file write.

@@ -15,7 +15,12 @@ const original = {
 
 afterEach(() => {
   vi.restoreAllMocks()
-  useLive.setState({ live: emptyLive(), audit: null, connected: false, ...original })
+  useLive.setState({
+    live: emptyLive(),
+    audit: null,
+    connected: false,
+    ...original,
+  })
 })
 
 const requested: WFEvent = {
@@ -38,7 +43,13 @@ const requested: WFEvent = {
 
 function seed(events: WFEvent[], roundsLeft = 2) {
   vi.spyOn(liveClient, 'fetchApprovals').mockResolvedValue([
-    { checkpointId: 'cp1', nodeId: 'apply-fix', status: 'pending', revise: 'fixer', roundsLeft },
+    {
+      checkpointId: 'cp1',
+      nodeId: 'apply-fix',
+      status: 'pending',
+      revise: 'fixer',
+      roundsLeft,
+    },
   ])
   const actions = {
     approve: vi.fn(async () => undefined),
@@ -46,8 +57,21 @@ function seed(events: WFEvent[], roundsLeft = 2) {
     requestChanges: vi.fn(async () => undefined),
   }
   useLive.setState({
-    live: { ...emptyLive(['fixer', 'apply-fix']), executionId: 'e1', state: 'paused', events, totalCostUsd: 0.25, totalTokens: 20 },
-    audit: { executionId: 'e1', workflow: { budget: { maxCostUsd: 1 }, nodes: [{ id: 'fixer' }, { id: 'apply-fix' }] } } as unknown as Audit,
+    live: {
+      ...emptyLive(['fixer', 'apply-fix']),
+      executionId: 'e1',
+      state: 'paused',
+      events,
+      totalCostUsd: 0.25,
+      totalTokens: 20,
+    },
+    audit: {
+      executionId: 'e1',
+      workflow: {
+        budget: { maxCostUsd: 1 },
+        nodes: [{ id: 'fixer' }, { id: 'apply-fix' }],
+      },
+    } as unknown as Audit,
     connected: false,
     ...actions,
   })
@@ -61,8 +85,11 @@ describe('ReviewPanel', () => {
     expect(screen.getByText('write 12 bytes to main.go')).toBeInTheDocument()
     expect(screen.getByText('$0.7500 left')).toBeInTheDocument()
     expect(screen.getByText('fixed()')).toBeInTheDocument()
-    await screen.findByText(/re-runs fixer · 2 of 3 rounds left/)
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(
+      screen.getByText('Approval applies to this step only.'),
+    ).toBeInTheDocument()
+    await screen.findByText(/sends feedback to fixer. 2 of 3 revisions left/)
+    fireEvent.click(screen.getByRole('button', { name: 'Approve this step' }))
     expect(approve).toHaveBeenCalledWith('cp1')
   })
 
@@ -74,7 +101,9 @@ describe('ReviewPanel', () => {
     fireEvent.click(button)
     const send = screen.getByRole('button', { name: 'Send to fixer' })
     expect(send).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('What should fixer change?'), { target: { value: 'Keep the old name.' } })
+    fireEvent.change(screen.getByLabelText('What should fixer change?'), {
+      target: { value: 'Keep the old name.' },
+    })
     fireEvent.click(send)
     expect(requestChanges).toHaveBeenCalledWith('cp1', 'Keep the old name.')
   })
@@ -82,20 +111,43 @@ describe('ReviewPanel', () => {
   it('offers only approve and reject once the rounds are spent', async () => {
     const { reject } = seed([requested], 0)
     render(<ReviewPanel />)
-    await screen.findByText(/fixer was revised 3 times/)
-    expect(screen.getByRole('button', { name: 'Request changes' })).toBeDisabled()
+    await screen.findByText(/fixer has used all 3 revisions/)
+    expect(
+      screen.getByRole('button', { name: 'Request changes' }),
+    ).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    fireEvent.change(screen.getByLabelText('Reason (optional)'), { target: { value: 'Wrong file.' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Reject change' }))
+    fireEvent.change(screen.getByLabelText('Reason (optional)'), {
+      target: { value: 'Wrong file.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Reject and stop run' }))
     expect(reject).toHaveBeenCalledWith('cp1', 'Wrong file.')
   })
 
   it('lists the decisions of a recorded run in order', () => {
     seed([
       requested,
-      { ...requested, type: 'ApprovalChangesRequested', timestamp: '2026-12-05T10:01:00Z', payload: { checkpointId: 'cp1', revise: 'fixer', round: 1, feedback: 'Keep the old name.' } },
-      { ...requested, timestamp: '2026-12-05T10:02:00Z', payload: { ...requested.payload, checkpointId: 'cp2' } },
-      { ...requested, type: 'ApprovalGranted', timestamp: '2026-12-05T10:03:00Z', payload: { checkpointId: 'cp2' } },
+      {
+        ...requested,
+        type: 'ApprovalChangesRequested',
+        timestamp: '2026-12-05T10:01:00Z',
+        payload: {
+          checkpointId: 'cp1',
+          revise: 'fixer',
+          round: 1,
+          feedback: 'Keep the old name.',
+        },
+      },
+      {
+        ...requested,
+        timestamp: '2026-12-05T10:02:00Z',
+        payload: { ...requested.payload, checkpointId: 'cp2' },
+      },
+      {
+        ...requested,
+        type: 'ApprovalGranted',
+        timestamp: '2026-12-05T10:03:00Z',
+        payload: { checkpointId: 'cp2' },
+      },
     ])
     render(<DecisionHistory />)
     const items = screen.getAllByRole('listitem').map((li) => li.textContent)

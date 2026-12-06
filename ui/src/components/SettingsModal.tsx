@@ -97,9 +97,11 @@ const CONNECTION_PRESETS = [
 export function SettingsModal({
   open,
   onOpenChange,
+  initialSection = 'models',
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
+  initialSection?: 'models' | 'sources'
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
   const local = useLocalModels(serverUrl, open)
@@ -462,7 +464,7 @@ export function SettingsModal({
             )}
             connections={connections.filter((c) => c.kind === 'model-provider')}
             onAdd={addConnection}
-            defaultOpen
+            defaultOpen={initialSection === 'models'}
             detected={
               local.servers.length > 0 && (
                 <section
@@ -512,6 +514,7 @@ export function SettingsModal({
             )}
             connections={connections.filter((c) => c.kind === 'change-source')}
             onAdd={addConnection}
+            defaultOpen={initialSection === 'sources'}
           >
             {connections
               .filter((c) => c.kind === 'change-source')

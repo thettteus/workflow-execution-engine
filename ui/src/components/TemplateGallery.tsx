@@ -1,47 +1,43 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 
 import {
   fetchLibrary,
   fetchLibraryWorkflow,
   importTemplate,
 } from '../liveClient'
-import type { LibraryEntry } from '../core/audit'
-import { workflowLabel } from '../core/labels'
+import type { LibraryEntry, Template } from '../core/audit'
+import { inputLabel, workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
+const starterOrder: Record<string, number> = {
+  'pr-review': 0,
+  'test-generator': 1,
+  'change-risk': 2,
+  'dependency-audit': 3,
+}
+
 const templateDescriptions: Record<string, string> = {
   'pr-review':
-    'Review a public GitHub pull request and get a verdict with prioritized findings.',
-  'test-generator':
-    'Generate a test file from the raw URL of a public GitHub source file.',
+    'Review a public GitHub pull request and get prioritized findings.',
+  'test-generator': 'Draft a test file for a public GitHub source file.',
   'change-risk':
-    'Turn a GitHub compare API URL into a scored risk report and suggested actions.',
+    'Turn a GitHub comparison into a risk report with suggested actions.',
   'refactor-plan':
-    'Turn uncommitted changes into a refactor plan. Requires Git and a local checkout in the server workspace.',
-  'release-notes':
-    'Draft release notes from a patch or diff URL on a host allowed by the workflow.',
-  'dependency-audit':
-    'Review a dependency manifest such as go.mod or package.json in the server workspace.',
+    'Turn uncommitted changes in a local checkout into a refactor plan.',
+  'release-notes': 'Draft release notes from a public patch or diff.',
+  'dependency-audit': 'Review a dependency manifest from the server workspace.',
   'pr-review-autofix':
-    'Review a pull request and propose a fix. Any repository changes require approval.',
+    'Review a public GitHub PR and propose a fix for one Go file. The run asks for approval before changing the checkout or publishing to GitHub.',
 }
 
 function formatDuration(ms: number): string {
+  if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000} min`
   if (ms >= 1000) return `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1)}s`
   return `${ms}ms`
 }
 
-// TemplateGallery is the one-click-import surface M1.14/REQ-UI-05 asks for —
-// every template is a real `wee export` bundle (no UI-only format), listed
-// via GET /api/templates and materialized via POST /api/templates/{name}/
-// import, which unpacks real YAML files under the server's workspace state dir
-// and hands back the workflow — importing it here goes through the exact same
-// importText path a file picked from disk would (PRIN-02, no second import
-// mechanism). An overlay, same family as the ⌘K CommandPalette (M1.11) — a
-// transient picker, not a panel someone lives in, so it isn't the "no modal"
-// rule M1.13 set for the Inspector/Artifact viewer.
 export function TemplateGallery({
   open,
   onOpenChange,
@@ -54,60 +50,103 @@ export function TemplateGallery({
   const loadTemplates = useLive((s) => s.loadTemplates)
   const serverUrl = useLive((s) => s.serverUrl)
   const importText = useWorkspace((s) => s.importText)
-  const [savedWorkflows, setSavedWorkflows] = useState<LibraryEntry[]>([])
-  const [importingName, setImportingName] = useState<string | null>(null)
-  const [importError, setImportError] = useState<string | null>(null)
+  const [view, setView] = useState<'templates' | 'advanced' | 'saved'>(
+    'templates',
+  )
+  const [saved, setSaved] = useState<{
+    entries: LibraryEntry[]
+    error?: string
+  } | null>(null)
+  const [action, setAction] = useState<string | null>(null)
+  const [openError, setOpenError] = useState<string | null>(null)
   const [loadedAddress, setLoadedAddress] = useState<string | null>(null)
+  const [reload, setReload] = useState(0)
+  const [query, setQuery] = useState('')
   const loading = loadedAddress !== serverUrl
 
   useEffect(() => {
     if (!open) return
-    let cancelled = false
-    void fetchLibrary(serverUrl)
-      .then((entries) => {
-        if (!cancelled) setSavedWorkflows(entries)
-      })
-      .catch(() => {
-        if (!cancelled) setSavedWorkflows([])
-      })
+    let active = true
+    void fetchLibrary(serverUrl).then(
+      (entries) => {
+        if (active) setSaved({ entries })
+      },
+      (error: unknown) => {
+        if (active)
+          setSaved({
+            entries: [],
+            error: error instanceof Error ? error.message : String(error),
+          })
+      },
+    )
     void loadTemplates().finally(() => {
-      if (!cancelled) setLoadedAddress(serverUrl)
+      if (active) setLoadedAddress(serverUrl)
     })
     return () => {
-      cancelled = true
+      active = false
     }
-  }, [open, loadTemplates, serverUrl])
+  }, [open, loadTemplates, reload, serverUrl])
 
   if (!open) return null
+  const starters = templates
+    .filter((template) => !template.writeCapable)
+    .sort((a, b) => (starterOrder[a.name] ?? 4) - (starterOrder[b.name] ?? 4))
+
+  const advanced = templates.filter((template) => template.writeCapable)
+  const savedMatches =
+    saved?.entries.filter((entry) =>
+      `${workflowLabel(entry.name)} ${entry.id}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+    ) ?? []
+  const listError = view === 'saved' ? saved?.error : templatesError
+  const showAdvanced =
+    view === 'advanced' || (starters.length === 0 && advanced.length > 0)
+
+  function retry() {
+    setLoadedAddress(null)
+    setSaved(null)
+    setReload((current) => current + 1)
+  }
+
   function close() {
     setLoadedAddress(null)
-    setImportError(null)
+    setSaved(null)
+    setView('templates')
+    setQuery('')
+    setOpenError(null)
     onOpenChange(false)
   }
 
-  async function pick(name: string) {
-    setImportingName(name)
-    setImportError(null)
+  async function openWorkflow(key: string, load: () => Promise<void>) {
+    setAction(key)
+    setOpenError(null)
     try {
+      await load()
+      close()
+    } catch (error) {
+      setOpenError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setAction(null)
+    }
+  }
+
+  function pick(template: Template) {
+    void openWorkflow(`template:${template.name}`, async () => {
       const { workflowPath, workflow, libraryId } = await importTemplate(
         serverUrl,
-        name,
+        template.name,
       )
       if (libraryId)
         importText(JSON.stringify(workflow), 'json', workflowPath, {
           id: libraryId,
-          name,
+          name: template.name,
         })
       else importText(JSON.stringify(workflow), 'json', workflowPath)
-      close()
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setImportingName(null)
-    }
+    })
   }
 
-  async function openSaved(item: LibraryEntry) {
+  function openSaved(item: LibraryEntry) {
     const workspace = useWorkspace.getState()
     const opened = workspace.documents.find((doc) => doc.libraryId === item.id)
     if (opened) {
@@ -115,184 +154,250 @@ export function TemplateGallery({
       close()
       return
     }
-    setImportingName(item.id)
-    setImportError(null)
-    try {
+    void openWorkflow(`saved:${item.id}`, async () => {
       const { entry, workflow } = await fetchLibraryWorkflow(serverUrl, item.id)
       importText(JSON.stringify(workflow), 'json', entry.path, entry)
-      close()
-    } catch (e) {
-      setImportError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setImportingName(null)
-    }
+    })
   }
 
   return (
     <WorkspaceDialog
-      title="Workflow templates"
-      description="Start with a template or reopen a saved workflow."
+      title={view === 'saved' ? 'Saved workflows' : 'Workflow templates'}
       onClose={close}
     >
-      <div className="dialog-content">
-        {savedWorkflows.length > 0 && (
-          <section className="saved-workflows">
-            <h3>Saved workflows</h3>
-            {savedWorkflows.map((entry) => (
-              <button
-                type="button"
-                className="btn"
-                key={entry.id}
-                onClick={() => void openSaved(entry)}
-                disabled={importingName !== null}
-              >
-                <span>{workflowLabel(entry.name)}</span>
-                <small>
-                  {entry.id === entry.workflowId
-                    ? `v${entry.version}`
-                    : entry.id}
-                </small>
-              </button>
-            ))}
-          </section>
-        )}
-        {loading && (
-          <div className="dialog-message" role="status">
-            Loading templates…
-          </div>
-        )}
-        {!loading && templatesError && (
-          <div className="dialog-message dialog-error" role="alert">
-            <div className="font-medium">Could not load templates</div>
-            <div>{templatesError}</div>
-            <p>
-              Check that wee serve is running and that the address in Settings
-              is correct.
-            </p>
+      <div className="dialog-content workflow-picker">
+        <div
+          className="workflow-picker-nav"
+          role="group"
+          aria-label="Workflow library"
+        >
+          <button
+            type="button"
+            className="btn"
+            aria-pressed={view === 'templates' && !showAdvanced}
+            onClick={() => setView('templates')}
+          >
+            Templates
+          </button>
+          {advanced.length > 0 && (
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                setLoadedAddress(null)
-                void loadTemplates().finally(() => setLoadedAddress(serverUrl))
-              }}
+              aria-pressed={view !== 'saved' && showAdvanced}
+              onClick={() => setView('advanced')}
             >
+              Advanced
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            aria-pressed={view === 'saved'}
+            onClick={() => setView('saved')}
+          >
+            Saved workflows
+          </button>
+        </div>
+
+        {openError && (
+          <div className="dialog-message dialog-error" role="alert">
+            <strong>Could not open the workflow</strong>
+            <div>{openError}</div>
+          </div>
+        )}
+        {listError ? (
+          <div className="dialog-message dialog-error" role="alert">
+            <strong>
+              {view === 'saved'
+                ? 'Could not load saved workflows'
+                : 'Could not load templates'}
+            </strong>
+            <div>{listError}</div>
+            <button type="button" className="btn" onClick={retry}>
               Try again
             </button>
           </div>
-        )}
-        {importError && (
-          <div className="dialog-message dialog-error" role="alert">
-            <div className="font-medium">Import failed</div>
-            <div>{importError}</div>
-          </div>
-        )}
-        {templates.length === 0 && !templatesError && !loading && (
+        ) : view === 'saved' ? (
+          <section className="saved-workflows" aria-label="Saved workflows">
+            {saved === null ? (
+              <p role="status" className="token-muted">
+                Loading saved workflows…
+              </p>
+            ) : saved.entries.length === 0 ? (
+              <div className="dialog-message">
+                <p>Open a template and it will appear here.</p>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setView('templates')}
+                >
+                  Browse templates
+                </button>
+              </div>
+            ) : (
+              <>
+                <input
+                  type="search"
+                  aria-label="Filter saved workflows"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="Filter by name"
+                  className="workspace-input"
+                />
+                {savedMatches.length === 0 && (
+                  <p className="token-muted">No workflows match this name.</p>
+                )}
+                {savedMatches.map((entry) => (
+                  <button
+                    type="button"
+                    className="btn"
+                    key={entry.id}
+                    onClick={() => openSaved(entry)}
+                    disabled={action !== null}
+                  >
+                    <span>{workflowLabel(entry.name)}</span>
+                    <small>
+                      {action === `saved:${entry.id}`
+                        ? 'Opening…'
+                        : entry.id === entry.workflowId
+                          ? `v${entry.version}`
+                          : entry.id}
+                    </small>
+                  </button>
+                ))}
+              </>
+            )}
+          </section>
+        ) : loading ? (
+          <p className="dialog-message" role="status">
+            Loading templates…
+          </p>
+        ) : templates.length === 0 ? (
           <div className="dialog-message">
             <strong>No templates configured</strong>
             <p>
-              Import a workflow file from the canvas, or start{' '}
+              Import a workflow file, or start{' '}
               <code>wee serve --templates</code> with a directory of exported
               bundles.
             </p>
           </div>
+        ) : (
+          <>
+            {!showAdvanced && starters.length > 0 && (
+              <section
+                className="workflow-picker-section"
+                aria-label="Read-only starters"
+              >
+                <h3>Read-only starters</h3>
+                <div className="template-list">
+                  {starters.map((template) => (
+                    <TemplateCard
+                      key={template.name}
+                      template={template}
+                      onOpen={() => pick(template)}
+                      action={action}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+            {showAdvanced && advanced.length > 0 && (
+              <section
+                className="workflow-picker-section"
+                aria-label="Advanced workflows"
+              >
+                <h3>Advanced workflows</h3>
+                <div className="template-list">
+                  {advanced.map((template) => (
+                    <TemplateCard
+                      key={template.name}
+                      template={template}
+                      onOpen={() => pick(template)}
+                      action={action}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
+          </>
         )}
-        <div className="template-list">
-          {!loading &&
-            !templatesError &&
-            [...templates]
-              .sort((a, b) => Number(a.writeCapable) - Number(b.writeCapable))
-              .map((t) => {
-                // Defensive: tools/inputs are server-guaranteed non-null arrays
-                // (core/registry.DeriveTemplateFacts), but a client shouldn't
-                // crash on .length if that guarantee ever drifts.
-                const tools = t.tools ?? []
-                const inputs = t.inputs ?? []
-                return (
-                  <button
-                    key={t.name}
-                    type="button"
-                    disabled={importingName !== null}
-                    onClick={() => void pick(t.name)}
-                    className="template-option"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="template-name">
-                        {workflowLabel(t.name)}
-                      </div>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          t.writeCapable
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-emerald-50 text-emerald-700'
-                        }`}
-                      >
-                        {t.writeCapable ? 'write-capable' : 'read-only'}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 font-mono text-xs text-neutral-500">
-                      v{t.version}
-                    </div>
-                    {templateDescriptions[t.workflowId] && (
-                      <p className="mt-2 text-sm token-muted">
-                        {templateDescriptions[t.workflowId]}
-                      </p>
-                    )}
-                    <div className="template-facts">
-                      <span>
-                        {t.nodeCount} step{t.nodeCount === 1 ? '' : 's'}
-                      </span>
-                      <span title="Cost limit">
-                        {t.expectedCostUsd > 0
-                          ? `≤ $${t.expectedCostUsd.toFixed(2)}`
-                          : 'No cost limit'}
-                      </span>
-                      <span title="Time limit">
-                        {t.expectedDurationMs > 0
-                          ? `≤ ${formatDuration(t.expectedDurationMs)}`
-                          : 'No time limit'}
-                      </span>
-                      <span>
-                        {tools.length > 0 ? tools.join(', ') : 'no tools'}
-                      </span>
-                    </div>
-                    {inputs.length > 0 && (
-                      <div className="template-inputs">
-                        <div className="template-inputs-label">
-                          What you’ll need
-                        </div>
-                        <ul className="space-y-0.5">
-                          {inputs.map((input) => (
-                            <li
-                              key={input.name}
-                              className="text-xs text-neutral-500"
-                            >
-                              <span className="font-mono text-neutral-700">
-                                {input.name}
-                              </span>
-                              {input.required && (
-                                <span className="ml-1 text-[10px] text-red-600">
-                                  required
-                                </span>
-                              )}
-                              {input.description && (
-                                <span> — {input.description}</span>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    <div className="template-open">
-                      {importingName === t.name
-                        ? 'Opening template…'
-                        : 'Open workflow →'}
-                    </div>
-                  </button>
-                )
-              })}
-        </div>
       </div>
     </WorkspaceDialog>
+  )
+}
+
+function TemplateCard({
+  template,
+  onOpen,
+  action,
+}: {
+  template: Template
+  onOpen: () => void
+  action: string | null
+}) {
+  const id = useId()
+  const { name, writeCapable } = template
+  const inputs = template.inputs ?? []
+  const tools = template.tools ?? []
+  return (
+    <article className="template-option" data-advanced={writeCapable}>
+      <div className="template-heading">
+        <h4 id={id} className="template-name">
+          {workflowLabel(name)}
+        </h4>
+        {writeCapable && (
+          <span className="template-approval-badge">Approval required</span>
+        )}
+      </div>
+      {templateDescriptions[template.workflowId] && (
+        <p className="template-description">
+          {templateDescriptions[template.workflowId]}
+        </p>
+      )}
+      {inputs.length > 0 && (
+        <ul className="template-requirements" aria-label="Template inputs">
+          {inputs.map((input) => (
+            <li key={input.name}>
+              <strong>{inputLabel(input.name)}</strong>{' '}
+              <span className="token-muted">
+                {input.required ? 'Required' : 'Optional'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {writeCapable && tools.length > 0 && (
+        <details className="template-details">
+          <summary>Tools and version</summary>
+          <p>
+            v{template.version} · {tools.join(', ')}
+          </p>
+        </details>
+      )}
+      <div className="template-card-footer">
+        <p className="template-facts">
+          {template.nodeCount} {template.nodeCount === 1 ? 'step' : 'steps'}
+          {template.expectedCostUsd > 0 && (
+            <span>Cost cap ${template.expectedCostUsd.toFixed(2)}</span>
+          )}
+          {template.expectedDurationMs > 0 && (
+            <span>
+              Time limit {formatDuration(template.expectedDurationMs)}
+            </span>
+          )}
+        </p>
+        <button
+          type="button"
+          className="btn"
+          disabled={action !== null}
+          onClick={onOpen}
+          aria-labelledby={`${id}-action ${id}`}
+        >
+          <span id={`${id}-action`}>
+            {action === `template:${name}` ? 'Opening…' : 'Open'}
+          </span>
+        </button>
+      </div>
+    </article>
   )
 }

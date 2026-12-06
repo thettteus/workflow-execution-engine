@@ -28,6 +28,8 @@ Start and load a model in your local server before step 3. Available models refr
 
 Small local models can miss issues on long inputs. Start with a small PR or file and verify findings against the source before acting on them.
 
+Under **Templates → Advanced**, [PR Review Autofix](examples/pr-review-autofix) reviews a PR and proposes a Go fix. It pauses for approval before changing a checkout or publishing to GitHub.
+
 ## Use the terminal
 
 ```sh
