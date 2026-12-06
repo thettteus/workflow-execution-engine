@@ -236,7 +236,6 @@ export function RunInputsModal({
       title="Prepare run"
       description={workflowName}
       onClose={onCancel}
-      compact
     >
       <form
         id={formId}
@@ -249,83 +248,109 @@ export function RunInputsModal({
           onSubmit(inputs, selection ?? undefined)
         }}
       >
-        {autofix && (
-          <div className="prepare-approval-info">
-            <strong>Changes need approval</strong>
-            <p>
-              The run reviews the PR and proposes a fix before it asks to modify
-              files or publish to GitHub.
-            </p>
-            <details>
-              <summary>Setup for applying and publishing a fix</summary>
-              <ul>
-                <li>
-                  Start WEE with <code>WEE_WORKSPACE_ROOT</code> pointing to a
-                  disposable checkout of the target Go repository.
-                </li>
-                <li>
-                  To publish, configure a GitHub connection with write access to
-                  the target repository.
-                </li>
-              </ul>
-              <button type="button" className="btn" onClick={onSourceSettings}>
-                Configure GitHub
-              </button>
-            </details>
-          </div>
-        )}
-        {inputs.length > 0 && (
-          <fieldset className="prepare-inputs">
-            <legend>Workflow inputs</legend>
-            {inputs.map((d, index) => {
-              const fieldId = `${formId}-${index}`
-              const isPRLink = expectsGitHubPR && d.name === 'prUrl'
-              const hint = isPRLink
-                ? 'Paste the pull request link from GitHub or its API.'
-                : d.description
-              return (
-                <div className="prepare-field" key={d.name}>
-                  <div className="prepare-field-heading">
-                    <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
-                    {d.required && (
-                      <span className="token-muted">Required</span>
+        <div className="prepare-main">
+          {autofix && (
+            <div className="prepare-approval-info">
+              <strong>Changes need approval</strong>
+              <p>
+                The run reviews the PR and proposes a fix before it asks to
+                modify files or publish to GitHub.
+              </p>
+              <details>
+                <summary>Setup for applying and publishing a fix</summary>
+                <ul>
+                  <li>
+                    Start WEE with <code>WEE_WORKSPACE_ROOT</code> pointing to a
+                    disposable checkout of the target Go repository.
+                  </li>
+                  <li>
+                    To publish, configure a GitHub connection with write access
+                    to the target repository.
+                  </li>
+                </ul>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={onSourceSettings}
+                >
+                  Configure GitHub
+                </button>
+              </details>
+            </div>
+          )}
+          {inputs.length > 0 && (
+            <fieldset className="prepare-inputs">
+              <legend>Workflow inputs</legend>
+              {inputs.map((d, index) => {
+                const fieldId = `${formId}-${index}`
+                const isPRLink = expectsGitHubPR && d.name === 'prUrl'
+                const hint = isPRLink
+                  ? 'Paste the pull request link from GitHub or its API.'
+                  : d.description
+                return (
+                  <div className="prepare-field" key={d.name}>
+                    <div className="prepare-field-heading">
+                      <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
+                      {d.required && (
+                        <span className="token-muted">Required</span>
+                      )}
+                    </div>
+                    {hint && (
+                      <p id={`${fieldId}-hint`} className="token-muted">
+                        {hint}
+                      </p>
+                    )}
+                    <input
+                      id={fieldId}
+                      type={/url$/i.test(d.name) ? 'url' : 'text'}
+                      required={d.required}
+                      autoFocus={index === 0}
+                      aria-invalid={isPRLink && invalidPR ? true : undefined}
+                      aria-describedby={
+                        isPRLink && invalidPR
+                          ? `${fieldId}-error`
+                          : hint
+                            ? `${fieldId}-hint`
+                            : undefined
+                      }
+                      value={values[d.name] ?? ''}
+                      onChange={(e) =>
+                        setValues((v) => ({ ...v, [d.name]: e.target.value }))
+                      }
+                      placeholder={isPRLink ? pullRequestExample : d.default}
+                      className="workspace-input"
+                    />
+                    {isPRLink && invalidPR && (
+                      <p
+                        id={`${fieldId}-error`}
+                        className="prepare-field-error"
+                      >
+                        Enter a GitHub pull request URL with its PR number.
+                      </p>
                     )}
                   </div>
-                  {hint && (
-                    <p id={`${fieldId}-hint`} className="token-muted">
-                      {hint}
-                    </p>
-                  )}
-                  <input
-                    id={fieldId}
-                    type={/url$/i.test(d.name) ? 'url' : 'text'}
-                    required={d.required}
-                    autoFocus={index === 0}
-                    aria-invalid={isPRLink && invalidPR ? true : undefined}
-                    aria-describedby={
-                      isPRLink && invalidPR
-                        ? `${fieldId}-error`
-                        : hint
-                          ? `${fieldId}-hint`
-                          : undefined
-                    }
-                    value={values[d.name] ?? ''}
-                    onChange={(e) =>
-                      setValues((v) => ({ ...v, [d.name]: e.target.value }))
-                    }
-                    placeholder={isPRLink ? pullRequestExample : d.default}
-                    className="workspace-input"
-                  />
-                  {isPRLink && invalidPR && (
-                    <p id={`${fieldId}-error`} className="prepare-field-error">
-                      Enter a GitHub pull request URL with its PR number.
-                    </p>
-                  )}
-                </div>
-              )
-            })}
-          </fieldset>
-        )}
+                )
+              })}
+            </fieldset>
+          )}
+          {saveFeedback && (
+            <div
+              className={
+                saveFeedback.failed
+                  ? 'dialog-message dialog-error'
+                  : 'prepare-save-feedback'
+              }
+              role={saveFeedback.failed ? 'alert' : 'status'}
+            >
+              {saveFeedback.text}
+            </div>
+          )}
+          {error && (
+            <div className="dialog-message dialog-error" role="alert">
+              {error}
+            </div>
+          )}
+        </div>
         {aiSteps.length > 0 && (
           <div className="prepare-model">
             <div className="prepare-model-heading">
@@ -467,23 +492,6 @@ export function RunInputsModal({
                 Manage connections
               </button>
             </div>
-          </div>
-        )}
-        {saveFeedback && (
-          <div
-            className={
-              saveFeedback.failed
-                ? 'dialog-message dialog-error'
-                : 'prepare-save-feedback'
-            }
-            role={saveFeedback.failed ? 'alert' : 'status'}
-          >
-            {saveFeedback.text}
-          </div>
-        )}
-        {error && (
-          <div className="dialog-message dialog-error" role="alert">
-            {error}
           </div>
         )}
       </form>

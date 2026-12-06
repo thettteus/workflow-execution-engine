@@ -11,13 +11,11 @@ export function WorkspaceDialog({
   title,
   description,
   onClose,
-  compact = false,
   children,
 }: {
   title: string
   description?: string
   onClose: () => void
-  compact?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -42,11 +40,7 @@ export function WorkspaceDialog({
     <dialog
       ref={ref}
       // nokey: the canvas's delete and arrow keys ignore it.
-      className={
-        compact
-          ? 'workspace-dialog nokey workspace-dialog-compact'
-          : 'workspace-dialog nokey'
-      }
+      className="workspace-dialog nokey"
       aria-labelledby={id}
       aria-describedby={description ? `${id}-description` : undefined}
       onCancel={(event) => {
@@ -63,8 +57,16 @@ export function WorkspaceDialog({
             <h2 id={id}>{title}</h2>
             {description && <p id={`${id}-description`}>{description}</p>}
           </div>
-          <button type="button" className="btn" onClick={onClose}>
-            Close
+          <button
+            type="button"
+            className="dialog-close"
+            aria-label="Close"
+            title="Close (Esc)"
+            onClick={onClose}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
           </button>
         </header>
         {children}

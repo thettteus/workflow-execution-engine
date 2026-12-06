@@ -455,14 +455,7 @@ function HelpModal({
 }) {
   return (
     <WorkspaceDialog title="Workspace help" onClose={onClose}>
-      <div className="dialog-content help-sections">
-        <button
-          type="button"
-          className="btn btn-primary justify-self-start"
-          onClick={onStartTour}
-        >
-          Take a guided tour
-        </button>
+      <div className="dialog-content help-sections help-grid">
         <section>
           <h3>Run a workflow</h3>
           <ol>
@@ -500,6 +493,11 @@ function HelpModal({
           </p>
         </section>
       </div>
+      <div className="dialog-footer">
+        <button type="button" className="btn btn-primary" onClick={onStartTour}>
+          Take a guided tour
+        </button>
+      </div>
     </WorkspaceDialog>
   )
 }
@@ -534,22 +532,36 @@ function GuidedTour({
   const stop = tourStops[step]
   const last = step === tourStops.length - 1
   return (
-    <WorkspaceDialog title="Guided tour" onClose={() => onStep(null)} compact>
-      <div className="dialog-content help-sections" aria-live="polite">
-        <p>
-          Step {step + 1} of {tourStops.length}
-        </p>
-        <section>
+    <WorkspaceDialog
+      title="Guided tour"
+      description="From a template to a result in three steps"
+      onClose={() => onStep(null)}
+    >
+      <div className="dialog-content tour">
+        <ol className="tour-steps" aria-label="Tour steps">
+          {tourStops.map((s, i) => (
+            <li key={s.title}>
+              <button
+                type="button"
+                aria-current={i === step ? 'step' : undefined}
+                onClick={() => onStep(i)}
+              >
+                <span className="tour-step-number">{i + 1}</span>
+                {s.title}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <section className="tour-stop" aria-live="polite">
+          <p className="token-muted">
+            Step {step + 1} of {tourStops.length}
+          </p>
           <h3>{stop.title}</h3>
           <p>{stop.body}</p>
+          <button type="button" className="btn" onClick={onTry}>
+            {stop.action}
+          </button>
         </section>
-        <button
-          type="button"
-          className="btn justify-self-start"
-          onClick={onTry}
-        >
-          {stop.action}
-        </button>
       </div>
       <div className="dialog-footer">
         <button

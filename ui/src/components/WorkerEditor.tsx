@@ -980,13 +980,13 @@ function LongTextModal({
       description="Edit as plain text or Markdown."
       onClose={onCancel}
     >
-      <div className="dialog-content">
+      <div className="dialog-content flex flex-col">
         <textarea
           autoFocus
           aria-label={title}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="workspace-input min-h-48 resize-y font-mono text-sm"
+          className="workspace-input flex-1 resize-none font-mono text-sm"
         />
       </div>
       <div className="dialog-footer">

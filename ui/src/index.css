@@ -652,8 +652,7 @@ select:not([multiple]):not([size]) {
 }
 
 .workspace-utilities .btn,
-.workflow-actions .btn,
-.dialog-heading .btn {
+.workflow-actions .btn {
   display: inline-flex;
   min-height: 34px;
   align-items: center;
@@ -1126,19 +1125,51 @@ select:not([multiple]):not([size]) {
   text-decoration-color: currentColor;
 }
 
+/* Every dialog is one window size, set by the viewport and not by what it
+   holds: the title bar and the footer actions stay on the edges and only the
+   body scrolls. */
 .workspace-dialog {
-  width: min(44rem, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
+  width: min(1040px, calc(100vw - 64px));
+  height: min(800px, calc(100dvh - 64px));
+  max-width: none;
+  max-height: none;
   margin: auto;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
   overscroll-behavior: contain;
   border: 1px solid var(--color-border);
+  border-radius: 12px;
   background: var(--color-surface);
+  box-shadow: var(--shadow-md);
   color: var(--color-text);
 }
 
-.workspace-dialog-compact {
-  width: min(32rem, calc(100% - 24px));
+.workspace-dialog[open] {
+  animation: dialog-in 160ms ease-out;
+}
+
+.workspace-dialog[open]::backdrop {
+  animation: dialog-backdrop-in 160ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+@keyframes dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-dialog[open],
+  .workspace-dialog[open]::backdrop {
+    animation: none;
+  }
 }
 
 /* The page behind an open dialog does not scroll. */
@@ -1146,41 +1177,94 @@ html:has(.workspace-dialog[open]) {
   overflow: hidden;
 }
 
+.dialog-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dialog-frame > :not(.dialog-heading, .dialog-footer) {
+  flex: 1 1 auto;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Inside a dialog the body is the one scroll; a viewer's own height caps are
+   for the side panel and run activity. */
+.dialog-frame [class*='max-h-'] {
+  max-height: none;
+}
+
 .workspace-dialog::backdrop {
-  background: rgb(10 11 8 / 58%);
+  background: rgb(10 11 8 / 52%);
+  backdrop-filter: blur(2px);
 }
 
 .dialog-heading,
 .dialog-footer {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex: none;
+  align-items: center;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 12px 16px 12px 24px;
+  background: var(--color-surface);
 }
 
 .dialog-heading {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-surface);
+  min-height: 60px;
+  justify-content: space-between;
   border-bottom: 1px solid var(--color-border);
 }
 
 .dialog-heading h2 {
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 600;
+  line-height: 1.3;
 }
 
 .dialog-heading p {
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--color-text-muted);
   font-size: 13px;
 }
 
+.dialog-close {
+  display: inline-grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+}
+
+.dialog-close:hover,
+.dialog-close:focus-visible {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.dialog-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
 .dialog-footer {
-  align-items: center;
+  justify-content: flex-end;
+  padding-right: 24px;
   border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+/* A status line leads the footer; the actions sit at its right end. */
+.dialog-footer > :is(p, span):first-child {
+  margin-right: auto;
 }
 
 .dialog-footer .btn {
@@ -1189,7 +1273,7 @@ html:has(.workspace-dialog[open]) {
 }
 
 .dialog-content {
-  padding: 16px 20px;
+  padding: 24px;
 }
 
 .run-inputs,
@@ -1367,6 +1451,95 @@ html:has(.workspace-dialog[open]) {
 
 .help-sections p + p {
   margin-top: 8px;
+}
+
+.help-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.help-grid > section {
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.tour {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+}
+
+.tour-steps {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.tour-steps button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: start;
+}
+
+.tour-steps button:hover,
+.tour-steps button[aria-current='step'] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.tour-steps button[aria-current='step'] {
+  font-weight: 500;
+}
+
+.tour-step-number {
+  display: inline-grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+[aria-current='step'] > .tour-step-number {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+.tour-stop {
+  display: grid;
+  max-width: 560px;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.tour-stop h3 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.tour-stop > p:not(.token-muted) {
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+@media (max-width: 720px) {
+  .tour {
+    grid-template-columns: 1fr;
+  }
 }
 
 .inspector-dock {
@@ -2346,9 +2519,33 @@ html:has(.workspace-dialog[open]) {
   white-space: nowrap;
 }
 
+/* Inputs take the wide column and the model choice sits beside them; with
+   only one of the two the form is one readable column. */
 .prepare-run {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  align-items: start;
+  gap: 20px 32px;
+}
+
+.prepare-main {
+  display: grid;
+  min-width: 0;
   gap: 20px;
-  padding-block: 20px;
+}
+
+.prepare-main:empty {
+  display: none;
+}
+
+.prepare-run:has(> .prepare-main:empty),
+.prepare-run:not(:has(> .prepare-model)) {
+  grid-template-columns: minmax(0, 640px);
+}
+
+@media (max-width: 720px) {
+  .prepare-run {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .prepare-field,
@@ -2783,37 +2980,91 @@ html:has(.workspace-dialog[open]) {
   gap: 9px;
 }
 
+/* Settings is a sidebar of sections and one pane; each side scrolls alone. */
+.dialog-frame > .settings-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-content: stretch;
+  overflow: hidden;
+}
+
+.settings-nav {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 16px 12px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.settings-nav button {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: start;
+}
+
+.settings-nav button:hover {
+  color: var(--color-text);
+}
+
+.settings-nav button[aria-current='page'] {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.settings-layout > .settings-body {
+  min-height: 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .settings-body {
   gap: 20px;
 }
 
+.settings-section {
+  max-width: 680px;
+  font-size: 12px;
+}
+
 .settings-section > h3 {
   color: var(--color-text);
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 
 .settings-section > p,
-.settings-fields,
-.settings-disclosure {
+.settings-fields {
   font-size: 12px;
 }
 
-.settings-disclosure {
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--color-border);
-}
+@media (max-width: 720px) {
+  .dialog-frame > .settings-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
 
-.settings-disclosure > summary {
-  min-height: 28px;
-  cursor: pointer;
-  color: var(--color-text);
-  font-size: 13px;
-  font-weight: 600;
-}
+  .settings-nav {
+    display: flex;
+    padding: 8px;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
 
-.settings-disclosure > summary + * {
-  margin-block-start: 4px;
+  .settings-nav button {
+    flex: none;
+  }
 }
 
 .settings-category-count,
@@ -2915,14 +3166,6 @@ html:has(.workspace-dialog[open]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 12px;
-}
-
-.settings-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-block-start: 0;
-  background: var(--color-surface);
 }
 
 .settings-footer > .btn {
