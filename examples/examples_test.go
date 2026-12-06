@@ -185,9 +185,12 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 	}
 }
 
-// TestPublishedTemplateCatalog verifies the four read-only starter workflows (REQ-UI-36).
+// TestPublishedTemplateCatalog verifies the starter workflows and the explicit advanced template (REQ-UI-36).
 func TestPublishedTemplateCatalog(t *testing.T) {
-	expected := map[string]bool{"change-risk": true, "dependency-audit": true, "pr-review": true, "test-generator": true}
+	expected := map[string]bool{
+		"change-risk": false, "dependency-audit": false, "pr-review": false, "test-generator": false,
+		"pr-review-autofix": true,
+	}
 	entries, err := filepath.Glob("templates/*.tar")
 	if err != nil {
 		t.Fatal(err)
@@ -202,12 +205,22 @@ func TestPublishedTemplateCatalog(t *testing.T) {
 			t.Fatalf("import %s: %v", path, err)
 		}
 		_, wf, ok := reg.SoleWorkflow()
-		if !ok || !expected[wf.ID] {
+		wantWrite, known := expected[wf.ID]
+		if !ok || !known {
 			t.Fatalf("%s: unexpected workflow %q", path, wf.ID)
 		}
 		delete(expected, wf.ID)
-		if registry.DeriveTemplateFacts(wf).WriteCapable {
-			t.Errorf("%s must be read-only", path)
+		facts := registry.DeriveTemplateFacts(wf)
+		if facts.WriteCapable != wantWrite {
+			t.Errorf("%s write-capable = %t, want %t", path, facts.WriteCapable, wantWrite)
+		}
+		if wantWrite {
+			if len(facts.Inputs) != 1 || facts.Inputs[0].Name != "prUrl" || !facts.Inputs[0].Required {
+				t.Errorf("%s inputs = %+v, want required prUrl", path, facts.Inputs)
+			}
+			if workers := reg.Workers(wf); len(workers) != 7 {
+				t.Errorf("%s AI steps = %d, want 7", path, len(workers))
+			}
 		}
 	}
 	if len(expected) != 0 {
