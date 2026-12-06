@@ -7,6 +7,8 @@ COPY ui/package.json ui/pnpm-lock.yaml ./ui/
 RUN pnpm --dir ui install --frozen-lockfile
 COPY ui ./ui
 COPY schemas ./schemas
+# The Docs view bundles these reference pages.
+COPY docs/cli-reference.md docs/sdk-reference.md ./docs/
 RUN pnpm --dir ui build
 
 FROM golang:1.23-alpine AS cli-build
