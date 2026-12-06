@@ -72,7 +72,7 @@ func reviewServer(t *testing.T) (*Server, *eventlog.Log, *fixerExec, string) {
 		},
 		Edges: []domain.Edge{{From: "fixer", To: "write"}},
 	}
-	asm := func(string) (*Assembly, error) {
+	asm := func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
 		return &Assembly{Scheduler: engine.New(exec, store.New(ws), eventlog.New(ws), cache.New(ws)), Workflow: wf}, nil
 	}
 	s := New(Config{Workspace: ws, Assemble: asm, NewID: func(string) string { return "fix-e1" }, DefaultCache: engine.CacheOff})

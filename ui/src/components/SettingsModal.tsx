@@ -5,6 +5,7 @@ import type { NotificationEventKey } from '../core/audit'
 import { mergeNotificationSettings } from '../core/notifications'
 import {
   fetchSecretsStatus,
+  fetchConnectionModels,
   fetchSettings,
   saveSettings,
   setSecret,
@@ -37,6 +38,15 @@ const CONNECTION_PRESETS = [
     type: 'openai-compatible',
     baseUrl: 'https://api.moonshot.ai/v1',
     secretEnv: 'MOONSHOT_API_KEY',
+  },
+  {
+    // A model server on this machine (MLX, llama.cpp server on 8080; Ollama on
+    // 11434). Keyless: it gets no API key (REQ-MODEL-06).
+    id: 'local',
+    label: 'Local model',
+    kind: 'model-provider',
+    type: 'openai-compatible',
+    baseUrl: 'http://127.0.0.1:8080/v1',
   },
   {
     id: 'github',
@@ -538,6 +548,14 @@ export function SettingsModal({
                       className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs sm:col-span-2"
                     />
                   </div>
+                  {c.kind === 'model-provider' &&
+                    c.type === 'openai-compatible' && (
+                      <ModelCheck
+                        serverUrl={serverUrl}
+                        connectionId={c.id}
+                        unsaved={settingsFeedback === 'Unsaved changes.'}
+                      />
+                    )}
                   {c.secretEnv && (
                     <div className="mt-1.5">
                       <div className="flex gap-1.5">
@@ -723,6 +741,65 @@ export function SettingsModal({
       },
     }))
   }
+}
+
+// ModelCheck asks a saved OpenAI-compatible connection's server which models
+// it serves (REQ-MODEL-06), so a person sees the local server answer and the
+// model ids to choose when they run.
+function ModelCheck({
+  serverUrl,
+  connectionId,
+  unsaved,
+}: {
+  serverUrl: string
+  connectionId: string
+  unsaved: boolean
+}) {
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+  const [checking, setChecking] = useState(false)
+
+  async function check() {
+    setChecking(true)
+    try {
+      const models = await fetchConnectionModels(serverUrl, connectionId)
+      setResult({
+        ok: true,
+        text: models.length
+          ? `Server answered with ${models.length} model${models.length === 1 ? '' : 's'}: ${models.join(', ')}`
+          : 'Server answered but lists no models.',
+      })
+    } catch (e) {
+      setResult({ ok: false, text: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+      <button
+        type="button"
+        className="btn"
+        disabled={unsaved || checking}
+        title={unsaved ? 'Save settings first' : undefined}
+        onClick={() => void check()}
+      >
+        {checking ? 'Checking…' : 'Check server'}
+      </button>
+      {result ? (
+        <span
+          role="status"
+          className={`min-w-0 break-all font-mono ${result.ok ? 'text-emerald-700' : 'text-red-700'}`}
+        >
+          {result.text}
+        </span>
+      ) : (
+        <span className="token-muted">
+          {unsaved ? 'Save settings, then check the server.' : 'In Docker, a server on this machine is http://host.docker.internal:<port>/v1.'}
+        </span>
+      )}
+    </div>
+  )
 }
 
 function ServerAddress({ current }: { current: string }) {

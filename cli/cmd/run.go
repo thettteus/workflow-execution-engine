@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,6 +15,8 @@ import (
 	"github.com/thettteus/workflow-execution-engine/cli/internal/runner"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/model/providers"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
 type runFlags struct {
@@ -25,6 +28,7 @@ type runFlags struct {
 	workspace                     string
 	inputs                        map[string]string
 	allowMutationsWithoutApproval bool
+	model                         string
 }
 
 // newRunCmd implements `wee run <workflow.yaml>` (REQ-CLI-01/03/04). It assembles
@@ -58,6 +62,7 @@ func newRunCmd() *cobra.Command {
 	fl.StringVar(&f.workspace, "workspace", workspaceDir, "workspace state directory")
 	fl.StringToStringVarP(&f.inputs, "input", "i", nil, "workflow input KEY=VALUE (repeatable)")
 	fl.BoolVar(&f.allowMutationsWithoutApproval, "allow-mutations-without-approval", false, "explicitly allow mutating tool calls without approval checkpoints")
+	fl.StringVar(&f.model, "model", "", "run every Worker on one model, as provider:model (a provider or a model connection id)")
 	return cmd
 }
 
@@ -67,7 +72,12 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		return coded(ExitValidation, err)
 	}
 
-	asm, err := runner.Load(path, f.workspace)
+	override, err := parseModelFlag(f.model)
+	if err != nil {
+		return coded(ExitValidation, err)
+	}
+	set, _ := settings.New(f.workspace).Load()
+	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(providerConfig(set)), override)
 	if err != nil {
 		return coded(ExitValidation, err)
 	}
@@ -91,6 +101,10 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 	execID := f.resume
 	if fresh {
 		execID = runner.NewExecutionID(asm.Workflow.ID)
+	} else if override == nil {
+		if err := sameModels(asm, execID); err != nil {
+			return coded(ExitValidation, err)
+		}
 	}
 
 	opts := engine.RunOptions{
@@ -99,7 +113,7 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		Budget:                   budgetFor(asm.Workflow, f.budget),
 		Cache:                    cacheMode,
 		DefinitionHashes:         asm.Registry.DefinitionHashes(*asm.Workflow),
-		Workers:                  asm.Registry.Workers(*asm.Workflow),
+		Workers:                  asm.Workers(),
 		Inputs:                   f.inputs,
 		AllowUnattendedMutations: f.allowMutationsWithoutApproval,
 	}
@@ -193,4 +207,38 @@ func budgetFor(wf *domain.Workflow, overrideCostUSD float64) domain.Budget {
 		b.MaxCostUSD = overrideCostUSD
 	}
 	return b
+}
+
+// parseModelFlag reads --model provider:model, splitting at the first colon so
+// model ids that contain one (qwen3:4b) survive. Empty means no override.
+func parseModelFlag(v string) (*domain.ModelConfig, error) {
+	if v == "" {
+		return nil, nil
+	}
+	provider, id, ok := strings.Cut(v, ":")
+	provider, id = strings.TrimSpace(provider), strings.TrimSpace(id)
+	if !ok || provider == "" || id == "" {
+		return nil, fmt.Errorf("--model wants provider:model, for example local:qwen3:4b")
+	}
+	return &domain.ModelConfig{Provider: provider, Model: id}, nil
+}
+
+// sameModels refuses a resume without --model that would call different
+// models than the execution pinned, so a resume never switches models
+// silently (for example back from a --model override to a paid model). The
+// CLI keeps no run parameters; the snapshot's pinned Workers are the record.
+func sameModels(asm *runner.Assembly, execID string) error {
+	var snap engine.Snapshot
+	if err := asm.Log.ReadSnapshot(execID, &snap); err != nil {
+		return nil // the engine reports an unknown execution itself
+	}
+	now := asm.Workers()
+	for ref, pinned := range snap.Workers {
+		w, ok := now[ref]
+		if ok && (w.Model.Provider != pinned.Model.Provider || w.Model.Model != pinned.Model.Model) {
+			return fmt.Errorf("execution %s ran %s on %s:%s, and its Worker now declares %s:%s; pass --model to choose, for example --model %s:%s",
+				execID, ref, pinned.Model.Provider, pinned.Model.Model, w.Model.Provider, w.Model.Model, pinned.Model.Provider, pinned.Model.Model)
+		}
+	}
+	return nil
 }

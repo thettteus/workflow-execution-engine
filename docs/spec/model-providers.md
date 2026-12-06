@@ -1,7 +1,7 @@
 # Spec — Model Providers
 
-**Prefix:** `REQ-MODEL` · **Status:** STABLE (delivery M1.4) · **Principles:** PRIN-05, PRIN-07 ·
-**Decisions:** ADR 0006 · **Implementation:** `core/model/` (M1.4)
+**Prefix:** `REQ-MODEL` · **Status:** STABLE (delivery M1.4; local models REQ-MODEL-06..07 in M2.20) ·
+**Principles:** PRIN-05, PRIN-07 · **Decisions:** ADR 0006, ADR 0020 · **Implementation:** `core/model/` (M1.4)
 
 LLMs are an implementation detail. The engine talks to models through one provider-agnostic interface;
 each provider is a thin, hand-rolled `net/http` client (official vendor SDKs rejected after audit —
@@ -52,3 +52,25 @@ clear of request headers or secret values.
   `openai.TestOversizedSuccessResponseIsRejectedAsPartialOutput`,
   `anthropic.TestOversizedSuccessResponseIsRejectedAsPartialOutput`; the engine maps provider classes in
   `WorkerExecutor` (`mapProviderError`).
+
+### REQ-MODEL-06 — Local model connections
+The service shall offer a keyless connection preset for local OpenAI-compatible model servers (MLX,
+Ollama, llama.cpp server), and shall list the models a saved OpenAI-compatible connection serves, read from
+its `/models` endpoint with the connection's own key, so a person can confirm the server answers and copy
+a model id. The key shall never appear in the response.
+- **Rationale:** PRIN-07 — a local model costs nothing per call; the person should not have to guess a base
+  URL or a model id to try one.
+- **Delivered by:** M2.20. **Verified by:** `server.TestConnectionModelsListsWithTheConnectionKey`, the local
+  model case in `SettingsModal.test.tsx`, and the M2.20 proof against a local MLX server.
+
+### REQ-MODEL-07 — Run-level model override
+When a run names a model (a provider and a model id), every Worker node of that run shall call that model
+instead of its declared model and cascade, keeping the Worker's other model parameters. The override shall
+be recorded in the run's parameters and in the pinned Worker definitions, shall enter each node's cache
+key, and shall apply again on resume and re-run. A run that names an unknown provider shall fail before any
+node starts.
+- **Rationale:** any template runs on a local or another hosted model without editing it
+  ([ADR 0020](../adr/0020-run-level-model-override.md)).
+- **Delivered by:** M2.20. **Verified by:** `cmd.TestServeRecordsTheRunModelAndReappliesIt` (run and re-run
+  call the chosen model, unknown provider refused), `cmd.TestRunModelFlagOverridesEveryWorker` (snapshot pins
+  the model), and the M2.20 proof.

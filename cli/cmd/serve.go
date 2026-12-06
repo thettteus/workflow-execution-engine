@@ -100,35 +100,11 @@ func newServeCmd() *cobra.Command {
 // self-hosted endpoint configured in the UI takes effect without a restart. The
 // concrete provider packages stay behind providers.Configured (REQ-MODEL-01).
 func runAssembler(dir, workspace string) server.Assembler {
-	return func(ref string) (*server.Assembly, error) {
+	return func(ref string, model *domain.ModelConfig) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
-		openAICompatible := map[string]string{}
-		openAIBaseURL := set.ProviderBaseURLs["openai"]
-		anthropicBaseURL := set.ProviderBaseURLs["anthropic"]
-		for _, c := range set.Connections {
-			if c.Kind != settings.ConnectionKindModelProvider || c.ID == "" {
-				continue
-			}
-			switch c.Type {
-			case "openai":
-				if c.ID == "openai" && c.BaseURL != "" {
-					openAIBaseURL = c.BaseURL
-				}
-			case "anthropic":
-				if c.ID == "anthropic" && c.BaseURL != "" {
-					anthropicBaseURL = c.BaseURL
-				}
-			case "openai-compatible":
-				openAICompatible[c.ID] = c.BaseURL
-			}
-		}
-		provReg := providers.Configured(providers.Config{
-			OpenAIBaseURL:    openAIBaseURL,
-			AnthropicBaseURL: anthropicBaseURL,
-			OpenAICompatible: openAICompatible,
-		})
-		asm, err := runner.LoadWith(path, workspace, provReg)
+		provReg := providers.Configured(providerConfig(set))
+		asm, err := runner.LoadWithModel(path, workspace, provReg, model)
 		if err != nil {
 			return nil, err
 		}
@@ -139,9 +115,41 @@ func runAssembler(dir, workspace string) server.Assembler {
 			Scheduler:        asm.Scheduler,
 			Workflow:         asm.Workflow,
 			DefinitionHashes: asm.Registry.DefinitionHashes(*asm.Workflow),
-			Workers:          asm.Registry.Workers(*asm.Workflow),
-			ConnectionRefs:   connectionRefs(set, asm.Registry.Workers(*asm.Workflow)),
+			Workers:          asm.Workers(),
+			ConnectionRefs:   connectionRefs(set, asm.Workers()),
 		}, nil
+	}
+}
+
+// providerConfig turns the workspace's persisted provider settings into the
+// provider registry's configuration: base URL overrides (REQ-MODEL-04) and
+// model connections, each OpenAI-compatible one with its own key (REQ-CONN-02).
+// wee serve and wee run resolve providers through this one path (REQ-CLI-06).
+func providerConfig(set settings.Settings) providers.Config {
+	openAICompatible := map[string]providers.Compatible{}
+	openAIBaseURL := set.ProviderBaseURLs["openai"]
+	anthropicBaseURL := set.ProviderBaseURLs["anthropic"]
+	for _, c := range set.Connections {
+		if c.Kind != settings.ConnectionKindModelProvider || c.ID == "" {
+			continue
+		}
+		switch c.Type {
+		case "openai":
+			if c.ID == "openai" && c.BaseURL != "" {
+				openAIBaseURL = c.BaseURL
+			}
+		case "anthropic":
+			if c.ID == "anthropic" && c.BaseURL != "" {
+				anthropicBaseURL = c.BaseURL
+			}
+		case "openai-compatible":
+			openAICompatible[c.ID] = providers.Compatible{BaseURL: c.BaseURL, KeyEnv: c.SecretEnv}
+		}
+	}
+	return providers.Config{
+		OpenAIBaseURL:    openAIBaseURL,
+		AnthropicBaseURL: anthropicBaseURL,
+		OpenAICompatible: openAICompatible,
 	}
 }
 

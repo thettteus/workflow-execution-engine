@@ -60,26 +60,49 @@ export interface RunResponse {
   executionId: string
 }
 
+/** RunModel is a run-level model override (REQ-MODEL-07): the provider (a
+ *  model connection id or a built-in provider) and model every Worker calls. */
+export interface RunModel {
+  provider: string
+  model: string
+}
+
 /** startRun POSTs /api/run and returns the new execution id. workflow is a path
  *  resolved against the server's --dir (cli/cmd/serve.go), not an arbitrary
  *  client-side path — the server returns 400 if it can't be loaded. inputs
  *  supplies values for the workflow's declared Inputs (REQ-INPUT-01); omit or
- *  pass undefined for a workflow with none. */
+ *  pass undefined for a workflow with none. model, when set, runs every Worker
+ *  on that one model. */
 export async function startRun(
   baseUrl: string,
   workflow: string,
-  inputs?: Record<string, string>
+  inputs?: Record<string, string>,
+  model?: RunModel,
 ): Promise<string> {
   const res = await fetch(`${baseUrl}/api/run`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(inputs && Object.keys(inputs).length > 0 ? { workflow, inputs } : { workflow }),
+    body: JSON.stringify({
+      workflow,
+      ...(inputs && Object.keys(inputs).length > 0 ? { inputs } : {}),
+      ...(model ? { model } : {}),
+    }),
   })
   if (!res.ok) {
     throw new Error((await res.text()) || `POST /api/run failed: ${res.status}`)
   }
   const data = (await res.json()) as RunResponse
   return data.executionId
+}
+
+/** fetchConnectionModels GETs /api/connections/{id}/models: the model ids a
+ *  saved OpenAI-compatible connection's server lists (REQ-MODEL-06). */
+export async function fetchConnectionModels(baseUrl: string, connectionId: string): Promise<string[]> {
+  const res = await fetch(`${baseUrl}/api/connections/${encodeURIComponent(connectionId)}/models`)
+  if (!res.ok) {
+    throw new Error((await res.text()).trim() || `listing models failed: ${res.status}`)
+  }
+  return ((await res.json()) as { models: string[] }).models
 }
 
 /** fetchAudit GETs /api/executions/{id}: the frozen Workflow/Workers plus every

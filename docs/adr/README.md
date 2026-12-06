@@ -33,6 +33,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0017](0017-worker-description-field.md) | Optional human-facing `Worker.description` field, distinct from `objective`; hashed as part of the definition, never compiled into model context (narrow M1.6 domain-freeze exception) | Accepted | 2026-07-22 |
 | [0018](0018-model-cascade.md) | Model cascade on the Worker (cheaper tier first, escalate only on Contract violation), recorded as a new `ModelEscalated` event (narrow M1.6 domain-freeze exception + catalog extension) | Accepted | 2026-12-04 |
 | [0019](0019-request-changes-at-approval-checkpoints.md) | Request changes at an approval checkpoint — `ApprovalChangesRequested` event, optional `revise` node field, resume from the producing Worker with the feedback in its context, at most three rounds per target | Accepted | 2026-12-05 |
+| [0020](0020-run-level-model-override.md) | Run-level model override — a run names one `{provider, model}` that replaces every Worker's model and cascade, applied at assembly, recorded in the run parameters and pinned Workers | Accepted | 2026-12-05 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:
 Superseded by ADR-NNNN` — see [spec/README.md](../spec/README.md) for the project-wide ID scheme (`ADR-NNNN`

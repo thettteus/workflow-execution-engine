@@ -90,7 +90,7 @@ func waitForState(t *testing.T, log *eventlog.Log, id, want string) {
 // sharedAssembler returns an Assembler whose Scheduler always uses the same exec
 // and workflow over ws — so a run and its later resume/retry share one counter.
 func sharedAssembler(ws string, exec engine.NodeExecutor, wf *domain.Workflow) Assembler {
-	return func(string) (*Assembly, error) {
+	return func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
 		sched := engine.New(exec, store.New(ws), eventlog.New(ws), cache.New(ws))
 		return &Assembly{Scheduler: sched, Workflow: wf}, nil
 	}
@@ -176,7 +176,7 @@ func mutationServer(t *testing.T) (*Server, *eventlog.Log, string) {
 			"op": "write", "path": "out.txt", "content": "ok",
 		}}}},
 	}
-	asm := func(string) (*Assembly, error) {
+	asm := func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
 		tools := tool.NewRegistry()
 		tools.Register(filesystem.New(root))
 		sched := engine.New(engine.NewToolExecutor(tools), store.New(ws), eventlog.New(ws), cache.New(ws))

@@ -1,6 +1,7 @@
 # Spec — CLI
 
-**Prefix:** `REQ-CLI` · **Status:** STABLE (delivery M1.9; backup/restore M2.6) ·
+**Prefix:** `REQ-CLI` · **Status:** STABLE (delivery M1.9; backup/restore M2.6; connections and model
+override M2.20) ·
 **Principles:** PRIN-02, PRIN-05, PRIN-06 · **Implementation:** `cli/` (M1.9)
 
 One static Go binary, `wee`, that feels like Git or Terraform: instant startup, everything works from the
@@ -59,3 +60,13 @@ cache, and non-secret settings. Restore shall reject path-traversal entries and 
 non-empty workspace unless the operator explicitly passes `--force`.
 - **Delivered by:** M2.6. **Verified by:** `cmd.TestBackupCreateRestoreRoundTrip`,
   `cmd.TestBackupRestoreRefusesNonEmptyWithoutForce`, `cmd.TestBackupRestoreRejectsUnsafeEntry`.
+
+### REQ-CLI-06 — `wee run` uses the workspace's model connections
+`wee run` shall resolve model providers from the workspace settings the same way `wee serve` does
+(provider base URLs and model connections, each with its own key), and shall accept `--model
+provider:model` to override the model of every Worker node of the run (REQ-MODEL-07).
+- **Rationale:** a local model configured once works from the terminal and the UI alike.
+A `--resume` without `--model` shall be refused when the Workers now declare different models than the
+execution pinned, so a resume never switches models silently.
+- **Delivered by:** M2.20. **Verified by:** `cmd.TestRunUsesTheWorkspaceModelConnections`,
+  `cmd.TestRunModelFlagOverridesEveryWorker`, `cmd.TestParseModelFlag`, and the M2.20 proof.

@@ -5,14 +5,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
 // toolWorkflow is a single deterministic tool node — it runs with no model
@@ -233,5 +238,146 @@ func assertExit(t *testing.T, err error, want int) {
 	}
 	if ce.Code != want {
 		t.Errorf("exit code = %d, want %d (err: %v)", ce.Code, want, err)
+	}
+}
+
+const localWorker = `id: writer
+version: 1.0.0
+objective: Write a greeting.
+contract:
+  goal: Return a greeting.
+  maxRetries: 0
+  outputSchema:
+    type: object
+    required: [text]
+    properties:
+      text: {type: string}
+model:
+  provider: local
+  model: tiny-local-model
+`
+
+const localWorkflow = `id: localflow
+version: 1.0.0
+nodes:
+  - id: write
+    worker: writer@1.0.0
+edges: []
+budget:
+  maxCostUsd: 1.0
+  maxTokens: 10000
+  maxDurationMs: 30000
+  maxRetriesPerNode: 0
+`
+
+// startLocalModel serves an OpenAI-compatible completions endpoint that records the
+// model each request named; calls returns them so far.
+func startLocalModel(t *testing.T) (srv *httptest.Server, calls func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var models []string
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		models = append(models, body.Model)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"{\"text\":\"hi\"}"}}],"usage":{"prompt_tokens":3,"completion_tokens":2}}`))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), models...)
+	}
+}
+
+// setupLocalModelRun writes a one-Worker workflow whose Worker names the
+// "local" provider, and saves a keyless connection for it in the workspace
+// settings, the way the Settings screen does.
+func setupLocalModelRun(t *testing.T, baseURL string) string {
+	t.Helper()
+	wf := setupToolRun(t, localWorkflow)
+	if err := os.WriteFile("writer.worker.yaml", []byte(localWorker), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := settings.New(workspaceDir).Save(settings.Settings{Connections: []settings.Connection{{
+		ID: "local", Label: "Local model", Kind: settings.ConnectionKindModelProvider,
+		Type: "openai-compatible", BaseURL: baseURL,
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	return wf
+}
+
+// TestRunUsesTheWorkspaceModelConnections is REQ-CLI-06: a Worker that names a
+// connection saved in the workspace settings runs from the terminal.
+func TestRunUsesTheWorkspaceModelConnections(t *testing.T) {
+	srv, calls := startLocalModel(t)
+	wf := setupLocalModelRun(t, srv.URL+"/v1")
+	out, err := execCLI(t, "run", wf, "--json")
+	if err != nil {
+		t.Fatalf("run returned: %v\noutput:\n%s", err, out)
+	}
+	if got := calls(); len(got) != 1 || got[0] != "tiny-local-model" {
+		t.Fatalf("local endpoint saw models %v, want one call to tiny-local-model", got)
+	}
+}
+
+// TestRunModelFlagOverridesEveryWorker is REQ-MODEL-07 from the terminal: the
+// Worker calls the --model model, the snapshot pins it, a resume without
+// --model is refused instead of switching models, and an unknown provider
+// stops the run before any call.
+func TestRunModelFlagOverridesEveryWorker(t *testing.T) {
+	srv, calls := startLocalModel(t)
+	wf := setupLocalModelRun(t, srv.URL+"/v1")
+
+	out, err := execCLI(t, "run", wf, "--json", "--model", "local:qwen3:4b")
+	if err != nil {
+		t.Fatalf("run returned: %v\noutput:\n%s", err, out)
+	}
+	if got := calls(); len(got) != 1 || got[0] != "qwen3:4b" {
+		t.Fatalf("local endpoint saw models %v, want one call to qwen3:4b", got)
+	}
+	var first domain.Event
+	if err := json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	var snap engine.Snapshot
+	if err := eventlog.New(workspaceDir).ReadSnapshot(first.ExecutionID, &snap); err != nil {
+		t.Fatal(err)
+	}
+	if m := snap.Workers["writer@1.0.0"].Model; m.Provider != "local" || m.Model != "qwen3:4b" {
+		t.Errorf("pinned model = %s:%s, want local:qwen3:4b", m.Provider, m.Model)
+	}
+
+	_, err = execCLI(t, "run", wf, "--resume", first.ExecutionID)
+	assertExit(t, err, ExitValidation)
+	if !strings.Contains(err.Error(), "--model local:qwen3:4b") {
+		t.Errorf("resume refusal does not say which --model to pass: %v", err)
+	}
+
+	_, err = execCLI(t, "run", wf, "--model", "nowhere:x")
+	assertExit(t, err, ExitValidation)
+	if got := calls(); len(got) != 1 {
+		t.Errorf("an unknown provider still called a model: %v", got)
+	}
+}
+
+func TestParseModelFlag(t *testing.T) {
+	m, err := parseModelFlag("local:qwen3:4b")
+	if err != nil || m.Provider != "local" || m.Model != "qwen3:4b" {
+		t.Errorf("local:qwen3:4b = %+v, %v", m, err)
+	}
+	for _, bad := range []string{"local", ":m", "local:"} {
+		if _, err := parseModelFlag(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if m, err := parseModelFlag(""); m != nil || err != nil {
+		t.Errorf("empty = %+v, %v; want no override", m, err)
 	}
 }

@@ -20,6 +20,7 @@ import {
   requestChanges as defaultRequestChanges,
   retryExecution as defaultRetryExecution,
   startRun as defaultStartRun,
+  type RunModel,
   watchExecution as defaultWatchExecution,
 } from './liveClient'
 
@@ -90,6 +91,7 @@ export interface LiveStoreState {
     workflowRef: string,
     nodeIds: string[],
     inputs?: Record<string, string>,
+    model?: RunModel,
   ) => Promise<void>
   /** GET /api/executions/{execId} on demand — watch() already calls this at
    *  the right moments; exposed for a manual refresh or inspecting an
@@ -314,10 +316,12 @@ export function createLiveStore(
       }
     },
 
-    run: async (workflowRef, nodeIds, inputs) => {
+    run: async (workflowRef, nodeIds, inputs, model) => {
       set({ error: null })
       try {
-        const execId = await deps.startRun(get().serverUrl, workflowRef, inputs)
+        const execId = model
+          ? await deps.startRun(get().serverUrl, workflowRef, inputs, model)
+          : await deps.startRun(get().serverUrl, workflowRef, inputs)
         get().watch(execId, nodeIds)
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) })

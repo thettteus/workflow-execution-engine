@@ -243,6 +243,17 @@ describe('liveStore', () => {
     )
   })
 
+  it('run forwards a chosen model to startRun (REQ-MODEL-07)', async () => {
+    const { deps } = fakeDeps()
+    const store = createLiveStore(deps)
+    await store.getState().run('check.yaml', ['a'], {}, { provider: 'local', model: 'qwen3:4b' })
+
+    expect(deps.startRun).toHaveBeenCalledWith('http://127.0.0.1:7676', 'check.yaml', {}, {
+      provider: 'local',
+      model: 'qwen3:4b',
+    })
+  })
+
   it('run records the error and never calls watch when startRun rejects', async () => {
     const deps: LiveDeps = {
       watchExecution: vi.fn() as unknown as LiveDeps['watchExecution'],

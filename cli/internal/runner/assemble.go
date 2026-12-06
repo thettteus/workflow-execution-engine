@@ -37,6 +37,22 @@ type Assembly struct {
 	Log       *eventlog.Log
 	Store     *store.Store
 	BaseDir   string
+	// model is the run-level override every Worker calls, if any (ADR 0020).
+	model *domain.ModelConfig
+}
+
+// Workers returns the resolved Worker behind each of the workflow's Worker
+// nodes, as the run calls it: with the run-level model override applied. This
+// is what a run pins in its snapshot.
+func (a *Assembly) Workers() map[string]domain.Worker {
+	ws := a.Registry.Workers(*a.Workflow)
+	if a.model != nil {
+		for ref, w := range ws {
+			w.Model = overrideModel(w.Model, *a.model)
+			ws[ref] = w
+		}
+	}
+	return ws
 }
 
 // Load builds an Assembly from a workflow file using the default (public)
@@ -53,6 +69,23 @@ func Load(workflowPath, baseDir string) (*Assembly, error) {
 // It loads the workflow's sibling Workers (see LoadWorkers) and wires the four
 // sandboxed tools from an optional wee.yaml next to the workflow.
 func LoadWith(workflowPath, baseDir string, provReg *model.Registry) (*Assembly, error) {
+	return LoadWithModel(workflowPath, baseDir, provReg, nil)
+}
+
+// LoadWithModel is LoadWith with a run-level model override (REQ-MODEL-07,
+// ADR 0020): when override is set, every Worker of the run calls that provider
+// and model instead of its declared model and cascade, keeping its other
+// model parameters. An override naming an unregistered provider fails here,
+// before any node runs.
+func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, override *domain.ModelConfig) (*Assembly, error) {
+	if override != nil {
+		if override.Provider == "" || override.Model == "" {
+			return nil, fmt.Errorf("model override needs a provider and a model")
+		}
+		if _, err := provReg.Get(override.Provider); err != nil {
+			return nil, fmt.Errorf("model override: no provider %q; add it as a connection in Settings or use openai or anthropic", override.Provider)
+		}
+	}
 	wf, err := serialize.LoadWorkflow(workflowPath)
 	if err != nil {
 		return nil, err
@@ -73,8 +106,12 @@ func LoadWith(workflowPath, baseDir string, provReg *model.Registry) (*Assembly,
 	}
 	tools := buildTools(cfg)
 
+	var workers engine.WorkerSource = reg
+	if override != nil {
+		workers = overrideSource{reg, *override}
+	}
 	dispatch := engine.NewDispatchExecutor(
-		engine.NewWorkerExecutor(reg, provReg),
+		engine.NewWorkerExecutor(workers, provReg),
 		engine.NewToolExecutor(tools),
 	)
 
@@ -89,7 +126,30 @@ func LoadWith(workflowPath, baseDir string, provReg *model.Registry) (*Assembly,
 		Log:       log,
 		Store:     st,
 		BaseDir:   baseDir,
+		model:     override,
 	}, nil
+}
+
+// overrideSource serves each Worker with the run-level model in place of its
+// own, so the call, the cache key, and the pinned definition all use it.
+type overrideSource struct {
+	src   engine.WorkerSource
+	model domain.ModelConfig
+}
+
+func (o overrideSource) Lookup(ref string) (domain.Worker, bool) {
+	w, ok := o.src.Lookup(ref)
+	if ok {
+		w.Model = overrideModel(w.Model, o.model)
+	}
+	return w, ok
+}
+
+// overrideModel replaces the provider, model, and cascade, and keeps the
+// declared parameters: they describe the call, not the model (ADR 0020).
+func overrideModel(declared, override domain.ModelConfig) domain.ModelConfig {
+	declared.Provider, declared.Model, declared.Cascade = override.Provider, override.Model, nil
+	return declared
 }
 
 // LoadWorkers registers every *.worker.yaml / *.worker.yml file beside

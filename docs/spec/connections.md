@@ -23,11 +23,14 @@ settings as an id, label, kind, endpoint/base-URL fields, and non-secret default
 ### REQ-CONN-02 — Provider connections bind to the Provider registry
 A provider Connection shall map to an existing `Provider` implementation (REQ-MODEL-01): OpenAI (default,
 REQ-MODEL-02), Anthropic (REQ-MODEL-03), and any OpenAI-compatible endpoint — including **Kimi / Moonshot**
-— reached via base-URL override (REQ-MODEL-04) with **no new provider code**.
+— reached via base-URL override (REQ-MODEL-04) with **no new provider code**. An OpenAI-compatible
+endpoint shall receive only the key its connection's secret reference names, and no key when it names
+none; it never receives `OPENAI_API_KEY`.
 - **Rationale:** PRIN-07 — adding a provider must not touch the engine; Kimi is REQ-MODEL-04, not a new
   implementation.
 - **Delivered by:** M2.9. **Verified by:**
-  `providers.TestConfiguredRegistersOpenAICompatibleProviderByConnectionID`.
+  `providers.TestConfiguredRegistersOpenAICompatibleProviderByConnectionID`,
+  `providers.TestCompatibleEndpointGetsOnlyItsOwnKey`.
 
 ### REQ-CONN-03 — Source connections are workflow-consumed, Core stays forge-agnostic
 A source Connection (GitHub, GitLab, Bitbucket, a local repository path, or a public patch/diff URL) shall
