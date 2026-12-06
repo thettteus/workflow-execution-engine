@@ -2,7 +2,7 @@
 
 `wee` talks to any server that serves the OpenAI-compatible `/v1/chat/completions` API, so a model running
 on your own machine works like a hosted one: no API key, no per-call cost. This guide covers MLX, Ollama, and the
-llama.cpp server. The requirements are REQ-MODEL-06..07, REQ-CLI-06, and REQ-UI-32; the run-level model
+llama.cpp server. The requirements are REQ-MODEL-06..07, REQ-CLI-06, and REQ-UI-32..33; the run-level model
 choice is [ADR 0020](adr/0020-run-level-model-override.md).
 
 ## 1. Start a model server
@@ -46,7 +46,9 @@ wee run examples/dependency-audit/workflow.yaml --input manifestPath=go.mod \
 such a run, pass the same `--model` again; a resume without it is refused when the Workers now declare a
 different model, so it never switches models silently.
 
-**A Worker that always uses the local model.** Name the connection in the Worker:
+**A Worker that always uses the local model.** In the Worker editor, choose **Local model** as the provider
+and a model from the server's list, then save; the canvas node shows the model. In YAML, name the
+connection in the Worker:
 
 ```yaml
 model:

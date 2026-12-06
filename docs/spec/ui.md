@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -364,6 +364,13 @@ lists the models its server serves. Run preparation shall let the person keep th
 declares or choose one connection and model for the whole run (REQ-MODEL-07).
 - **Delivered by:** M2.20. **Verified by:** `SettingsModal.test.tsx`, `RunInputsModal.test.tsx`,
   `Toolbar.test.tsx`, `liveStore.test.ts`, and the M2.20 browser proof.
+
+### REQ-UI-33 — Worker model choice
+The Worker editor shall offer the saved model connections first and, for an OpenAI-compatible connection,
+the models its server lists, and shall accept a typed model id. A new Worker shall start with no provider
+and no model, and saving shall wait until both are chosen. Each Worker node on the canvas shall show the
+provider and model its saved definition declares, or ask for a model when it has none.
+- **Delivered by:** M2.20. **Verified by:** `WorkerEditor.test.tsx` and `Canvas.test.tsx`.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate

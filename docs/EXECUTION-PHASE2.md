@@ -1007,7 +1007,7 @@ Acceptance:
 **Depends on:** M2.9 (connections) and REQ-MODEL-04 (configurable base URL).
 
 **Requirements:** REQ-MODEL-06..07 ([model providers](spec/model-providers.md)), REQ-CLI-06
-([CLI](spec/cli.md)), REQ-UI-32 ([UI spec](spec/ui.md)); decision:
+([CLI](spec/cli.md)), REQ-UI-32..33 ([UI spec](spec/ui.md)); decision:
 [ADR 0020](adr/0020-run-level-model-override.md).
 
 Found before scoping, against a local MLX server: the model path already works through an
@@ -1034,6 +1034,11 @@ Tasks (each its own commit):
       connection; otherwise it still runs at once. Verified by `SettingsModal.test.tsx`,
       `RunInputsModal.test.tsx`, `Toolbar.test.tsx`, and `liveStore.test.ts`.
 - [x] Guide: `docs/local-models.md`; links from the self-hosted guide, the CLI reference, and the README.
+- [x] Added by owner request after the proof: the Worker editor lists a local connection with the models its
+      server serves (it offered OpenAI's names before), takes a typed model id, and starts a new Worker
+      with no model instead of `openai`/`gpt-4o-mini`; save waits for a model. Each canvas Worker node shows
+      its declared model, or "Choose a model". REQ-UI-33. Verified by `WorkerEditor.test.tsx` and
+      `Canvas.test.tsx`.
 - [x] Proof (2026-12-05): `mlx_lm.server` 0.32.2 serving `mlx-community/Qwen3-4B-4bit` on
       `127.0.0.1:8080` with `--chat-template-args '{"enable_thinking": false}'`, and `wee serve` with no
       OpenAI key set. In the browser: Settings > Add Local model > Save > Check server listed the model;
