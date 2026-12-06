@@ -31,3 +31,9 @@ compose.override.yaml
 # Local-only notes. The Core is open source; this folder never ships in a
 # public commit.
 docs/private/
+
+# Local proof and planning notes.
+/LOCAL-MODEL-TEST.md
+/M2.21-RUN-READINESS.md
+/sdk-pr-review
+/change-risk

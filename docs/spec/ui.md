@@ -389,3 +389,19 @@ during large outputs; no artifact or panel shall be able to expand the layout in
 - **Delivered by:** M2.10 (upheld by the M2.6 performance pass). **Verified by:** `store.test.ts` 200-node
   relayout guard, bounded KPI/detail surfaces, `pnpm --dir ui build`; browser performance profiling remains
   the final gate.
+
+
+### REQ-UI-34 — Effective model and persistence
+When a person changes the model of a saved workflow or an AI step, the UI shall save the choice and use it on the next run.
+- **Delivered by:** M2.21.
+- **Verified by:** `Inspector.test.tsx` and `Toolbar.test.tsx`.
+
+### REQ-UI-35 — Guided run setup
+When a person prepares a run, the UI shall show available local models, required inputs, and advice when a small model may struggle with the workflow.
+- **Delivered by:** M2.21.
+- **Verified by:** `RunInputsModal.test.tsx`.
+
+### REQ-UI-36 — Clear workspace tabs and curated templates
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four shipped starter templates.
+- **Delivered by:** M2.21.
+- **Verified by:** `examples.TestPublishedTemplateCatalog` and the browser tab walkthrough.

@@ -35,12 +35,10 @@ observable in events is a defect.
 Small reusable nodes; reusable workflows; reusable contracts; composable tools. Artifacts are the
 composition boundary: every node consumes artifacts and produces artifacts.
 
-### PRIN-04 — Engineering-first (the vocabulary law)
+### PRIN-04 — Plain product language
 
-Every concept must resemble software engineering: Contracts, Workers, Artifacts, Executions, Graphs,
-Events. The forbidden AI vocabulary — `Prompt`, `Agent`, `Chat`, `Memory` — must not appear in `schemas/`,
-`core/`, `cli/`, `sdk/`, or `docs/` outside the [glossary](glossary.md)'s "instead-of" table. This applies
-to the project's description of itself: it is a **workflow execution engine**, not an "AI agent framework".
+Use the terms people already know. Explain an AI step, tool step, prompt, or output schema where it is
+used. Keep serialized identifiers stable so saved workflows, runs, and SDK callers continue to work.
 
 ### PRIN-05 — Token economy ("every token must justify itself")
 
@@ -144,3 +142,4 @@ They may become integrations later; they must not leak into Phase 1 design.
 | Date | Change | Authority |
 |---|---|---|
 | 2026-07-15 | Initial constitution: PRIN-01..06 extracted from VISION.md Design Principles; PRIN-07..10 added (ownership, anti-slop, integrity, security) with process laws and non-goals consolidated here. | Project owner, session decision |
+| 2026-12-05 | PRIN-04 now prioritizes plain language and removes the vocabulary ban. | Project owner, [ADR 0021](adr/0021-plain-language.md) |

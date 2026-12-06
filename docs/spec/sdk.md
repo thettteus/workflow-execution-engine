@@ -30,3 +30,9 @@ The flagship demo (PR review & auto-fix) expressed via the SDK shall fit in at m
 - **Rationale:** PRIN-06 — the API earns its keep by being small.
 - **Delivered by:** M1.10 (`examples/sdk-pr-review/main.go`, 82 lines). **Verified by:**
   `examples.TestSDKFlagshipUnder100Lines`.
+
+
+### REQ-SDK-05 — Local model selection
+When a caller selects a model for a programmatic run, the SDK shall use and record that model for all AI steps.
+- **Delivered by:** M2.21.
+- **Verified by:** `sdk_test.TestRunUsesModelChoice`.

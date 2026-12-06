@@ -4,18 +4,10 @@ This file is a map, not a manual. It exists so a coding agent (or a human) can o
 know where to look. It should stay short — if it grows past ~150 lines, cut it back and push detail into
 the doc it points to.
 
-> Naming note: this file's name follows the cross-tool `AGENTS.md` convention (Codex, Cursor, and others
-> read it by default). It is the one deliberate exception to PRIN-04's forbidden-vocabulary rule below —
-> the rule governs how this project describes *itself* (`schemas/`, `core/`, `cli/`, `sdk/`, `docs/`); it
-> does not extend to the filename a third-party harness expects to find at the repo root. `CLAUDE.md`
-> imports this file verbatim (`@AGENTS.md`) so Claude Code reads the same index without a second copy.
-
 ## What this project is
 
-A **workflow execution engine** — a governance layer that turns engineering processes into versioned,
-auditable, replayable software. It is explicitly **not** an AI agent framework, not a chat product, not a
-prompt builder. If you're about to describe it that way, stop and read
-[docs/CONSTITUTION.md](docs/CONSTITUTION.md) PRIN-04 first.
+A **workflow execution engine** for running and auditing engineering processes. Workflows combine
+AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step's versioned definition.
 
 ## Read in this order
 
@@ -36,7 +28,7 @@ prompt builder. If you're about to describe it that way, stop and read
 8. [docs/adr/](docs/adr/) — irreversible decisions (language/runtime, serialization, content-addressing,
    contract validation, model-provider integration, event-log hash-chain). A pinned ADR is not
    re-litigated mid-implementation.
-9. [docs/glossary.md](docs/glossary.md) — canonical vocabulary and the forbidden-AI-vocabulary table.
+9. [docs/glossary.md](docs/glossary.md) — product terms and their YAML names.
 10. [.claude/skills/agent-harness-design/SKILL.md](.claude/skills/agent-harness-design/SKILL.md) —
    harness-design principles this AGENTS.md/CLAUDE.md setup itself follows (source: Anthropic + OpenAI,
    2026). Invocable directly as a Claude Code skill. The decision to structure docs this way is
@@ -58,15 +50,10 @@ prompt builder. If you're about to describe it that way, stop and read
 - Every requirement carries a stable `REQ-*`/`NFR-*` ID; milestones and acceptance tests cite the IDs they
   deliver/verify.
 
-## Forbidden vocabulary (PRIN-04)
+## Product language (PRIN-04)
 
-`Prompt`, `Agent` (as a domain concept), `Chat`, `Memory` must not appear in `schemas/`, `core/`, `cli/`,
-`sdk/`, or `docs/` outside the glossary's "instead-of" table. Use `Contract`, `Worker`, `Workspace`,
-`Execution`/`Artifacts`/`Context` instead. Enforced in CI by `scripts/check-vocabulary.sh`
-(`.github/workflows/vocabulary.yml`, or `make vocab` locally). The gate exempts the files whose
-subject *is* the rule or the positioning against it, plus documented technical senses like
-`in-memory` and OpenAI's `chat/completions`; a one-off legitimate use is marked inline with
-`vocab-allow`. Originally specified as a manual grep in EXECUTION.md's M1.0 acceptance criteria.
+Write for the person running or building a workflow. Use familiar terms and explain serialized names
+where readers encounter them. Keep existing YAML keys and public APIs compatible.
 
 ## Non-goals — see CONSTITUTION.md for the full list
 

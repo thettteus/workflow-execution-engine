@@ -27,6 +27,9 @@ Rules:
 
 ## Status
 
+- **M2.21 is active** (2026-12-05, owner decision): Easy Mode. Prioritize model selection and
+  persistence, run preparation, tabs, four templates, and getting started across UI, CLI, and SDK.
+
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
@@ -41,8 +44,8 @@ Rules:
   with one change request, which needs the owner's model key.
 - **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
   workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
-- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
-  routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
+- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
+  shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
   The owner set the order on 2026-12-05: M2.18 first, then M2.14 → M2.16 → M2.17.
 - **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
@@ -1057,3 +1060,18 @@ Acceptance:
 - [x] No OpenAI-compatible endpoint receives a key its connection does not name.
 - [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
+
+## M2.21 — Easy Mode
+
+**Requirements:** REQ-MODEL-08, REQ-UI-34..36, REQ-CLI-07, REQ-SDK-05.
+
+- [x] Discover local models from fixed endpoints in the service, CLI, and SDK.
+- [x] Save model edits and use the updated step version in Run, Details, and the canvas.
+- [x] Guide run setup, warn about small models, and keep runs visible when editor tabs close.
+- [x] Ship four read-only starters and simplify the public docs. Retire the vocabulary gate ([ADR 0021](adr/0021-plain-language.md)).
+- [x] Live proof on 2026-12-05. Chrome detected MLX, saved Qwen3 4B on the Dependency Audit AI step as
+      `audit@1.0.1`, updated the canvas, and kept the run visible when the workflow tab closed. The resumed
+      run `dependency-audit-20261206T043546-c7f971` used the saved model against a minimal test manifest.
+      The CLI discovered and called the same model. Both completed at 579 tokens and $0.
+- [x] Verification: Go race suite and vet, Compose config, UI typecheck, lint, 291 tests, and build.
+      Run preparation inspected in Chrome on desktop and in a 440px mobile viewport.

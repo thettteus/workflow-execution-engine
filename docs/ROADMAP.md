@@ -896,6 +896,17 @@ Acceptance:
 
 **Depends on:** M2.9 (connections) and REQ-MODEL-04. Started and delivered 2026-12-05 by owner decision.
 
+### M2.21 — Easy Mode
+
+Delivers: REQ-MODEL-08, REQ-UI-34..36, REQ-CLI-07, REQ-SDK-05.
+
+- Discover common local model servers and choose an installed model from Run.
+- Persist model edits and show the model selected for the next run and used by recorded runs.
+- Warn when a small model may struggle with review or multi-step analysis.
+- Use readable document and run tabs, ship four templates, and simplify the public guides.
+
+**Depends on:** M2.20. Started on 2026-12-05 at the owner's request. The four-template catalog supersedes M2.17's proposed six-template gallery.
+
 ---
 
 ## Dependency Overview

@@ -31,15 +31,10 @@ network access or an API key:
 
 ```sh
 go build ./... && go vet ./... && go test ./... -race
-make vocab
 cd ui && pnpm install && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
-`make vocab` is the PRIN-04 vocabulary gate. `Prompt`, `Agent`, `Chat` and `Memory` must not be used as
-domain concepts in `schemas/`, `core/`, `cli/`, `sdk/` or `docs/` — use `Contract`, `Worker`, `Workspace`,
-`Artifacts` and `Context` instead. See [docs/glossary.md](docs/glossary.md) for the full table, and
-[scripts/check-vocabulary.sh](scripts/check-vocabulary.sh) for the narrow exemptions and how to mark a
-legitimate non-domain use.
+Use plain language in the UI and docs. Explain legacy field names next to working examples.
 
 ## Commits
 

@@ -70,3 +70,9 @@ A `--resume` without `--model` shall be refused when the Workers now declare dif
 execution pinned, so a resume never switches models silently.
 - **Delivered by:** M2.20. **Verified by:** `cmd.TestRunUsesTheWorkspaceModelConnections`,
   `cmd.TestRunModelFlagOverridesEveryWorker`, `cmd.TestParseModelFlag`, and the M2.20 proof.
+
+
+### REQ-CLI-07 — Discover local models from the terminal
+When a person invokes `wee models`, the CLI shall list available local models with identifiers accepted by `wee run --model`.
+- **Delivered by:** M2.21.
+- **Verified by:** `wee models` and `wee run --model` against MLX.

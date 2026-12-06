@@ -185,59 +185,33 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 	}
 }
 
-// TestPublishedTemplateCatalogDeclaresMutationSafety keeps M2.3's structural
-// safety declaration while allowing M2.12's one deliberate write-capable
-// flagship after M2.5 delivered persistent approval checkpoints. Every other
-// gallery template remains read-only; the exception is explicit and tested as
-// write-capable so the UI cannot lose its warning.
-func TestPublishedTemplateCatalogDeclaresMutationSafety(t *testing.T) {
-	entries, err := os.ReadDir("templates")
+// TestPublishedTemplateCatalog verifies the four read-only starter workflows (REQ-UI-36).
+func TestPublishedTemplateCatalog(t *testing.T) {
+	expected := map[string]bool{"change-risk": true, "dependency-audit": true, "pr-review": true, "test-generator": true}
+	entries, err := filepath.Glob("templates/*.tar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := 0
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".tar") {
-			continue
-		}
-		found++
-		data, err := os.ReadFile(filepath.Join("templates", entry.Name()))
+	for _, path := range entries {
+		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("read %s: %v", entry.Name(), err)
+			t.Fatal(err)
 		}
 		reg, err := registry.Import(data)
 		if err != nil {
-			t.Fatalf("import %s: %v", entry.Name(), err)
+			t.Fatalf("import %s: %v", path, err)
 		}
 		_, wf, ok := reg.SoleWorkflow()
-		if !ok {
-			t.Fatalf("%s: expected exactly one workflow", entry.Name())
+		if !ok || !expected[wf.ID] {
+			t.Fatalf("%s: unexpected workflow %q", path, wf.ID)
 		}
-		facts := registry.DeriveTemplateFacts(wf)
-		if wf.ID == "pr-review-autofix" {
-			if !facts.WriteCapable {
-				t.Errorf("%s must remain classified write-capable so the gallery shows its approval warning", entry.Name())
-			}
-			if len(facts.Inputs) != 1 || facts.Inputs[0].Name != "prUrl" || !facts.Inputs[0].Required {
-				t.Errorf("%s required input hints = %+v, want required prUrl", entry.Name(), facts.Inputs)
-			}
-			workers := reg.Workers(wf)
-			if len(workers) != 7 {
-				t.Errorf("%s bundled Workers = %d, want 7", entry.Name(), len(workers))
-			}
-			for ref, worker := range workers {
-				if worker.Description == "" {
-					t.Errorf("%s bundled Worker %s lost its description", entry.Name(), ref)
-				}
-			}
-			continue
-		}
-		if facts.WriteCapable {
-			t.Errorf("%s (%s) is unexpectedly write-capable (tools=%v); only pr-review-autofix is approved for the guarded gallery path", entry.Name(), wf.ID, facts.Tools)
+		delete(expected, wf.ID)
+		if registry.DeriveTemplateFacts(wf).WriteCapable {
+			t.Errorf("%s must be read-only", path)
 		}
 	}
-	if found == 0 {
-		t.Fatal("no .tar files found in examples/templates")
+	if len(expected) != 0 {
+		t.Fatalf("missing gallery templates: %v", expected)
 	}
 }
 
