@@ -110,14 +110,14 @@ func (b *Builder) add(s Spec, parents []string) {
 	b.frontier = []string{s.nodeID}
 }
 
-// Worker adds a worker-backed node that depends on the current frontier (a
-// linear step, or a fan-in if the frontier holds several nodes).
 // AIStep adds a step backed by a language model. Its definition is a Worker
 // in workflow files and the recorded execution.
 func (b *Builder) AIStep(nodeID string, definition domain.Worker) *Builder {
 	return b.Worker(nodeID, definition)
 }
 
+// Worker adds a worker-backed node that depends on the current frontier (a
+// linear step, or a fan-in if the frontier holds several nodes).
 func (b *Builder) Worker(nodeID string, w domain.Worker) *Builder {
 	b.add(Worker(nodeID, w), b.frontier)
 	return b
