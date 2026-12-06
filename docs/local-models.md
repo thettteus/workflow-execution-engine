@@ -69,6 +69,17 @@ Qwen3 and other reasoning models write a hidden reasoning section before the ans
   passes unknown parameters to the server as they are.
 - Any server: raise the Worker's `max_tokens`.
 
+## Long inputs
+
+A local model reads its whole input before the first word of the answer. On a laptop a 30,000-token input
+(a large pull request diff, for example) takes about a minute, so `wee` waits up to ten minutes for an
+OpenAI-compatible endpoint instead of the 60 seconds it allows a hosted one. The run's `maxDurationMs`
+budget still applies.
+
+RAM is the harder limit. A 4B model on a 16 GB Mac can run out of GPU RAM on an input that size; MLX then
+stops generating and answers no further requests until it is restarted. Keep the inputs small (a small
+pull request), or use a smaller model or a machine with more RAM.
+
 ## Cost and budgets
 
 A model without a price in `wee`'s pricing table is recorded at zero cost, so local runs report `$0.0000`.

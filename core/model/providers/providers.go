@@ -9,6 +9,7 @@ package providers
 
 import (
 	"os"
+	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/model"
 	"github.com/thettteus/workflow-execution-engine/core/model/anthropic"
@@ -38,6 +39,12 @@ type Compatible struct {
 	KeyEnv  string
 }
 
+// CompatibleTimeout bounds one call to an OpenAI-compatible endpoint. A model
+// on the person's own machine can spend a minute reading a long input before
+// it answers, so the hosted 60s default would cut it off mid-work and the
+// retry would send the same input again. The run's duration budget still applies.
+var CompatibleTimeout = 10 * time.Minute
+
 // Default returns a Registry wired with the built-in providers on their public
 // API roots, each reading its own API key from the environment: "openai" (the
 // default, cheaper) and "anthropic".
@@ -57,7 +64,7 @@ func Configured(cfg Config) *model.Registry {
 		if c.KeyEnv != "" {
 			key = os.Getenv(c.KeyEnv)
 		}
-		opts := []openai.Option{openai.WithAPIKey(key)}
+		opts := []openai.Option{openai.WithAPIKey(key), openai.WithTimeout(CompatibleTimeout)}
 		if c.BaseURL != "" {
 			opts = append(opts, openai.WithBaseURL(c.BaseURL))
 		}
