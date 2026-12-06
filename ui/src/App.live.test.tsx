@@ -158,7 +158,7 @@ describe('live execution renders end to end', () => {
 
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
     render(<App />)
-    expect(screen.getByText('model')).toBeInTheDocument()
+    expect(screen.getByText('AI step')).toBeInTheDocument()
     expect(screen.getByText('deterministic')).toBeInTheDocument()
     expect(screen.getByText('◆')).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByText('⚙')).toHaveAttribute('aria-hidden', 'true')

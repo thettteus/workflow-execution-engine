@@ -71,13 +71,13 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(await screen.findByText('pr-review')).toBeInTheDocument()
-    expect(screen.getByText('2 nodes')).toBeInTheDocument()
+    expect(await screen.findByText('PR Review')).toBeInTheDocument()
+    expect(screen.getByText('2 steps')).toBeInTheDocument()
     expect(screen.getByText('read-only')).toBeInTheDocument()
     expect(screen.getByText('≤ $0.03')).toBeInTheDocument()
     expect(screen.getByText('≤ 90s')).toBeInTheDocument()
     expect(screen.getByText('http')).toBeInTheDocument()
-    expect(screen.getByText('connections: openai')).toBeInTheDocument()
+    expect(screen.getByText('http')).toBeInTheDocument()
     expect(screen.getByText('prUrl')).toBeInTheDocument()
     expect(screen.getByText('required')).toBeInTheDocument()
     expect(screen.getByText(/PR diff URL/)).toBeInTheDocument()
@@ -106,7 +106,7 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(await screen.findByText('refactor-plan')).toBeInTheDocument()
+    expect(await screen.findByText('Refactor Plan')).toBeInTheDocument()
     expect(screen.getByText('no tools')).toBeInTheDocument()
   })
 
@@ -202,9 +202,9 @@ describe('TemplateGallery', () => {
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
     expect(await screen.findByText('write-capable')).toBeInTheDocument()
-    expect(screen.getByText('connections: openai')).toBeInTheDocument()
+    expect(screen.getByText('filesystem, git, http, terminal')).toBeInTheDocument()
     expect(screen.getByText('prUrl')).toBeInTheDocument()
-    fireEvent.click(await screen.findByText('pr-review-autofix'))
+    fireEvent.click(await screen.findByText('PR Review Autofix'))
 
     await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(useWorkspace.getState().meta.id).toBe('pr-review-autofix')
@@ -236,7 +236,7 @@ describe('TemplateGallery', () => {
     const onOpenChange = vi.fn()
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
-    fireEvent.click(await screen.findByText('pr-review-autofix'))
+    fireEvent.click(await screen.findByText('PR Review Autofix'))
 
     await vi.waitFor(() =>
       expect(screen.getByText('unknown template')).toBeInTheDocument(),

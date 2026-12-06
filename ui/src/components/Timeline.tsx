@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
+import { budgetMessage } from '../core/budget'
 import { bars } from '../core/live'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
@@ -404,22 +405,4 @@ function ExpandIcon() {
       />
     </svg>
   )
-}
-
-/** budgetMessage says which limit the run crossed, by how much, and where to
- *  raise it, from the BudgetExceeded payload (core/engine budget status). */
-export function budgetMessage(p: Record<string, unknown>): string {
-  const n = (k: string) => (typeof p[k] === 'number' ? (p[k] as number) : 0)
-  const fix =
-    'Raise it under Details > Budget, or use a smaller input, and run again.'
-  switch (p.dimension) {
-    case 'tokens':
-      return `This run used ${n('spentTokens').toLocaleString('en-US')} tokens; its budget allows ${n('maxTokens').toLocaleString('en-US')}. ${fix}`
-    case 'cost':
-      return `This run spent $${n('spentCostUsd').toFixed(4)}; its budget allows $${n('maxCostUsd').toFixed(2)}. ${fix}`
-    case 'duration':
-      return `This run took ${Math.round(n('elapsedMs') / 1000)}s; its budget allows ${Math.round(n('maxDurationMs') / 1000)}s. ${fix}`
-    default:
-      return `This run crossed its budget. ${fix}`
-  }
 }

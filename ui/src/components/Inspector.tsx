@@ -9,7 +9,7 @@ import {
   resolvedToolVersion,
 } from '../core/audit'
 import type { WorkflowMeta } from '../core/graph'
-import type { LiveState } from '../core/live'
+import { emptyLive, type LiveState } from '../core/live'
 import { signal } from '../core/status'
 import {
   nodeKind,
@@ -20,6 +20,8 @@ import {
 import { useLive } from '../liveStore'
 import { budget as budgetSchema } from '../schemas'
 import { useWorkspace } from '../store'
+import { modelPreferenceKey, useModelPreferences, useWorkflowModel } from '../modelSelection'
+import { persistDocument, pinStepVersion, queueDocumentEdit } from '../workspacePersistence'
 import { dirOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
@@ -40,14 +42,20 @@ export function Inspector({
   width?: number | string
   actions?: ReactNode
 }) {
+  const documentId = useWorkspace((s) => s.activeDocumentId)
+  const libraryId = useWorkspace((s) => s.documents.find((doc) => doc.id === documentId)?.libraryId)
   const selectedId = useWorkspace((s) => s.selectedNodeId)
   const nodes = useWorkspace((s) => s.nodes)
   const fileName = useWorkspace((s) => s.fileName)
   const updateNodeBody = useWorkspace((s) => s.updateNodeBody)
   const meta = useWorkspace((s) => s.meta)
   const setMeta = useWorkspace((s) => s.setMeta)
-  const live = useLive((s) => s.live)
-  const audit = useLive((s) => s.audit)
+  const watchedRun = useLive((s) => s.live)
+  const runPath = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.workflowRef)
+  const activeAudit = useLive((s) => s.audit)
+  const differentRun = runPath ? runPath !== fileName : Boolean(watchedRun.workflow && watchedRun.workflow !== meta.id)
+  const audit = differentRun ? null : activeAudit
+  const live = differentRun ? emptyLive() : watchedRun
   const serverUrl = useLive((s) => s.serverUrl)
 
   const selected = nodes.find((n) => n.id === selectedId)?.data.node
@@ -65,7 +73,8 @@ export function Inspector({
       <div className="flex-1 overflow-auto p-3 text-sm">
         {selected ? (
           <NodeInspector
-            key={selected.id}
+            key={`${documentId}:${selected.id}`}
+            documentId={libraryId ? documentId : null}
             node={selected}
             live={live}
             audit={audit}
@@ -262,6 +271,7 @@ function WorkflowStat({
 
 function NodeInspector({
   node,
+  documentId,
   live,
   audit,
   dir,
@@ -270,6 +280,7 @@ function NodeInspector({
   onNodeChange,
 }: {
   node: WFNode
+  documentId: string | null
   live: LiveState
   audit: Audit | null
   dir: string
@@ -319,7 +330,7 @@ function NodeInspector({
         />
       </Section>
 
-      <Section title="Execution identity">
+      <Section title="Model and execution">
         <NodeExecutionIdentity
           node={node}
           audit={audit}
@@ -391,7 +402,7 @@ function NodeInspector({
       </Collapsible>
 
       {kind === 'worker' && node.worker && (
-        <Collapsible title="Worker & Contract" defaultOpen>
+        <Collapsible title="AI step settings" defaultOpen>
           <WorkerEditor
             workerRef={node.worker}
             dir={dir}
@@ -399,6 +410,11 @@ function NodeInspector({
             onWorkerRefChange={(newRef) =>
               onNodeChange({ ...node, worker: newRef })
             }
+            persistVersion={documentId ? (previous, save) => queueDocumentEdit(documentId, async () => {
+              const saved = await save()
+              pinStepVersion(documentId, node.id, previous, `${saved.id}@${saved.version}`)
+              await persistDocument(serverUrl, documentId)
+            }) : undefined}
             onWorkerLoaded={(w) => {
               setWorkerDefaultPolicy(w.contextPolicy)
               setAuthoredWorker(w)
@@ -451,6 +467,10 @@ function NodeExecutionIdentity({
   answeredBy?: string
   escalations?: number
 }) {
+  const configuredModel = useWorkflowModel()
+  const server = useLive((s) => s.serverUrl)
+  const path = useWorkspace((s) => s.fileName)
+  const choose = useModelPreferences((s) => s.choose)
   const kind = nodeKind(node)
   if (kind === 'tool') {
     const version = audit ? resolvedToolVersion(audit, node.id) : undefined
@@ -476,9 +496,9 @@ function NodeExecutionIdentity({
   if (kind === 'worker') {
     const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
     const worker = frozen?.worker ?? authoredWorker
-    const provider =
-      frozen?.provider ?? worker?.model.provider ?? 'not resolved yet'
-    const model = frozen?.model ?? worker?.model.model ?? 'not resolved yet'
+    const nextModel = configuredModel ?? authoredWorker?.model
+    const provider = frozen?.provider ?? nextModel?.provider ?? 'not resolved yet'
+    const model = frozen?.model ?? nextModel?.model ?? 'not resolved yet'
     return (
       <div className="space-y-2 rounded border border-violet-200 bg-violet-50 p-2 text-xs">
         <span className={signal('model-backed').badgeClass}>
@@ -489,7 +509,10 @@ function NodeExecutionIdentity({
           <Field label="name" value={worker?.id ?? node.worker ?? 'unknown'} />
           <Field label="version" value={worker?.version ?? 'not loaded'} />
           <Field label="provider" value={provider} />
-          <Field label="model id" value={model} />
+          <Field label={frozen ? 'model id' : 'model for next run'} value={model} />
+          {frozen && nextModel && (nextModel.model !== model || nextModel.provider !== provider) && (
+            <Field label="model for next run" value={nextModel.model} />
+          )}
           {!!worker?.model.cascade?.length && (
             <Field
               label="cascade"
@@ -508,7 +531,7 @@ function NodeExecutionIdentity({
           )}
           <Field
             label="source"
-            value={frozen ? 'frozen execution snapshot' : 'authored definition'}
+            value={frozen ? 'frozen execution snapshot' : configuredModel ? 'saved run choice' : 'AI step settings'}
           />
           {frozen?.connection && (
             <Field
@@ -517,6 +540,14 @@ function NodeExecutionIdentity({
             />
           )}
         </dl>
+        {configuredModel && path && (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <span className="text-neutral-700">The Run dialog set one model for every AI step.</span>
+            <button className="btn" type="button" onClick={() => choose(modelPreferenceKey(server, path), null)}>
+              Use per-step models
+            </button>
+          </div>
+        )}
         <div>
           <div className="text-[10px] uppercase text-neutral-500">
             description
@@ -630,8 +661,8 @@ function NodeDefinitionEditor({
           onChange={(e) => changeKind(e.target.value as 'worker' | 'tool')}
           className="mt-0.5 w-full rounded border border-neutral-300 bg-white px-1.5 py-1 text-xs"
         >
-          <option value="worker">worker</option>
-          <option value="tool">tool</option>
+          <option value="worker">AI step</option>
+          <option value="tool">Tool step</option>
         </select>
       </label>
 

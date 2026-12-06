@@ -134,6 +134,8 @@ export interface LiveStoreState {
 
 export interface RunTab {
   id: string
+  workflowRef?: string
+  requestedModel?: RunModel
   label: string
   live: LiveState
   connected: boolean
@@ -328,6 +330,7 @@ export function createLiveStore(
           ? await deps.startRun(get().serverUrl, workflowRef, inputs, model)
           : await deps.startRun(get().serverUrl, workflowRef, inputs)
         get().watch(execId, nodeIds)
+        set((s) => ({ tabs: s.tabs.map((tab) => tab.id === execId ? { ...tab, workflowRef, requestedModel: model } : tab) }))
       } catch (e) {
         set({ error: e instanceof Error ? e.message : String(e) })
       }

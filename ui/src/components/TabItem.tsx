@@ -39,17 +39,12 @@ export function TabItem({
   }
 
   return (
-    <div
-      className={`flex h-8 ${maxWidthClassName} shrink-0 items-center gap-1.5 border px-2 text-xs ${
-        active
-          ? 'border-neutral-200 border-b-white bg-white text-neutral-900'
-          : 'border-neutral-200 bg-neutral-50 text-neutral-600'
-      }`}
-    >
+    <div className={`editor-tab ${maxWidthClassName}`} data-active={active}>
       {draft === null ? (
         <button
           type="button"
-          className="flex min-w-0 items-center gap-1.5"
+          className="editor-tab-select"
+          aria-pressed={active}
           onClick={onSelect}
           title={selectTitle}
           onDoubleClick={onRename ? () => setDraft(label) : undefined}
@@ -81,7 +76,7 @@ export function TabItem({
       {onRename && active && draft === null && (
         <button
           type="button"
-          className="btn flex h-6 w-6 items-center justify-center p-0"
+          className="editor-tab-icon-button"
           onClick={() => setDraft(label)}
           aria-label="Rename tab"
           title="Rename tab (F2)"
@@ -99,12 +94,20 @@ export function TabItem({
       )}
       <button
         type="button"
-        className="ml-1 flex h-5 w-5 shrink-0 items-center justify-center rounded text-neutral-400 hover:bg-neutral-200 hover:text-neutral-700"
+        className="editor-tab-icon-button"
         onClick={onClose}
         title={closeTitle}
         aria-label={closeAriaLabel}
       >
-        ×
+        <svg
+          className="editor-tab-icon"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path d="m4.5 4.5 7 7m0-7-7 7" />
+        </svg>
       </button>
     </div>
   )

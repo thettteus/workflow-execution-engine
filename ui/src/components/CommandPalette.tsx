@@ -15,6 +15,7 @@ export function CommandPalette({
   onOpenSettings,
   onOpenHelp,
   onOpenWatches,
+  onPrepareRun,
   onToggleTheme,
 }: {
   open: boolean
@@ -23,6 +24,7 @@ export function CommandPalette({
   onOpenSettings: () => void
   onOpenHelp: () => void
   onOpenWatches?: () => void
+  onPrepareRun?: () => void
   onToggleTheme: () => void
 }) {
   const meta = useWorkspace((s) => s.meta)
@@ -72,6 +74,10 @@ export function CommandPalette({
   }
 
   function runWorkflow() {
+    if (onPrepareRun) {
+      onPrepareRun()
+      return
+    }
     if (!fileName) {
       useWorkspace.setState({
         error: 'Import or create a workflow before running.',
@@ -188,14 +194,14 @@ export function CommandPalette({
               hint="node"
               onSelect={() => run(() => addFreshNode('worker'))}
             >
-              Add worker node
+              Add AI step
             </Item>
             <Item
               icon="T"
               hint="node"
               onSelect={() => run(() => addFreshNode('tool'))}
             >
-              Add tool node
+              Add tool step
             </Item>
           </Command.Group>
 

@@ -13,6 +13,7 @@ import type { Connection } from '../core/audit'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
+import { modelQualityNote, useLocalModels } from '../modelSelection'
 import { rememberWorker } from '../workerModels'
 
 interface ProviderOption {
@@ -78,17 +79,20 @@ export function WorkerEditor({
   serverUrl,
   onWorkerRefChange,
   onWorkerLoaded,
+  persistVersion,
 }: {
   workerRef: string
   dir: string
   serverUrl: string
   onWorkerRefChange: (newRef: string) => void
+  persistVersion?: (previous: string, save: () => Promise<Worker>) => Promise<void>
   /** Called whenever the loaded/edited copy changes — lets a parent (the
    *  Context Policy editor, M1.14c) read this Worker's own default policy
    *  without duplicating the fetch. */
   onWorkerLoaded?: (worker: Worker) => void
 }) {
   const [id = 'worker', version = '1.0.0'] = workerRef.split('@')
+  const local = useLocalModels(serverUrl, Boolean(persistVersion))
   const [versions, setVersions] = useState<Worker[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<Worker | null>(null)
@@ -99,9 +103,13 @@ export function WorkerEditor({
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const settingsRevision = useLive((s) => s.settingsRevision)
-  const [providerOptions, setProviderOptions] = useState<ProviderOption[]>(
+  const [savedOptions, setProviderOptions] = useState<ProviderOption[]>(
     KNOWN_PROVIDER_OPTIONS,
   )
+  const providerOptions = [
+    ...local.servers.map((server) => ({ ...server, connected: true })),
+    ...savedOptions.filter((option) => !local.servers.some((server) => server.id === option.id)),
+  ]
   const [expandedEditor, setExpandedEditor] = useState<{
     title: string
     value: string
@@ -241,9 +249,20 @@ export function WorkerEditor({
 
   function pickVersion(version: string) {
     const w = versions?.find((v) => v.version === version)
-    if (!w) return
-    onWorkerRefChange(`${w.id}@${w.version}`)
-    loadDraft(w)
+    if (!w || saving || `${w.id}@${w.version}` === workerRef) return
+    if (!persistVersion) {
+      onWorkerRefChange(`${w.id}@${w.version}`)
+      loadDraft(w)
+      return
+    }
+    setSaving(true)
+    setSaveError(null)
+    void persistVersion(workerRef, async () => w).then(() => {
+      loadDraft(w)
+      setSavedNotice('Version saved')
+    }).catch((e: unknown) => {
+      setSaveError(e instanceof Error ? e.message : String(e))
+    }).finally(() => setSaving(false))
   }
 
   // nextVersionAfter mirrors core/server.nextPatchVersion — a preview only;
@@ -268,34 +287,69 @@ export function WorkerEditor({
       .filter(Boolean)
   }
 
-  async function onSave() {
-    if (!draft) return
-    let schema: Record<string, unknown>
-    try {
-      schema = JSON.parse(schemaText)
-    } catch {
-      setSchemaError('outputSchema is not valid JSON')
-      return
+  async function onSave(modelOnly?: ModelConfig) {
+    if (!draft || saving) return
+    const savedVersion = versions?.find((v) => `${v.id}@${v.version}` === workerRef)
+    let candidate: Worker
+    if (modelOnly && savedVersion) {
+      candidate = { ...savedVersion, model: { ...savedVersion.model, provider: modelOnly.provider, model: modelOnly.model.trim() } }
+    } else {
+      try {
+        candidate = {
+          ...draft,
+          ...(modelOnly ? { model: { ...modelOnly, model: modelOnly.model.trim() } } : {}),
+          contract: { ...draft.contract, outputSchema: JSON.parse(schemaText) },
+        }
+      } catch {
+        setSchemaError('Output schema is not valid JSON.')
+        return
+      }
     }
-    setSchemaError(null)
     setSaving(true)
     setSaveError(null)
-    try {
-      const saved = await saveWorker(
-        serverUrl,
-        { ...draft, contract: { ...draft.contract, outputSchema: schema } },
-        dir,
-      )
+    let writtenVersion = draft.version
+    const write = async () => {
+      const saved = await saveWorker(serverUrl, candidate, dir)
+      writtenVersion = saved.version
       setVersions((vs) => [...(vs ?? []), saved])
       rememberWorker(serverUrl, dir, saved)
-      onWorkerRefChange(`${saved.id}@${saved.version}`)
-      loadDraft(saved)
-      setSavedNotice(`saved as v${saved.version}`)
+      if (modelOnly && savedVersion) {
+        setDraft((current) => current && {
+          ...current, version: saved.version,
+          model: { ...current.model, provider: saved.model.provider, model: saved.model.model },
+        })
+        onWorkerLoaded?.(saved)
+      } else {
+        loadDraft(saved)
+      }
+      return saved
+    }
+    try {
+      if (persistVersion) await persistVersion(workerRef, write)
+      else {
+        const saved = await write()
+        onWorkerRefChange(`${saved.id}@${saved.version}`)
+      }
+      setSavedNotice(modelOnly ? 'Model saved' : `saved as v${writtenVersion}`)
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
     } finally {
       setSaving(false)
     }
+  }
+
+  function updateModel(provider: string, model: string, fromList = false) {
+    if (!draft) return
+    const next = { ...draft.model, provider, model }
+    setDraft({ ...draft, model: next })
+    if (fromList) commitModel(next)
+  }
+
+  function commitModel(next: ModelConfig) {
+    if (!persistVersion || !next.provider || !next.model.trim()) return
+    const pinned = versions?.find((v) => `${v.id}@${v.version}` === workerRef)?.model
+    if (pinned?.provider === next.provider && pinned?.model === next.model.trim() && !saveError) return
+    void onSave(next)
   }
 
   if (!draft) return <p className="text-xs text-neutral-400">loading…</p>
@@ -317,6 +371,7 @@ export function WorkerEditor({
           onChange={(e) => pickVersion(e.target.value)}
           className="min-w-0 max-w-full flex-1 rounded border border-neutral-300 px-1.5 py-0.5 font-mono text-xs"
           aria-label="Worker version"
+          disabled={saving}
         >
           {versionOptions.map((v) => (
             <option key={v.version} value={v.version}>
@@ -327,24 +382,77 @@ export function WorkerEditor({
         <button
           type="button"
           className="btn"
-          onClick={onSave}
+          onClick={() => void onSave()}
           disabled={saving || !modelChosen}
         >
-          {saving ? 'saving…' : 'save as new version'}
+          {saving ? 'Saving…' : 'Save as new version'}
         </button>
         {savedNotice && (
-          <span className="text-xs text-emerald-700">{savedNotice}</span>
+          <span className="text-xs text-emerald-700" role="status">{savedNotice}</span>
         )}
       </div>
       <p className="text-[11px] text-neutral-400">
-        Save always creates{' '}
-        <span className="font-mono">
-          {id}@{nextVersionAfter(versions)}
-        </span>{' '}
-        — nothing already registered changes. Pick an older version above to
-        review it or roll back to it (re-points this node, destroys nothing).
+        Next version <span className="font-mono">{id}@{nextVersionAfter(versions)}</span>.
+        Choose an older version above to restore it.
       </p>
       {saveError && <p className="text-xs text-red-600">{saveError}</p>}
+
+      <div className="space-y-2">
+        <ModelChoice
+          value={draft.model}
+          options={providerOptions}
+          providerLabel="Model provider"
+          modelLabel="Model"
+          onChange={updateModel}
+          onCommit={(provider, model) => commitModel({ ...draft.model, provider, model })}
+          disabled={saving}
+          showModelList={Boolean(persistVersion)}
+        />
+        <label className="block min-w-0">
+          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            Temperature
+          </span>
+          <input
+            type="number"
+            min={0}
+            max={2}
+            step={0.1}
+            value={
+              typeof draft.model.params?.temperature === 'number'
+                ? draft.model.params.temperature
+                : ''
+            }
+            onChange={(e) => {
+              const raw = e.target.value
+              const params: Record<string, unknown> = { ...draft.model.params }
+              if (raw === '') delete params.temperature
+              else params.temperature = Number(raw)
+              setDraft({ ...draft, model: { ...draft.model, params } })
+            }}
+            className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
+          />
+        </label>
+      </div>
+      {persistVersion && modelQualityNote(draft.model.model) && (
+        <p className="prepare-notice text-xs" role="status">{modelQualityNote(draft.model.model)}</p>
+      )}
+      {!providerOptions.some((o) => o.connected) && (
+        <p className="text-[11px] text-neutral-500">
+          For a custom server, open{' '}
+          <span className="font-medium text-neutral-700">Settings</span>, choose{' '}
+          <span className="font-medium text-neutral-700">Add Local model</span>,
+          and save.
+        </p>
+      )}
+      {!modelChosen && (
+        <p
+          className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800"
+          role="status"
+        >
+          Choose a provider and a model. The Worker is saved with them, and it
+          cannot run without one.
+        </p>
+      )}
 
       <label className="block">
         <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
@@ -356,7 +464,7 @@ export function WorkerEditor({
           onChange={(e) =>
             setDraft({ ...draft, description: e.target.value || undefined })
           }
-          placeholder="What this Worker is for (human-facing)"
+          placeholder="What this AI step does"
           className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
         />
       </label>
@@ -520,59 +628,6 @@ export function WorkerEditor({
         />
       </label>
 
-      <div className="space-y-2">
-        <ModelChoice
-          value={draft.model}
-          options={providerOptions}
-          providerLabel="Model provider"
-          modelLabel="Model"
-          onChange={(provider, model) =>
-            setDraft({ ...draft, model: { ...draft.model, provider, model } })
-          }
-        />
-        <label className="block min-w-0">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            Temperature
-          </span>
-          <input
-            type="number"
-            min={0}
-            max={2}
-            step={0.1}
-            value={
-              typeof draft.model.params?.temperature === 'number'
-                ? draft.model.params.temperature
-                : ''
-            }
-            onChange={(e) => {
-              const raw = e.target.value
-              const params: Record<string, unknown> = { ...draft.model.params }
-              if (raw === '') delete params.temperature
-              else params.temperature = Number(raw)
-              setDraft({ ...draft, model: { ...draft.model, params } })
-            }}
-            className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
-          />
-        </label>
-      </div>
-      {!providerOptions.some((o) => o.connected) && (
-        <p className="text-[11px] text-neutral-500">
-          A local model is not listed until it is connected: open{' '}
-          <span className="font-medium text-neutral-700">Settings</span>, choose{' '}
-          <span className="font-medium text-neutral-700">Add Local model</span>,
-          and save.
-        </p>
-      )}
-      {!modelChosen && (
-        <p
-          className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800"
-          role="status"
-        >
-          Choose a provider and a model. The Worker is saved with them, and it
-          cannot run without one.
-        </p>
-      )}
-
       <CascadeEditor
         tiers={draft.model.cascade ?? []}
         providerOptions={providerOptions}
@@ -691,12 +746,18 @@ function ModelChoice({
   providerLabel,
   modelLabel,
   onChange,
+  onCommit,
+  disabled,
+  showModelList,
 }: {
   value: ModelConfig
   options: ProviderOption[]
   providerLabel: string
   modelLabel: string
-  onChange: (provider: string, model: string) => void
+  onChange: (provider: string, model: string, fromList?: boolean) => void
+  onCommit?: (provider: string, model: string) => void
+  disabled?: boolean
+  showModelList?: boolean
 }) {
   const listId = useId()
   const current = options.find((o) => o.id === value.provider)
@@ -713,10 +774,11 @@ function ModelChoice({
         </span>
         <select
           value={value.provider}
+          disabled={disabled}
           onChange={(e) => {
             const provider = e.target.value
             const models = options.find((o) => o.id === provider)?.models ?? []
-            onChange(provider, models[0] ?? '')
+            onChange(provider, models.length === 1 || !showModelList ? (models[0] ?? '') : '', true)
           }}
           className={fieldClass}
         >
@@ -743,6 +805,14 @@ function ModelChoice({
         </select>
       </label>
       <div className="min-w-0">
+        {showModelList && current && current.models.length > 1 && (
+          <select aria-label="Available models" value={current.models.includes(value.model) ? value.model : ''}
+            className={fieldClass} disabled={disabled}
+            onChange={(e) => onChange(value.provider, e.target.value, true)}>
+            <option value="">Choose an available model</option>
+            {current.models.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        )}
         <label className="block">
           <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
             {modelLabel}
@@ -751,7 +821,9 @@ function ModelChoice({
             type="text"
             list={listId}
             value={value.model}
-            disabled={value.provider === ''}
+            disabled={disabled || value.provider === ''}
+            onBlur={(e) => onCommit?.(value.provider, e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
             onChange={(e) => onChange(value.provider, e.target.value)}
             placeholder={
               value.provider === '' ? 'choose a provider first' : 'model id'

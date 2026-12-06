@@ -4,6 +4,8 @@ import type { CanvasNode } from '../core/graph'
 import { nodeKind } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
+import { useWorkflowModel, isSmallModel } from '../modelSelection'
+import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
 import { useWorkerModel } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
@@ -35,19 +37,24 @@ export function WorkflowNode({
 
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
-  const isWatching = live.state !== 'idle'
-  const status: NodeStatus = live.nodes[id]?.status ?? 'pending'
+  const path = useWorkspace((s) => s.fileName)
+  const workspaceId = useWorkspace((s) => s.meta.id)
+  const runTab = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
+  const isWatching = live.state !== 'idle' && (runTab?.workflowRef ? runTab.workflowRef === path : !live.workflow || live.workflow === workspaceId)
+  const status: NodeStatus = (isWatching ? live.nodes[id]?.status : undefined) ?? 'pending'
   const statusSignal = signal(status)
   const nodeStatusLabel = status === 'succeeded' ? 'done' : statusSignal.label
   const showStatus = isWatching && status !== 'pending'
-  const record = audit?.nodes[id]
-  const liveNode = live.nodes[id]
+  const record = isWatching ? audit?.nodes[id] : undefined
+  const liveNode = isWatching ? live.nodes[id] : undefined
   const cost = liveNode?.costUsd ?? record?.costUsd ?? 0
   const tokens = liveNode?.tokens ?? record?.tokens ?? 0
   const error = liveNode?.error
   const declared = useWorkerModel(kind === 'worker' ? node.worker : undefined)
-  const noModel =
-    declared === null || (declared !== undefined && !declared.model)
+  const preference = useWorkflowModel()
+  const actual = isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
+  const effective = actual ?? preference ?? declared
+  const noModel = !effective?.model && declared !== undefined
 
   return (
     <div
@@ -74,7 +81,7 @@ export function WorkflowNode({
         </span>
         <span className={kindSignal.badgeClass}>
           <span aria-hidden="true">{kindSignal.icon}</span>
-          {kindSignal.label}
+          {kind === 'worker' ? 'AI step' : kindSignal.label}
         </span>
       </div>
       <div
@@ -83,14 +90,17 @@ export function WorkflowNode({
       >
         {detail}
       </div>
-      {kind === 'worker' && declared?.model && (
+      {kind === 'worker' && effective?.model && (
         <div
           className="mt-0.5 truncate font-mono text-[11px] text-neutral-700"
-          title={`model: ${declared.provider} · ${declared.model}`}
+          title={`${actual ? 'Running with' : 'Model'}: ${effective.provider} · ${effective.model}`}
         >
-          <span className="text-neutral-400">{declared.provider} · </span>
-          {declared.model}
+          {effective.model}
+          {actual && <span className="workflow-node-model-tag">Running</span>}
         </div>
+      )}
+      {kind === 'worker' && effective?.model && isSmallModel(effective.model) && (
+        <p className="workflow-node-model-advice">Best with short inputs</p>
       )}
       {kind === 'worker' && noModel && (
         <div className="mt-0.5 text-[11px] font-medium text-amber-700">

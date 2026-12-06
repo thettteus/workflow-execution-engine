@@ -62,6 +62,7 @@ export interface TemplateInput {
  *  (for POST /api/run to resolve later) and the workflow itself. Template
  *  imports live under the server workspace state dir, not the repository root. */
 export interface ImportedTemplate {
+  libraryId?: string
   workflowPath: string
   workflow: Workflow
 }

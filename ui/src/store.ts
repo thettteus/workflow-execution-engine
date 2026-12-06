@@ -52,6 +52,7 @@ export interface WorkspaceDocument {
   id: string
   label: string
   customLabel?: string
+  libraryId?: string
   meta: WorkflowMeta
   nodes: CanvasNode[]
   edges: CanvasEdge[]
@@ -82,7 +83,7 @@ export interface WorkspaceState {
   history: WorkspaceSnapshot[]
   arrangement: number
 
-  importText: (text: string, format: Format, fileName?: string) => void
+  importText: (text: string, format: Format, fileName?: string, library?: { id: string; name: string }) => void
   importFromPath: (text: string, path: string) => void
   exportText: (format: Format) => string
   workflow: () => Workflow
@@ -113,10 +114,12 @@ function documentFromState(
   id: string,
   dirty: boolean,
 ): WorkspaceDocument {
-  const customLabel = state.documents.find((doc) => doc.id === id)?.customLabel
+  const previous = state.documents.find((doc) => doc.id === id)
+  const customLabel = previous?.customLabel
   return {
     id,
-    label: customLabel ?? state.fileName ?? state.meta.id,
+    label: customLabel ?? state.meta.id,
+    libraryId: previous?.libraryId,
     customLabel,
     meta: state.meta,
     nodes: state.nodes,
@@ -204,7 +207,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   history: [],
   arrangement: 0,
 
-  importText: (text, format, fileName) => {
+  importText: (text, format, fileName, library) => {
     try {
       const wf = parseWorkflow(text, format)
       const graph = toGraph(wf)
@@ -222,10 +225,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           fileName: fileName ?? null,
           error: null,
         }
+        const docs = applyCurrentDocument(next, false)
         return {
           ...next,
           history: pushHistory(state),
-          ...applyCurrentDocument(next, false),
+          ...docs,
+          documents: library
+            ? docs.documents.map((doc) => doc.id === docs.activeDocumentId
+                ? { ...doc, libraryId: library.id, label: library.name, customLabel: library.name }
+                : doc)
+            : docs.documents,
         }
       })
     } catch (e) {
@@ -377,7 +386,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!state.documents.some((doc) => doc.id === id)) return {}
       const docs = state.documents.filter((doc) => doc.id !== id)
       if (id !== state.activeDocumentId) return { documents: docs }
-      const active = docs[0]
+      const active = docs[Math.min(state.documents.findIndex((doc) => doc.id === id), docs.length - 1)]
       return {
         documents: docs,
         activeDocumentId: active?.id ?? null,

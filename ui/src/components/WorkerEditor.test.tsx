@@ -118,7 +118,7 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByDisplayValue('review code'), {
       target: { value: 'edited objective' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     await waitFor(() =>
       expect(screen.getByText('saved as v1.0.1')).toBeInTheDocument(),
@@ -162,7 +162,7 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Temperature'), {
       target: { value: '0.7' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -216,7 +216,7 @@ describe('WorkerEditor', () => {
     await waitFor(() =>
       expect(screen.queryByText(/cascade has/)).not.toBeInTheDocument(),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -261,7 +261,7 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('kimi-k2.6')
     expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
 
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -293,10 +293,10 @@ describe('WorkerEditor', () => {
 
     const schemaBox = screen.getByLabelText('Output schema (JSON)')
     fireEvent.change(schemaBox, { target: { value: '{not valid json' } })
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     expect(
-      await screen.findByText('outputSchema is not valid JSON'),
+      await screen.findByText('Output schema is not valid JSON.'),
     ).toBeInTheDocument()
     expect(saveWorkerSpy).not.toHaveBeenCalled()
   })
@@ -327,7 +327,7 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Model provider'), {
       target: { value: 'openai' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -362,7 +362,7 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('')
     expect(screen.getByLabelText('Model')).toBeDisabled()
     expect(
-      screen.getByRole('button', { name: 'save as new version' }),
+      screen.getByRole('button', { name: /save as new version/i }),
     ).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText('Model provider'), {
@@ -370,7 +370,7 @@ describe('WorkerEditor', () => {
     })
     expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-4-5')
     expect(
-      screen.getByRole('button', { name: 'save as new version' }),
+      screen.getByRole('button', { name: /save as new version/i }),
     ).toBeEnabled()
     expect(screen.queryByText(/Choose a provider and a model/)).toBe(null)
   })
@@ -420,7 +420,7 @@ describe('WorkerEditor', () => {
     expect(screen.getByText('1 model on this server.')).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
 
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
         'http://x',
@@ -453,7 +453,7 @@ describe('WorkerEditor', () => {
 
     expect(
       await screen.findByText(
-        /A local model is not listed until it is connected/,
+        /For a custom server/,
       ),
     ).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Local model' })).toBe(null)
@@ -475,7 +475,7 @@ describe('WorkerEditor', () => {
       await screen.findByRole('option', { name: 'Local model' }),
     ).toBeInTheDocument()
     expect(
-      screen.queryByText(/A local model is not listed until it is connected/),
+      screen.queryByText(/For a custom server/),
     ).toBe(null)
   })
 
@@ -550,7 +550,7 @@ describe('WorkerEditor', () => {
     ).toBeInTheDocument()
 
     // Save is still allowed — the server is the enforcement gate, not the client.
-    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
     await waitFor(() => expect(saveWorkerSpy).toHaveBeenCalled())
   })
 

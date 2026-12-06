@@ -7,16 +7,37 @@ import { WorkspaceTabs } from './WorkspaceTabs'
 // as one row with a divider between the two groups — this component is the
 // one place that decides whether that divider shows, instead of a parent
 // (App.tsx) reaching into both children's presence to lay them out.
-export function TabBar() {
+export function TabBar({
+  onOpenRun,
+  onOpenLibrary,
+}: {
+  onOpenRun: () => void
+  onOpenLibrary?: () => void
+}) {
   const hasRunTabs = useLive((s) => s.tabs.length > 0)
 
   return (
-    <div className="flex h-9 min-w-0 items-end gap-1 border-b border-neutral-200 bg-neutral-100 px-2 pt-1 md:px-3">
-      <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
-        <WorkspaceTabs />
-        {hasRunTabs && <div className="mx-1 h-6 w-px shrink-0 self-center bg-neutral-300" aria-hidden="true" />}
-        <RunTabs />
+    <div className="editor-tabs" aria-label="Open work">
+      <div className="editor-tab-group" role="group" aria-label="Workflow tabs">
+        {onOpenLibrary && (
+          <button className="btn" type="button" onClick={onOpenLibrary}>
+            Workflows &amp; templates
+          </button>
+        )}
+        <WorkspaceTabs onOpenRun={onOpenRun} />
       </div>
+      {hasRunTabs && (
+        <div
+          className="editor-tab-group editor-run-group"
+          role="group"
+          aria-label="Run tabs"
+        >
+          <span className="editor-tab-category" aria-hidden="true">
+            Runs
+          </span>
+          <RunTabs onOpenRun={onOpenRun} />
+        </div>
+      )}
     </div>
   )
 }

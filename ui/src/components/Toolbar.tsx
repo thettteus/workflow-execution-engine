@@ -2,13 +2,17 @@ import { useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
 import { downloadText } from '../download'
-import type { Connection } from '../core/audit'
+import { nodeKind } from '../core/model'
 import type { RunState } from '../core/live'
 import { signal } from '../core/status'
-import { fetchSettings, type RunModel } from '../liveClient'
+import type { RunModel } from '../liveClient'
+import { modelPreferenceKey, useLocalModels, useModelPreferences, useWorkflowModel } from '../modelSelection'
+import { persistDocument, waitForDocumentEdits } from '../workspacePersistence'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { useDeclaredModelNames } from '../workerModels'
 import { RunInputsModal } from './RunInputsModal'
+import { workflowLabel } from '../core/labels'
 
 // Toolbar is the top bar: the workflow's id@version, import/export controls,
 // and the Live control group — start/watch a `wee serve` execution and see its
@@ -27,6 +31,7 @@ export function Toolbar({
   onToggleWorkflowDetails,
   workflowDetailsOpen = false,
   detailsButtonRef,
+  runButtonRef,
   workspaceView = 'workflow',
   onWorkspaceViewChange,
 }: {
@@ -41,6 +46,7 @@ export function Toolbar({
   onToggleWorkflowDetails?: () => void
   workflowDetailsOpen?: boolean
   detailsButtonRef?: RefObject<HTMLButtonElement | null>
+  runButtonRef?: RefObject<HTMLButtonElement | null>
   workspaceView?: 'workflow' | 'evaluations'
   onWorkspaceViewChange?: (view: 'workflow' | 'evaluations') => void
 }) {
@@ -52,18 +58,21 @@ export function Toolbar({
   const error = useWorkspace((s) => s.error)
   const importFromPath = useWorkspace((s) => s.importFromPath)
   const exportText = useWorkspace((s) => s.exportText)
-  const markSaved = useWorkspace((s) => s.markSaved)
+  const activeId = useWorkspace((s) => s.activeDocumentId)
+  const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
+  const aiSteps = aiNodes.map((n) => n.id)
+  const declaredModels = useDeclaredModelNames(aiNodes.flatMap((n) => n.data.node.worker ?? []))
 
   const serverUrl = useLive((s) => s.serverUrl)
-  const connected = useLive((s) => s.connected)
   const liveError = useLive((s) => s.error)
   const live = useLive((s) => s.live)
   const run = useLive((s) => s.run)
-  const disconnect = useLive((s) => s.disconnect)
-  // The OpenAI-compatible model connections offered in the open run dialog;
-  // null while the dialog is closed.
-  const [prepare, setPrepare] = useState<Connection[] | null>(null)
+  const [prepareFor, setPrepareFor] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
+  const [runError, setRunError] = useState<string | null>(null)
+  const discovery = useLocalModels(serverUrl)
+  const selectedModel = useWorkflowModel()
+  const chooseModel = useModelPreferences((s) => s.choose)
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -78,55 +87,52 @@ export function Toolbar({
       exportText(format),
       `${meta.id}.${format === 'json' ? 'json' : 'yaml'}`,
     )
-    markSaved()
   }
 
-  // fileName is the imported file's basename (browser file inputs never expose
-  // a directory). Run posts it as-is to `wee serve --dir`'s workflow resolver —
-  // this only resolves when the server's --dir is the folder the file came
-  // from. A mismatch surfaces as liveError from the server's 400, not a crash.
-  //
-  // A workflow with declared Inputs (REQ-INPUT-01), or a person with an
-  // OpenAI-compatible model connection (REQ-UI-32), pauses here for the dialog;
-  // anything else runs immediately, unchanged.
-  async function onRun() {
-    if (!fileName) return
-    setStarting(true)
-    const models = await modelConnections(serverUrl)
-    setStarting(false)
-    if ((meta.inputs?.length ?? 0) > 0 || models.length > 0) {
-      setPrepare(models)
-      return
+  function onRun() {
+    if (!fileName || !activeId) return
+    setRunError(null)
+    if ((meta.inputs?.length ?? 0) > 0 || aiSteps.length > 0) {
+      setPrepareFor(activeId)
+    } else {
+      void startRun(fileName, activeId)
     }
-    void startRun(fileName)
   }
 
-  function onRunPrepared(values: Record<string, string>, model?: RunModel) {
-    setPrepare(null)
-    if (!fileName) return
-    void startRun(fileName, values, model)
-  }
-
-  async function startRun(path: string, values?: Record<string, string>, model?: RunModel) {
+  async function startRun(path: string, id: string, values?: Record<string, string>, model?: RunModel) {
     setStarting(true)
+    setRunError(null)
     try {
-      const nodeIds = nodes.map((n) => n.id)
+      await waitForDocumentEdits(id)
+      const doc = useWorkspace.getState().documents.find((item) => item.id === id)
+      if (!doc) return
+      if (!doc.libraryId && doc.dirty) {
+        throw new Error('Export this edited workflow to its original file and import it again before running.')
+      }
+      await persistDocument(serverUrl, id)
+      const nodeIds = doc.nodes.map((node) => node.id)
       if (model) await run(path, nodeIds, values, model)
       else if (values) await run(path, nodeIds, values)
       else await run(path, nodeIds)
+      if (useLive.getState().error) throw new Error(useLive.getState().error ?? 'Could not start the run.')
+      setPrepareFor(null)
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e)
+      setRunError(message)
+      if (!prepareFor) useLive.setState({ error: message })
     } finally {
       setStarting(false)
     }
   }
 
   const hasWorkflow = nodes.length > 0
-  const requiresInputs = (meta.inputs?.length ?? 0) > 0
   const hasServerAddress = serverUrl.trim().length > 0
   const runSignal = signal(live.state)
+  const preparing = Boolean(activeId && prepareFor === activeId && fileName)
   const issueText = error ?? liveError
   const issue = error
     ? { label: 'Workflow needs attention', detail: error }
-    : liveError
+    : liveError && !preparing
       ? classifyIssue(liveError, live.state)
       : null
 
@@ -220,18 +226,20 @@ export function Toolbar({
         data-testid="import-input"
       />
       {workspaceView === 'workflow' &&
-        (hasWorkflow || fileName || connected) && (
+        (hasWorkflow || fileName) && (
           <div className="workflow-toolbar">
             <div className="min-w-0">
               <h1 className="workflow-title" title={fileName ?? meta.id}>
-                {meta.id}
+                {workflowLabel(meta.id)}
               </h1>
               <div className="workflow-summary">
                 <span>v{meta.version}</span>
                 <span>
                   {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
                 </span>
-                {requiresInputs && <span>{meta.inputs?.length} inputs</span>}
+                {selectedModel && aiSteps.length > 0 && (
+                  <span className="workflow-model-summary" title={`Model for the next run: ${selectedModel.model}`}>{selectedModel.model}</span>
+                )}
                 {live.state !== 'idle' && (
                   <span>
                     <span aria-hidden="true">{runSignal.icon} </span>
@@ -276,27 +284,17 @@ export function Toolbar({
                   Details
                 </button>
               )}
-              {connected ? (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={disconnect}
-                  title="Stop watching this run"
-                >
-                  Stop watching
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void onRun()}
-                  disabled={!fileName || !hasServerAddress || starting}
-                >
-                  {starting ? 'Starting…' : 'Run'}
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onRun}
+                ref={runButtonRef}
+                disabled={!fileName || !hasServerAddress || starting}
+              >
+                {starting ? 'Starting…' : 'Run'}
+              </button>
             </div>
-            {!connected && (!fileName || !hasServerAddress) && (
+            {hasWorkflow && (!fileName || !hasServerAddress) && (
               <p className="workflow-run-hint">
                 {!fileName
                   ? 'To run this draft, export it into the server’s workflow folder and import that file.'
@@ -316,12 +314,21 @@ export function Toolbar({
           )}
         </div>
       )}
-      {prepare && (
+      {preparing && fileName && activeId && (
         <RunInputsModal
+          key={activeId}
+          workflowName={workflowLabel(meta.id)}
           inputs={meta.inputs ?? []}
-          modelConnections={prepare}
-          onCancel={() => setPrepare(null)}
-          onSubmit={onRunPrepared}
+          aiSteps={aiSteps}
+          defaultModels={declaredModels}
+          discovery={discovery}
+          savedModel={selectedModel}
+          onModelChange={(choice) => chooseModel(modelPreferenceKey(serverUrl, fileName), choice)}
+          onSettings={onOpenSettings}
+          onCancel={() => setPrepareFor(null)}
+          onSubmit={(values, model) => void startRun(fileName, activeId, values, model)}
+          busy={starting}
+          error={runError}
         />
       )}
     </header>
@@ -430,13 +437,3 @@ function classifyIssue(text: string, state: RunState) {
 // modelConnections lists the saved OpenAI-compatible model connections (local
 // model servers, Kimi) a run can choose from; none when settings are out of
 // reach, so Run still works.
-async function modelConnections(serverUrl: string): Promise<Connection[]> {
-  try {
-    const set = await fetchSettings(serverUrl)
-    return (set.connections ?? []).filter(
-      (c) => c.kind === 'model-provider' && c.type === 'openai-compatible',
-    )
-  } catch {
-    return []
-  }
-}

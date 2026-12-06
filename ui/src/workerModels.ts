@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { create } from 'zustand'
 
 import type { ModelConfig, Worker } from './core/model'
@@ -72,4 +73,18 @@ export function useWorkerModel(
   }, [key, ref, serverUrl, dir])
 
   return model
+}
+
+
+// The canvas loads these immutable definitions. Run preparation uses the same
+// cache so the model summary agrees with the graph.
+export function useDeclaredModelNames(refs: string[]): string[] {
+  const server = useLive((s) => s.serverUrl)
+  const dir = dirOf(useWorkspace((s) => s.fileName))
+  return useWorkerModels(useShallow((s) =>
+    Array.from(new Set(refs.flatMap((ref) => {
+      const model = s.byKey[keyOf(server, dir, ref)]?.model
+      return model ? [model] : []
+    }))),
+  ))
 }

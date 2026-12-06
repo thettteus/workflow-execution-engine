@@ -95,6 +95,17 @@ export async function startRun(
   return data.executionId
 }
 
+export interface LocalModelServer {
+  id: string
+  label: string
+  baseUrl: string
+  models: string[]
+}
+
+export function fetchLocalModels(baseUrl: string): Promise<LocalModelServer[]> {
+  return requestJSON(baseUrl, 'GET', '/api/models/local')
+}
+
 /** fetchConnectionModels GETs /api/connections/{id}/models: the model ids a
  *  saved OpenAI-compatible connection's server lists (REQ-MODEL-06). */
 export async function fetchConnectionModels(baseUrl: string, connectionId: string): Promise<string[]> {
@@ -383,6 +394,10 @@ export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
 }
 
 /** fetchLibraryWorkflow GETs /api/workflows/{id}: the entry and its current definition. */
+export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workflow): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow })
+}
+
 export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow }> {
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
 }

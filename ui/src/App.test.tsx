@@ -93,12 +93,12 @@ describe('App', () => {
     ).toBeInTheDocument()
   })
 
-  it('takes the user from the tour to the real settings dialog', () => {
+  it('takes the user from the tour to a template when no workflow is open', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Take a guided tour' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }))
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare run' }))
+    expect(screen.getByRole('dialog', { name: 'Workflow templates' })).toBeInTheDocument()
   })
 
   it('renders the workspace shell after importing a workflow', () => {
@@ -110,7 +110,7 @@ describe('App', () => {
       )
     render(<App />)
 
-    expect(screen.getByRole('heading', { name: 'demo' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Demo' })).toBeInTheDocument()
     expect(screen.getByRole('main', { name: /canvas/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
@@ -135,7 +135,7 @@ describe('App', () => {
     const details = screen.getByRole('button', { name: 'Details' })
     act(() => useWorkspace.getState().selectNode('a'))
     expect(screen.getAllByRole('complementary')).toHaveLength(1)
-    expect(screen.getByText('Execution identity')).toBeInTheDocument()
+    expect(screen.getByText('Model and execution')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()

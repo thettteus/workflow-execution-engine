@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 
-import { importTemplate } from '../liveClient'
+import { fetchLibrary, fetchLibraryWorkflow, importTemplate } from '../liveClient'
+import type { LibraryEntry } from '../core/audit'
+import { workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { WorkspaceDialog } from './WorkspaceDialog'
@@ -48,6 +50,7 @@ export function TemplateGallery({
   const loadTemplates = useLive((s) => s.loadTemplates)
   const serverUrl = useLive((s) => s.serverUrl)
   const importText = useWorkspace((s) => s.importText)
+  const [savedWorkflows, setSavedWorkflows] = useState<LibraryEntry[]>([])
   const [importingName, setImportingName] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const [loadedAddress, setLoadedAddress] = useState<string | null>(null)
@@ -56,6 +59,7 @@ export function TemplateGallery({
   useEffect(() => {
     if (!open) return
     let cancelled = false
+    void fetchLibrary(serverUrl).then((entries) => { if (!cancelled) setSavedWorkflows(entries) }).catch(() => { if (!cancelled) setSavedWorkflows([]) })
     void loadTemplates().finally(() => {
       if (!cancelled) setLoadedAddress(serverUrl)
     })
@@ -75,8 +79,30 @@ export function TemplateGallery({
     setImportingName(name)
     setImportError(null)
     try {
-      const { workflowPath, workflow } = await importTemplate(serverUrl, name)
-      importText(JSON.stringify(workflow), 'json', workflowPath)
+      const { workflowPath, workflow, libraryId } = await importTemplate(serverUrl, name)
+      if (libraryId) importText(JSON.stringify(workflow), 'json', workflowPath, { id: libraryId, name })
+      else importText(JSON.stringify(workflow), 'json', workflowPath)
+      close()
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setImportingName(null)
+    }
+  }
+
+  async function openSaved(item: LibraryEntry) {
+    const workspace = useWorkspace.getState()
+    const opened = workspace.documents.find((doc) => doc.libraryId === item.id)
+    if (opened) {
+      workspace.switchDocument(opened.id)
+      close()
+      return
+    }
+    setImportingName(item.id)
+    setImportError(null)
+    try {
+      const { entry, workflow } = await fetchLibraryWorkflow(serverUrl, item.id)
+      importText(JSON.stringify(workflow), 'json', entry.path, entry)
       close()
     } catch (e) {
       setImportError(e instanceof Error ? e.message : String(e))
@@ -88,10 +114,22 @@ export function TemplateGallery({
   return (
     <WorkspaceDialog
       title="Workflow templates"
-      description="Choose a starting point. Check its inputs and connections before opening it."
+      description="Start with a template or reopen a saved workflow."
       onClose={close}
     >
       <div className="dialog-content">
+        {savedWorkflows.length > 0 && (
+          <section className="saved-workflows">
+            <h3>Saved workflows</h3>
+            {savedWorkflows.map((entry) => (
+              <button type="button" className="btn" key={entry.id} onClick={() => void openSaved(entry)}
+                disabled={importingName !== null}>
+                <span>{workflowLabel(entry.name)}</span>
+                <small>{entry.id === entry.workflowId ? `v${entry.version}` : entry.id}</small>
+              </button>
+            ))}
+          </section>
+        )}
         {loading && (
           <div className="dialog-message" role="status">
             Loading templates…
@@ -144,7 +182,6 @@ export function TemplateGallery({
                 // crash on .length if that guarantee ever drifts.
                 const tools = t.tools ?? []
                 const inputs = t.inputs ?? []
-                const connections = t.requiredConnections ?? []
                 return (
                   <button
                     key={t.name}
@@ -154,7 +191,7 @@ export function TemplateGallery({
                     className="template-option"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="template-name">{t.name}</div>
+                      <div className="template-name">{workflowLabel(t.name)}</div>
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                           t.writeCapable
@@ -166,7 +203,7 @@ export function TemplateGallery({
                       </span>
                     </div>
                     <div className="mt-0.5 font-mono text-xs text-neutral-500">
-                      {t.workflowId}@{t.version}
+                      v{t.version}
                     </div>
                     {templateDescriptions[t.workflowId] && (
                       <p className="mt-2 text-sm token-muted">
@@ -175,7 +212,7 @@ export function TemplateGallery({
                     )}
                     <div className="template-facts">
                       <span>
-                        {t.nodeCount} node{t.nodeCount === 1 ? '' : 's'}
+                        {t.nodeCount} step{t.nodeCount === 1 ? '' : 's'}
                       </span>
                       <span title="Cost limit">
                         {t.expectedCostUsd > 0
@@ -189,11 +226,6 @@ export function TemplateGallery({
                       </span>
                       <span>
                         {tools.length > 0 ? tools.join(', ') : 'no tools'}
-                      </span>
-                      <span>
-                        {connections.length > 0
-                          ? `connections: ${connections.join(', ')}`
-                          : 'no model connection'}
                       </span>
                     </div>
                     {inputs.length > 0 && (

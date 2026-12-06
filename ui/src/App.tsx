@@ -41,6 +41,7 @@ export default function App() {
   )
   const importInputRef = useRef<HTMLInputElement>(null)
   const detailsButtonRef = useRef<HTMLButtonElement>(null)
+  const runButtonRef = useRef<HTMLButtonElement>(null)
   const theme = useThemeMode()
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
@@ -62,6 +63,8 @@ export default function App() {
   const [inspectorMaximized, setInspectorMaximized] = useState(false)
   const selectedNodeId = useWorkspace((s) => s.selectedNodeId)
   const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
+  const hasRunTabs = useLive((s) => s.tabs.length > 0)
+  const runOnly = workspaceView === 'workflow' && activeDocumentId === null && hasRunTabs
   const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
   const detailsOpen =
@@ -163,6 +166,7 @@ export default function App() {
         workspaceView={workspaceView}
         onWorkspaceViewChange={setWorkspaceView}
         detailsButtonRef={detailsButtonRef}
+        runButtonRef={runButtonRef}
         workflowDetailsOpen={detailsOpen}
         onToggleWorkflowDetails={
           activeDocumentId === null
@@ -173,11 +177,11 @@ export default function App() {
               }
         }
       />
-      {workspaceView === 'workflow' && <TabBar />}
+      {workspaceView === 'workflow' && <TabBar onOpenRun={() => showActivity('timeline')} onOpenLibrary={runOnly ? () => setGalleryOpen(true) : undefined} />}
       <div
-        hidden={workspaceView !== 'workflow'}
+        hidden={workspaceView !== 'workflow' || runOnly}
         className={
-          workspaceView === 'workflow'
+          workspaceView === 'workflow' && !runOnly
             ? 'relative flex min-h-0 flex-1'
             : 'hidden'
         }
@@ -234,17 +238,17 @@ export default function App() {
         visible={workspaceView === 'evaluations'}
         onOpenSourceRun={openSourceRun}
       />
-      {activityOpen && !timelineMaximized && (
+      {!runOnly && activityOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
           onDelta={(d) => setTimelineHeight(timelineHeight - d)}
         />
       )}
       <div
-        className="timeline-dock shrink-0"
-        data-expanded={activityOpen}
+        className={runOnly ? 'timeline-dock flex-1 min-h-0' : 'timeline-dock shrink-0'}
+        data-expanded={runOnly || activityOpen}
         style={
-          activityOpen
+          activityOpen && !runOnly
             ? { height: timelineMaximized ? '70dvh' : timelineHeight }
             : undefined
         }
@@ -252,10 +256,10 @@ export default function App() {
         <Timeline
           view={activityView}
           onViewChange={setActivityView}
-          collapsed={!activityOpen}
-          maximized={timelineMaximized}
-          onToggleMaximize={() => setTimelineMaximized((m) => !m)}
-          onToggleCollapsed={() => {
+          collapsed={!activityOpen && !runOnly}
+          maximized={timelineMaximized || runOnly}
+          onToggleMaximize={runOnly ? undefined : () => setTimelineMaximized((m) => !m)}
+          onToggleCollapsed={runOnly ? undefined : () => {
             setTimelineMaximized(false)
             setActivityOpen((open) => !open)
           }}
@@ -271,6 +275,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
         onOpenWatches={() => setWatchesOpen(true)}
+        onPrepareRun={() => runButtonRef.current?.click()}
         onToggleTheme={theme.toggleTheme}
       />
       {watchesOpen && (
@@ -306,7 +311,10 @@ export default function App() {
           onTry={() => {
             setTourStep(null)
             if (tourStep === 0) setGalleryOpen(true)
-            if (tourStep === 1) setSettingsOpen(true)
+            if (tourStep === 1) {
+              if (runButtonRef.current && !runButtonRef.current.disabled) runButtonRef.current.click()
+              else setGalleryOpen(true)
+            }
             if (tourStep === 2) showActivity('history')
           }}
         />
@@ -403,7 +411,7 @@ function HelpModal({
               server’s workflow folder.
             </li>
             <li>
-              If a template requires a provider, add it under Settings → Model
+              To use a hosted or custom model, add its connection under Settings → Model
               providers.
             </li>
             <li>
@@ -444,8 +452,8 @@ const tourStops = [
   },
   {
     title: 'Connect the services it needs',
-    body: 'Use Settings to configure the model provider listed on the template. Then choose Run and supply the file or URL requested by the workflow.',
-    action: 'Open Settings',
+    body: 'Click Run, choose a detected model, and supply the file or URL the workflow asks for. Use Connections to add a hosted model or a custom server.',
+    action: 'Prepare run',
   },
   {
     title: 'Find the result',

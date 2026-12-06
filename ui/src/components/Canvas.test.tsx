@@ -75,7 +75,7 @@ describe('Canvas', () => {
     expect(
       await screen.findByText('mlx-community/Qwen3-4B-4bit'),
     ).toBeInTheDocument()
-    expect(screen.getByText('local ·')).toBeInTheDocument()
+    expect(screen.getByTitle('Model: local · mlx-community/Qwen3-4B-4bit')).toBeInTheDocument()
   })
 
   it('asks for a model on a Worker node that has none saved (REQ-UI-33)', async () => {

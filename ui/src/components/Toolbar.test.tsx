@@ -4,28 +4,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { useModelPreferences } from '../modelSelection'
 import { Toolbar } from './Toolbar'
 
 function resetStores() {
   useLive.getState().disconnect()
   useLive.setState({ serverUrl: 'http://127.0.0.1:7676', error: null })
-  useWorkspace.setState({
-    meta: {
-      id: 'wf',
-      version: '1.0.0',
-      budget: {
-        maxCostUsd: 0,
-        maxTokens: 0,
-        maxDurationMs: 0,
-        maxRetriesPerNode: 0,
-      },
-    },
-    nodes: [],
-    edges: [],
-    selectedNodeId: null,
-    fileName: 'wf.yaml',
-    error: null,
-  })
+  useModelPreferences.setState({ choices: {} })
+  useWorkspace.setState({ documents: [], activeDocumentId: null, nodes: [], edges: [], fileName: null })
+  useWorkspace.getState().importText(JSON.stringify({
+    id: 'wf', version: '1.0.0',
+    nodes: [], edges: [],
+    budget: { maxCostUsd: 0, maxTokens: 0, maxDurationMs: 0, maxRetriesPerNode: 0 },
+  }), 'json', 'wf.yaml')
 }
 
 // Toolbar's Run button is the interface-side trigger for REQ-INPUT-01: a
@@ -36,6 +27,7 @@ describe('Toolbar', () => {
     resetStores()
     vi.restoreAllMocks()
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
   })
 
   it('runs immediately when the workflow declares no inputs', async () => {
@@ -52,7 +44,7 @@ describe('Toolbar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
 
     await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', []))
-    expect(screen.queryByText('Run inputs')).not.toBeInTheDocument()
+    expect(screen.queryByText('Prepare run')).not.toBeInTheDocument()
   })
 
   it('opens the inputs modal first when the workflow declares inputs, then runs with the collected values', async () => {
@@ -70,45 +62,39 @@ describe('Toolbar', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(await screen.findByText('Run inputs')).toBeInTheDocument()
+    expect(await screen.findByText('Prepare run')).toBeInTheDocument()
     expect(run).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'prUrl' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'PR URL' }), {
       target: { value: 'https://example.com/42' },
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[1])
 
-    expect(run).toHaveBeenCalledWith('wf.yaml', [], {
-      prUrl: 'https://example.com/42',
-    })
-    expect(screen.queryByText('Run inputs')).not.toBeInTheDocument()
+    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', [], { prUrl: 'https://example.com/42' }))
+    await waitFor(() => expect(screen.queryByText('Prepare run')).not.toBeInTheDocument())
   })
 
-  it('offers a local model connection before running and runs every Worker on the chosen model', async () => {
+  it('uses a detected model and remembers it for the next run (REQ-UI-34)', async () => {
     const run = vi.fn()
     useLive.setState({ run })
-    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
-      connections: [{ id: 'local', label: 'Local model', kind: 'model-provider', type: 'openai-compatible' }],
-    })
-    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['qwen3:4b'])
-    render(
-      <Toolbar
-        onOpenPalette={() => {}}
-        onOpenTemplates={() => {}}
-        onOpenSettings={() => {}}
-      />,
-    )
+    useWorkspace.getState().importText(JSON.stringify({
+      ...useWorkspace.getState().workflow(),
+      nodes: [{ id: 'review', worker: 'reviewer@1.0.0' }],
+    }), 'json', 'wf.yaml')
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([
+      { id: 'local-ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3:4b'] },
+    ])
+    render(<Toolbar onOpenPalette={() => {}} onOpenTemplates={() => {}} onOpenSettings={() => {}} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(await screen.findByText('Prepare run')).toBeInTheDocument()
-    expect(run).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'local' } })
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Model id' })).toHaveValue('qwen3:4b'))
-    fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[1])
-
-    await waitFor(() =>
-      expect(run).toHaveBeenCalledWith('wf.yaml', [], {}, { provider: 'local', model: 'qwen3:4b' }),
-    )
+    await screen.findByRole('option', { name: 'qwen3:4b' })
+    const choice = JSON.stringify(['local-ollama', 'qwen3:4b'])
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: choice } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', ['review'], {}, { provider: 'local-ollama', model: 'qwen3:4b' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(choice)
   })
 
   it('renders the theme toggle as a single icon-only button', () => {

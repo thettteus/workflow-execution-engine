@@ -11,6 +11,7 @@ import {
   setSecret,
   unsetSecret,
 } from '../liveClient'
+import { useLocalModels } from '../modelSelection'
 import { useLive } from '../liveStore'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
@@ -101,6 +102,7 @@ export function SettingsModal({
   onOpenChange: (v: boolean) => void
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
+  const local = useLocalModels(serverUrl, open)
   const [status, setStatus] = useState<Record<string, boolean>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState<string | null>(null)
@@ -278,10 +280,20 @@ export function SettingsModal({
       onClose={close}
     >
         <div className="dialog-content space-y-4">
-          <details className="settings-server">
-            <summary>Server address <span className="token-muted">{serverUrl}</span></summary>
-            <ServerAddress key={serverUrl} current={serverUrl} />
-          </details>
+          {local.servers.length > 0 && (
+            <section className="settings-local-models" aria-label="Detected model servers">
+              <h3>Detected on this machine</h3>
+              {local.servers.map((server) => (
+                <details key={server.id}>
+                  <summary><span className="model-online" data-online={true}>{server.label}</span>
+                    <span className="token-muted">{server.models.length} {server.models.length === 1 ? 'model' : 'models'}</span>
+                  </summary>
+                  <ul>{server.models.map((model) => <li key={model}>{model}</li>)}</ul>
+                  {server.models.length === 0 && <p className="token-muted">Load a model to use it in Run.</p>}
+                </details>
+              ))}
+            </section>
+          )}
           {loading && (
             <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
               Loading runtime settings from {serverUrl}
@@ -301,7 +313,7 @@ export function SettingsModal({
                     Connections
                   </div>
                   <p className="mt-0.5 text-xs text-neutral-500">
-                    Choose the provider shown on your template and save its API key.
+                    Add a hosted provider or give a custom server its address.
                     Keys entered here last until the server restarts.
                   </p>
                 </div>
@@ -309,7 +321,7 @@ export function SettingsModal({
               <div className="space-y-2">
                 <ConnectionCategory
                   title="Model providers"
-                  description="Run workers through configured model APIs."
+                  description="Choose where AI steps run."
                   presets={CONNECTION_PRESETS.filter(
                     (p) => p.kind === 'model-provider',
                   )}
@@ -326,6 +338,10 @@ export function SettingsModal({
                   connections={settings.connections ?? []}
                   onAdd={addConnection}
                 />
+          <details className="settings-server">
+            <summary>Server address <span className="token-muted">{serverUrl}</span></summary>
+            <ServerAddress key={serverUrl} current={serverUrl} />
+          </details>
                 <details className="rounded border border-neutral-200 bg-neutral-50 p-2">
                   <summary className="cursor-pointer text-xs font-semibold text-neutral-900">
                     Notifications
