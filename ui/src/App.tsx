@@ -4,6 +4,7 @@ import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
 import { EvaluationWorkspace } from './components/EvaluationWorkspace'
 import { BranchWatches } from './components/BranchWatches'
+import { DocsView } from './components/DocsView'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
@@ -224,6 +225,7 @@ export default function App() {
           }}
         />
       )}
+      {workspaceView === 'docs' && <DocsView />}
       {workspaceView === 'workflow' && (
         <TabBar
           onOpenRun={() => showActivity('timeline')}

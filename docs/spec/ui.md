@@ -338,12 +338,14 @@ never discarded without confirmation. Deleting a workflow shall not delete its r
   same volumes, and reopen the workflow and its history unchanged.
 
 ### REQ-UI-29 — CLI and SDK reference in the product
-Help shall include the CLI and SDK references, versioned with the running binary (REQ-UI-15). When the user
-prepares a run or inspects an execution, the UI shall offer the equivalent `wee` command to copy.
+A Docs view in the main navigation shall show the CLI and SDK references, built with the UI from the
+repository's reference pages so they match the running binary (REQ-UI-15). When the user prepares a run or
+inspects an execution, the UI shall offer the equivalent `wee` command to copy.
 - **Rationale:** experienced users move between the workspace, the terminal, and CI; the same action should
   be one copy away.
-- **Planned for:** M2.18. **Acceptance:** a copied run command reproduces the run's inputs, budget, and
-  cache mode from a terminal.
+- **Planned for:** M2.18. **Acceptance:** every `wee` command and flag and every exported SDK name appears in
+  its reference page (`cli/cmd/docs_test.go`, `sdk/docs_test.go`); a copied run command reproduces the run's
+  inputs, budget, and cache mode from a terminal.
 
 ### REQ-UI-30 — Approval review
 When an execution pauses at an approval checkpoint, the UI shall open run activity, mark the paused node on

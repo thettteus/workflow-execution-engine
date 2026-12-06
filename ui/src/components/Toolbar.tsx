@@ -26,7 +26,7 @@ import { useProviderKeys } from '../setupStatus'
 import { RunInputsModal } from './RunInputsModal'
 import { inputLabel, workflowLabel } from '../core/labels'
 
-export type WorkspaceView = 'orchestrator' | 'workflow' | 'evaluations'
+export type WorkspaceView = 'orchestrator' | 'workflow' | 'evaluations' | 'docs'
 
 // Toolbar is the top bar: the workflow's id@version, import/export controls,
 // and the Live control group — start/watch a `wee serve` execution and see its
@@ -284,6 +284,13 @@ export function Toolbar({
                 onClick={() => onWorkspaceViewChange('evaluations')}
               >
                 Evaluations
+              </button>
+              <button
+                type="button"
+                aria-pressed={workspaceView === 'docs'}
+                onClick={() => onWorkspaceViewChange('docs')}
+              >
+                Docs
               </button>
             </nav>
           )}

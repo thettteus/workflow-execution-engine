@@ -172,6 +172,229 @@ select:not([multiple]):not([size]) {
   background: var(--color-bg);
 }
 
+/* Docs: the section list beside one reference page in a readable column. */
+.docs {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 260px minmax(0, 1fr);
+  min-height: 0;
+  background: var(--color-bg);
+}
+
+.docs-nav {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 24px 16px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.docs-nav-group {
+  display: grid;
+  gap: 4px;
+}
+
+.docs-nav-page {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: start;
+}
+
+.docs-nav-page:hover,
+.docs-nav-page[aria-current='page'] {
+  color: var(--color-text);
+}
+
+.docs-nav-page[aria-current='page'] {
+  background: var(--color-surface-muted);
+}
+
+.docs-nav ul {
+  display: grid;
+  gap: 2px;
+  margin-inline-start: 10px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.docs-nav li button {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.docs-nav li button:hover,
+.docs-nav li button[aria-current='location'] {
+  color: var(--color-text);
+}
+
+.docs-nav li button[aria-current='location'] {
+  background: var(--color-surface-muted);
+}
+
+.docs-scroll {
+  min-height: 0;
+  padding: 40px 48px 64px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.docs-content,
+.docs-source {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.docs-content {
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.docs-content h1 {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.docs-content h2 {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  scroll-margin-top: 16px;
+}
+
+.docs-content h3 {
+  margin-top: 28px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.docs-content :is(p, ul, ol, pre, table, blockquote) {
+  margin-top: 14px;
+}
+
+.docs-content :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.docs-content ul {
+  list-style: disc;
+}
+
+.docs-content ol {
+  list-style: decimal;
+}
+
+.docs-content li + li {
+  margin-top: 4px;
+}
+
+.docs-content strong {
+  font-weight: 600;
+}
+
+.docs-content a,
+.docs-file-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 3px;
+}
+
+.docs-file-ref {
+  text-decoration-style: dotted;
+}
+
+.docs-content code,
+.docs-source code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
+}
+
+.docs-content :not(pre, h1, h2, h3) > code {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.docs-content pre {
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.docs-content table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.docs-content :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.docs-content td:first-child {
+  white-space: nowrap;
+}
+
+.docs-content th {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.docs-content blockquote {
+  padding-inline-start: 14px;
+  border-inline-start: 3px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.docs-source {
+  margin-top: 48px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .docs {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .docs-nav {
+    max-height: 40dvh;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .docs-scroll {
+    padding: 24px 16px 48px;
+  }
+}
+
 .orchestrator-inner {
   max-width: 1320px;
   margin: 0 auto;
