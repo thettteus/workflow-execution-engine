@@ -131,6 +131,9 @@ checkpoints, start runs with `allowMutationsWithoutApproval`, and set arbitrary 
 - **Secrets endpoint:** `POST`/`DELETE /api/secrets` accept only credential-shaped names (`UPPER_SNAKE`
   ending in `_KEY`, `_TOKEN`, `_AUTH_HEADER`, `_SECRET`, `_PASSWORD`), never process-control variables.
   Verified by `TestSetSecretRejectsNonCredentialNames`.
+- **Local model discovery:** the service probes a fixed set of ports using only `GET /v1/models`. It
+  uses no credentials or HTTP proxy and follows no redirects. The browser cannot supply a probe URL.
+  Docker Compose uses the fixed host gateway name. Models listed by a server remain untrusted data.
 - **Docker:** `compose.yaml` publishes the port on `127.0.0.1` only. The container itself must listen on
   `0.0.0.0`, so the Host check does not apply inside it; publishing the port beyond loopback exposes an
   unauthenticated API to that network.

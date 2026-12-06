@@ -48,7 +48,7 @@ func newRootCmd() *cobra.Command {
 		Use:   "wee",
 		Short: "Workflow execution engine — run engineering processes as versioned, auditable software",
 		Long: "wee runs, replays, and inspects workflow executions.\n\n" +
-			"A workflow is a versioned graph of Workers (LLM roles) and Tools (deterministic\n" +
+			"A workflow is a versioned graph of AI steps and Tools (deterministic\n" +
 			"actions). Every run is recorded to an append-only, hash-chained event log, so an\n" +
 			"execution can be audited or replayed exactly as it happened.",
 		SilenceUsage:  true, // a failed command shouldn't dump usage; the error is enough
@@ -58,6 +58,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newCLICmd())
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newRunCmd())
+	root.AddCommand(newModelsCmd())
 	root.AddCommand(newReplayCmd())
 	root.AddCommand(newInspectCmd())
 	root.AddCommand(newExportCmd())

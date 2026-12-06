@@ -48,7 +48,7 @@ func (a *Assembly) Workers() map[string]domain.Worker {
 	ws := a.Registry.Workers(*a.Workflow)
 	if a.model != nil {
 		for ref, w := range ws {
-			w.Model = overrideModel(w.Model, *a.model)
+			w.Model = w.Model.WithModel(*a.model)
 			ws[ref] = w
 		}
 	}
@@ -140,16 +140,9 @@ type overrideSource struct {
 func (o overrideSource) Lookup(ref string) (domain.Worker, bool) {
 	w, ok := o.src.Lookup(ref)
 	if ok {
-		w.Model = overrideModel(w.Model, o.model)
+		w.Model = w.Model.WithModel(o.model)
 	}
 	return w, ok
-}
-
-// overrideModel replaces the provider, model, and cascade, and keeps the
-// declared parameters: they describe the call, not the model (ADR 0020).
-func overrideModel(declared, override domain.ModelConfig) domain.ModelConfig {
-	declared.Provider, declared.Model, declared.Cascade = override.Provider, override.Model, nil
-	return declared
 }
 
 // LoadWorkers registers every *.worker.yaml / *.worker.yml file beside

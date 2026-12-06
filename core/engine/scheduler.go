@@ -103,7 +103,7 @@ type RunOptions struct {
 	// Inputs supplies values for the Workflow's declared InputDecls (REQ-INPUT-01)
 	// — from a CLI --input flag, an HTTP run request body, or the SDK. A value
 	// here wins over a declared Default; a Required declaration satisfied by
-	// neither fails the run before any node dispatches (resolveWorkflowInputs).
+	// neither fails the run before any node dispatches (ResolveWorkflowInputs).
 	// nil is byte-identical to a run that supplied nothing, for a Workflow with
 	// no declared Inputs.
 	Inputs map[string]string
@@ -283,7 +283,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 	// Fail before any node dispatches if a required input has no value and no
 	// default (PRIN-05: before the call, not after) — checked on every run,
 	// fresh or resumed, since a resumed run's remaining nodes need it too.
-	wfInputs, err := resolveWorkflowInputs(wf.Inputs, opts.Inputs)
+	wfInputs, err := ResolveWorkflowInputs(wf.Inputs, opts.Inputs)
 	if err != nil {
 		err = diagnostic.Wrap(err, diagnostic.KindValidation, "workflow_input_missing", "", "inputs.resolve", "required workflow input is missing", "provide the input value or define a default")
 		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err

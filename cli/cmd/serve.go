@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,12 +104,16 @@ func runAssembler(dir, workspace string) server.Assembler {
 	return func(ref string, model *domain.ModelConfig) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
-		provReg := providers.Configured(providerConfig(set))
+		cfg := providerConfig(set)
+		provReg := providers.Configured(cfg)
 		asm, err := runner.LoadWithModel(path, workspace, provReg, model)
 		if err != nil {
 			return nil, err
 		}
 		if err := validateWorkflowFile(asm.Workflow, path); err != nil {
+			return nil, err
+		}
+		if err := providers.CheckLocalModels(context.Background(), cfg, asm.Workers()); err != nil {
 			return nil, err
 		}
 		return &server.Assembly{

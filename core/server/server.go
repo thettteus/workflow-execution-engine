@@ -192,6 +192,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	s.mux.HandleFunc("GET /api/connections/{id}/models", s.handleConnectionModels)
+	s.mux.HandleFunc("GET /api/models/local", s.handleLocalModels)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
 	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
@@ -436,6 +437,10 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 	model := req.Model.config()
 	asm, err := s.assemble(req.Workflow, model)
 	if err != nil {
+		return "", http.StatusBadRequest, err
+	}
+
+	if _, err := engine.ResolveWorkflowInputs(asm.Workflow.Inputs, req.Inputs); err != nil {
 		return "", http.StatusBadRequest, err
 	}
 
@@ -762,6 +767,8 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
 	scanDir := filepath.Join(s.dir, req.Dir)
 	existing, err := scanWorkerVersions(scanDir, req.Worker.ID)
 	if err != nil {
@@ -780,7 +787,7 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileName := req.Worker.ID + "@" + req.Worker.Version + ".worker.yaml"
-	if err := os.WriteFile(filepath.Join(scanDir, fileName), data, 0o644); err != nil {
+	if err := atomicWrite(filepath.Join(scanDir, fileName), data); err != nil {
 		http.Error(w, "write "+fileName+": "+err.Error(), http.StatusInternalServerError)
 		return
 	}

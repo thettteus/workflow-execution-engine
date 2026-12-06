@@ -62,7 +62,7 @@ func newRunCmd() *cobra.Command {
 	fl.StringVar(&f.workspace, "workspace", workspaceDir, "workspace state directory")
 	fl.StringToStringVarP(&f.inputs, "input", "i", nil, "workflow input KEY=VALUE (repeatable)")
 	fl.BoolVar(&f.allowMutationsWithoutApproval, "allow-mutations-without-approval", false, "explicitly allow mutating tool calls without approval checkpoints")
-	fl.StringVar(&f.model, "model", "", "run every Worker on one model, as provider:model (a provider or a model connection id)")
+	fl.StringVar(&f.model, "model", "", "use one model for all AI steps (provider:model). See wee models for local options")
 	return cmd
 }
 
@@ -77,13 +77,20 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		return coded(ExitValidation, err)
 	}
 	set, _ := settings.New(f.workspace).Load()
-	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(providerConfig(set)), override)
+	cfg := providerConfig(set)
+	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(cfg), override)
 	if err != nil {
 		return coded(ExitValidation, err)
 	}
 	// Pre-flight validation: a malformed graph exits 3, never a mid-run crash.
 	if err := validateWorkflowFile(asm.Workflow, path); err != nil {
 		return coded(ExitValidation, err)
+	}
+
+	if f.resume == "" {
+		if err := providers.CheckLocalModels(cmd.Context(), cfg, asm.Workers()); err != nil {
+			return coded(ExitValidation, err)
+		}
 	}
 
 	// SIGINT cancels the run; the engine finalizes as cancelled and we exit 130.
