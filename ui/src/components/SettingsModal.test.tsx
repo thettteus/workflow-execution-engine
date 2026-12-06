@@ -8,6 +8,8 @@ import { SettingsModal } from './SettingsModal'
 describe('SettingsModal', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    // A real wee serve may listen on the default address; never ask it.
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
     useLive.setState({ serverUrl: 'http://127.0.0.1:7676' })
   })
 
