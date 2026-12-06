@@ -94,6 +94,22 @@ with the same volumes. Deleting a workflow shall keep the executions that record
   save, new version, rename, duplicate, restart, version read-back by hash, delete),
   `server.TestLibraryRejectsInvalidWorkflowsAndPaths`, `server.TestImportTemplateTwiceKeepsBothCopies`.
 
+### REQ-CTRL-09 — Tool catalog and workflow permissions
+The service shall list the built-in tools with their name, version, input schema, and output schema, and,
+for a workflow, the sandbox its tool steps run under: the workspace root, the allowed terminal commands and
+HTTP hosts, and the timeout. The listing shall be read-only and shall never include a secret.
+- **Rationale:** the editor can only build tool steps the engine will accept if it reads the same schemas
+  and allowlists the engine enforces (REQ-TOOL-01, REQ-TOOL-03).
+- **Planned for:** M2.18.
+
+### REQ-CTRL-10 — Step test runs
+When a client asks to test one step of a workflow, the service shall record a new execution that runs only
+that step, with its upstream steps treated as finished using outputs from a recorded execution of the same
+workflow version or values the client supplies, as ADR 0022 describes. The execution shall record which
+source it used, keep approval checkpoints and budget limits, and be excluded from run metrics, evaluation
+cohorts, and dataset exports. When no source exists, the service shall refuse with the reason.
+- **Planned for:** M2.18, after ADR 0022 is accepted.
+
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a
 process crash mid-write leaves the previous durable state intact rather than a truncated file.

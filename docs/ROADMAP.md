@@ -822,7 +822,7 @@ Acceptance:
 
 ### M2.18 — Workflow Library & Guided Product
 
-Delivers: REQ-CTRL-08, REQ-UI-26..29, REQ-UI-37..41.
+Delivers: REQ-CTRL-08..10, REQ-UI-26..29, REQ-UI-37..43.
 
 The product is easy for a first-time user and complete for an experienced one, with a premium presentation
 in the M2.15 visual direction.
@@ -838,6 +838,8 @@ in the M2.15 visual direction.
 * **Editor and home:** add and delete steps from the canvas, choose a step's model on the step, a clearer
   step settings panel with Markdown import, a formatted step output viewer, and a home that leads with run
   totals and what is active now. Evaluations stays hidden until `wee eval` can produce a report.
+* **Tool steps people can trust:** forms built from each tool's schema, the permissions the step runs
+  under shown before a run, and Test step to run one step on its own (ADR 0022).
 
 Acceptance:
 

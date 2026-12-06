@@ -35,6 +35,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0019](0019-request-changes-at-approval-checkpoints.md) | Request changes at an approval checkpoint — `ApprovalChangesRequested` event, optional `revise` node field, resume from the producing Worker with the feedback in its context, at most three rounds per target | Accepted | 2026-12-05 |
 | [0020](0020-run-level-model-override.md) | Run-level model override — a run names one `{provider, model}` that replaces every Worker's model and cascade, applied at assembly, recorded in the run parameters and pinned Workers | Accepted | 2026-12-05 |
 | [0021](0021-plain-language.md) | Plain product language with stable serialized names (PRIN-04) | Accepted | 2026-12-05 |
+| [0022](0022-step-test-runs.md) | Step test runs — one recorded execution of the narrowed workflow, upstream steps reused from a recorded run or entered values, excluded from metrics | Proposed | 2026-12-06 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:
 Superseded by ADR-NNNN` — see [spec/README.md](../spec/README.md) for the project-wide ID scheme (`ADR-NNNN`

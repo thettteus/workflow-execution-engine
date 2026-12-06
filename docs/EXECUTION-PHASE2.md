@@ -922,8 +922,8 @@ Acceptance:
 
 **Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
 
-**Requirements:** REQ-CTRL-08 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and REQ-UI-37..41
-([UI spec](spec/ui.md)).
+**Requirements:** REQ-CTRL-08..10 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and
+REQ-UI-37..43 ([UI spec](spec/ui.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md) (proposed).
 
 Tasks (each its own reviewed commit):
 
@@ -949,10 +949,14 @@ Tasks (each its own reviewed commit):
       Remaining: the browser walkthrough.
 - [ ] Browser tab and form controls (chore): the page title and icon name WEE; every select draws the same
       arrow, inset like the field's text.
-- [ ] Step editing on the canvas (REQ-UI-37): an expandable add-step control, a visible delete with undo,
-      and the AI step's model chosen on the step.
-- [ ] Step settings panel (REQ-UI-38): headed groups, labels above fields, name and actions kept in view,
-      expandable text fields, and Markdown file import.
+- [x] Step editing on the canvas (REQ-UI-37): an expandable add-step control that connects the new step,
+      delete from a step menu with undo, and the AI step's model chosen on the step. Done 2026-12-06.
+- [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
+      workflow's sandbox (workspace root, allowed commands and hosts, timeout).
+- [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
+      in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
+- [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
+      engine's precompleted-steps path, then Test step in the step settings.
 - [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
       formatted JSON, diffs; copy and download.
 - [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
