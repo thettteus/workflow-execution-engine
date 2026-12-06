@@ -2,56 +2,65 @@
 
 [![Go CI](https://github.com/thettteus/workflow-execution-engine/actions/workflows/go.yml/badge.svg?branch=main)](https://github.com/thettteus/workflow-execution-engine/actions/workflows/go.yml) [![UI CI](https://github.com/thettteus/workflow-execution-engine/actions/workflows/ui.yml/badge.svg?branch=main)](https://github.com/thettteus/workflow-execution-engine/actions/workflows/ui.yml)
 
-`wee` runs repeatable engineering workflows. Combine AI steps with tools, set token and cost limits, and inspect what each step used and produced. Run with a local model or a hosted provider.
+`wee` runs engineering workflows with local or hosted AI models. Start from a template or build a workflow from AI steps and tools. Set limits on tokens, cost, and duration, then inspect what each step used and produced.
 
-## Run a workflow in the browser
+## Run your first workflow
+
+From the repository root, start the web app.
 
 ```sh
 docker compose up --build
 ```
 
-1. Open [localhost:7676](http://localhost:7676). In the **Editor**, choose **Browse templates** and open **PR Review**.
-2. Click **Run** and paste a public GitHub pull request URL.
-3. Pick a detected model and click **Run**. If you use a hosted or custom model server, add it under **Connections** in the same dialog.
-4. Open the review step to read its findings. The run tab keeps its timeline and result.
+1. Open the app at [localhost:7676](http://localhost:7676).
+2. In the **Editor**, choose **Browse templates** and open **PR Review**. This saves a copy to your workspace.
+3. Click **Run** and paste the URL of a small public GitHub pull request.
+4. Choose a detected local model, or use **Manage connections** to add a hosted provider or custom server. Click **Run**, then select the review step to read the findings.
 
-Start and load a model in your local server before step 3. Available models refresh automatically, and `wee` remembers your selection for the next run. Use **Details → AI step settings** to set a model on an individual step. [Local model setup](docs/local-models.md)
+For local inference, start your model server and load a model before opening **Run**. Available models refresh automatically. [Local model setup](docs/local-models.md)
 
-Open **Orchestrator** for saved workflows, run and approval activity, and seven days of run, token, and spend totals. **Arrange cards** lets you drag the dashboard cards or move them with the arrow buttons. The browser remembers the layout and your open editor tabs. Use **Prepare run → Save setup** to save the model and inputs without starting a run.
+## Editor and Orchestrator
+
+- **Editor** opens first and restores your open tabs. Changes to saved workflows are written automatically. Open **Details** to edit the workflow budget or select an AI step to change its model.
+- **Orchestrator** shows the workspace’s saved workflows, their next-run setup, recent runs, and pending approvals. **Run metrics** shows runs, tokens, and spend for the last seven days.
+- **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
+- **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 
 ## Four starter workflows
 
 | Workflow | Input | Result |
 | --- | --- | --- |
-| [PR Review](examples/pr-review) | Public GitHub PR URL | A verdict and up to five findings |
-| [Test Generator](examples/test-generator) | Public source file URL | A test plan and test file |
-| [Change Risk](examples/change-risk) | Public GitHub comparison URL | A risk report with findings and actions |
-| [Dependency Audit](examples/dependency-audit) | A manifest in your workspace | A dependency risk summary |
+| [PR Review](examples/pr-review) | Public GitHub PR URL | Review verdict and findings |
+| [Test Generator](examples/test-generator) | Public raw GitHub file URL | Test plan and test file |
+| [Change Risk](examples/change-risk) | Public GitHub Compare API URL | Risk report and suggested actions |
+| [Dependency Audit](examples/dependency-audit) | Manifest path relative to the workspace root | Dependency risk summary |
 
-Small local models can miss issues on long inputs. Start with a small PR or file and verify findings against the source before acting on them.
+For smaller models, start with a short diff or a single file. Check findings against the source before acting on them.
 
-Under **Templates → Advanced**, [PR Review Autofix](examples/pr-review-autofix) reviews a PR and proposes a Go fix. It pauses for approval before changing a checkout or publishing to GitHub.
+**PR Review Autofix** lives under **Browse templates → Advanced**. It reviews a PR and proposes a change to one Go file. Applying the fix and publishing it to GitHub require approval. [Autofix setup](examples/pr-review-autofix/README.md#try-it-in-the-browser)
 
 ## Use the terminal
+
+Build with Go 1.23 or newer. The demo runs locally without credentials.
 
 ```sh
 go build -o wee ./cli
 ./wee cli
-./wee models
 ```
 
-`wee cli` runs an example without credentials. Use a model identifier printed by `wee models` for a real run. The command below uses `qwen3:4b` from Ollama.
+For a model-backed run, list installed models and copy one of the printed identifiers. This example uses `qwen3:4b` from Ollama.
 
 ```sh
+./wee models
 WEE_WORKSPACE_ROOT="$PWD" ./wee run examples/dependency-audit/workflow.yaml \
   -i manifestPath=go.mod --model local-ollama:qwen3:4b
 ```
 
 [CLI reference](docs/cli-reference.md)
 
-## Use Go
+## Build workflows in Go
 
-`sdk.New(...).AIStep(...)` adds an AI step to a workflow. Pass `sdk.RunOptions{Model: &sdk.ModelChoice{Provider: "...", ID: "..."}}` to choose one model for the run. Existing YAML uses a `worker:` reference for AI steps. [Go SDK quickstart](docs/sdk-reference.md)
+Build a workflow with `sdk.New`, add AI and tool steps with `.AIStep` and `.Tool`, then run it from your Go program. Set `sdk.RunOptions.Model` to use one model for the run. In YAML, a `worker:` reference identifies the configuration for an AI step. [Go SDK guide](docs/sdk-reference.md)
 
 ## Documentation
 
