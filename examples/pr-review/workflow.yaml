@@ -3,7 +3,7 @@
 # creates a branch, commits, or opens a PR. The heavier pr-review-autofix example
 # is an explicit second step after a human has inspected this verdict.
 id: pr-review
-version: 1.1.0
+version: 1.1.1
 inputs:
   - name: prUrl
     required: true

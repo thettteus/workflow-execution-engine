@@ -13,6 +13,7 @@ import {
   type NodeChange,
 } from '@xyflow/react'
 import { create } from 'zustand'
+import type { LibraryEntry, LibraryRunSetup } from './core/audit'
 
 import {
   type CanvasEdge,
@@ -52,6 +53,9 @@ export interface WorkspaceDocument {
   id: string
   label: string
   customLabel?: string
+  libraryId?: string
+  libraryHash?: string
+  runSetup?: LibraryRunSetup
   meta: WorkflowMeta
   nodes: CanvasNode[]
   edges: CanvasEdge[]
@@ -82,7 +86,7 @@ export interface WorkspaceState {
   history: WorkspaceSnapshot[]
   arrangement: number
 
-  importText: (text: string, format: Format, fileName?: string) => void
+  importText: (text: string, format: Format, fileName?: string, library?: Pick<LibraryEntry, 'id' | 'name'> & Partial<Pick<LibraryEntry, 'hash' | 'runSetup'>>) => void
   importFromPath: (text: string, path: string) => void
   exportText: (format: Format) => string
   workflow: () => Workflow
@@ -113,10 +117,12 @@ function documentFromState(
   id: string,
   dirty: boolean,
 ): WorkspaceDocument {
-  const customLabel = state.documents.find((doc) => doc.id === id)?.customLabel
+  const previous = state.documents.find((doc) => doc.id === id)
+  const customLabel = previous?.customLabel
   return {
+    ...previous,
     id,
-    label: customLabel ?? state.fileName ?? state.meta.id,
+    label: customLabel ?? state.meta.id,
     customLabel,
     meta: state.meta,
     nodes: state.nodes,
@@ -204,7 +210,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   history: [],
   arrangement: 0,
 
-  importText: (text, format, fileName) => {
+  importText: (text, format, fileName, library) => {
     try {
       const wf = parseWorkflow(text, format)
       const graph = toGraph(wf)
@@ -222,10 +228,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           fileName: fileName ?? null,
           error: null,
         }
+        const docs = applyCurrentDocument(next, false)
         return {
           ...next,
           history: pushHistory(state),
-          ...applyCurrentDocument(next, false),
+          ...docs,
+          documents: library
+            ? docs.documents.map((doc) => doc.id === docs.activeDocumentId
+                ? { ...doc, libraryId: library.id, libraryHash: library.hash, runSetup: library.runSetup, label: library.name, customLabel: library.name }
+                : doc)
+            : docs.documents,
         }
       })
     } catch (e) {
@@ -377,7 +389,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (!state.documents.some((doc) => doc.id === id)) return {}
       const docs = state.documents.filter((doc) => doc.id !== id)
       if (id !== state.activeDocumentId) return { documents: docs }
-      const active = docs[0]
+      const active = docs[Math.min(state.documents.findIndex((doc) => doc.id === id), docs.length - 1)]
       return {
         documents: docs,
         activeDocumentId: active?.id ?? null,
@@ -413,8 +425,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((state) => {
       const previous = state.history[state.history.length - 1]
       if (!previous) return {}
+      const documents = previous.documents.map((doc) => {
+        const current = state.documents.find(({ id }) => id === doc.id)
+        if (!current?.libraryId) return doc
+        const definition = (item: WorkspaceDocument) =>
+          JSON.stringify(fromGraph(item, item.meta))
+        return {
+          ...current,
+          meta: doc.meta,
+          nodes: doc.nodes,
+          edges: doc.edges,
+          dirty: current.dirty || definition(current) !== definition(doc),
+        }
+      })
       return {
         ...previous,
+        documents,
         history: state.history.slice(0, -1),
       }
     }),

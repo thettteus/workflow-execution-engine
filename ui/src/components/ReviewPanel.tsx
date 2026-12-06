@@ -20,32 +20,63 @@ const MAX_REASON = 1000
 // remain, come from the server.
 export function ReviewPanel() {
   const events = useLive((s) => s.live.events)
-  const execId = useLive((s) => s.live.executionId || s.audit?.executionId || null)
+  const execId = useLive(
+    (s) => s.live.executionId || s.audit?.executionId || null,
+  )
   const serverUrl = useLive((s) => s.serverUrl)
   const pending = useMemo(() => pendingApproval(events), [events])
   const pendingId = pending?.id
+  const runState = useLive((s) => s.live.state)
   const [info, setInfo] = useState<ApprovalInfo | null>(null)
+  const [unavailableFor, setUnavailableFor] = useState<string | null>(null)
+  const [request, setRequest] = useState(0)
 
   useEffect(() => {
     if (!execId || !pendingId) return
     let cancelled = false
     fetchApprovals(serverUrl, execId)
       .then((list) => {
-        if (!cancelled) setInfo(list.find((a) => a.checkpointId === pendingId) ?? null)
+        if (cancelled) return
+        setInfo(list.find((a) => a.checkpointId === pendingId) ?? null)
+        setUnavailableFor(null)
       })
       .catch(() => {
-        if (!cancelled) setInfo(null)
+        if (cancelled) return
+        setInfo(null)
+        setUnavailableFor(pendingId)
       })
     return () => {
       cancelled = true
     }
-  }, [serverUrl, execId, pendingId])
+  }, [serverUrl, execId, pendingId, request])
 
-  if (!pending) return null
-  return <ReviewCard key={pending.id} pending={pending} info={info?.checkpointId === pending.id ? info : null} />
+  if (!pending || runState === 'cancelled' || runState === 'succeeded')
+    return null
+  return (
+    <ReviewCard
+      key={pending.id}
+      pending={pending}
+      info={info?.checkpointId === pending.id ? info : null}
+      detailsUnavailable={unavailableFor === pending.id}
+      onRetryDetails={() => {
+        setUnavailableFor(null)
+        setRequest((value) => value + 1)
+      }}
+    />
+  )
 }
 
-function ReviewCard({ pending, info }: { pending: PendingApproval; info: ApprovalInfo | null }) {
+function ReviewCard({
+  pending,
+  info,
+  detailsUnavailable,
+  onRetryDetails,
+}: {
+  pending: PendingApproval
+  info: ApprovalInfo | null
+  detailsUnavailable: boolean
+  onRetryDetails: () => void
+}) {
   const connected = useLive((s) => s.connected)
   const budget = useLive((s) => s.audit?.workflow?.budget)
   const spentCost = useLive((s) => s.live.totalCostUsd)
@@ -56,22 +87,27 @@ function ReviewCard({ pending, info }: { pending: PendingApproval; info: Approva
   const [mode, setMode] = useState<'decide' | 'changes' | 'reject'>('decide')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [decisionError, setDecisionError] = useState<string | null>(null)
 
   const left = budgetLeft(budget, spentCost, spentTokens)
   const canRevise = Boolean(info?.revise) && (info?.roundsLeft ?? 0) > 0
   const reviseHint = !info
     ? ''
     : !info.revise
-      ? 'This step has no single Worker to revise; approve or reject it.'
+      ? 'This action has no AI step to revise.'
       : info.roundsLeft > 0
-        ? `Request changes re-runs ${info.revise} · ${info.roundsLeft} of 3 rounds left`
-        : `${info.revise} was revised 3 times; approve or reject this version.`
+        ? `Request changes sends feedback to ${info.revise}. ${info.roundsLeft} of 3 revisions left.`
+        : `${info.revise} has used all 3 revisions. Approve or reject this step.`
   const disabled = busy || connected
 
   async function decide(action: () => Promise<void>) {
     setBusy(true)
+    setDecisionError(null)
     try {
       await action()
+      setDecisionError(useLive.getState().error)
+    } catch (error) {
+      setDecisionError(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(false)
     }
@@ -80,7 +116,8 @@ function ReviewCard({ pending, info }: { pending: PendingApproval; info: Approva
   function submit(e: FormEvent) {
     e.preventDefault()
     const text = note.trim()
-    if (mode === 'changes' && text) void decide(() => requestChanges(pending.id, text))
+    if (mode === 'changes' && text)
+      void decide(() => requestChanges(pending.id, text))
     if (mode === 'reject') void decide(() => reject(pending.id, text))
   }
 
@@ -88,9 +125,9 @@ function ReviewCard({ pending, info }: { pending: PendingApproval; info: Approva
     <section className="review-panel" aria-label="Review required">
       <header className="review-panel-header">
         <div className="min-w-0">
-          <p className="review-panel-kicker">Waiting for your review</p>
           <h3 className="review-panel-title">{pending.summary}</h3>
-          <p className="review-panel-meta">
+          <span className="review-panel-state">Waiting for your review</span>
+          <p className="review-panel-meta" aria-label="Step and operation">
             <span className="font-mono">{pending.nodeId}</span>
             {pending.operation && <span>{pending.operation}</span>}
             {left && <span>{left}</span>}
@@ -98,41 +135,91 @@ function ReviewCard({ pending, info }: { pending: PendingApproval; info: Approva
         </div>
       </header>
 
-      {pending.request && <code className="review-panel-request">{pending.request}</code>}
-      {pending.diff ? (
-        <DiffContent text={pending.diff} />
-      ) : (
-        <pre className="review-panel-input">{JSON.stringify(pending.input, null, 2)}</pre>
+      <div className="review-payload">
+        {pending.paths.length > 0 && (
+          <dl className="review-paths">
+            <dt>Affected paths</dt>
+            <dd>{pending.paths.join(', ')}</dd>
+          </dl>
+        )}
+        {pending.request && (
+          <code className="review-panel-request">{pending.request}</code>
+        )}
+        {pending.diff && <DiffContent text={pending.diff} />}
+        {!pending.diff &&
+          pending.input !== undefined &&
+          (pending.request ? (
+            <details className="review-request-details" open>
+              <summary>Tool input</summary>
+              <pre className="review-panel-input">
+                {JSON.stringify(pending.input, null, 2)}
+              </pre>
+            </details>
+          ) : (
+            <pre className="review-panel-input">
+              {JSON.stringify(pending.input, null, 2)}
+            </pre>
+          ))}
+      </div>
+
+      {decisionError && (
+        <p className="prepare-field-error" role="alert">
+          {decisionError}
+        </p>
+      )}
+      {detailsUnavailable && (
+        <div className="review-details-status" role="status">
+          <span>Revision options could not load.</span>
+          <button type="button" className="btn" onClick={onRetryDetails}>
+            Try again
+          </button>
+        </div>
       )}
 
       {mode === 'decide' ? (
-        <div className="review-panel-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={disabled}
-            onClick={() => void decide(() => approve(pending.id))}
+        <div className="review-panel-footer">
+          <div
+            className="review-panel-actions"
+            role="group"
+            aria-label="Review decision"
           >
-            Approve
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={disabled || !canRevise}
-            onClick={() => setMode('changes')}
-            title={reviseHint || undefined}
-          >
-            Request changes
-          </button>
-          <button type="button" className="btn review-panel-reject" disabled={disabled} onClick={() => setMode('reject')}>
-            Reject
-          </button>
-          {reviseHint && <span className="review-panel-hint">{reviseHint}</span>}
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={disabled}
+              onClick={() => void decide(() => approve(pending.id))}
+            >
+              {busy ? 'Saving decision…' : 'Approve this step'}
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={disabled || !canRevise}
+              onClick={() => setMode('changes')}
+              title={reviseHint || undefined}
+            >
+              Request changes
+            </button>
+            <button
+              type="button"
+              className="btn review-panel-reject"
+              disabled={disabled}
+              onClick={() => setMode('reject')}
+            >
+              Reject
+            </button>
+          </div>
+          <p className="review-panel-hint">
+            Approval applies to this step only.
+          </p>
+          {reviseHint && <p className="review-panel-hint">{reviseHint}</p>}
         </div>
       ) : (
         <form className="review-panel-form" onSubmit={submit}>
           <label>
-            {mode === 'changes' ? `What should ${info?.revise ?? 'the step'} change?` : 'Reason (optional)'}
+            {mode === 'changes'
+              ? `What should ${info?.revise ?? 'the step'} change?`
+              : 'Reason (optional)'}
             <textarea
               className="workspace-input"
               rows={3}
@@ -143,13 +230,23 @@ function ReviewCard({ pending, info }: { pending: PendingApproval; info: Approva
               onChange={(e) => setNote(e.target.value)}
             />
           </label>
-          <div className="review-panel-actions">
+          <div
+            className="review-panel-actions"
+            role="group"
+            aria-label="Submit review decision"
+          >
             <button
               type="submit"
-              className={mode === 'changes' ? 'btn btn-primary' : 'btn review-panel-reject'}
+              className={
+                mode === 'changes'
+                  ? 'btn btn-primary'
+                  : 'btn review-panel-reject'
+              }
               disabled={disabled || (mode === 'changes' && !note.trim())}
             >
-              {mode === 'changes' ? `Send to ${info?.revise ?? 'the step'}` : 'Reject change'}
+              {mode === 'changes'
+                ? `Send to ${info?.revise ?? 'the step'}`
+                : 'Reject and stop run'}
             </button>
             <button
               type="button"
@@ -179,16 +276,25 @@ export function DecisionHistory() {
       <h3 className="decision-history-title">Review decisions</h3>
       <ol>
         {entries.map((entry, i) => (
-          <li key={`${entry.checkpointId}:${entry.kind}:${i}`} data-kind={entry.kind}>
+          <li
+            key={`${entry.checkpointId}:${entry.kind}:${i}`}
+            data-kind={entry.kind}
+          >
             <div className="decision-history-row">
-              <span className="decision-history-kind">{decisionLabel(entry)}</span>
+              <span className="decision-history-kind">
+                {decisionLabel(entry)}
+              </span>
               <span className="min-w-0 truncate">
                 <span className="font-mono">{entry.nodeId}</span>
                 {entry.operation && ` · ${entry.operation}`}
               </span>
-              <time dateTime={entry.at}>{new Date(entry.at).toLocaleTimeString()}</time>
+              <time dateTime={entry.at}>
+                {new Date(entry.at).toLocaleTimeString()}
+              </time>
             </div>
-            {entry.note && <p className="decision-history-note">{entry.note}</p>}
+            {entry.note && (
+              <p className="decision-history-note">{entry.note}</p>
+            )}
           </li>
         ))}
       </ol>

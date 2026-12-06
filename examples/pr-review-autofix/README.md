@@ -92,50 +92,14 @@ already do. Nothing here is unattended by default: a full run now pauses **nine*
 write, test, stage, local commit, blob, tree, commit, ref+PR — `create-branch` and `open-pr` are the eighth
 and ninth), not four.
 
-## Five-minute public demo path (M2.12)
+## Try it in the browser
 
-This is the repeatable product walkthrough for the packaged template. Use a
-**disposable clone** as `WEE_WORKSPACE_ROOT`; the workflow can write, test,
-stage, and commit after explicit approvals.
+1. Open **Templates → Advanced → PR Review Autofix**.
+2. Click **Run** and paste a public GitHub pull request link. A browser link or API link works. Keep **Use each step’s model** to use the template's configured review, fix, and verification models.
+3. If the proposal passes verification, review the operation, affected paths, and diff or request. **Approve this step** permits the displayed operation. **Request changes** sends feedback to the AI step that produced it when a revision target is available. **Reject and stop run** ends the run at that checkpoint.
+4. To apply a fix, start WEE with `WEE_WORKSPACE_ROOT` set to a disposable clone of the target Go repository. To publish to GitHub, also add a GitHub connection with write access under **Settings → Change sources**.
 
-1. Start `wee serve` with the built UI and `--templates examples/templates`,
-   with `WEE_WORKSPACE_ROOT` pointing at the disposable target checkout.
-2. Open **Templates** and choose `pr-review-autofix`. Before import, confirm the
-   card says **write-capable**, requires the `openai` model connection, declares
-   the required `prUrl` input, and lists filesystem/Git/HTTP/terminal tools.
-3. In **Settings → Model providers**, add or update the `openai` connection and
-   set its key. In the Run dialog, supply a public GitHub PR API URL such as
-   `https://api.github.com/repos/OWNER/REPO/pulls/N`.
-4. On the imported canvas, point out the published split: **7 model** nodes and
-   **14 deterministic** nodes. Select one of each. The Inspector shows the
-   Worker's name/version/description and resolved `provider / model-id`, or an
-   explicit **no model** plus the recorded Tool name/version.
-5. Run. Review/fix proposal generation may proceed without workspace mutation.
-   If `verify-fix` approves a proposed correction, execution pauses before
-   `checkout-branch`; inspect the formatted change, affected path, command/API
-   preview, and remaining budget. Nothing mutating has run at this point.
-6. Reject to demonstrate the safe stop, or approve only in the disposable
-   clone. Later mutating steps (`checkout-branch`, `test`, `stage`, `commit`,
-   and the `create-blob`/`create-tree`/`create-commit`/`create-branch`/
-   `open-pr` GitHub push/PR tail) remain independently checkpointed; approval
-   of one operation never approves another. The push/PR tail additionally
-   requires `GITHUB_AUTH_HEADER` to carry write access to the target repo —
-   without it, `create-blob` fails loud with GitHub's own 401/403 rather than
-   silently skipping.
-7. At `apply-fix`, try **Request changes** with a short note (for example, "keep
-   the original comment"). `fixer` re-runs with its previous output and your
-   note, the reviews are reused rather than paid again, and the revised file
-   pauses at a new checkpoint. Each target accepts three change requests per
-   run; every decision stays in the run's review history.
-
-What this demo proves now: the real gallery bundle imports through the canonical
-workflow path; model/deterministic identity is visible and tied to the frozen
-execution snapshot; and write-capable work pauses at persistent, explicit
-approval checkpoints. It does **not** prove that a model-generated correction
-is correct, that every PR is single-file/supported, or that the post-
-`read-original` workflow has completed the new public-repository proof. That
-real, recorded run is M2.13; the historical M1.15 runs below predate the
-`read-original` correction and are disclosed as such.
+Each later write has its own approval. The step history records the decision and any feedback. The workflow proposes a change to one Go file. Review the proposal and test result before publishing.
 
 ## Inspiration
 

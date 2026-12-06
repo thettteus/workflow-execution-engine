@@ -12,6 +12,11 @@ services:
       - wee-workflows:/workflows
       # Keep each bundle next to its example's wee.yaml tool configuration.
       - ./examples:/app/examples:ro
+    environment:
+      WEE_LOCAL_MODEL_HOST: host.docker.internal
+      WEE_WORKSPACE_ROOT: /workflows
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
 volumes:

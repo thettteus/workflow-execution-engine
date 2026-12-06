@@ -27,6 +27,9 @@ Rules:
 
 ## Status
 
+- **M2.21 is active** (2026-12-05, owner decision): Easy Mode. Prioritize model selection and
+  persistence, run preparation, tabs, four templates, and getting started across UI, CLI, and SDK.
+
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
   recreation proof are in place. Desktop/mobile browser acceptance and live provider output review remain.
@@ -41,8 +44,8 @@ Rules:
   with one change request, which needs the owner's model key.
 - **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
   workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
-- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 narrows the shipped catalog to six
-  routing-ready templates (three kept, three new). M2.18 adds a persisted workflow library, an action-driven
+- **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
+  shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
   The owner set the order on 2026-12-05: M2.18 first, then M2.14 → M2.16 → M2.17.
 - **M2.16 is planned** (2026-12-05): Workspace Watches & Evaluation Jobs gives the workspace surfaces
@@ -1007,7 +1010,7 @@ Acceptance:
 **Depends on:** M2.9 (connections) and REQ-MODEL-04 (configurable base URL).
 
 **Requirements:** REQ-MODEL-06..07 ([model providers](spec/model-providers.md)), REQ-CLI-06
-([CLI](spec/cli.md)), REQ-UI-32 ([UI spec](spec/ui.md)); decision:
+([CLI](spec/cli.md)), REQ-UI-32..33 ([UI spec](spec/ui.md)); decision:
 [ADR 0020](adr/0020-run-level-model-override.md).
 
 Found before scoping, against a local MLX server: the model path already works through an
@@ -1034,6 +1037,12 @@ Tasks (each its own commit):
       connection; otherwise it still runs at once. Verified by `SettingsModal.test.tsx`,
       `RunInputsModal.test.tsx`, `Toolbar.test.tsx`, and `liveStore.test.ts`.
 - [x] Guide: `docs/local-models.md`; links from the self-hosted guide, the CLI reference, and the README.
+- [x] Added by owner request after the proof: the Worker editor lists a local connection with the models its
+      server serves (it offered OpenAI's names before), takes a typed model id, and starts a new Worker
+      with no model instead of `openai`/`gpt-4o-mini`; save waits for a model. Each canvas Worker node shows
+      its declared model, or "Choose a model". Without a saved model connection the editor says to add one
+      in Settings, and it reloads the connections when Settings are saved. REQ-UI-33. Verified by `WorkerEditor.test.tsx` and
+      `Canvas.test.tsx`.
 - [x] Proof (2026-12-05): `mlx_lm.server` 0.32.2 serving `mlx-community/Qwen3-4B-4bit` on
       `127.0.0.1:8080` with `--chat-template-args '{"enable_thinking": false}'`, and `wee serve` with no
       OpenAI key set. In the browser: Settings > Add Local model > Save > Check server listed the model;
@@ -1051,3 +1060,37 @@ Acceptance:
 - [x] No OpenAI-compatible endpoint receives a key its connection does not name.
 - [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
+
+## M2.21 — Easy Mode
+
+**Requirements:** REQ-MODEL-08, REQ-UI-34..36, REQ-CLI-07, REQ-SDK-05.
+
+- [x] Discover local models from fixed endpoints in the service, CLI, and SDK.
+- [x] Save model edits and use the updated step version in Run, Details, and the canvas.
+- [x] Guide run setup, warn about small models, and keep runs visible when editor tabs close.
+- [x] Ship four read-only starters and simplify the public docs. Retire the vocabulary gate ([ADR 0021](adr/0021-plain-language.md)).
+- [x] Live proof on 2026-12-05. Chrome detected MLX, saved Qwen3 4B on the Dependency Audit AI step as
+      `audit@1.0.1`, updated the canvas, and kept the run visible when the workflow tab closed. The resumed
+      run `dependency-audit-20261206T043546-c7f971` used the saved model against a minimal test manifest.
+      The CLI discovered and called the same model. Both completed at 579 tokens and $0.
+- [x] Verification: Go race suite and vet, Compose config, UI typecheck, lint, 291 tests, and build.
+      Run preparation inspected in Chrome on desktop and in a 440px mobile viewport.
+- [x] Follow-up on REQ-UI-34..36. Group model advice with model identity, distinguish recorded
+      and upcoming models, and place configuration and execution actions with the data they affect.
+      Verified on the canvas, run preparation, Settings, and recorded run activity in Chrome
+      at desktop and 440px mobile widths.
+- [x] Restored PR Review Autofix as an advanced template alongside the four starters. Added a separate
+      Advanced view, PR link validation, checkout and GitHub setup guidance, and clearer per-step approval
+      controls (REQ-UI-36, REQ-UI-30). Imported the restored 21-step bundle in Chrome, checked Run at 440px,
+      and verified the changed approval panel on an isolated pending file write.
+- [x] Added Orchestrator as the starting view. It shows saved workflows, next-run setup, recent activity,
+      and workspace settings. Editor changes, names, tabs, and reusable run setup survive reloads
+      (REQ-CTRL-08, REQ-UI-28, REQ-UI-34..36).
+- [x] Verified in Chrome at desktop and 440px. Restored the renamed PR Review workflow, its 60,000-token
+      budget, an MLX model, and a saved PR input after reload. A read-only smoke run appeared on its
+      own workflow row and in recent activity. Passed Go race and vet, plus UI build, lint, and 296 tests.
+- [x] Returned startup to the Editor. The separate Orchestrator dashboard shows saved workflows,
+      running executions, approvals, and seven days of recorded runs, tokens, and spend. Dashboard
+      card order is saved per workspace in the browser (REQ-UI-28, REQ-METRIC-01).
+- [x] Verified Editor startup, the saved workflow list, and card order after dragging and reloading
+      in Chrome. Checked desktop and 440px layout. UI build, lint, and all 299 tests passed.

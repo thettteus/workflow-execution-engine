@@ -5,6 +5,7 @@ import type { Audit } from '../core/audit'
 import { emptyLive } from '../core/live'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { budgetMessage } from '../core/budget'
 import { Timeline } from './Timeline'
 
 const originalRetry = useLive.getState().retry
@@ -68,5 +69,16 @@ describe('Timeline run controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-run' }))
 
     expect(reexecute).toHaveBeenCalled()
+  })
+})
+
+describe('budgetMessage', () => {
+  it('names the limit the run crossed and by how much', () => {
+    expect(budgetMessage({ dimension: 'tokens', spentTokens: 30854, maxTokens: 30000 })).toMatch(
+      /^This run used 30,854 tokens\. Its budget allows 30,000\. Open Details → Budget/,
+    )
+    expect(budgetMessage({ dimension: 'duration', elapsedMs: 95000, maxDurationMs: 90000 })).toMatch(
+      /took 95s\. Its budget allows 90s/,
+    )
   })
 })

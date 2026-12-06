@@ -1,10 +1,13 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
+import * as client from './liveClient'
+import { useLive } from './liveStore'
 import { useWorkspace } from './store'
 
 function resetWorkspace() {
+  localStorage.clear()
   const meta = {
     id: 'untitled',
     version: '0.1.0',
@@ -28,6 +31,10 @@ function resetWorkspace() {
   })
 }
 
+function openEditor() {
+  fireEvent.click(screen.getByRole('button', { name: 'Editor' }))
+}
+
 // React Flow renders via the ResizeObserver stub in test/setup.ts.
 describe('App', () => {
   beforeEach(resetWorkspace)
@@ -44,12 +51,13 @@ describe('App', () => {
     expect(
       screen.getByRole('button', { name: 'Run activity' }),
     ).toHaveAttribute('aria-expanded', 'false')
-    fireEvent.click(screen.getByRole('button', { name: 'Workflows' }))
+    openEditor()
     expect(screen.getByRole('main', { name: 'Canvas' })).toBeInTheDocument()
   })
 
   it('keeps the workspace quiet until the user opens run history', () => {
     render(<App />)
+    openEditor()
     const activity = screen.getByRole('button', { name: 'Run activity' })
     expect(activity).toHaveAttribute('aria-expanded', 'false')
     expect(
@@ -67,6 +75,9 @@ describe('App', () => {
   it('opens templates directly from the empty canvas (REQ-UI-20)', () => {
     render(<App />)
     expect(
+      screen.getByRole('button', { name: 'Editor', pressed: true }),
+    ).toBeInTheDocument()
+    expect(
       screen.getByRole('heading', { name: 'Run your first workflow.' }),
     ).toBeInTheDocument()
     expect(
@@ -80,25 +91,31 @@ describe('App', () => {
     ).toBeInTheDocument()
   })
 
-  it('renames a tab inline and returns to the home screen after closing it', () => {
+  it('renames a tab inline and returns to the empty editor after closing it', async () => {
     render(<App />)
+    openEditor()
     fireEvent.click(screen.getByRole('button', { name: 'New blank workflow' }))
     fireEvent.click(screen.getByRole('button', { name: 'Rename tab' }))
     const name = screen.getByRole('textbox', { name: 'Tab name' })
     fireEvent.change(name, { target: { value: 'Review queue' } })
     fireEvent.keyDown(name, { key: 'Enter' })
-    fireEvent.click(screen.getByRole('button', { name: 'Close Review queue' }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Close Review queue' }),
+    )
     expect(
       screen.getByRole('heading', { name: 'Run your first workflow.' }),
     ).toBeInTheDocument()
   })
 
-  it('takes the user from the tour to the real settings dialog', () => {
+  it('takes the user from the tour to a template when no workflow is open', () => {
     render(<App />)
+    openEditor()
     fireEvent.click(screen.getByRole('button', { name: 'Take a guided tour' }))
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }))
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Prepare run' }))
+    expect(
+      screen.getByRole('dialog', { name: 'Workflow templates' }),
+    ).toBeInTheDocument()
   })
 
   it('renders the workspace shell after importing a workflow', () => {
@@ -109,8 +126,9 @@ describe('App', () => {
         'yaml',
       )
     render(<App />)
+    openEditor()
 
-    expect(screen.getByRole('heading', { name: 'demo' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Demo' })).toBeInTheDocument()
     expect(screen.getByRole('main', { name: /canvas/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
@@ -131,11 +149,12 @@ describe('App', () => {
         'yaml',
       )
     render(<App />)
+    openEditor()
 
     const details = screen.getByRole('button', { name: 'Details' })
     act(() => useWorkspace.getState().selectNode('a'))
     expect(screen.getAllByRole('complementary')).toHaveLength(1)
-    expect(screen.getByText('Execution identity')).toBeInTheDocument()
+    expect(screen.getByText('Model and execution')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
@@ -148,6 +167,7 @@ describe('App', () => {
 
   it('adds nodes and undoes authoring actions with keyboard shortcuts', () => {
     render(<App />)
+    openEditor()
 
     fireEvent.keyDown(window, { key: 'w', metaKey: true })
     fireEvent.keyDown(window, { key: 't', metaKey: true })
@@ -162,5 +182,112 @@ describe('App', () => {
     expect(useWorkspace.getState().workflow().nodes).toEqual([
       { id: 'worker-1', worker: 'worker-1@1.0.0' },
     ])
+  })
+
+  it('persists a run setup and editor changes without starting an execution, then restores the tab', async () => {
+    const workflow = {
+      id: 'demo',
+      version: '1.0.0',
+      nodes: [{ id: 'a', worker: 'wa@1.0.0' }],
+      edges: [],
+      budget: {
+        maxCostUsd: 1,
+        maxTokens: 100,
+        maxDurationMs: 1000,
+        maxRetriesPerNode: 0,
+      },
+      inputs: [{ name: 'filePath', required: true }],
+    }
+    const entry: Awaited<ReturnType<typeof client.fetchLibrary>>[number] = {
+      id: 'demo-copy',
+      name: 'Team workflow',
+      path: 'workflows/demo-copy/workflow.yaml',
+      workflowId: 'demo',
+      version: '1.0.0',
+      hash: 'initial',
+      createdAt: '2026-12-05T19:00:00Z',
+      updatedAt: '2026-12-05T19:00:00Z',
+    }
+    const mocks = [
+      vi
+        .spyOn(client, 'fetchLibrary')
+        .mockImplementation(async () => [{ ...entry }]),
+      vi
+        .spyOn(client, 'fetchLibraryWorkflow')
+        .mockImplementation(async () => ({ entry: { ...entry }, workflow })),
+      vi.spyOn(client, 'fetchSettings').mockResolvedValue({}),
+    ]
+    const saveSetup = vi
+      .spyOn(client, 'saveLibraryRunSetup')
+      .mockImplementation(async (_server, _id, setup) => {
+        entry.runSetup = setup
+        return { ...entry }
+      })
+    const saveWorkflow = vi
+      .spyOn(client, 'saveLibraryWorkflow')
+      .mockImplementation(async (_server, _id, saved) => {
+        workflow.budget = saved.budget!
+        entry.hash = 'saved'
+        return { ...entry }
+      })
+    const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
+    try {
+      const first = render(<App />)
+      fireEvent.click(screen.getByRole('button', { name: 'Orchestrator' }))
+      await screen.findByRole('heading', { name: 'Team workflow' })
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Prepare run for Team workflow' }),
+      )
+      const field = await screen.findByLabelText('File Path')
+      fireEvent.change(field, { target: { value: 'go.mod' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+      await screen.findByText('Run setup saved to workspace.')
+      expect(saveSetup).toHaveBeenCalledWith(expect.any(String), entry.id, {
+        model: null,
+        inputs: { filePath: 'go.mod' },
+      })
+      expect(run).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      expect(await screen.findByText(/1 saved input/)).toBeInTheDocument()
+      openEditor()
+      act(() =>
+        useWorkspace.getState().setMeta({
+          ...useWorkspace.getState().meta,
+          budget: { ...workflow.budget, maxTokens: 5_000 },
+        }),
+      )
+      await waitFor(
+        () =>
+          expect(saveWorkflow).toHaveBeenCalledWith(
+            expect.any(String),
+            entry.id,
+            expect.objectContaining({
+              budget: expect.objectContaining({ maxTokens: 5_000 }),
+            }),
+            'initial',
+          ),
+        { timeout: 3000 },
+      )
+      await screen.findByText('Saved to workspace')
+      first.unmount()
+      useWorkspace.setState({
+        documents: [],
+        activeDocumentId: null,
+        nodes: [],
+        edges: [],
+        fileName: null,
+      })
+      render(<App />)
+      openEditor()
+      expect(
+        screen.getByRole('heading', { name: 'Team workflow' }),
+      ).toBeInTheDocument()
+      expect(useWorkspace.getState().meta.budget.maxTokens).toBe(5_000)
+      fireEvent.click(screen.getByRole('button', { name: /^Run$/ }))
+      expect(await screen.findByLabelText('File Path')).toHaveValue('go.mod')
+    } finally {
+      for (const mock of [...mocks, saveSetup, saveWorkflow, run])
+        mock.mockRestore()
+    }
   })
 })

@@ -1,17 +1,29 @@
 import type { RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
-import { fetchSettings, fetchWorkerVersions, saveWorker } from '../liveClient'
+import {
+  fetchConnectionModels,
+  fetchSettings,
+  fetchWorkerVersions,
+  saveWorker,
+} from '../liveClient'
 import type { Connection } from '../core/audit'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
+import { useLive } from '../liveStore'
+import { modelQualityNote, useLocalModels } from '../modelSelection'
+import { rememberWorker } from '../workerModels'
 
 interface ProviderOption {
   id: string
   label: string
   models: string[]
+  /** A saved connection, as opposed to a provider wee knows without one. */
+  connected?: boolean
+  /** What the model server said, for a connection whose models it lists. */
+  hint?: string
 }
 
 const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
@@ -67,17 +79,23 @@ export function WorkerEditor({
   serverUrl,
   onWorkerRefChange,
   onWorkerLoaded,
+  persistVersion,
 }: {
   workerRef: string
   dir: string
   serverUrl: string
   onWorkerRefChange: (newRef: string) => void
+  persistVersion?: (
+    previous: string,
+    save: () => Promise<Worker>,
+  ) => Promise<void>
   /** Called whenever the loaded/edited copy changes — lets a parent (the
    *  Context Policy editor, M1.14c) read this Worker's own default policy
    *  without duplicating the fetch. */
   onWorkerLoaded?: (worker: Worker) => void
 }) {
   const [id = 'worker', version = '1.0.0'] = workerRef.split('@')
+  const local = useLocalModels(serverUrl, Boolean(persistVersion))
   const [versions, setVersions] = useState<Worker[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [draft, setDraft] = useState<Worker | null>(null)
@@ -87,9 +105,16 @@ export function WorkerEditor({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
-  const [providerOptions, setProviderOptions] = useState<ProviderOption[]>(
+  const settingsRevision = useLive((s) => s.settingsRevision)
+  const [savedOptions, setProviderOptions] = useState<ProviderOption[]>(
     KNOWN_PROVIDER_OPTIONS,
   )
+  const providerOptions = [
+    ...local.servers.map((server) => ({ ...server, connected: true })),
+    ...savedOptions.filter(
+      (option) => !local.servers.some((server) => server.id === option.id),
+    ),
+  ]
   const [expandedEditor, setExpandedEditor] = useState<{
     title: string
     value: string
@@ -151,6 +176,7 @@ export function WorkerEditor({
     fetchWorkerVersions(serverUrl, id, dir)
       .then((vs) => {
         if (cancelled) return
+        for (const v of vs) rememberWorker(serverUrl, dir, v)
         setLoadError(null)
         setVersions(vs)
         const current =
@@ -178,7 +204,37 @@ export function WorkerEditor({
     fetchSettings(serverUrl)
       .then((settings) => {
         if (cancelled) return
-        setProviderOptions(providerOptionsFromConnections(settings.connections))
+        const options = providerOptionsFromConnections(settings.connections)
+        setProviderOptions(options)
+        // An OpenAI-compatible server (a local model, a gateway) serves its
+        // own models: ask it rather than offering another provider's names.
+        for (const option of options) {
+          if (option.hint === undefined) continue
+          fetchConnectionModels(serverUrl, option.id)
+            .then((models) =>
+              models.length > 0
+                ? {
+                    models,
+                    hint: `${models.length} model${models.length === 1 ? '' : 's'} on this server.`,
+                  }
+                : {
+                    models,
+                    hint: 'The server lists no models; type the model id.',
+                  },
+            )
+            .catch((e) => ({
+              models: [] as string[],
+              hint: `${e instanceof Error ? e.message : String(e)} Type the model id.`,
+            }))
+            .then((patch) => {
+              if (cancelled) return
+              setProviderOptions((current) =>
+                current.map((o) =>
+                  o.id === option.id ? { ...o, ...patch } : o,
+                ),
+              )
+            })
+        }
       })
       .catch(() => {
         if (!cancelled) setProviderOptions(KNOWN_PROVIDER_OPTIONS)
@@ -186,7 +242,7 @@ export function WorkerEditor({
     return () => {
       cancelled = true
     }
-  }, [serverUrl])
+  }, [serverUrl, settingsRevision])
 
   function loadDraft(w: Worker) {
     setDraft(w)
@@ -198,9 +254,23 @@ export function WorkerEditor({
 
   function pickVersion(version: string) {
     const w = versions?.find((v) => v.version === version)
-    if (!w) return
-    onWorkerRefChange(`${w.id}@${w.version}`)
-    loadDraft(w)
+    if (!w || saving || `${w.id}@${w.version}` === workerRef) return
+    if (!persistVersion) {
+      onWorkerRefChange(`${w.id}@${w.version}`)
+      loadDraft(w)
+      return
+    }
+    setSaving(true)
+    setSaveError(null)
+    void persistVersion(workerRef, async () => w)
+      .then(() => {
+        loadDraft(w)
+        setSavedNotice('Version saved')
+      })
+      .catch((e: unknown) => {
+        setSaveError(e instanceof Error ? e.message : String(e))
+      })
+      .finally(() => setSaving(false))
   }
 
   // nextVersionAfter mirrors core/server.nextPatchVersion — a preview only;
@@ -225,36 +295,69 @@ export function WorkerEditor({
       .filter(Boolean)
   }
 
-  function modelsForProvider(provider: string, current: string): string[] {
-    const known =
-      providerOptions.find((option) => option.id === provider)?.models ?? []
-    return known.includes(current) || current.length === 0
-      ? known
-      : [current, ...known]
-  }
-
-  async function onSave() {
-    if (!draft) return
-    let schema: Record<string, unknown>
-    try {
-      schema = JSON.parse(schemaText)
-    } catch {
-      setSchemaError('outputSchema is not valid JSON')
-      return
+  async function onSave(modelOnly?: ModelConfig) {
+    if (!draft || saving) return
+    const savedVersion = versions?.find(
+      (v) => `${v.id}@${v.version}` === workerRef,
+    )
+    let candidate: Worker
+    if (modelOnly && savedVersion) {
+      candidate = {
+        ...savedVersion,
+        model: {
+          ...savedVersion.model,
+          provider: modelOnly.provider,
+          model: modelOnly.model.trim(),
+        },
+      }
+    } else {
+      try {
+        candidate = {
+          ...draft,
+          ...(modelOnly
+            ? { model: { ...modelOnly, model: modelOnly.model.trim() } }
+            : {}),
+          contract: { ...draft.contract, outputSchema: JSON.parse(schemaText) },
+        }
+      } catch {
+        setSchemaError('Output schema is not valid JSON.')
+        return
+      }
     }
-    setSchemaError(null)
     setSaving(true)
     setSaveError(null)
-    try {
-      const saved = await saveWorker(
-        serverUrl,
-        { ...draft, contract: { ...draft.contract, outputSchema: schema } },
-        dir,
-      )
+    let writtenVersion = draft.version
+    const write = async () => {
+      const saved = await saveWorker(serverUrl, candidate, dir)
+      writtenVersion = saved.version
       setVersions((vs) => [...(vs ?? []), saved])
-      onWorkerRefChange(`${saved.id}@${saved.version}`)
-      loadDraft(saved)
-      setSavedNotice(`saved as v${saved.version}`)
+      rememberWorker(serverUrl, dir, saved)
+      if (modelOnly && savedVersion) {
+        setDraft(
+          (current) =>
+            current && {
+              ...current,
+              version: saved.version,
+              model: {
+                ...current.model,
+                provider: saved.model.provider,
+                model: saved.model.model,
+              },
+            },
+        )
+        onWorkerLoaded?.(saved)
+      } else {
+        loadDraft(saved)
+      }
+      return saved
+    }
+    try {
+      if (persistVersion) await persistVersion(workerRef, write)
+      else {
+        const saved = await write()
+        onWorkerRefChange(`${saved.id}@${saved.version}`)
+      }
+      setSavedNotice(modelOnly ? 'Model saved' : `saved as v${writtenVersion}`)
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -262,7 +365,30 @@ export function WorkerEditor({
     }
   }
 
+  function updateModel(provider: string, model: string, fromList = false) {
+    if (!draft) return
+    const next = { ...draft.model, provider, model }
+    setDraft({ ...draft, model: next })
+    if (fromList) commitModel(next)
+  }
+
+  function commitModel(next: ModelConfig) {
+    if (!persistVersion || !next.provider || !next.model.trim()) return
+    const pinned = versions?.find(
+      (v) => `${v.id}@${v.version}` === workerRef,
+    )?.model
+    if (
+      pinned?.provider === next.provider &&
+      pinned?.model === next.model.trim() &&
+      !saveError
+    )
+      return
+    void onSave(next)
+  }
+
   if (!draft) return <p className="text-xs text-neutral-400">loading…</p>
+  const modelChosen =
+    draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
   const versionOptions = versions && versions.length > 0 ? versions : [draft]
 
   return (
@@ -273,335 +399,342 @@ export function WorkerEditor({
           <span className="font-mono">{workerRef}</span>: {loadError}
         </p>
       )}
-      <div className="flex items-center gap-1.5">
-        <select
-          value={draft.version}
-          onChange={(e) => pickVersion(e.target.value)}
-          className="rounded border border-neutral-300 px-1.5 py-0.5 font-mono text-xs"
-          aria-label="Worker version"
-        >
-          {versionOptions.map((v) => (
-            <option key={v.version} value={v.version}>
-              {v.version} — {truncate(v.objective, 40)}
-            </option>
-          ))}
-        </select>
-        <button
-          type="button"
-          className="btn"
-          onClick={onSave}
-          disabled={saving}
-        >
-          {saving ? 'saving…' : 'save as new version'}
-        </button>
-        {savedNotice && (
-          <span className="text-xs text-emerald-700">{savedNotice}</span>
+      <fieldset className="settings-fieldset">
+        <legend>Step model</legend>
+        <div className="settings-fields">
+          <ModelChoice
+            value={draft.model}
+            options={providerOptions}
+            providerLabel="Model provider"
+            modelLabel="Model"
+            onChange={updateModel}
+            onCommit={(provider, model) =>
+              commitModel({ ...draft.model, provider, model })
+            }
+            disabled={saving}
+            showModelList={Boolean(persistVersion)}
+          />
+          <label className="block min-w-0">
+            <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+              Temperature
+            </span>
+            <input
+              type="number"
+              min={0}
+              max={2}
+              step={0.1}
+              value={
+                typeof draft.model.params?.temperature === 'number'
+                  ? draft.model.params.temperature
+                  : ''
+              }
+              onChange={(e) => {
+                const raw = e.target.value
+                const params: Record<string, unknown> = {
+                  ...draft.model.params,
+                }
+                if (raw === '') delete params.temperature
+                else params.temperature = Number(raw)
+                setDraft({ ...draft, model: { ...draft.model, params } })
+              }}
+              className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
+            />
+          </label>
+        </div>
+        {persistVersion && modelQualityNote(draft.model.model) && (
+          <div className="prepare-notice" role="status">
+            <strong>Small model</strong>
+            <span>{modelQualityNote(draft.model.model)}</span>
+          </div>
         )}
-      </div>
-      <p className="text-[11px] text-neutral-400">
-        Save always creates{' '}
-        <span className="font-mono">
-          {id}@{nextVersionAfter(versions)}
-        </span>{' '}
-        — nothing already registered changes. Pick an older version above to
-        review it or roll back to it (re-points this node, destroys nothing).
-      </p>
-      {saveError && <p className="text-xs text-red-600">{saveError}</p>}
-
-      <label className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-          Description
-        </span>
-        <input
-          type="text"
-          value={draft.description ?? ''}
-          onChange={(e) =>
-            setDraft({ ...draft, description: e.target.value || undefined })
-          }
-          placeholder="What this Worker is for (human-facing)"
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
-        />
-      </label>
-
-      <div className="block">
-        <FieldHeader
-          label="Objective"
-          onExpand={() =>
-            setExpandedEditor({
-              title: 'Objective',
-              value: draft.objective,
-              onSave: (value) => setDraft({ ...draft, objective: value }),
-            })
-          }
-        />
-        <textarea
-          aria-label="Objective"
-          value={draft.objective}
-          onChange={(e) => setDraft({ ...draft, objective: e.target.value })}
-          rows={2}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
-        />
-      </div>
-
-      <div className="block">
-        <FieldHeader
-          label="Constraints (one per line)"
-          onExpand={() =>
-            setExpandedEditor({
-              title: 'Constraints',
-              value: draft.constraints.join('\n'),
-              onSave: (value) =>
-                setDraft({ ...draft, constraints: linesOf(value) }),
-            })
-          }
-        />
-        <textarea
-          aria-label="Constraints (one per line)"
-          value={draft.constraints.join('\n')}
-          onChange={(e) =>
-            setDraft({ ...draft, constraints: linesOf(e.target.value) })
-          }
-          rows={3}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-        />
-      </div>
-
-      <div className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-          Tools (one per line)
-        </span>
-        <textarea
-          value={draft.tools.join('\n')}
-          onChange={(e) =>
-            setDraft({ ...draft, tools: linesOf(e.target.value) })
-          }
-          rows={2}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-        />
-      </div>
-
-      <div className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-          Contract goal
-        </span>
-        <input
-          type="text"
-          value={draft.contract.goal}
-          onChange={(e) =>
-            setDraft({
-              ...draft,
-              contract: { ...draft.contract, goal: e.target.value },
-            })
-          }
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
-        />
-      </div>
-
-      <label className="block">
-        <FieldHeader
-          label="Rules (one per line)"
-          onExpand={() =>
-            setExpandedEditor({
-              title: 'Rules',
-              value: draft.contract.rules.join('\n'),
-              onSave: (value) =>
-                setDraft({
-                  ...draft,
-                  contract: { ...draft.contract, rules: linesOf(value) },
-                }),
-            })
-          }
-        />
-        <textarea
-          aria-label="Rules (one per line)"
-          value={draft.contract.rules.join('\n')}
-          onChange={(e) =>
-            setDraft({
-              ...draft,
-              contract: { ...draft.contract, rules: linesOf(e.target.value) },
-            })
-          }
-          rows={2}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-        />
-      </label>
-
-      <label className="block">
-        <FieldHeader
-          label="Success criteria (one per line)"
-          onExpand={() =>
-            setExpandedEditor({
-              title: 'Success criteria',
-              value: draft.contract.successCriteria.join('\n'),
-              onSave: (value) =>
-                setDraft({
-                  ...draft,
-                  contract: {
-                    ...draft.contract,
-                    successCriteria: linesOf(value),
-                  },
-                }),
-            })
-          }
-        />
-        <textarea
-          aria-label="Success criteria (one per line)"
-          value={draft.contract.successCriteria.join('\n')}
-          onChange={(e) =>
-            setDraft({
-              ...draft,
-              contract: {
-                ...draft.contract,
-                successCriteria: linesOf(e.target.value),
-              },
-            })
-          }
-          rows={2}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-        />
-      </label>
-
-      <label className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-          Max retries
-        </span>
-        <input
-          type="number"
-          min={0}
-          value={draft.contract.maxRetries}
-          onChange={(e) =>
-            setDraft({
-              ...draft,
-              contract: {
-                ...draft.contract,
-                maxRetries: Number(e.target.value),
-              },
-            })
-          }
-          className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
-        />
-      </label>
-
-      <div className="grid gap-2 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)_5.75rem]">
-        <label className="block min-w-0">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            Model provider
-          </span>
-          <select
-            value={draft.model.provider}
-            onChange={(e) => {
-              const provider = e.target.value
-              const model =
-                providerOptions.find((option) => option.id === provider)
-                  ?.models[0] ?? draft.model.model
-              setDraft({
-                ...draft,
-                model: { ...draft.model, provider, model },
-              })
-            }}
-            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
+        {!providerOptions.some((o) => o.connected) && (
+          <p className="text-[11px] text-neutral-500">
+            For a custom server, open{' '}
+            <span className="font-medium text-neutral-700">Settings</span>,
+            choose{' '}
+            <span className="font-medium text-neutral-700">
+              Add custom server
+            </span>
+            , and save.
+          </p>
+        )}
+        {!modelChosen && (
+          <p
+            className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800"
+            role="status"
           >
-            {providerOptionsForSelect(
-              providerOptions,
-              draft.model.provider,
-            ).map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block min-w-0">
+            Choose a provider and model for this AI step.
+          </p>
+        )}
+
+        {savedNotice === 'Model saved' && (
+          <p className="settings-success" role="status">
+            {savedNotice}
+          </p>
+        )}
+      </fieldset>
+      <fieldset className="settings-fieldset">
+        <legend>Instructions</legend>
+        <label className="block">
           <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            Model
+            Description
           </span>
-          <select
-            value={draft.model.model}
+          <input
+            type="text"
+            value={draft.description ?? ''}
+            onChange={(e) =>
+              setDraft({ ...draft, description: e.target.value || undefined })
+            }
+            placeholder="What this AI step does"
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
+          />
+        </label>
+
+        <div className="block">
+          <FieldHeader
+            label="Objective"
+            onExpand={() =>
+              setExpandedEditor({
+                title: 'Objective',
+                value: draft.objective,
+                onSave: (value) => setDraft({ ...draft, objective: value }),
+              })
+            }
+          />
+          <textarea
+            aria-label="Objective"
+            value={draft.objective}
+            onChange={(e) => setDraft({ ...draft, objective: e.target.value })}
+            rows={2}
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
+          />
+        </div>
+
+        <div className="block">
+          <FieldHeader
+            label="Constraints (one per line)"
+            onExpand={() =>
+              setExpandedEditor({
+                title: 'Constraints',
+                value: draft.constraints.join('\n'),
+                onSave: (value) =>
+                  setDraft({ ...draft, constraints: linesOf(value) }),
+              })
+            }
+          />
+          <textarea
+            aria-label="Constraints (one per line)"
+            value={draft.constraints.join('\n')}
+            onChange={(e) =>
+              setDraft({ ...draft, constraints: linesOf(e.target.value) })
+            }
+            rows={3}
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+          />
+        </div>
+
+        <div className="block">
+          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            Tools (one per line)
+          </span>
+          <textarea
+            value={draft.tools.join('\n')}
+            onChange={(e) =>
+              setDraft({ ...draft, tools: linesOf(e.target.value) })
+            }
+            rows={2}
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+          />
+        </div>
+      </fieldset>
+      <fieldset className="settings-fieldset">
+        <legend>Output and retries</legend>
+        <div className="block">
+          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            Contract goal
+          </span>
+          <input
+            type="text"
+            value={draft.contract.goal}
             onChange={(e) =>
               setDraft({
                 ...draft,
-                model: { ...draft.model, model: e.target.value },
+                contract: { ...draft.contract, goal: e.target.value },
               })
             }
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
+          />
+        </div>
+
+        <label className="block">
+          <FieldHeader
+            label="Rules (one per line)"
+            onExpand={() =>
+              setExpandedEditor({
+                title: 'Rules',
+                value: draft.contract.rules.join('\n'),
+                onSave: (value) =>
+                  setDraft({
+                    ...draft,
+                    contract: { ...draft.contract, rules: linesOf(value) },
+                  }),
+              })
+            }
+          />
+          <textarea
+            aria-label="Rules (one per line)"
+            value={draft.contract.rules.join('\n')}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                contract: { ...draft.contract, rules: linesOf(e.target.value) },
+              })
+            }
+            rows={2}
             className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-          >
-            {modelsForProvider(draft.model.provider, draft.model.model).map(
-              (model) => (
-                <option key={model} value={model}>
-                  {model}
-                </option>
-              ),
-            )}
-          </select>
+          />
         </label>
-        <label className="block min-w-0">
+
+        <label className="block">
+          <FieldHeader
+            label="Success criteria (one per line)"
+            onExpand={() =>
+              setExpandedEditor({
+                title: 'Success criteria',
+                value: draft.contract.successCriteria.join('\n'),
+                onSave: (value) =>
+                  setDraft({
+                    ...draft,
+                    contract: {
+                      ...draft.contract,
+                      successCriteria: linesOf(value),
+                    },
+                  }),
+              })
+            }
+          />
+          <textarea
+            aria-label="Success criteria (one per line)"
+            value={draft.contract.successCriteria.join('\n')}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                contract: {
+                  ...draft.contract,
+                  successCriteria: linesOf(e.target.value),
+                },
+              })
+            }
+            rows={2}
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+          />
+        </label>
+
+        <label className="block">
           <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            Temperature
+            Max retries
           </span>
           <input
             type="number"
             min={0}
-            max={2}
-            step={0.1}
-            value={
-              typeof draft.model.params?.temperature === 'number'
-                ? draft.model.params.temperature
-                : ''
+            value={draft.contract.maxRetries}
+            onChange={(e) =>
+              setDraft({
+                ...draft,
+                contract: {
+                  ...draft.contract,
+                  maxRetries: Number(e.target.value),
+                },
+              })
             }
-            onChange={(e) => {
-              const raw = e.target.value
-              const params: Record<string, unknown> = { ...draft.model.params }
-              if (raw === '') delete params.temperature
-              else params.temperature = Number(raw)
-              setDraft({ ...draft, model: { ...draft.model, params } })
-            }}
-            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs"
+            className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
           />
         </label>
-      </div>
 
-      <CascadeEditor
-        tiers={draft.model.cascade ?? []}
-        providerOptions={providerOptionsForSelect(providerOptions, draft.model.provider)}
-        modelsForProvider={modelsForProvider}
-        defaultProvider={draft.model.provider}
-        onChange={(cascade) =>
-          setDraft({
-            ...draft,
-            model: { ...draft.model, cascade: cascade.length > 0 ? cascade : undefined },
-          })
-        }
-      />
-
-      <label className="block">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-          Output schema (JSON)
-        </span>
-        <textarea
-          value={schemaText}
-          onChange={(e) => setSchemaText(e.target.value)}
-          rows={6}
-          className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-[11px]"
+        <CascadeEditor
+          tiers={draft.model.cascade ?? []}
+          providerOptions={providerOptions}
+          defaultProvider={draft.model.provider}
+          onChange={(cascade) =>
+            setDraft({
+              ...draft,
+              model: {
+                ...draft.model,
+                cascade: cascade.length > 0 ? cascade : undefined,
+              },
+            })
+          }
         />
-        {schemaError && (
-          <p className="mt-0.5 text-xs text-red-600">{schemaError}</p>
-        )}
-      </label>
 
-      {envelopeErrors.length > 0 && (
-        <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
-          <p className="font-medium">
-            {envelopeErrors.length} validation issue
-            {envelopeErrors.length === 1 ? '' : 's'} — save is still allowed;
-            the server re-checks and will reject an actually invalid Worker.
-          </p>
-          <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
-            {envelopeErrors.map((msg, i) => (
-              <li key={i}>{msg}</li>
+        <label className="block">
+          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            Output schema (JSON)
+          </span>
+          <textarea
+            value={schemaText}
+            onChange={(e) => setSchemaText(e.target.value)}
+            rows={6}
+            className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-[11px]"
+          />
+          {schemaError && (
+            <p className="mt-0.5 text-xs text-red-600">{schemaError}</p>
+          )}
+        </label>
+
+        {envelopeErrors.length > 0 && (
+          <div className="rounded border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-800">
+            <p className="font-medium">
+              {envelopeErrors.length} validation issue
+              {envelopeErrors.length === 1 ? '' : 's'} — save is still allowed;
+              the server re-checks and will reject an actually invalid Worker.
+            </p>
+            <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+              {envelopeErrors.map((msg, i) => (
+                <li key={i}>{msg}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </fieldset>
+      <fieldset className="settings-fieldset">
+        <legend>Version history</legend>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            value={draft.version}
+            onChange={(e) => pickVersion(e.target.value)}
+            className="min-w-0 max-w-full flex-1 rounded border border-neutral-300 px-1.5 py-0.5 font-mono text-xs"
+            aria-label="Worker version"
+            disabled={saving}
+          >
+            {versionOptions.map((v) => (
+              <option key={v.version} value={v.version}>
+                {v.version} — {truncate(v.objective, 40)}
+              </option>
             ))}
-          </ul>
+          </select>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => void onSave()}
+            disabled={saving || !modelChosen}
+          >
+            {saving ? 'Saving…' : 'Save as new version'}
+          </button>
+          {savedNotice && savedNotice !== 'Model saved' && (
+            <span className="text-xs text-emerald-700" role="status">
+              {savedNotice}
+            </span>
+          )}
         </div>
-      )}
+        <p className="text-[11px] text-neutral-400">
+          Next version{' '}
+          <span className="font-mono">
+            {id}@{nextVersionAfter(versions)}
+          </span>
+          . Choose an older version above to restore it.
+        </p>
+        {saveError && <p className="text-xs text-red-600">{saveError}</p>}
+      </fieldset>
       {expandedEditor && (
         <LongTextModal
           title={expandedEditor.title}
@@ -632,7 +765,9 @@ function blankWorker(id: string, version: string): Worker {
       successCriteria: [],
       maxRetries: 0,
     },
-    model: { provider: 'openai', model: 'gpt-4o-mini', params: {} },
+    // No model until the person picks one: a guess would run on a provider
+    // they may not have.
+    model: { provider: '', model: '', params: {} },
   }
 }
 
@@ -643,32 +778,150 @@ function providerOptionsFromConnections(
   for (const connection of connections ?? []) {
     if (connection.kind !== 'model-provider') continue
     const known =
-      optionForKnownProvider(connection.id) ??
-      optionForKnownProvider(connection.type)
+      KNOWN_PROVIDER_OPTIONS.find((o) => o.id === connection.id) ??
+      KNOWN_PROVIDER_OPTIONS.find((o) => o.id === connection.type)
     const next: ProviderOption = {
       id: connection.id,
       label: connection.label,
       models: known?.models ?? [],
+      connected: true,
+      // Any other server is asked for its list once settings load.
+      hint: known ? undefined : 'Asking the server for its models…',
     }
     const existing = options.findIndex((option) => option.id === next.id)
     if (existing === -1) options.push(next)
-    else options[existing] = { ...options[existing], label: next.label }
+    else
+      options[existing] = {
+        ...options[existing],
+        ...next,
+        models: options[existing].models,
+      }
   }
   return options
 }
 
-function providerOptionsForSelect(
-  options: ProviderOption[],
-  current: string,
-): ProviderOption[] {
-  if (!current || options.some((option) => option.id === current))
-    return options
-  return [{ id: current, label: current, models: [] }, ...options]
-}
-
-function optionForKnownProvider(id: string): ProviderOption | undefined {
-  if (id === 'openai-compatible') return optionForKnownProvider('openai')
-  return KNOWN_PROVIDER_OPTIONS.find((option) => option.id === id)
+// ModelChoice picks a provider and a model id: the provider from the saved
+// connections and the providers wee knows, the model from that provider's
+// list or typed freely, since servers name models however they like.
+function ModelChoice({
+  value,
+  options,
+  providerLabel,
+  modelLabel,
+  onChange,
+  onCommit,
+  disabled,
+  showModelList,
+}: {
+  value: ModelConfig
+  options: ProviderOption[]
+  providerLabel: string
+  modelLabel: string
+  onChange: (provider: string, model: string, fromList?: boolean) => void
+  onCommit?: (provider: string, model: string) => void
+  disabled?: boolean
+  showModelList?: boolean
+}) {
+  const listId = useId()
+  const current = options.find((o) => o.id === value.provider)
+  const connected = options.filter((o) => o.connected)
+  const others = options.filter((o) => !o.connected)
+  const unknown = value.provider !== '' && !current
+  const fieldClass =
+    'mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs disabled:bg-neutral-50'
+  return (
+    <div className="min-w-0 space-y-2">
+      <label className="block min-w-0">
+        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          {providerLabel}
+        </span>
+        <select
+          value={value.provider}
+          disabled={disabled}
+          onChange={(e) => {
+            const provider = e.target.value
+            const models = options.find((o) => o.id === provider)?.models ?? []
+            onChange(
+              provider,
+              models.length === 1 || !showModelList ? (models[0] ?? '') : '',
+              true,
+            )
+          }}
+          className={fieldClass}
+        >
+          {value.provider === '' && <option value="">Choose a provider</option>}
+          {unknown && <option value={value.provider}>{value.provider}</option>}
+          {connected.length > 0 && (
+            <optgroup label="Your connections">
+              {connected.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.label}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          <optgroup
+            label={connected.length > 0 ? 'Other providers' : 'Providers'}
+          >
+            {others.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </label>
+      <div className="min-w-0">
+        {showModelList && current && current.models.length > 1 && (
+          <select
+            aria-label="Available models"
+            value={current.models.includes(value.model) ? value.model : ''}
+            className={fieldClass}
+            disabled={disabled}
+            onChange={(e) => onChange(value.provider, e.target.value, true)}
+          >
+            <option value="">Choose an available model</option>
+            {current.models.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </select>
+        )}
+        <label className="block">
+          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            {modelLabel}
+          </span>
+          <input
+            type="text"
+            list={listId}
+            value={value.model}
+            disabled={disabled || value.provider === ''}
+            onBlur={(e) => onCommit?.(value.provider, e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+            }}
+            onChange={(e) => onChange(value.provider, e.target.value)}
+            placeholder={
+              value.provider === '' ? 'choose a provider first' : 'model id'
+            }
+            spellCheck={false}
+            className={`${fieldClass} font-mono`}
+          />
+          <datalist id={listId}>
+            {(current?.models ?? []).map((m) => (
+              <option key={m} value={m} />
+            ))}
+          </datalist>
+        </label>
+        {current?.hint && (
+          <p className="mt-0.5 text-[11px] text-neutral-500" role="status">
+            {current.hint}
+          </p>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function FieldHeader({
@@ -708,7 +961,11 @@ function LongTextModal({
 }) {
   const [draft, setDraft] = useState(value)
   return (
-    <WorkspaceDialog title={title} description="Edit as plain text or Markdown." onClose={onCancel}>
+    <WorkspaceDialog
+      title={title}
+      description="Edit as plain text or Markdown."
+      onClose={onCancel}
+    >
       <div className="dialog-content">
         <textarea
           autoFocus
@@ -719,8 +976,16 @@ function LongTextModal({
         />
       </div>
       <div className="dialog-footer">
-        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-        <button type="button" className="btn btn-primary" onClick={() => onSave(draft)}>Apply</button>
+        <button type="button" className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onSave(draft)}
+        >
+          Apply
+        </button>
       </div>
     </WorkspaceDialog>
   )
@@ -731,20 +996,16 @@ function LongTextModal({
 function CascadeEditor({
   tiers,
   providerOptions,
-  modelsForProvider,
   defaultProvider,
   onChange,
 }: {
   tiers: ModelConfig[]
   providerOptions: ProviderOption[]
-  modelsForProvider: (provider: string, current: string) => string[]
   defaultProvider: string
   onChange: (tiers: ModelConfig[]) => void
 }) {
   const setTier = (i: number, tier: ModelConfig) =>
     onChange(tiers.map((t, j) => (j === i ? tier : t)))
-  const selectClass =
-    'w-full rounded border border-neutral-300 px-1.5 py-1 text-xs'
   return (
     <fieldset className="block">
       <legend className="block text-[11px] uppercase tracking-wide text-neutral-500">
@@ -757,44 +1018,25 @@ function CascadeEditor({
       {tiers.map((tier, i) => (
         <div
           key={i}
-          className="mt-1 grid grid-cols-[1.5rem_minmax(0,0.9fr)_minmax(0,1.3fr)_auto] items-center gap-2"
+          className="mt-1 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-end gap-2"
         >
-          <span className="font-mono text-[11px] text-neutral-500">{i + 1}.</span>
-          <select
-            aria-label={`cascade tier ${i + 1} provider`}
-            value={tier.provider}
-            onChange={(e) => {
-              const provider = e.target.value
-              const model =
-                providerOptions.find((o) => o.id === provider)?.models[0] ??
-                tier.model
+          <span className="pb-1.5 font-mono text-[11px] text-neutral-500">
+            {i + 1}.
+          </span>
+          <ModelChoice
+            value={tier}
+            options={providerOptions}
+            providerLabel={`cascade tier ${i + 1} provider`}
+            modelLabel={`cascade tier ${i + 1} model`}
+            onChange={(provider, model) =>
               setTier(i, { ...tier, provider, model })
-            }}
-            className={selectClass}
-          >
-            {providerOptions.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.label}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label={`cascade tier ${i + 1} model`}
-            value={tier.model}
-            onChange={(e) => setTier(i, { ...tier, model: e.target.value })}
-            className={`${selectClass} font-mono`}
-          >
-            {modelsForProvider(tier.provider, tier.model).map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
+            }
+          />
           <button
             type="button"
             aria-label={`remove cascade tier ${i + 1}`}
             onClick={() => onChange(tiers.filter((_, j) => j !== i))}
-            className="rounded px-1.5 text-xs text-neutral-500 hover:bg-neutral-100"
+            className="mb-0.5 rounded px-1.5 py-1 text-xs text-neutral-500 hover:bg-neutral-100"
           >
             ×
           </button>
@@ -804,7 +1046,8 @@ function CascadeEditor({
         type="button"
         onClick={() => {
           const provider = defaultProvider
-          const model = modelsForProvider(provider, '')[0] ?? ''
+          const model =
+            providerOptions.find((o) => o.id === provider)?.models[0] ?? ''
           onChange([...tiers, { provider, model }])
         }}
         className="mt-1 rounded border border-neutral-300 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-50"

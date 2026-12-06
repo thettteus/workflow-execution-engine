@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,9 @@ type RunOptions struct {
 	// Providers resolves a Worker's provider name to an implementation. Default
 	// providers.Default() (openai + anthropic, keys from the environment).
 	Providers *model.Registry
+	// Model selects a single model for all AI steps. The default uses the
+	// models declared on each step. See DiscoverLocalModels for local options.
+	Model *ModelChoice
 	// Tools is the sandboxed tool registry for tool-backed nodes. Default empty
 	// (a worker-only workflow needs none); wire the built-ins yourself for tools.
 	Tools *tool.Registry
@@ -43,6 +47,17 @@ type RunOptions struct {
 	// unattended mutating tool calls (REQ-RUNTIME-07). The zero value pauses
 	// before mutation until an approval event exists.
 	AllowMutationsWithoutApproval bool
+}
+
+// ModelChoice identifies a provider and an installed model to run.
+type ModelChoice struct {
+	Provider string
+	ID       string
+}
+
+// DiscoverLocalModels lists models available on the local machine.
+func DiscoverLocalModels(ctx context.Context) []providers.LocalServer {
+	return providers.DiscoverLocal(ctx)
 }
 
 // Run assembles the engine over the workflow's in-code Workers and starts it,
@@ -73,8 +88,27 @@ func (w *Workflow) Run(ctx context.Context, opts RunOptions) (*Execution, error)
 		}
 	}
 
+	workers := reg.Workers(w.def)
+	if opts.Model != nil {
+		provider, id := strings.TrimSpace(opts.Model.Provider), strings.TrimSpace(opts.Model.ID)
+		if provider == "" || id == "" {
+			return nil, fmt.Errorf("sdk: choose both a model provider and model ID")
+		}
+		if _, err := provReg.Get(provider); err != nil {
+			return nil, fmt.Errorf("sdk: model provider %q is unavailable", provider)
+		}
+		for ref, step := range workers {
+			step.Model = step.Model.WithModel(domain.ModelConfig{Provider: provider, Model: id})
+			workers[ref] = step
+		}
+	}
+	if opts.Providers == nil {
+		if err := providers.CheckLocalModels(ctx, providers.Config{}, workers); err != nil {
+			return nil, err
+		}
+	}
 	dispatch := engine.NewDispatchExecutor(
-		engine.NewWorkerExecutor(reg, provReg),
+		engine.NewWorkerExecutor(engine.MapWorkerSource(workers), provReg),
 		engine.NewToolExecutor(tools),
 	)
 	log := eventlog.New(baseDir)
@@ -88,6 +122,7 @@ func (w *Workflow) Run(ctx context.Context, opts RunOptions) (*Execution, error)
 		Budget:                   w.def.Budget,
 		Cache:                    opts.Cache,
 		DefinitionHashes:         reg.DefinitionHashes(w.def),
+		Workers:                  workers,
 		Inputs:                   opts.Inputs,
 		AllowUnattendedMutations: opts.AllowMutationsWithoutApproval,
 	}

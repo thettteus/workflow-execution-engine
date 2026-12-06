@@ -266,6 +266,32 @@ describe('Inspector', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('auto-saves a selected model and pins its version in the saved workflow (REQ-UI-34)', async () => {
+    useWorkspace.setState({ documents: [], activeDocumentId: null, nodes: [], edges: [], fileName: null })
+    useWorkspace.getState().importText(JSON.stringify(workflow), 'json', 'workflows/demo/workflow.yaml', { id: 'demo', name: 'Demo' })
+    useWorkspace.getState().selectNode('review')
+    const original = audit.workers!['reviewer@1.0.0']
+    vi.mocked(liveClient.fetchWorkerVersions).mockResolvedValue([original])
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    const saved = { ...original, version: '1.0.1', model: { ...original.model, model: 'gpt-4.1' } }
+    const writeWorker = vi.spyOn(liveClient, 'saveWorker').mockResolvedValue(saved)
+    const writeWorkflow = vi.spyOn(liveClient, 'saveLibraryWorkflow').mockResolvedValue({
+      id: 'demo', name: 'Demo', path: 'workflows/demo/workflow.yaml', workflowId: 'demo', version: '1.0.0',
+      hash: 'hash', createdAt: '', updatedAt: '',
+    })
+
+    render(<Inspector />)
+    const model = await screen.findByRole('combobox', { name: 'Available models' })
+    fireEvent.change(model, { target: { value: 'gpt-4.1' } })
+    expect(await screen.findByText('Model saved')).toBeInTheDocument()
+    expect(writeWorker).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ model: saved.model }), 'workflows/demo')
+    expect(writeWorkflow).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
+      nodes: [expect.objectContaining({ id: 'review', worker: 'reviewer@1.0.1' })],
+    }), undefined)
+    expect(useWorkspace.getState().workflow().nodes[0].worker).toBe('reviewer@1.0.1')
+  })
+
   it('prefers the frozen resolved model over a later authored model (REQ-UI-19)', async () => {
     selectReviewNode()
     vi.mocked(liveClient.fetchWorkerVersions).mockResolvedValue([

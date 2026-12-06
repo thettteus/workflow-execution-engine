@@ -141,6 +141,11 @@ func New(cfg Config) *Server {
 	if dir == "" {
 		dir = "."
 	}
+	// Library paths are stored relative to dir, and a relative dir (the
+	// default ".") cannot relate to an absolute workspace path.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	validator, err := validate.NewValidator()
 	if err != nil {
 		// The embedded, CI-checked schemas.FS failing to compile is a
@@ -187,6 +192,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/settings", s.handleGetSettings)
 	s.mux.HandleFunc("PUT /api/settings", s.handlePutSettings)
 	s.mux.HandleFunc("GET /api/connections/{id}/models", s.handleConnectionModels)
+	s.mux.HandleFunc("GET /api/models/local", s.handleLocalModels)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
 	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
@@ -195,6 +201,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PUT /api/workflows/{id}", s.handleLibrarySave)
 	s.mux.HandleFunc("DELETE /api/workflows/{id}", s.handleLibraryDelete)
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
+	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
@@ -267,6 +274,8 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 type ExecutionSummary struct {
 	ID           string  `json:"id"`
 	Workflow     string  `json:"workflow"`
+	WorkflowPath string  `json:"workflowPath,omitempty"`
+	StartedAt    string  `json:"startedAt,omitempty"`
 	Version      string  `json:"version"`
 	State        string  `json:"state"`
 	SpentCostUSD float64 `json:"spentCostUsd"`
@@ -434,6 +443,10 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 		return "", http.StatusBadRequest, err
 	}
 
+	if _, err := engine.ResolveWorkflowInputs(asm.Workflow.Inputs, req.Inputs); err != nil {
+		return "", http.StatusBadRequest, err
+	}
+
 	cacheMode := s.effectiveCache(req.Cache)
 	budget := s.effectiveBudget(asm.Workflow, req.BudgetUsd)
 	connectionRefs, err := s.resolveConnectionRefs(asm, req.Connections)
@@ -594,7 +607,8 @@ type importTemplateResponse struct {
 	WorkflowPath string          `json:"workflowPath"`
 	Workflow     domain.Workflow `json:"workflow"`
 	// LibraryID is the workflow library entry the import created (REQ-CTRL-08).
-	LibraryID string `json:"libraryId"`
+	LibraryID string       `json:"libraryId"`
+	Entry     LibraryEntry `json:"entry"`
 }
 
 // handleImportTemplate unpacks a template bundle (registry.Import) and writes
@@ -669,6 +683,7 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		WorkflowPath: entry.Path,
 		Workflow:     wf,
 		LibraryID:    libraryID,
+		Entry:        entry,
 	})
 }
 
@@ -757,6 +772,8 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
 	scanDir := filepath.Join(s.dir, req.Dir)
 	existing, err := scanWorkerVersions(scanDir, req.Worker.ID)
 	if err != nil {
@@ -775,7 +792,7 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileName := req.Worker.ID + "@" + req.Worker.Version + ".worker.yaml"
-	if err := os.WriteFile(filepath.Join(scanDir, fileName), data, 0o644); err != nil {
+	if err := atomicWrite(filepath.Join(scanDir, fileName), data); err != nil {
 		http.Error(w, "write "+fileName+": "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -967,6 +984,14 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	sum := summarize(id, events)
 	if rp, err := s.readRunParams(id); err == nil {
 		sum.Trigger = rp.Trigger
+		if rp.Workflow != "" {
+			sum.WorkflowPath = filepath.Clean(rp.Workflow)
+			if filepath.IsAbs(sum.WorkflowPath) {
+				if relative, err := filepath.Rel(s.dir, sum.WorkflowPath); err == nil {
+					sum.WorkflowPath = relative
+				}
+			}
+		}
 	}
 	return sum
 }
@@ -989,6 +1014,7 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 			sum.Workflow, _ = ev.Payload["workflow"].(string)
 			sum.Version, _ = ev.Payload["version"].(string)
 			startedAt = ev.Timestamp
+			sum.StartedAt = startedAt.Format(time.RFC3339Nano)
 		case domain.ExecutionFinished:
 			if st, ok := ev.Payload["state"].(string); ok {
 				sum.State = st

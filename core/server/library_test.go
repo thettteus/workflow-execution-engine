@@ -107,6 +107,41 @@ func TestLibraryLifecycleSurvivesRestart(t *testing.T) {
 	libraryCall(t, ts, "GET", "/api/workflows/team-review-copy", nil, http.StatusOK, nil)
 }
 
+func TestLibraryRunSetupSurvivesRestartAndVersionConflict(t *testing.T) {
+	ws, dir := t.TempDir(), t.TempDir()
+	ts := httptest.NewServer(New(Config{Workspace: ws, Dir: dir}).Handler())
+	defer func() { ts.Close() }()
+	const path = "/api/workflows/demo"
+	wf := libraryWorkflow("1.0.0")
+	wf.Inputs = []domain.InputDecl{{Name: "filePath", Required: true}}
+	var entry LibraryEntry
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, &entry)
+	initialHash := entry.Hash
+	setup := LibraryRunSetup{
+		Model:  &RunModel{Provider: "local-mlx", Model: "qwen-4b"},
+		Inputs: map[string]string{"filePath": "go.mod"},
+	}
+	libraryCall(t, ts, "PUT", path+"/run-setup", setup, http.StatusOK, &entry)
+	libraryCall(t, ts, "PUT", path+"/run-setup", LibraryRunSetup{Inputs: map[string]string{"unknown": "value"}}, http.StatusBadRequest, nil)
+	libraryCall(t, ts, "PUT", path+"/run-setup", LibraryRunSetup{}, http.StatusOK, nil)
+
+	wf.Version = "1.1.0"
+	libraryCall(t, ts, "PUT", path, librarySaveRequest{Workflow: wf, ExpectedHash: initialHash}, http.StatusOK, &entry)
+	// A lost response can be retried with the old hash if the saved content matches.
+	libraryCall(t, ts, "PUT", path, librarySaveRequest{Workflow: wf, ExpectedHash: initialHash}, http.StatusOK, nil)
+	wf.Version = "1.2.0"
+	libraryCall(t, ts, "PUT", path, librarySaveRequest{Workflow: wf, ExpectedHash: initialHash}, http.StatusConflict, nil)
+
+	ts.Close()
+	ts = httptest.NewServer(New(Config{Workspace: ws, Dir: dir}).Handler())
+	var detail libraryWorkflowResponse
+	libraryCall(t, ts, "GET", path, nil, http.StatusOK, &detail)
+	got := detail.Entry.RunSetup
+	if got == nil || got.Model != nil || got.Inputs["filePath"] != "go.mod" || detail.Workflow.Version != "1.1.0" {
+		t.Fatalf("saved setup or definition changed across restart: %+v, version %s", got, detail.Workflow.Version)
+	}
+}
+
 func TestLibraryRejectsInvalidWorkflowsAndPaths(t *testing.T) {
 	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir()}).Handler())
 	defer ts.Close()
@@ -140,5 +175,28 @@ func TestImportTemplateTwiceKeepsBothCopies(t *testing.T) {
 	libraryCall(t, ts, "GET", "/api/workflows", nil, http.StatusOK, &list)
 	if len(list) != 2 {
 		t.Fatalf("library = %+v", list)
+	}
+}
+
+// TestLibraryWorksWithARelativeDir: wee serve's default --dir is ".", and the
+// workspace is often absolute (~/...); saving a workflow must still work, and
+// its path must resolve from that dir.
+func TestLibraryWorksWithARelativeDir(t *testing.T) {
+	dir := t.TempDir()
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: "."}).Handler())
+	defer ts.Close()
+
+	var created LibraryEntry
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Relative", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
+	if _, err := os.Stat(filepath.Join(dir, created.Path)); err != nil {
+		t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
 	}
 }

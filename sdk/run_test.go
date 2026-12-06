@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/model"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 	"github.com/thettteus/workflow-execution-engine/core/tool/terminal"
 	"github.com/thettteus/workflow-execution-engine/sdk"
@@ -104,4 +107,46 @@ func TestArtifactUnknownNodeErrors(t *testing.T) {
 	if _, err := sdk.Artifact[map[string]any](exec, "ghost"); err == nil {
 		t.Error("expected an error for an unknown node")
 	}
+}
+
+// TestRunUsesModelChoice verifies the selected model is called and pinned (REQ-SDK-05).
+func TestRunUsesModelChoice(t *testing.T) {
+	dir := t.TempDir()
+	original := reviewer("reviewer")
+	original.Model.Params = map[string]any{"temperature": 0.2}
+	wf, err := sdk.New("demo", "1.0.0").AIStep("review", original).Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	chosen := &sdk.ModelChoice{Provider: "local-test", ID: "test-model:4b"}
+	p := &recordingProvider{}
+	reg := model.NewRegistry()
+	reg.Register(chosen.Provider, p)
+	exec, err := wf.Run(context.Background(), sdk.RunOptions{Workspace: dir, Providers: reg, Model: chosen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := exec.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if p.params.Model != chosen.ID || p.params.Extra["temperature"] != 0.2 {
+		t.Fatalf("called with %+v", p.params)
+	}
+	var snapshot engine.Snapshot
+	if err := eventlog.New(dir).ReadSnapshot(exec.ID, &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	pinned := snapshot.Workers["reviewer@1.0.0"].Model
+	if pinned.Provider != chosen.Provider || pinned.Model != chosen.ID {
+		t.Fatalf("snapshot pinned %+v", pinned)
+	}
+}
+
+type recordingProvider struct {
+	params model.Params
+}
+
+func (p *recordingProvider) Complete(_ context.Context, _ []model.Message, params model.Params) (model.Response, error) {
+	p.params = params
+	return model.Response{Content: `{}`, InputTokens: 10, OutputTokens: 1}, nil
 }

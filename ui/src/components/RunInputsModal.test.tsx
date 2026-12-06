@@ -4,11 +4,20 @@ import { describe, expect, it, vi } from 'vitest'
 import * as liveClient from '../liveClient'
 import { RunInputsModal } from './RunInputsModal'
 
+const base = {
+  workflowName: 'PR Review',
+  aiSteps: [],
+  discovery: { status: 'ready' as const, servers: [] },
+  onSettings: () => {},
+  onModelChange: () => {},
+}
+
 describe('RunInputsModal', () => {
   it('pre-fills a declared default and lets the run proceed without required fields', () => {
     const onSubmit = vi.fn()
     render(
       <RunInputsModal
+        {...base}
         inputs={[{ name: 'logPath', default: '/var/log/app.log' }]}
         onCancel={() => {}}
         onSubmit={onSubmit}
@@ -16,13 +25,17 @@ describe('RunInputsModal', () => {
     )
     expect(screen.getByPlaceholderText('/var/log/app.log')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(onSubmit).toHaveBeenCalledWith({ logPath: '/var/log/app.log' })
+    expect(onSubmit).toHaveBeenCalledWith(
+      { logPath: '/var/log/app.log' },
+      undefined,
+    )
   })
 
   it('disables Run until every required field is filled in (REQ-UI-21)', () => {
     const onSubmit = vi.fn()
     render(
       <RunInputsModal
+        {...base}
         inputs={[{ name: 'prUrl', required: true }]}
         onCancel={() => {}}
         onSubmit={onSubmit}
@@ -32,19 +45,23 @@ describe('RunInputsModal', () => {
     const runButton = screen.getByRole('button', { name: 'Run' })
     expect(runButton).toBeDisabled()
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'prUrl' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'PR URL' }), {
       target: { value: 'https://example.com/42' },
     })
     expect(runButton).not.toBeDisabled()
 
     fireEvent.click(runButton)
-    expect(onSubmit).toHaveBeenCalledWith({ prUrl: 'https://example.com/42' })
+    expect(onSubmit).toHaveBeenCalledWith(
+      { prUrl: 'https://example.com/42' },
+      undefined,
+    )
   })
 
   it('calls onCancel when Close is clicked or Escape cancels the dialog', () => {
     const onCancel = vi.fn()
     render(
       <RunInputsModal
+        {...base}
         inputs={[{ name: 'prUrl', required: true }]}
         onCancel={onCancel}
         onSubmit={() => {}}
@@ -58,42 +75,116 @@ describe('RunInputsModal', () => {
     expect(onCancel).toHaveBeenCalledTimes(2)
   })
 
-  it('runs every Worker on a model the chosen connection serves (REQ-UI-32)', async () => {
-    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['qwen3:4b', 'qwen3:8b'])
+  it('saves a discovered model, warns about small models, and submits the same model (REQ-UI-34/35)', () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    const onModelChange = vi.fn()
     const onSubmit = vi.fn()
+    const model = { provider: 'local-ollama', model: 'qwen3:4b' }
     render(
       <RunInputsModal
+        {...base}
+        aiSteps={['review']}
         inputs={[]}
-        modelConnections={[{ id: 'local', label: 'Local model', kind: 'model-provider', type: 'openai-compatible' }]}
+        discovery={{
+          status: 'ready',
+          servers: [
+            {
+              id: 'local-ollama',
+              label: 'Ollama',
+              baseUrl: 'http://127.0.0.1:11434/v1',
+              models: ['qwen3:4b'],
+            },
+          ],
+        }}
         onCancel={() => {}}
+        onModelChange={onModelChange}
         onSubmit={onSubmit}
       />,
     )
-    expect(screen.getByText('Prepare run')).toBeInTheDocument()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'local' } })
-    expect(await screen.findByText('2 models on this server.')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Model id' })).toHaveValue('qwen3:4b')
-
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+      target: { value: JSON.stringify(['local-ollama', 'qwen3:4b']) },
+    })
+    expect(
+      screen.getByText('Small model · use shorter inputs'),
+    ).toBeInTheDocument()
+    expect(onModelChange).toHaveBeenCalledWith(model)
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(onSubmit).toHaveBeenCalledWith({}, { provider: 'local', model: 'qwen3:4b' })
+    expect(onSubmit).toHaveBeenCalledWith({}, model)
   })
 
-  it('lets the person type a model id when the server cannot list models', async () => {
-    vi.spyOn(liveClient, 'fetchConnectionModels').mockRejectedValue(new Error('could not reach the server.'))
+  it('keeps an offline local model selected and disables Run until it can be used (REQ-UI-35)', () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    render(
+      <RunInputsModal
+        {...base}
+        aiSteps={['review']}
+        inputs={[]}
+        savedModel={{ provider: 'local-ollama', model: 'qwen3:4b' }}
+        onCancel={() => {}}
+        onSubmit={() => {}}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The saved local model is unavailable',
+    )
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+  })
+
+  it('checks Autofix PR links before starting and keeps setup guidance nearby', () => {
     const onSubmit = vi.fn()
     render(
       <RunInputsModal
-        inputs={[]}
-        modelConnections={[{ id: 'local', label: 'Local model', kind: 'model-provider', type: 'openai-compatible' }]}
+        {...base}
+        workflowId="pr-review-autofix"
+        aiSteps={['review']}
+        inputs={[{ name: 'prUrl', required: true }]}
         onCancel={() => {}}
         onSubmit={onSubmit}
       />,
     )
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'local' } })
-    expect(await screen.findByText(/Type the model id to run anyway/)).toBeInTheDocument()
+    const field = screen.getByRole('textbox', { name: 'PR URL' })
+    const run = screen.getByRole('button', { name: 'Run' })
+    expect(screen.getByText('Changes need approval')).toBeInTheDocument()
+    fireEvent.change(field, {
+      target: { value: 'https://github.com/example/repo/issues/42' },
+    })
+    expect(run).toBeDisabled()
+    expect(field).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(field, {
+      target: {
+        value: 'https://github.com/example/repo/pull/42/files?diff=split',
+      },
+    })
+    fireEvent.click(run)
+    expect(onSubmit).toHaveBeenCalledWith(
+      { prUrl: 'https://github.com/example/repo/pull/42' },
+      undefined,
+    )
+  })
+
+  it('allows entering a model ID manually', () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    const onSubmit = vi.fn()
+    render(
+      <RunInputsModal
+        {...base}
+        aiSteps={['review']}
+        inputs={[]}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+      />,
+    )
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
+      target: { value: 'manual' },
+    })
     expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model id' }), { target: { value: 'my-model' } })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Model ID' }), {
+      target: { value: 'my-model' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(onSubmit).toHaveBeenCalledWith({}, { provider: 'local', model: 'my-model' })
+    expect(onSubmit).toHaveBeenCalledWith(
+      {},
+      { provider: 'openai', model: 'my-model' },
+    )
   })
 })

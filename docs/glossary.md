@@ -9,7 +9,7 @@ and names in code must not drift apart.
 - **Workflow** — A versioned, serializable graph of Workers and edges that
   defines an executable engineering process. It is the unit of authorship,
   versioning, and execution.
-- **Worker** — A node in a Workflow that represents a role. It carries an
+- **AI step (Worker in YAML and Go)** — A step that calls a language model. It carries an
   objective, constraints, a set of Tools, a Context Policy, and an output
   Contract, and it produces Artifacts. Workers are interchangeable.
 - **Contract** — The enforced specification of a Worker's output: goal, rules, a
@@ -70,27 +70,3 @@ and names in code must not drift apart.
 - **Watcher** — `wee watch`, a client of `wee serve` that polls GitHub and
   starts a run for each new pull request head or new commit on a watched
   branch, behind a rule gate. It never writes to the forge (REQ-ROUTE-12).
-
-## Naming philosophy — forbidden vocabulary
-
-Names are engineering, not decoration. This project uses engineering vocabulary
-and avoids AI buzzwords — a discipline that governs the project's own name as
-much as the code. The words in the left column below must
-**not** appear in `schemas/`, `core/`, `cli/`, `sdk/`, or `docs/` (outside this
-table and the planning docs that define the taboo). Use the right column
-instead.
-
-| Instead of | Use |
-| --- | --- |
-| Prompt | Contract |
-| Conversation | Execution |
-| Chat | Workspace |
-| Agent | Worker |
-| Memory | Workspace / Artifacts / Context (whichever fits the meaning) |
-
-The rationale is in `docs/VISION.md` → "Naming Philosophy" and "Engineering-first".
-
-**One filename exception:** `AGENTS.md` at the repo root (imported by `CLAUDE.md`). It is not a domain
-concept — it's the cross-tool convention coding-agent harnesses (Codex, Cursor, Claude Code) look for at
-the repo root. PRIN-04 governs how the project describes itself in `schemas/`, `core/`, `cli/`, `sdk/`,
-`docs/`; it does not extend to that filename.

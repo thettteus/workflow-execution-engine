@@ -1,73 +1,30 @@
 # Local models
 
-`wee` talks to any server that serves the OpenAI-compatible `/v1/chat/completions` API, so a model running
-on your own machine works like a hosted one: no API key, no per-call cost. This guide covers MLX, Ollama, and the
-llama.cpp server. The requirements are REQ-MODEL-06..07, REQ-CLI-06, and REQ-UI-32; the run-level model
-choice is [ADR 0020](adr/0020-run-level-model-override.md).
+## Pick a model in Run
 
-## 1. Start a model server
+Start your local model server and load a model. Open a workflow, click **Run**, and choose a model. The list refreshes as servers become available. The choice is saved for that workflow in the browser and recorded with every run. Select **Use the models set on each AI step** to return to per-step settings.
 
-Pick one. Each serves an OpenAI-compatible API under `/v1`.
+Discovery uses the OpenAI-compatible endpoints below.
 
-| Server | Start it | Base URL | Model ids look like |
-|---|---|---|---|
-| MLX (Apple silicon) | `mlx_lm.server --model mlx-community/Qwen3-4B-4bit` | `http://127.0.0.1:8080/v1` | `mlx-community/Qwen3-4B-4bit` |
-| Ollama | `ollama serve`, then `ollama pull qwen3:4b` | `http://127.0.0.1:11434/v1` | `qwen3:4b` |
-| llama.cpp | `llama-server -m model.gguf --port 8080` | `http://127.0.0.1:8080/v1` | the name the server lists |
+| Server | Port | CLI provider |
+| --- | --- | --- |
+| MLX or llama.cpp | 8080 | `local-mlx` |
+| Ollama | 11434 | `local-ollama` |
+| LM Studio | 1234 | `local-studio` |
 
-## 2. Add the connection
+For another address, choose **Connections → Add custom server** and enter the server's API URL, including `/v1` when the server uses it. In Docker, the server runs outside the container. Compose probes `host.docker.internal`; the model server must listen on an address the container can reach.
 
-In **Settings > Connections > Model providers**, choose **Local model**. It is keyless and points at
-`http://127.0.0.1:8080/v1`; change the base URL for Ollama or another port. Its id (`local`) is the provider
-name Workers and runs use. Save the settings, then press **Check server**: it lists the models the server
-serves, or says why it could not reach it.
-
-When `wee` runs in Docker (the Compose setup in [self-hosted.md](self-hosted.md)), `127.0.0.1` is the
-container itself. Use `http://host.docker.internal:8080/v1` instead. Docker Desktop resolves that name; on
-Linux, add `extra_hosts: ["host.docker.internal:host-gateway"]` to the service.
-
-The connection is stored in the workspace settings, and `wee serve` and `wee run` both read it.
-
-## 3. Run on the local model
-
-**Any template, without editing it.** With a local model connection saved, **Run** opens the run dialog.
-Under **Model**, choose the connection and a model from the server's list (or type its id). Every Worker of
-that run calls the model you chose instead of the one it declares; its other parameters (temperature, token
-limits) stay. Resume, retry, and re-run of that execution use the same model.
-
-From the terminal:
+## Terminal and Go
 
 ```sh
-wee run examples/dependency-audit/workflow.yaml --input manifestPath=go.mod \
-  --model local:mlx-community/Qwen3-4B-4bit
+wee models
+WEE_WORKSPACE_ROOT="$PWD" wee run examples/dependency-audit/workflow.yaml -i manifestPath=go.mod --model local-ollama:qwen3:4b
 ```
 
-`--model` takes `provider:model` and splits at the first colon, so `--model ollama:qwen3:4b` works. To resume
-such a run, pass the same `--model` again; a resume without it is refused when the Workers now declare a
-different model, so it never switches models silently.
+Use an identifier returned by `wee models`. When resuming a CLI run that used an override, pass the same `--model` again. In Go, use `sdk.DiscoverLocalModels(ctx)` and `sdk.RunOptions.Model`.
 
-**A Worker that always uses the local model.** Name the connection in the Worker:
+## Get a useful result
 
-```yaml
-model:
-  provider: local
-  model: mlx-community/Qwen3-4B-4bit
-  params:
-    max_tokens: 700
-```
-
-## Models that reason before answering
-
-Qwen3 and other reasoning models write a hidden reasoning section before the answer, and it counts against
-`max_tokens`. When the limit runs out first, the answer is empty and the node fails its Contract with
-`output is not valid JSON: EOF`. Either turn the reasoning off or give the Worker more tokens:
-
-- MLX, for every request: `mlx_lm.server --model <model> --chat-template-args '{"enable_thinking": false}'`. <!-- vocab-allow: MLX's flag name -->
-- MLX, for one Worker: add `chat_template_kwargs: {enable_thinking: false}` under its `model.params`; `wee`
-  passes unknown parameters to the server as they are.
-- Any server: raise the Worker's `max_tokens`.
-
-## Cost and budgets
-
-A model without a price in `wee`'s pricing table is recorded at zero cost, so local runs report `$0.0000`.
-Token budgets (`maxTokens`) still apply: they count the tokens the server reports.
+- Try a small PR or file first. A 4B model can return a valid-looking report with false findings, especially with a long diff.
+- A local server can report zero cost and still cross the token or duration budget. Click **Details → Budget** to adjust the limits for that workflow.
+- If a reasoning model returns an empty answer, its reasoning may have consumed the output token limit. Increase the AI step's output token limit or turn off reasoning on the model server.

@@ -50,6 +50,11 @@ reported with source line numbers.
 wee validate examples/hello.yaml
 ```
 
+## `wee models`
+
+Lists models available from detected local servers. Copy a listed `provider:model` value to
+`wee run --model`. Use `wee models --json` for the server addresses and model IDs as JSON.
+
 ## `wee run <workflow.yaml>`
 
 Assembles the engine from the workflow file and its sibling Workers, executes the graph, and streams

@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
+import * as liveClient from '../liveClient'
+import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { Canvas } from './Canvas'
 
@@ -47,6 +49,54 @@ function resetWorkspace() {
 
 describe('Canvas', () => {
   beforeEach(resetWorkspace)
+
+  it('shows the model each Worker node declares (REQ-UI-33)', async () => {
+    useLive.setState({ serverUrl: 'http://models-a' })
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      {
+        id: 'a',
+        version: '1.0.0',
+        objective: '',
+        constraints: [],
+        tools: [],
+        contextPolicy: { mode: 'full' },
+        contract: {
+          goal: '',
+          rules: [],
+          outputSchema: {},
+          successCriteria: [],
+          maxRetries: 0,
+        },
+        model: { provider: 'local', model: 'mlx-community/Qwen3-4B-4bit' },
+      },
+    ])
+    render(<Canvas />)
+
+    expect(
+      await screen.findByText('mlx-community/Qwen3-4B-4bit'),
+    ).toBeInTheDocument()
+    const model = within(screen.getByLabelText('Model for step a'))
+    expect(
+      model.getByTitle('Model: local · mlx-community/Qwen3-4B-4bit'),
+    ).toBeInTheDocument()
+    expect(model.getByText('Small model')).toBeInTheDocument()
+    expect(
+      model.getByText('Use shorter inputs with this model.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('Execution of step a'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('asks for a model on a Worker node that has none saved (REQ-UI-33)', async () => {
+    useLive.setState({ serverUrl: 'http://models-b' })
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
+    render(<Canvas />)
+
+    expect(
+      await screen.findByText('Choose a model in step settings'),
+    ).toBeInTheDocument()
+  })
 
   it('themes React Flow controls and minimap through WEE classes', () => {
     const { container } = render(<Canvas />)

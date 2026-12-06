@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Template } from '../core/audit'
@@ -38,6 +38,7 @@ describe('TemplateGallery', () => {
   beforeEach(() => {
     resetStores()
     vi.restoreAllMocks()
+    vi.spyOn(liveClient, 'fetchLibrary').mockResolvedValue([])
   })
 
   it('renders nothing when closed', () => {
@@ -71,16 +72,18 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(await screen.findByText('pr-review')).toBeInTheDocument()
-    expect(screen.getByText('2 nodes')).toBeInTheDocument()
-    expect(screen.getByText('read-only')).toBeInTheDocument()
-    expect(screen.getByText('≤ $0.03')).toBeInTheDocument()
-    expect(screen.getByText('≤ 90s')).toBeInTheDocument()
-    expect(screen.getByText('http')).toBeInTheDocument()
-    expect(screen.getByText('connections: openai')).toBeInTheDocument()
-    expect(screen.getByText('prUrl')).toBeInTheDocument()
-    expect(screen.getByText('required')).toBeInTheDocument()
-    expect(screen.getByText(/PR diff URL/)).toBeInTheDocument()
+    expect(await screen.findByText('PR Review')).toBeInTheDocument()
+    const starters = within(
+      screen.getByRole('region', { name: 'Read-only starters' }),
+    )
+    expect(starters.getByText(/2 steps/)).toBeInTheDocument()
+    expect(starters.getByText('Cost cap $0.03')).toBeInTheDocument()
+    expect(starters.getByText('Time limit 90s')).toBeInTheDocument()
+    expect(starters.getByText('PR URL')).toBeInTheDocument()
+    expect(starters.getByText('Required')).toBeInTheDocument()
+    expect(
+      starters.getByRole('button', { name: 'Open PR Review' }),
+    ).toBeEnabled()
   })
 
   it('renders without crashing when tools/inputs arrive as null (server contract drift)', async () => {
@@ -106,13 +109,27 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(await screen.findByText('refactor-plan')).toBeInTheDocument()
-    expect(screen.getByText('no tools')).toBeInTheDocument()
+    expect(await screen.findByText('Refactor Plan')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('list', { name: 'Template inputs' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows a write-capable badge for a template with a write-capable tool call', async () => {
     useLive.setState({
       templates: [
+        {
+          name: 'pr-review',
+          workflowId: 'pr-review',
+          version: '1.0.0',
+          nodeCount: 2,
+          tools: ['http'],
+          writeCapable: false,
+          expectedCostUsd: 0,
+          expectedDurationMs: 0,
+          inputs: [],
+        },
+
         {
           name: 'bug-investigation',
           workflowId: 'bug-investigation',
@@ -128,8 +145,17 @@ describe('TemplateGallery', () => {
     })
     render(<TemplateGallery open onOpenChange={() => {}} />)
 
-    expect(await screen.findByText('write-capable')).toBeInTheDocument()
-    expect(screen.getByText('filesystem, terminal')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Open PR Review' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Approval required')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(await screen.findByText('Approval required')).toBeInTheDocument()
+    expect(
+      within(
+        screen.getByRole('region', { name: 'Advanced workflows' }),
+      ).getByText(/filesystem, terminal/),
+    ).toBeInTheDocument()
   })
 
   it('shows a next step when no templates are configured (REQ-UI-20)', async () => {
@@ -201,10 +227,14 @@ describe('TemplateGallery', () => {
     const onOpenChange = vi.fn()
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
-    expect(await screen.findByText('write-capable')).toBeInTheDocument()
-    expect(screen.getByText('connections: openai')).toBeInTheDocument()
-    expect(screen.getByText('prUrl')).toBeInTheDocument()
-    fireEvent.click(await screen.findByText('pr-review-autofix'))
+    expect(await screen.findByText('Approval required')).toBeInTheDocument()
+    expect(
+      screen.getByText(/filesystem, git, http, terminal/),
+    ).toBeInTheDocument()
+    expect(screen.getByText('PR URL')).toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open PR Review Autofix' }),
+    )
 
     await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(useWorkspace.getState().meta.id).toBe('pr-review-autofix')
@@ -236,12 +266,40 @@ describe('TemplateGallery', () => {
     const onOpenChange = vi.fn()
     render(<TemplateGallery open onOpenChange={onOpenChange} />)
 
-    fireEvent.click(await screen.findByText('pr-review-autofix'))
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Open PR Review Autofix' }),
+    )
 
     await vi.waitFor(() =>
       expect(screen.getByText('unknown template')).toBeInTheDocument(),
     )
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+  })
+
+  it('keeps saved workflows separate and filters them by name', async () => {
+    vi.mocked(liveClient.fetchLibrary).mockResolvedValue([
+      {
+        id: 'pr-review-autofix-2',
+        name: 'PR Review Autofix',
+        path: 'workflow.yaml',
+        workflowId: 'pr-review-autofix',
+        version: '1.3.1',
+        hash: 'hash',
+        createdAt: '',
+        updatedAt: '',
+      },
+    ])
+    render(<TemplateGallery open onOpenChange={() => {}} />)
+    expect(screen.queryByText('PR Review Autofix')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Saved workflows' }))
+    expect(await screen.findByText('PR Review Autofix')).toBeInTheDocument()
+    fireEvent.change(
+      screen.getByRole('searchbox', { name: 'Filter saved workflows' }),
+      { target: { value: 'audit' } },
+    )
+    expect(
+      screen.getByText('No workflows match this name.'),
+    ).toBeInTheDocument()
   })
 
   it('clicking outside (the backdrop) closes the gallery', () => {

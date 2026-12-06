@@ -60,6 +60,14 @@ type LibraryEntry struct {
 	CreatedAt  time.Time        `json:"createdAt"`
 	UpdatedAt  time.Time        `json:"updatedAt"`
 	Versions   []LibraryVersion `json:"versions,omitempty"`
+	RunSetup   *LibraryRunSetup `json:"runSetup,omitempty"`
+}
+
+// LibraryRunSetup stores reusable, non-secret run inputs (REQ-INPUT-01).
+// A null model explicitly selects the models from the workflow steps.
+type LibraryRunSetup struct {
+	Model  *RunModel         `json:"model"`
+	Inputs map[string]string `json:"inputs,omitempty"`
 }
 
 type libraryWorkflowResponse struct {
@@ -68,8 +76,9 @@ type libraryWorkflowResponse struct {
 }
 
 type librarySaveRequest struct {
-	Name     string          `json:"name"`
-	Workflow domain.Workflow `json:"workflow"`
+	Name         string          `json:"name"`
+	Workflow     domain.Workflow `json:"workflow"`
+	ExpectedHash string          `json:"expectedHash,omitempty"`
 }
 
 type libraryNameRequest struct {
@@ -188,6 +197,15 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 		e.Versions = append(e.Versions, LibraryVersion{Hash: hash, Version: wf.Version, SavedAt: now})
 		e.Hash = hash
 		e.UpdatedAt = now
+		if e.RunSetup != nil {
+			inputs := make(map[string]string)
+			for _, input := range wf.Inputs {
+				if value, ok := e.RunSetup.Inputs[input.Name]; ok {
+					inputs[input.Name] = value
+				}
+			}
+			e.RunSetup.Inputs = inputs
+		}
 	}
 	e.WorkflowID = wf.ID
 	e.Version = wf.Version
@@ -219,6 +237,8 @@ func (s *Server) handleLibraryList(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleLibraryGet(w http.ResponseWriter, r *http.Request) {
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
 	e, err := s.readLibraryEntry(r.PathValue("id"))
 	if err != nil {
 		libraryError(w, err)
@@ -309,7 +329,69 @@ func (s *Server) handleLibrarySave(w http.ResponseWriter, r *http.Request) {
 		libraryError(w, err)
 		return
 	}
+	if req.ExpectedHash != "" && e.Hash != req.ExpectedHash {
+		hash, err := canonical.Hash(req.Workflow)
+		if err != nil || hash != e.Hash {
+			http.Error(w, "A newer version is saved on the server. Export your edits, then reopen the saved workflow.", http.StatusConflict)
+			return
+		}
+	}
 	if err := s.saveLibraryVersion(&e, req.Workflow); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
+func (s *Server) handleLibraryRunSetup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model  *RunModel          `json:"model"`
+		Inputs *map[string]string `json:"inputs"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "invalid run setup", http.StatusBadRequest)
+		return
+	}
+	if req.Model != nil {
+		cfg := req.Model.config()
+		if cfg.Provider == "" || cfg.Model == "" {
+			http.Error(w, "provider and model are required", http.StatusBadRequest)
+			return
+		}
+		req.Model = &RunModel{Provider: cfg.Provider, Model: cfg.Model}
+	}
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	e, err := s.readLibraryEntry(r.PathValue("id"))
+	if err != nil {
+		libraryError(w, err)
+		return
+	}
+	setup := LibraryRunSetup{Model: req.Model}
+	if e.RunSetup != nil {
+		setup.Inputs = e.RunSetup.Inputs
+	}
+	if req.Inputs != nil {
+		wf, err := serialize.LoadWorkflow(filepath.Join(s.libraryEntryDir(e.ID), "workflow.yaml"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		declared := make(map[string]bool, len(wf.Inputs))
+		for _, input := range wf.Inputs {
+			declared[input.Name] = true
+		}
+		for name := range *req.Inputs {
+			if !declared[name] {
+				http.Error(w, "undeclared workflow input: "+name, http.StatusBadRequest)
+				return
+			}
+		}
+		setup.Inputs = *req.Inputs
+	}
+	e.RunSetup = &setup
+	e.UpdatedAt = time.Now().UTC()
+	if err := s.writeLibraryEntry(e); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

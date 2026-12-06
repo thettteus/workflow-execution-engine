@@ -5,8 +5,8 @@ import type { CanvasEdge, CanvasNode } from './graph'
 // The existing card is 256px wide. Compact cards reserve room for a live
 // status, a single error line and the output control.
 export const STEP_WIDTH = 256
-export const COMPACT_HEIGHT = 136
-export const PREVIEW_HEIGHT = 232
+export const COMPACT_HEIGHT = 170
+export const PREVIEW_HEIGHT = 252
 const COLUMN_GAP = 44
 const ROW_GAP = 28
 const GROUP_GAP = 48

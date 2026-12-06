@@ -127,9 +127,9 @@ export function EvaluationWorkspace({
             </p>
           )}
         </div>
-        <div className="evaluation-actions">
+        <div className="evaluation-actions action-cluster" role="group" aria-label="Evaluation report actions">
           <button type="button" className="btn" onClick={downloadSchema}>
-            Report schema
+            Download report schema
           </button>
           <button
             type="button"

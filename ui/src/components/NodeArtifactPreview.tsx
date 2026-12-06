@@ -33,12 +33,17 @@ export function NodeArtifactPreview({
 
   return (
     <div
-      className="nodrag mt-1.5 border-t border-neutral-100 pt-1.5"
+      className="nodrag step-card-output"
+      role="group"
+      aria-label="Step output"
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
         <span className="text-[9px] uppercase tracking-wide text-neutral-400">
-          {record.type ?? 'output'}
+          Output
+          {record.type && (
+            <span className="ml-1 font-normal">· {record.type}</span>
+          )}
         </span>
         <button
           type="button"
@@ -51,7 +56,19 @@ export function NodeArtifactPreview({
           aria-label={compact ? undefined : 'Expand output'}
           onClick={() => setExpanded(true)}
         >
-          {compact ? 'View output' : '⤢'}
+          {compact ? (
+            'View output'
+          ) : (
+            <svg
+              className="editor-tab-icon"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              aria-hidden="true"
+            >
+              <path d="M10 2.5h3.5V6m0-3.5-4 4M6 13.5H2.5V10m0 3.5 4-4" />
+            </svg>
+          )}
         </button>
       </div>
       {!compact && <Snippet record={record} />}

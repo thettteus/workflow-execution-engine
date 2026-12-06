@@ -74,3 +74,9 @@ node starts.
 - **Delivered by:** M2.20. **Verified by:** `cmd.TestServeRecordsTheRunModelAndReappliesIt` (run and re-run
   call the chosen model, unknown provider refused), `cmd.TestRunModelFlagOverridesEveryWorker` (snapshot pins
   the model), and the M2.20 proof.
+
+
+### REQ-MODEL-08 — Local model discovery
+When asked to discover local models, the service shall list models from supported fixed local endpoints without sending credentials.
+- **Delivered by:** M2.21.
+- **Verified by:** `providers.TestDiscoverLocalListsModelsWithoutCredentials` and the MLX browser proof.

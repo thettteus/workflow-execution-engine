@@ -158,7 +158,7 @@ describe('live execution renders end to end', () => {
 
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
     render(<App />)
-    expect(screen.getByText('model')).toBeInTheDocument()
+    expect(screen.getByText('AI step')).toBeInTheDocument()
     expect(screen.getByText('deterministic')).toBeInTheDocument()
     expect(screen.getByText('◆')).toHaveAttribute('aria-hidden', 'true')
     expect(screen.getByText('⚙')).toHaveAttribute('aria-hidden', 'true')
@@ -179,7 +179,7 @@ describe('live execution renders end to end', () => {
 
     // The running-cost ticker in the Timeline header.
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
-    expect(screen.getByText('10 tok')).toBeInTheDocument()
+    expect(screen.getByLabelText('Run usage')).toHaveTextContent('Tokens10')
     expect(screen.getByText('succeeded')).toBeInTheDocument()
 
     // Logs tab shows the raw event stream (also the type-filter <select>'s own
@@ -236,6 +236,6 @@ describe('live execution renders end to end', () => {
     })
 
     expect(screen.getByText('cache hit')).toBeInTheDocument()
-    expect(screen.getByText('saved $0.0500')).toBeInTheDocument()
+    expect(screen.getByLabelText('Run usage')).toHaveTextContent('Saved$0.0500')
   })
 })

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
+import { budgetMessage } from '../core/budget'
 import { bars } from '../core/live'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
@@ -190,7 +191,9 @@ function ActivityContent({
   const completedNodes = Object.values(live.nodes).filter(
     (n) => n.status === 'succeeded' || n.status === 'cached',
   ).length
-  const budgetExceeded = live.events.some((e) => e.type === 'BudgetExceeded')
+  const budgetExceeded = live.events.findLast(
+    (e) => e.type === 'BudgetExceeded',
+  )
   const budgetWarning = live.events.some((e) => e.type === 'BudgetWarning')
   const retryCount = live.events.filter((e) => e.type === 'Retry').length
   const notice =
@@ -198,30 +201,36 @@ function ActivityContent({
       ? {
           tone: 'border-neutral-200 bg-neutral-50 text-neutral-700',
           title: 'Run cancelled',
-          body: 'Completed artifacts remain inspectable; resume/retry controls appear when available.',
+          body: 'Open a completed step to inspect its output, or resume this run.',
         }
       : budgetExceeded
         ? {
             tone: 'border-amber-200 bg-amber-50 text-amber-800',
-            title: 'Budget exceeded',
-            body: 'The runtime stopped before the next paid call.',
+            title:
+              live.state === 'failed'
+                ? 'Budget exceeded'
+                : 'Budget exceeded earlier',
+            body: budgetMessage(budgetExceeded.payload ?? {}),
           }
         : failedNodes > 0
           ? {
               tone: 'border-red-200 bg-red-50 text-red-700',
               title: 'Run failed',
-              body: 'Open the failed node or Logs tab for the exact event and payload.',
+              body: 'Open the failed step to see what happened. Logs contains the recorded events.',
             }
           : budgetWarning
             ? {
                 tone: 'border-amber-200 bg-amber-50 text-amber-800',
                 title: 'Budget warning',
-                body: 'This run crossed the warning threshold.',
+                body: 'The run crossed a budget warning threshold.',
               }
             : retryCount > 0
               ? {
                   tone: 'border-blue-200 bg-blue-50 text-blue-800',
-                  title: 'Retry in progress',
+                  title:
+                    live.state === 'running'
+                      ? 'Run retries'
+                      : 'Retries recorded',
                   body: `${retryCount} retr${retryCount === 1 ? 'y' : 'ies'} recorded so far.`,
                 }
               : null
@@ -242,11 +251,15 @@ function ActivityContent({
 
   return (
     <>
-      <div className="mb-1 flex min-w-0 flex-wrap items-center gap-2">
-        {isWatching && (
-          <div className="flex min-w-0 flex-wrap items-center gap-2 py-1 font-mono text-[11px] text-neutral-600">
-            <span className="uppercase tracking-wide text-neutral-400">
-              {live.state}
+      {isWatching && (
+        <div className="run-overview">
+          <div
+            className="run-progress"
+            role="group"
+            aria-label="Run status and progress"
+          >
+            <span className={signal(live.state).badgeClass}>
+              {signal(live.state).label}
             </span>
             <span>
               {completedNodes}/{runNodes.length} done
@@ -255,20 +268,29 @@ function ActivityContent({
             {failedNodes > 0 && (
               <span className="text-red-700">{failedNodes} failed</span>
             )}
-            <span>${live.totalCostUsd.toFixed(4)}</span>
-            <span>{live.totalTokens} tok</span>
-            {live.savedCostUsd > 0 && (
-              <span className="text-amber-600">
-                saved ${live.savedCostUsd.toFixed(4)}
-              </span>
-            )}
           </div>
-        )}
-        <RunControls />
-      </div>
+          <dl className="run-usage" aria-label="Run usage">
+            <div>
+              <dt>Cost</dt>
+              <dd>${live.totalCostUsd.toFixed(4)}</dd>
+            </div>
+            <div>
+              <dt>Tokens</dt>
+              <dd>{live.totalTokens}</dd>
+            </div>
+            {live.savedCostUsd > 0 && (
+              <div>
+                <dt>Saved</dt>
+                <dd>${live.savedCostUsd.toFixed(4)}</dd>
+              </div>
+            )}
+          </dl>
+          <RunControls />
+        </div>
+      )}
       <ReviewPanel />
       {notice && (
-        <div className={`mb-2 rounded border px-2 py-1 ${notice.tone}`}>
+        <div className={`run-notice ${notice.tone}`} role="status">
           <div className="font-medium">{notice.title}</div>
           <div>{notice.body}</div>
         </div>

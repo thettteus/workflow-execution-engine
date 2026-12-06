@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -328,6 +328,12 @@ The UI shall list the saved workflows with name, version, last-run status, and l
 shall create, open, rename, duplicate, import, export, and delete workflows, asking for confirmation before a
 delete. Open tabs shall be restored after a reload, and a workflow with unsaved changes shall be marked and
 never discarded without confirmation. Deleting a workflow shall not delete its recorded executions.
+- The Orchestrator shall show saved workflows alongside recent executions and workspace settings.
+  For a saved workflow, it shall show the next-run model and saved input count. Editing the workflow or
+  saving its run setup shall persist those changes without starting an execution.
+- The Editor shall open on startup. The Orchestrator shall show current activity and seven days of
+  recorded runs and usage. Dashboard cards shall support pointer and keyboard reordering, with order
+  saved in the browser for the current workspace.
 - **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
   same volumes, and reopen the workflow and its history unchanged.
 
@@ -365,6 +371,13 @@ declares or choose one connection and model for the whole run (REQ-MODEL-07).
 - **Delivered by:** M2.20. **Verified by:** `SettingsModal.test.tsx`, `RunInputsModal.test.tsx`,
   `Toolbar.test.tsx`, `liveStore.test.ts`, and the M2.20 browser proof.
 
+### REQ-UI-33 — Worker model choice
+The Worker editor shall offer the saved model connections first and, for an OpenAI-compatible connection,
+the models its server lists, and shall accept a typed model id. A new Worker shall start with no provider
+and no model, and saving shall wait until both are chosen. Each Worker node on the canvas shall show the
+provider and model its saved definition declares, or ask for a model when it has none.
+- **Delivered by:** M2.20. **Verified by:** `WorkerEditor.test.tsx` and `Canvas.test.tsx`.
+
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate
 ARIA roles/names, and honoring `prefers-reduced-motion`.
@@ -382,3 +395,20 @@ during large outputs; no artifact or panel shall be able to expand the layout in
 - **Delivered by:** M2.10 (upheld by the M2.6 performance pass). **Verified by:** `store.test.ts` 200-node
   relayout guard, bounded KPI/detail surfaces, `pnpm --dir ui build`; browser performance profiling remains
   the final gate.
+
+
+### REQ-UI-34 — Effective model and persistence
+When a person changes the model of a saved workflow or an AI step, the UI shall save the choice and use it on the next run.
+- **Delivered by:** M2.21.
+- **Verified by:** `Inspector.test.tsx` and `Toolbar.test.tsx`.
+
+### REQ-UI-35 — Guided run setup
+When a person prepares a run, the UI shall show available local models, required inputs, and advice when a small model may struggle with the workflow.
+- **Delivered by:** M2.21.
+- **Verified by:** `RunInputsModal.test.tsx`.
+
+### REQ-UI-36 — Clear workspace tabs and curated templates
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four read-only starters. The UI shall list PR Review Autofix separately as an advanced
+template and explain its approval checkpoints before a run starts.
+- **Delivered by:** M2.21.
+- **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.

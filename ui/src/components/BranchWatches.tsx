@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useId, useState } from 'react'
 
-import type { BranchWatch, Connection, LibraryEntry, WatchRecord } from '../core/audit'
+import type {
+  BranchWatch,
+  Connection,
+  LibraryEntry,
+  WatchRecord,
+} from '../core/audit'
 import type { InputDecl } from '../core/model'
 import {
   checkWatch,
@@ -58,11 +63,17 @@ export function BranchWatches({
 
   const reload = useCallback(
     () =>
-      Promise.all([fetchWatches(baseUrl), fetchLibrary(baseUrl), fetchSettings(baseUrl)]).then(
+      Promise.all([
+        fetchWatches(baseUrl),
+        fetchLibrary(baseUrl),
+        fetchSettings(baseUrl),
+      ]).then(
         ([w, l, s]) => {
           setWatches(w)
           setLibrary(l)
-          setConnections((s.connections ?? []).filter((c) => c.kind === 'change-source'))
+          setConnections(
+            (s.connections ?? []).filter((c) => c.kind === 'change-source'),
+          )
           setError(null)
         },
         (e: unknown) => {
@@ -91,7 +102,8 @@ export function BranchWatches({
     }
   }
 
-  const workflowName = (id: string) => library.find((e) => e.id === id)?.name ?? id
+  const workflowName = (id: string) =>
+    library.find((e) => e.id === id)?.name ?? id
 
   return (
     <WorkspaceDialog
@@ -111,7 +123,9 @@ export function BranchWatches({
           watches.length > 0 && (
             <ul className="watch-list" aria-label="Watched branches">
               {watches.map((w) => {
-                const records = [...(w.state.records ?? [])].reverse().slice(0, 4)
+                const records = [...(w.state.records ?? [])]
+                  .reverse()
+                  .slice(0, 4)
                 return (
                   <li key={w.id} className="watch-item">
                     <div className="watch-item-head">
@@ -120,26 +134,52 @@ export function BranchWatches({
                           {w.repo} · {w.branch}
                         </strong>
                         <p className="token-muted text-xs">
-                          Runs {workflowName(w.workflow)} with <code>{w.input}</code>
-                          {w.dailyBudgetUsd ? ` · up to US$ ${w.dailyBudgetUsd} a day` : ''}
+                          Runs {workflowName(w.workflow)} with{' '}
+                          <code>{w.input}</code>
+                          {w.dailyBudgetUsd
+                            ? ` · up to US$ ${w.dailyBudgetUsd} a day`
+                            : ''}
                         </p>
                       </div>
-                      <span className="watch-status" data-state={w.paused ? 'paused' : w.state.lastError ? 'error' : 'active'}>
-                        {w.paused ? 'Paused' : w.state.lastError ? 'Needs attention' : 'Watching'}
+                      <span
+                        className="watch-status"
+                        data-state={
+                          w.paused
+                            ? 'paused'
+                            : w.state.lastError
+                              ? 'error'
+                              : 'active'
+                        }
+                      >
+                        {w.paused
+                          ? 'Paused'
+                          : w.state.lastError
+                            ? 'Needs attention'
+                            : 'Watching'}
                       </span>
                     </div>
                     <p className="text-xs">
                       {w.state.head ? `Head ${short(w.state.head)} · ` : ''}
-                      {ago(w.state.lastCheckedAt)} · every {Math.round(w.checkEverySeconds / 60)} min
+                      {ago(w.state.lastCheckedAt)} · every{' '}
+                      {Math.round(w.checkEverySeconds / 60)} min
                     </p>
-                    {w.state.lastError && <p className="watch-error text-xs">{w.state.lastError}</p>}
+                    {w.state.lastError && (
+                      <p className="watch-error text-xs">{w.state.lastError}</p>
+                    )}
                     {records.length > 0 && (
-                      <ol className="watch-records text-xs" aria-label={`Recent activity for ${w.repo} ${w.branch}`}>
+                      <ol
+                        className="watch-records text-xs"
+                        aria-label={`Recent activity for ${w.repo} ${w.branch}`}
+                      >
                         {records.map((r) => (
                           <li key={`${r.at}-${r.kind}-${r.commit}`}>
                             <span>{describeRecord(r)}</span>
                             {r.executionId && (
-                              <button type="button" className="link-button" onClick={() => onOpenRun(r.executionId!)}>
+                              <button
+                                type="button"
+                                className="link-button"
+                                onClick={() => onOpenRun(r.executionId!)}
+                              >
                                 Open run
                               </button>
                             )}
@@ -147,12 +187,18 @@ export function BranchWatches({
                         ))}
                       </ol>
                     )}
-                    <div className="watch-actions">
+                    <div
+                      className="watch-actions"
+                      role="group"
+                      aria-label={`Actions for ${w.repo} ${w.branch}`}
+                    >
                       <button
                         type="button"
                         className="btn"
                         disabled={busy === w.id}
-                        onClick={() => act(w.id, () => checkWatch(baseUrl, w.id))}
+                        onClick={() =>
+                          act(w.id, () => checkWatch(baseUrl, w.id))
+                        }
                       >
                         Check now
                       </button>
@@ -160,7 +206,11 @@ export function BranchWatches({
                         type="button"
                         className="btn"
                         disabled={busy === w.id}
-                        onClick={() => act(w.id, () => updateWatch(baseUrl, w.id, { paused: !w.paused }))}
+                        onClick={() =>
+                          act(w.id, () =>
+                            updateWatch(baseUrl, w.id, { paused: !w.paused }),
+                          )
+                        }
                       >
                         {w.paused ? 'Resume' : 'Pause'}
                       </button>
@@ -169,7 +219,11 @@ export function BranchWatches({
                         className="btn"
                         disabled={busy === w.id}
                         onClick={() => {
-                          if (window.confirm(`Stop watching ${w.repo} ${w.branch}? Runs it started are kept.`)) {
+                          if (
+                            window.confirm(
+                              `Stop watching ${w.repo} ${w.branch}? Runs it started are kept.`,
+                            )
+                          ) {
                             void act(w.id, () => deleteWatch(baseUrl, w.id))
                           }
                         }}
@@ -185,7 +239,8 @@ export function BranchWatches({
         )}
         {library.length === 0 && watches !== null ? (
           <div className="dialog-message">
-            A watch runs a saved workflow. Import a template such as Change risk first.
+            A watch runs a saved workflow. Import a template such as Change risk
+            first.
             <div>
               <button type="button" className="btn" onClick={onBrowseTemplates}>
                 Browse templates
@@ -221,7 +276,9 @@ function NewWatchForm({
   const [branch, setBranch] = useState('main')
   const [chosenWorkflow, setWorkflow] = useState('')
   const workflow =
-    chosenWorkflow || (library.find((e) => e.workflowId === 'change-risk') ?? library[0])?.id || ''
+    chosenWorkflow ||
+    (library.find((e) => e.workflowId === 'change-risk') ?? library[0])?.id ||
+    ''
   const [inputs, setInputs] = useState<InputDecl[]>([])
   const [input, setInput] = useState('')
   const [connection, setConnection] = useState('')
@@ -237,15 +294,25 @@ function NewWatchForm({
         if (!live) return
         const decls = wf.inputs ?? []
         setInputs(decls)
-        setInput(decls.find((d) => /compare/i.test(d.name))?.name ?? decls[0]?.name ?? '')
+        setInput(
+          decls.find((d) => /compare/i.test(d.name))?.name ??
+            decls[0]?.name ??
+            '',
+        )
       })
-      .catch((e) => live && setError(e instanceof Error ? e.message : String(e)))
+      .catch(
+        (e) => live && setError(e instanceof Error ? e.message : String(e)),
+      )
     return () => {
       live = false
     }
   }, [baseUrl, workflow])
 
-  const canSave = /^[\w.-]+\/[\w.-]+$/.test(repo.trim()) && branch.trim() !== '' && input !== '' && !saving
+  const canSave =
+    /^[\w.-]+\/[\w.-]+$/.test(repo.trim()) &&
+    branch.trim() !== '' &&
+    input !== '' &&
+    !saving
 
   return (
     <form
@@ -276,55 +343,99 @@ function NewWatchForm({
     >
       <h3 id={`${id}-title`}>Watch a branch</h3>
       <p className="token-muted text-xs">
-        The first check records the current commit. Each later commit starts the workflow with a
-        GitHub compare URL from the last processed commit. WEE only reads from GitHub.
+        The first check records the current commit. Each later commit starts the
+        workflow with a GitHub compare URL from the last processed commit. WEE
+        only reads from GitHub.
       </p>
-      <div className="watch-form-grid">
-        <label>
-          <span>Repository</span>
-          <input className="workspace-input" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/name" required />
-        </label>
-        <label>
-          <span>Branch</span>
-          <input className="workspace-input" value={branch} onChange={(e) => setBranch(e.target.value)} required />
-        </label>
-        <label>
-          <span>Workflow</span>
-          <select className="workspace-input" value={workflow} onChange={(e) => setWorkflow(e.target.value)}>
-            {library.map((e) => (
-              <option key={e.id} value={e.id}>
-                {e.name}
+      <fieldset className="settings-fieldset">
+        <legend>GitHub source</legend>
+        <div className="watch-form-grid">
+          <label>
+            <span>Repository</span>
+            <input
+              className="workspace-input"
+              value={repo}
+              onChange={(e) => setRepo(e.target.value)}
+              placeholder="owner/name"
+              required
+            />
+          </label>
+          <label>
+            <span>Branch</span>
+            <input
+              className="workspace-input"
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              required
+            />
+          </label>
+          <label>
+            <span>GitHub token</span>
+            <select
+              className="workspace-input"
+              value={connection}
+              onChange={(e) => setConnection(e.target.value)}
+            >
+              <option value="">
+                None: public repository, checked every 5 min
               </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Input that receives the URL</span>
-          <select className="workspace-input" value={input} onChange={(e) => setInput(e.target.value)} disabled={inputs.length === 0}>
-            {inputs.length === 0 && <option value="">This workflow declares no inputs</option>}
-            {inputs.map((d) => (
-              <option key={d.name} value={d.name}>
-                {d.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>GitHub token</span>
-          <select className="workspace-input" value={connection} onChange={(e) => setConnection(e.target.value)}>
-            <option value="">None: public repository, checked every 5 min</option>
-            {connections.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.label}: checked every minute
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>Daily spend cap (US$)</span>
-          <input className="workspace-input" type="number" min="0" step="0.1" value={cap} onChange={(e) => setCap(e.target.value)} />
-        </label>
-      </div>
+              {connections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}: checked every minute
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset className="settings-fieldset">
+        <legend>Triggered run</legend>
+        <div className="watch-form-grid">
+          <label>
+            <span>Workflow</span>
+            <select
+              className="workspace-input"
+              value={workflow}
+              onChange={(e) => setWorkflow(e.target.value)}
+            >
+              {library.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Input that receives the URL</span>
+            <select
+              className="workspace-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              disabled={inputs.length === 0}
+            >
+              {inputs.length === 0 && (
+                <option value="">This workflow declares no inputs</option>
+              )}
+              {inputs.map((d) => (
+                <option key={d.name} value={d.name}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Daily spend cap (US$)</span>
+            <input
+              className="workspace-input"
+              type="number"
+              min="0"
+              step="0.1"
+              value={cap}
+              onChange={(e) => setCap(e.target.value)}
+            />
+          </label>
+        </div>
+      </fieldset>
       {error && (
         <p role="alert" className="watch-error text-xs">
           {error}

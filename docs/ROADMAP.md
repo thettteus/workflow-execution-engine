@@ -871,7 +871,7 @@ decision, pausing M2.18 after its first step.
 
 ### M2.20 — Local Models
 
-Delivers: REQ-MODEL-06..07, REQ-CLI-06, REQ-UI-32 · decision:
+Delivers: REQ-MODEL-06..07, REQ-CLI-06, REQ-UI-32..33 · decision:
 [ADR 0020](adr/0020-run-level-model-override.md).
 
 Any template runs on a model served from the person's own machine, without editing it.
@@ -881,6 +881,8 @@ Any template runs on a model served from the person's own machine, without editi
 * **Run-level model override:** one connection and model for every Worker of a run, from the run dialog,
   the API, or `wee run --model`. Recorded with the run, reapplied on resume and re-run, and part of the
   cache key.
+* **Worker model choice:** the Worker editor lists a local connection's own models and starts a new Worker
+  with no model; each canvas node shows the model its Worker declares.
 * **`wee run` reads the workspace's connections**, so a local model works from the terminal too.
 * **Guide:** `docs/local-models.md` covers MLX, Ollama, Docker networking, and models that reason before
   answering.
@@ -893,6 +895,18 @@ Acceptance:
 * The same run works from `wee run --model`.
 
 **Depends on:** M2.9 (connections) and REQ-MODEL-04. Started and delivered 2026-12-05 by owner decision.
+
+### M2.21 — Easy Mode
+
+Delivers: REQ-MODEL-08, REQ-UI-34..36, REQ-CLI-07, REQ-SDK-05.
+
+- Discover common local model servers and choose an installed model from Run.
+- Persist model edits and show the model selected for the next run and used by recorded runs.
+- Warn when a small model may struggle with review or multi-step analysis.
+- Use readable document and run tabs, ship four read-only starters plus PR Review Autofix as an advanced
+  template, and simplify the public guides.
+
+**Depends on:** M2.20. Started on 2026-12-05 at the owner's request. The starter catalog supersedes M2.17's proposed six-template gallery.
 
 ---
 

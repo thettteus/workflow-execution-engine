@@ -3,9 +3,11 @@ package examples_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/registry"
@@ -183,59 +185,46 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 	}
 }
 
-// TestPublishedTemplateCatalogDeclaresMutationSafety keeps M2.3's structural
-// safety declaration while allowing M2.12's one deliberate write-capable
-// flagship after M2.5 delivered persistent approval checkpoints. Every other
-// gallery template remains read-only; the exception is explicit and tested as
-// write-capable so the UI cannot lose its warning.
-func TestPublishedTemplateCatalogDeclaresMutationSafety(t *testing.T) {
-	entries, err := os.ReadDir("templates")
+// TestPublishedTemplateCatalog verifies the starter workflows and the explicit advanced template (REQ-UI-36).
+func TestPublishedTemplateCatalog(t *testing.T) {
+	expected := map[string]bool{
+		"change-risk": false, "dependency-audit": false, "pr-review": false, "test-generator": false,
+		"pr-review-autofix": true,
+	}
+	entries, err := filepath.Glob("templates/*.tar")
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := 0
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".tar") {
-			continue
-		}
-		found++
-		data, err := os.ReadFile(filepath.Join("templates", entry.Name()))
+	for _, path := range entries {
+		data, err := os.ReadFile(path)
 		if err != nil {
-			t.Fatalf("read %s: %v", entry.Name(), err)
+			t.Fatal(err)
 		}
 		reg, err := registry.Import(data)
 		if err != nil {
-			t.Fatalf("import %s: %v", entry.Name(), err)
+			t.Fatalf("import %s: %v", path, err)
 		}
 		_, wf, ok := reg.SoleWorkflow()
-		if !ok {
-			t.Fatalf("%s: expected exactly one workflow", entry.Name())
+		wantWrite, known := expected[wf.ID]
+		if !ok || !known {
+			t.Fatalf("%s: unexpected workflow %q", path, wf.ID)
 		}
+		delete(expected, wf.ID)
 		facts := registry.DeriveTemplateFacts(wf)
-		if wf.ID == "pr-review-autofix" {
-			if !facts.WriteCapable {
-				t.Errorf("%s must remain classified write-capable so the gallery shows its approval warning", entry.Name())
-			}
-			if len(facts.Inputs) != 1 || facts.Inputs[0].Name != "prUrl" || !facts.Inputs[0].Required {
-				t.Errorf("%s required input hints = %+v, want required prUrl", entry.Name(), facts.Inputs)
-			}
-			workers := reg.Workers(wf)
-			if len(workers) != 7 {
-				t.Errorf("%s bundled Workers = %d, want 7", entry.Name(), len(workers))
-			}
-			for ref, worker := range workers {
-				if worker.Description == "" {
-					t.Errorf("%s bundled Worker %s lost its description", entry.Name(), ref)
-				}
-			}
-			continue
+		if facts.WriteCapable != wantWrite {
+			t.Errorf("%s write-capable = %t, want %t", path, facts.WriteCapable, wantWrite)
 		}
-		if facts.WriteCapable {
-			t.Errorf("%s (%s) is unexpectedly write-capable (tools=%v); only pr-review-autofix is approved for the guarded gallery path", entry.Name(), wf.ID, facts.Tools)
+		if wantWrite {
+			if len(facts.Inputs) != 1 || facts.Inputs[0].Name != "prUrl" || !facts.Inputs[0].Required {
+				t.Errorf("%s inputs = %+v, want required prUrl", path, facts.Inputs)
+			}
+			if workers := reg.Workers(wf); len(workers) != 7 {
+				t.Errorf("%s AI steps = %d, want 7", path, len(workers))
+			}
 		}
 	}
-	if found == 0 {
-		t.Fatal("no .tar files found in examples/templates")
+	if len(expected) != 0 {
+		t.Fatalf("missing gallery templates: %v", expected)
 	}
 }
 
@@ -461,4 +450,91 @@ func readFile(t *testing.T, rel string) []byte {
 		t.Fatalf("read %s: %v", rel, err)
 	}
 	return data
+}
+
+// TestPRTemplatesAcceptABrowserPRURL: every node that fetches the prUrl input
+// of a PR template rewrites the link a person copies from the browser to the
+// API URL, the only GitHub host the templates allow.
+func TestPRTemplatesAcceptABrowserPRURL(t *testing.T) {
+	const browser, api = "https://github.com/o/r/pull/7/files", "https://api.github.com/repos/o/r/pulls/7"
+	for _, rel := range []string{"pr-review/workflow.yaml", "pr-review-autofix/workflow.yaml"} {
+		wf := readWorkflow(t, rel)
+		fetches := 0
+		for _, n := range wf.Nodes {
+			if n.Tool == nil || n.Tool.Input["url"] != "${input:prUrl}" {
+				continue
+			}
+			fetches++
+			rules, _ := n.Tool.Input["urlRewrite"].([]any)
+			got := ""
+			for _, r := range rules {
+				rule, _ := r.(map[string]any)
+				re := regexp.MustCompile(rule["match"].(string))
+				if re.MatchString(browser) {
+					got = re.ReplaceAllString(browser, rule["replace"].(string))
+					break
+				}
+			}
+			if got != api {
+				t.Errorf("%s %s rewrites %s to %q, want %s", rel, n.ID, browser, got, api)
+			}
+		}
+		if fetches == 0 {
+			t.Errorf("%s: no node fetches prUrl", rel)
+		}
+	}
+}
+
+// TestTemplateBundlesMatchTheirSources: each gallery bundle carries exactly the
+// workflow and Workers of its example directory, so a change to an example
+// cannot ship to the gallery without its bundle.
+func TestTemplateBundlesMatchTheirSources(t *testing.T) {
+	bundles, err := filepath.Glob("templates/*.tar")
+	if err != nil || len(bundles) == 0 {
+		t.Fatalf("no bundles: %v", err)
+	}
+	for _, bundle := range bundles {
+		name := strings.TrimSuffix(filepath.Base(bundle), ".tar")
+		fix := "regenerate it: go run ./cli export examples/" + name + "/workflow.yaml -o examples/templates/" + name + ".tar"
+		data, err := os.ReadFile(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg, err := registry.Import(data)
+		if err != nil {
+			t.Fatalf("import %s: %v", bundle, err)
+		}
+		_, wf, ok := reg.SoleWorkflow()
+		if !ok {
+			t.Fatalf("%s: expected one workflow", bundle)
+		}
+		if got, want := mustHash(t, wf), mustHash(t, readWorkflow(t, name+"/workflow.yaml")); got != want {
+			t.Errorf("%s workflow differs from examples/%s/workflow.yaml; %s", bundle, name, fix)
+		}
+		sources := map[string]domain.Worker{}
+		files, _ := filepath.Glob(filepath.Join(name, "*.worker.yaml"))
+		for _, f := range files {
+			w := readWorker(t, f)
+			sources[w.ID+"@"+w.Version] = w
+		}
+		for ref, w := range reg.Workers(wf) {
+			src, ok := sources[ref]
+			if !ok {
+				t.Errorf("%s Worker %s has no source in examples/%s; %s", bundle, ref, name, fix)
+				continue
+			}
+			if mustHash(t, w) != mustHash(t, src) {
+				t.Errorf("%s Worker %s differs from its source; %s", bundle, ref, fix)
+			}
+		}
+	}
+}
+
+func mustHash(t *testing.T, v any) string {
+	t.Helper()
+	h, err := canonical.Hash(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
 }
