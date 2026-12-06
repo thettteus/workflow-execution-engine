@@ -2,7 +2,7 @@
 
 Two phases only.
 
-* **Phase 1 — MVP**: everything needed for practical, trustworthy local workflows and portfolio credibility. Core open source + minimal commercial interface.
+* **Phase 1 — MVP**: everything needed for practical, trustworthy local workflows. Core open source + minimal commercial interface.
 * **Phase 2 — Local-First Product**: everything needed for developers and small teams to use WEE weekly from a local or self-hosted service: usability, control, observability, robust execution, safe mutations, and packaging. Hosted operation comes later as a convenience layer over the same product.
 
 Each Phase 1 milestone lists: deliverables, acceptance criteria, dependencies, and a `Delivers:` line naming

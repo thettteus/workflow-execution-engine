@@ -1,6 +1,5 @@
 # Dev convenience only — never a build/release dependency (goreleaser and CI
-# call go/pnpm directly, per docs/TUTORIAL.md and the workflow files under
-# .github/). `make dev` exists purely so a local session doesn't need two
+# call go/pnpm directly, per the workflow files under .github/). `make dev` exists purely so a local session doesn't need two
 # terminals and a manual OPENAI_API_KEY export to see the CLI and UI talking
 # to each other.
 

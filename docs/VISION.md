@@ -196,9 +196,9 @@ because savings have receipts.
 ### What is explicitly NOT the model
 
 - ~~Cheap consumer subscription ($1.99–$3.99/mo)~~ — signals a toy, converts nobody who matters.
-- Paywalling core features — kills adoption, kills the positioning, kills portfolio value.
+- Paywalling core features — kills adoption and the positioning.
 
-Sequencing: **portfolio first, revenue later.** The commercial layer must never distort the Core.
+Sequencing: **adoption first, revenue later.** The commercial layer must never distort the Core.
 
 ---
 

@@ -1,11 +1,6 @@
 # CLI Reference
 
-Non-normative. The testable rules are [spec/cli.md](spec/cli.md) (`REQ-CLI-*`). Implementation:
-`cli/cmd/*.go`. For a narrative first run, see [TUTORIAL.md](TUTORIAL.md); this page is the flag-by-flag
-detail TUTORIAL.md's §9 command table doesn't spell out.
-
-Every subcommand accepts `-h`/`--help`; the text below is that same `--help` output, verbatim, plus the
-flags it doesn't restate.
+Every `wee` command and its flags. Each command prints the same help with `-h` or `--help`.
 
 ## `wee init`
 
@@ -227,7 +222,6 @@ wee serve --workspace .workflow --dir . --templates examples/templates --ui-dir 
 
 ## Related
 
-- [TUTORIAL.md](TUTORIAL.md) — the same commands, in the order a first run actually uses them
 - [concepts/](concepts/) — what each noun in this reference (Workflow, Worker, Execution, Budget) means
 - [cache-deep-dive.md](cache-deep-dive.md) — `wee cache`'s data model
 - [local-models.md](local-models.md) — running Workers on MLX, Ollama, or a llama.cpp server
