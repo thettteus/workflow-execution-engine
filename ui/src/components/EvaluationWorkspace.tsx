@@ -159,7 +159,7 @@ export function EvaluationWorkspace({
       ) : (
         <div className="evaluation-empty">
           <div>
-            <h2>Compare models on the same cases.</h2>
+            <h2>Compare models on the same cases</h2>
             <p>
               Open a local evaluation report to see what improved, what
               regressed, and which recorded examples explain the difference.

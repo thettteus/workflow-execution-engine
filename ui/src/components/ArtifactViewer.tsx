@@ -55,7 +55,7 @@ export function ArtifactViewer({ record }: { record: NodeRecord | undefined }) {
 function Meta({ record }: { record: NodeRecord }) {
   return (
     <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] text-neutral-400">
-      <span className="uppercase tracking-wide">
+      <span className="">
         {record.type ?? 'unknown'}
       </span>
       <span className="truncate">{record.hash}</span>
@@ -188,7 +188,7 @@ function RiskReportView({ report }: { report: RiskReport }) {
 
       {report.findings.length > 0 && (
         <div className="mt-4">
-          <div className="text-xs font-semibold uppercase text-neutral-500">
+          <div className="text-xs font-semibold text-neutral-500">
             Findings
           </div>
           <ul className="mt-1 divide-y divide-neutral-200">
@@ -209,7 +209,7 @@ function RiskReportView({ report }: { report: RiskReport }) {
 
       {report.actions.length > 0 && (
         <div className="mt-4">
-          <div className="text-xs font-semibold uppercase text-neutral-500">
+          <div className="text-xs font-semibold text-neutral-500">
             Actions
           </div>
           <ol className="mt-1 list-decimal space-y-1 pl-5 text-sm text-neutral-800">
@@ -289,7 +289,7 @@ function ReviewView({ result }: { result: ReviewResult }) {
               className="grid grid-cols-[auto_auto_1fr] gap-2 py-2.5 text-sm"
             >
               <span
-                className={`mt-0.5 text-[11px] font-semibold uppercase ${issue.severity === 'critical' || issue.severity === 'major' ? 'text-red-700' : issue.severity === 'minor' ? 'text-amber-700' : 'text-neutral-500'}`}
+                className={`mt-0.5 text-[11px] font-semibold ${issue.severity === 'critical' || issue.severity === 'major' ? 'text-red-700' : issue.severity === 'minor' ? 'text-amber-700' : 'text-neutral-500'}`}
               >
                 {issue.severity}
               </span>

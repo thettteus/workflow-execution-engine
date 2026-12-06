@@ -39,7 +39,7 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
         />
       </div>
       <details className="rounded border border-neutral-200 p-2" open>
-        <summary className="cursor-pointer text-[10px] font-semibold uppercase text-neutral-500">
+        <summary className="cursor-pointer text-[11px] font-semibold text-neutral-500">
           execution detail
         </summary>
       <div className="mt-2 grid grid-cols-4 gap-2 font-mono text-xs">
@@ -181,7 +181,7 @@ function ExecutionHealthChart({
   ]
   return (
     <div aria-label="Execution health chart">
-      <div className="mb-1 text-[10px] uppercase text-neutral-400">
+      <div className="mb-1 text-[11px] text-neutral-400">
         execution health
       </div>
       <div className="space-y-1">
@@ -224,7 +224,7 @@ function ReplayComparison({
       aria-label="Replay and cache comparison"
     >
       <div className="mb-1 flex items-center justify-between gap-2">
-        <div className="text-[10px] font-semibold uppercase text-neutral-500">
+        <div className="text-[11px] font-semibold text-neutral-500">
           replay/cache comparison
         </div>
         <div className="font-mono text-[10px] text-neutral-400">
@@ -269,7 +269,7 @@ function NodeUsageChart({
   const maxCost = Math.max(...nodes.map((node) => node.costUsd), 0.000001)
   return (
     <div aria-label="Cost and token usage by node">
-      <div className="mb-1 grid grid-cols-[7rem_1fr_1fr] gap-2 text-[10px] uppercase text-neutral-400">
+      <div className="mb-1 grid grid-cols-[7rem_1fr_1fr] gap-2 text-[11px] text-neutral-400">
         <span>node</span>
         <span>tokens</span>
         <span>cost</span>
@@ -343,7 +343,7 @@ function Stat({
 }) {
   return (
     <div className={primary ? 'token-card p-2' : ''}>
-      <div className="text-[10px] uppercase tracking-wide text-neutral-500">
+      <div className="text-[11px] text-neutral-500">
         {label}
       </div>
       <div className={`${primary ? 'text-lg font-semibold' : ''} ${highlight ? 'text-amber-700' : 'text-neutral-900'}`}>

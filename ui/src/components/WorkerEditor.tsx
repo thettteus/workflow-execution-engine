@@ -415,7 +415,7 @@ export function WorkerEditor({
             showModelList={Boolean(persistVersion)}
           />
           <label className="block min-w-0">
-            <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            <span className="block text-[11px] text-neutral-500">
               Temperature
             </span>
             <input
@@ -476,7 +476,7 @@ export function WorkerEditor({
       <fieldset className="settings-fieldset">
         <legend>Instructions</legend>
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Description
           </span>
           <input
@@ -534,7 +534,7 @@ export function WorkerEditor({
         </div>
 
         <div className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Tools (one per line)
           </span>
           <textarea
@@ -550,7 +550,7 @@ export function WorkerEditor({
       <fieldset className="settings-fieldset">
         <legend>Output and retries</legend>
         <div className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Contract goal
           </span>
           <input
@@ -631,7 +631,7 @@ export function WorkerEditor({
         </label>
 
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Max retries
           </span>
           <input
@@ -667,7 +667,7 @@ export function WorkerEditor({
         />
 
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Output schema (JSON)
           </span>
           <textarea
@@ -832,7 +832,7 @@ function ModelChoice({
   return (
     <div className="min-w-0 space-y-2">
       <label className="block min-w-0">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+        <span className="block text-[11px] text-neutral-500">
           {providerLabel}
         </span>
         <select
@@ -933,9 +933,7 @@ function FieldHeader({
 }) {
   return (
     <span className="flex items-center justify-between gap-2">
-      <span className="text-[11px] uppercase tracking-wide text-neutral-500">
-        {label}
-      </span>
+      <span className="text-[11px] text-neutral-500">{label}</span>
       <button
         type="button"
         className="btn px-1.5 py-0.5 text-[10px]"
@@ -1008,9 +1006,7 @@ function CascadeEditor({
     onChange(tiers.map((t, j) => (j === i ? tier : t)))
   return (
     <fieldset className="block">
-      <legend className="block text-[11px] uppercase tracking-wide text-neutral-500">
-        Cascade
-      </legend>
+      <legend className="block text-[11px] text-neutral-500">Cascade</legend>
       <p className="text-[11px] text-neutral-500">
         Tried in order after the model above: each contract violation moves the
         next retry one tier up.

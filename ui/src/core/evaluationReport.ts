@@ -16,8 +16,12 @@ const usd = new Intl.NumberFormat('en-US', {
   maximumFractionDigits: 6,
 })
 
+// Whole percents: next to small denominators, decimals suggest precision the
+// sample does not have.
+const wholePercent = new Intl.NumberFormat('en', { maximumFractionDigits: 0 })
+
 export function percent(value?: number) {
-  return value === undefined ? '—' : `${number.format(value * 100)}%`
+  return value === undefined ? '—' : `${wholePercent.format(value * 100)}%`
 }
 
 export function timing(ms?: number) {

@@ -76,7 +76,7 @@ export function Inspector({
       className="flex h-full shrink-0 flex-col border-l border-neutral-200 bg-white"
       style={{ width }}
     >
-      <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+      <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 text-sm font-medium text-neutral-900">
         <span className="truncate" title={selected?.id}>
           {selected?.id ?? 'Workflow'}
         </span>
@@ -217,7 +217,7 @@ function WorkflowInspector({
           )}
           {meta.inputs && meta.inputs.length > 0 && (
             <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-400">
+              <div className="mb-1 text-[11px] font-semibold text-neutral-400">
                 Run inputs
               </div>
               <div className="flex flex-wrap gap-1">
@@ -279,7 +279,7 @@ function WorkflowStat({
 }) {
   return (
     <div>
-      <div className="text-[10px] uppercase text-neutral-400">{label}</div>
+      <div className="text-[11px] text-neutral-400">{label}</div>
       <div className={tone}>{value}</div>
     </div>
   )
@@ -688,7 +688,7 @@ function NodeDefinitionEditor({
   return (
     <div className="space-y-2 rounded border border-neutral-200 bg-neutral-50 p-2">
       <label className="block">
-        <span className="text-[11px] uppercase tracking-wide text-neutral-500">
+        <span className="text-[11px] text-neutral-500">
           Node id
         </span>
         <input
@@ -707,7 +707,7 @@ function NodeDefinitionEditor({
       </label>
 
       <label className="block">
-        <span className="text-[11px] uppercase tracking-wide text-neutral-500">
+        <span className="text-[11px] text-neutral-500">
           Node type
         </span>
         <select
@@ -722,7 +722,7 @@ function NodeDefinitionEditor({
 
       {kind === 'worker' && (
         <label className="block">
-          <span className="text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="text-[11px] text-neutral-500">
             Worker ref
           </span>
           <input
@@ -737,7 +737,7 @@ function NodeDefinitionEditor({
       {kind === 'tool' && (
         <>
           <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-neutral-500">
+            <span className="text-[11px] text-neutral-500">
               Tool name
             </span>
             <input
@@ -756,7 +756,7 @@ function NodeDefinitionEditor({
             />
           </label>
           <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-neutral-500">
+            <span className="text-[11px] text-neutral-500">
               Tool input JSON
             </span>
             <textarea
