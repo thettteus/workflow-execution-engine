@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as liveClient from '../liveClient'
@@ -8,6 +8,8 @@ import { SettingsModal } from './SettingsModal'
 describe('SettingsModal', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    // A real wee serve may listen on the default address; never ask it.
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
     useLive.setState({ serverUrl: 'http://127.0.0.1:7676' })
   })
 
@@ -43,9 +45,14 @@ describe('SettingsModal', () => {
     expect(screen.queryByLabelText('GitHub token')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Workspace root')).toBeInTheDocument()
     expect(screen.queryByLabelText('Connection preset')).not.toBeInTheDocument()
-    expect(screen.getByText('Model providers')).toBeInTheDocument()
-    expect(screen.getByText('Change sources')).toBeInTheDocument()
-    expect(screen.getByText('Notifications')).toBeInTheDocument()
+    const sections = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(sections).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Model providers',
+      'Change sources',
+      'Run defaults',
+      'Notifications',
+      'WEE server',
+    ])
   })
 
   it('saves a connection secret, then shows it as set and clears the draft input', async () => {
@@ -87,7 +94,7 @@ describe('SettingsModal', () => {
       .mockResolvedValue(undefined)
     render(<SettingsModal open onOpenChange={() => {}} />)
 
-    fireEvent.click(await screen.findByText('Change sources'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change sources' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add GitHub' }))
     fireEvent.change(await screen.findByLabelText('GitHub secret'), {
       target: { value: 'github_pat_example' },
@@ -215,7 +222,7 @@ describe('SettingsModal', () => {
       .mockImplementation(async (_url, settings) => settings)
     render(<SettingsModal open onOpenChange={() => {}} />)
 
-    fireEvent.click(await screen.findByText('Notifications'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications' }))
     fireEvent.click(screen.getByLabelText('Browser notifications after permission'))
     fireEvent.change(screen.getByLabelText('Quiet hours start'), {
       target: { value: '21:00' },

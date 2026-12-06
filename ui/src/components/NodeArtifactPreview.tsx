@@ -39,7 +39,7 @@ export function NodeArtifactPreview({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[9px] uppercase tracking-wide text-neutral-400">
+        <span className="text-[11px] text-neutral-400">
           Output
           {record.type && (
             <span className="ml-1 font-normal">· {record.type}</span>

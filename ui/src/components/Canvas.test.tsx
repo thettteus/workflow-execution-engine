@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
@@ -98,12 +104,133 @@ describe('Canvas', () => {
     ).toBeInTheDocument()
   })
 
-  it('themes React Flow controls and minimap through WEE classes', () => {
-    const { container } = render(<Canvas />)
+  it('themes React Flow controls through WEE classes and maps only larger graphs', () => {
+    const { container, unmount } = render(<Canvas />)
 
     expect(container.querySelector('.wee-flow')).toBeInTheDocument()
     expect(container.querySelector('.wee-flow-controls')).toBeInTheDocument()
-    expect(container.querySelector('.wee-flow-minimap')).toBeInTheDocument()
+    expect(container.querySelector('.wee-flow-minimap')).not.toBeInTheDocument()
+    unmount()
+
+    useWorkspace.setState({
+      nodes: Array.from({ length: 9 }, (_, i) => ({
+        id: `n${i}`,
+        position: { x: i * 300, y: 0 },
+        data: { node: { id: `n${i}`, worker: `n${i}@1.0.0` } },
+      })),
+    })
+    const larger = render(<Canvas />)
+    expect(
+      larger.container.querySelector('.wee-flow-minimap'),
+    ).toBeInTheDocument()
+  })
+
+  it('marks the next setup step on the start screen from what the server holds', async () => {
+    useWorkspace.setState({ nodes: [] })
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({
+      OPENAI_API_KEY: false,
+      ANTHROPIC_API_KEY: false,
+    })
+    const settings = vi
+      .spyOn(liveClient, 'fetchSettings')
+      .mockResolvedValue({ connections: [] })
+    const onOpenSettings = vi.fn()
+
+    useLive.setState({ serverUrl: 'http://setup-none' })
+    const first = render(<Canvas onOpenSettings={onOpenSettings} />)
+    const connect = (await screen.findByText(/Add an API key/)).closest('li')!
+    expect(connect).toHaveAttribute('aria-current', 'step')
+    fireEvent.click(within(connect).getByRole('button', { name: 'Open Settings' }))
+    expect(onOpenSettings).toHaveBeenCalled()
+    first.unmount()
+
+    // A connection with no key env is keyless, so it counts as ready.
+    settings.mockResolvedValue({
+      connections: [
+        {
+          id: 'lab',
+          label: 'Lab server',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+        },
+      ],
+    })
+    useLive.setState({ serverUrl: 'http://setup-keyless' })
+    render(<Canvas onOpenSettings={onOpenSettings} />)
+    expect(await screen.findByText('Ready: Lab server')).toBeInTheDocument()
+    expect(
+      screen.getByText('Choose a workflow').closest('li'),
+    ).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('adds a step from the dock and undoes a delete from its notice', () => {
+    render(<Canvas />)
+    fireEvent.click(screen.getByRole('button', { name: /Add step/ }))
+    fireEvent.click(screen.getByRole('button', { name: /HTTP request/ }))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
+      'a',
+      'http-1',
+    ])
+
+    // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
+    fireEvent.click(screen.getByLabelText('Actions for step http-1'))
+    fireEvent.click(screen.getByText('Delete step'))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['a'])
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted http-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
+      'a',
+      'http-1',
+    ])
+    expect(screen.queryByText('Deleted http-1')).not.toBeInTheDocument()
+  })
+
+  it('saves a model picked on the step as a new step version', async () => {
+    useLive.setState({ serverUrl: 'http://models-pick' })
+    const worker = {
+      id: 'a',
+      version: '1.0.0',
+      objective: '',
+      constraints: [],
+      tools: [],
+      contextPolicy: { mode: 'full' },
+      contract: {
+        goal: '',
+        rules: [],
+        outputSchema: {},
+        successCriteria: [],
+        maxRetries: 0,
+      },
+      model: { provider: 'openai', model: 'gpt-4o-mini' },
+    }
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([worker])
+    const save = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockImplementation(async (_server, w) => ({ ...w, version: '1.0.1' }))
+    // The open document holds the same step the canvas shows, as in the app.
+    useWorkspace.setState((s) => ({
+      documents: s.documents.map((d) => ({ ...d, nodes: s.nodes })),
+    }))
+    render(<Canvas />)
+
+    // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
+    const picker = await screen.findByLabelText('Change model of step a')
+    fireEvent.change(picker, { target: { value: 'gpt-4.1' } })
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().nodes[0].data.node.worker).toBe(
+        'a@1.0.1',
+      ),
+    )
+    expect(save).toHaveBeenCalledWith(
+      'http://models-pick',
+      expect.objectContaining({
+        model: { provider: 'openai', model: 'gpt-4.1' },
+      }),
+      '',
+    )
   })
 
   it('keeps automatic fit above the dense-workflow readability floor', () => {

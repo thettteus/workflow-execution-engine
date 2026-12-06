@@ -10,6 +10,7 @@
   --color-border: #dcdcd5;
   --color-border-strong: #82827b;
   --color-text: #181916;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2352544c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-text-muted: #52544c;
   --color-text-subtle: #61635b;
   --color-accent: #effb52;
@@ -38,6 +39,7 @@
   --color-border: #383a32;
   --color-border-strong: #85877a;
   --color-text: #f4f4ed;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23babcb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-text-muted: #babcb0;
   --color-text-subtle: #a3a596;
   --color-accent: #edfa65;
@@ -103,10 +105,20 @@ body {
   gap: 8px;
 }
 
+/* Every select draws the same arrow, inset like the field's text, instead of
+   the browser's arrow pinned to the edge. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 28px;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px 6px;
+}
+
 .workspace-brand {
   font-size: 16px;
-  font-weight: 680;
-  letter-spacing: -0.02em;
+  font-weight: 600;
 }
 
 .workspace-mark {
@@ -150,7 +162,7 @@ body {
 }
 
 .workspace-nav button[aria-pressed='true'] {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .orchestrator {
@@ -158,6 +170,282 @@ body {
   min-height: 0;
   overflow: auto;
   background: var(--color-bg);
+}
+
+/* Docs: every page listed on the left, the open page in a readable column,
+   and its sections on the right. */
+.docs {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 240px minmax(0, 1fr);
+  min-height: 0;
+  background: var(--color-bg);
+}
+
+.docs-nav {
+  display: grid;
+  align-content: start;
+  gap: 24px;
+  padding: 32px 16px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.docs-nav h2,
+.docs-toc h2 {
+  margin-bottom: 8px;
+  padding-inline: 10px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.docs-nav ul,
+.docs-toc ul {
+  display: grid;
+  gap: 2px;
+}
+
+.docs-nav button {
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  text-align: start;
+}
+
+.docs-nav button:hover,
+.docs-nav button[aria-current='page'] {
+  color: var(--color-text);
+}
+
+.docs-nav button[aria-current='page'] {
+  background: var(--color-surface-muted);
+  font-weight: 500;
+}
+
+.docs-scroll {
+  display: grid;
+  grid-template-columns: minmax(0, 760px) 220px;
+  align-items: start;
+  justify-content: center;
+  gap: 56px;
+  min-height: 0;
+  padding: 48px 40px 64px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.docs-toc {
+  position: sticky;
+  top: 0;
+  max-height: calc(100dvh - 200px);
+  padding-inline-start: 12px;
+  overflow: auto;
+  border-inline-start: 1px solid var(--color-border);
+}
+
+.docs-toc h2 {
+  padding-inline: 0;
+}
+
+.docs-toc button {
+  width: 100%;
+  padding: 4px 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.docs-toc button:hover,
+.docs-toc button[aria-current='location'] {
+  color: var(--color-text);
+}
+
+.docs-toc button[aria-current='location'] {
+  font-weight: 500;
+}
+
+/* Pages follow each other in one scroll; each opens on a clear break. */
+.docs-content + .docs-content {
+  margin-top: 96px;
+  padding-top: 48px;
+  border-top: 1px solid var(--color-border-strong);
+}
+
+.docs-content {
+  color: var(--color-text);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.docs-content h1 {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.docs-content h2 {
+  margin-top: 48px;
+  padding-top: 24px;
+  border-top: 1px solid var(--color-border);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  scroll-margin-top: 16px;
+}
+
+.docs-content h3 {
+  margin-top: 28px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.docs-content :is(p, ul, ol, pre, table, blockquote) {
+  margin-top: 14px;
+}
+
+.docs-content :is(ul, ol) {
+  padding-inline-start: 22px;
+}
+
+.docs-content ul {
+  list-style: disc;
+}
+
+.docs-content ol {
+  list-style: decimal;
+}
+
+.docs-content li + li {
+  margin-top: 4px;
+}
+
+.docs-content strong {
+  font-weight: 600;
+}
+
+.docs-content a,
+.docs-file-ref {
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 3px;
+}
+
+.docs-file-ref {
+  text-decoration-style: dotted;
+}
+
+.docs-content code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.88em;
+}
+
+.docs-content :not(pre, h1, h2, h3) > code {
+  padding: 1px 5px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+}
+
+.docs-content pre {
+  padding: 14px 16px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.docs-content table {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.docs-content :is(th, td) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.docs-content td:first-child {
+  white-space: nowrap;
+}
+
+.docs-content th {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.docs-content blockquote {
+  padding-inline-start: 14px;
+  border-inline-start: 3px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+/* Narrower windows put the section list above the page. */
+@media (max-width: 1120px) {
+  .docs-scroll {
+    grid-template-columns: minmax(0, 760px);
+    align-content: start;
+    gap: 0;
+  }
+
+  /* Out of the side column it is a plain box: no own scroll, so its row keeps
+     its full height. */
+  .docs-toc {
+    position: static;
+    order: -1;
+    max-height: none;
+    overflow: visible;
+    margin-bottom: 32px;
+    padding: 12px 16px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+  }
+}
+
+@media (max-width: 720px) {
+  .docs {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .docs-nav {
+    display: flex;
+    gap: 16px;
+    padding: 12px 16px;
+    overflow-x: auto;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .docs-nav section {
+    flex: none;
+  }
+
+  .docs-nav ul {
+    display: flex;
+  }
+
+  .docs-nav button {
+    white-space: nowrap;
+  }
+
+  .docs-scroll {
+    padding: 24px 16px 48px;
+  }
 }
 
 .orchestrator-inner {
@@ -184,8 +472,8 @@ body {
 
 .orchestrator-heading h1 {
   font-size: 2rem;
-  font-weight: 680;
-  letter-spacing: -0.035em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.18;
 }
 
@@ -234,8 +522,7 @@ body {
 
 .orchestrator-card-header h2 {
   font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-weight: 600;
 }
 
 .orchestrator-arrange {
@@ -335,7 +622,7 @@ body {
 .orchestrator-activity strong,
 .orchestrator-watches h3 {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .orchestrator-workflow-name span,
@@ -425,7 +712,7 @@ body {
   background: var(--color-surface-muted);
   color: var(--color-text-muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .orchestrator-run-state[data-state='running'] {
@@ -511,7 +798,7 @@ body {
 .orchestrator-period-metrics dd,
 .orchestrator-chart-label strong {
   font-variant-numeric: tabular-nums;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .orchestrator-live-metrics dd {
@@ -537,7 +824,7 @@ body {
 
 .orchestrator-metric-heading h3 {
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .orchestrator-chart {
@@ -562,7 +849,12 @@ body {
 .orchestrator-chart-bar {
   width: min(42px, 65%);
   border-radius: 4px 4px 0 0;
-  background: var(--color-info);
+  background: var(--color-border-strong);
+}
+
+/* Neutral bars; the dark shade of the accent marks today only. */
+.orchestrator-chart-bar[data-today='true'] {
+  background: var(--color-focus);
 }
 
 .orchestrator-chart-label strong {
@@ -636,8 +928,7 @@ body {
 }
 
 .workspace-utilities .btn,
-.workflow-actions .btn,
-.dialog-heading .btn {
+.workflow-actions .btn {
   display: inline-flex;
   min-height: 34px;
   align-items: center;
@@ -657,8 +948,7 @@ body {
 .workflow-title {
   overflow: hidden;
   font-size: 20px;
-  font-weight: 640;
-  letter-spacing: -0.025em;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -725,8 +1015,8 @@ body {
   max-width: 13ch;
   font-size: clamp(38px, 6vw, 78px);
   line-height: 1.04;
-  letter-spacing: -0.04em;
-  font-weight: 580;
+  letter-spacing: -0.03em;
+  font-weight: 560;
   text-wrap: balance;
 }
 
@@ -816,7 +1106,39 @@ body {
 }
 
 .workflow-guide strong {
-  font-weight: 640;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+/* The step to do next carries the highlighter; done steps step back. */
+.workflow-guide li[data-current='true'] {
+  border-color: var(--color-border-strong);
+}
+
+.workflow-guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.workflow-guide li[data-current='true'] .workflow-guide-mark {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.workflow-guide-mark[data-done='true'] {
+  border-color: transparent;
+  color: var(--color-success);
 }
 
 .workflow-guide li > span:not(.workflow-guide-edge) {
@@ -947,7 +1269,7 @@ body {
 .review-panel-title {
   margin-top: 2px;
   font-size: 14px;
-  font-weight: 640;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -1017,7 +1339,7 @@ body {
   margin-bottom: 6px;
   color: var(--color-text);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .decision-history ol {
@@ -1066,62 +1388,159 @@ body {
   overflow-wrap: anywhere;
 }
 
-.history-waiting {
-  color: var(--color-warning);
-  font-weight: 600;
+.history-run-link {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border);
+  text-underline-offset: 3px;
 }
 
+.history-run-link:hover,
+.history-run-link:focus-visible {
+  text-decoration-color: currentColor;
+}
+
+/* Every dialog is one window size, set by the viewport and not by what it
+   holds: the title bar and the footer actions stay on the edges and only the
+   body scrolls. */
 .workspace-dialog {
-  width: min(44rem, calc(100% - 24px));
-  max-height: calc(100dvh - 24px);
+  width: min(1040px, calc(100vw - 64px));
+  height: min(800px, calc(100dvh - 64px));
+  max-width: none;
+  max-height: none;
   margin: auto;
-  overflow: auto;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-border);
-  border-top: 2px solid var(--color-accent);
+  border-radius: 12px;
   background: var(--color-surface);
+  box-shadow: var(--shadow-md);
   color: var(--color-text);
 }
 
-.workspace-dialog-compact {
-  width: min(32rem, calc(100% - 24px));
+.workspace-dialog[open] {
+  animation: dialog-in 160ms ease-out;
+}
+
+.workspace-dialog[open]::backdrop {
+  animation: dialog-backdrop-in 160ms ease-out;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+@keyframes dialog-backdrop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-dialog[open],
+  .workspace-dialog[open]::backdrop {
+    animation: none;
+  }
+}
+
+/* The page behind an open dialog does not scroll. */
+html:has(.workspace-dialog[open]) {
+  overflow: hidden;
+}
+
+.dialog-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.dialog-frame > :not(.dialog-heading, .dialog-footer) {
+  flex: 1 1 auto;
+  align-content: start;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* Inside a dialog the body is the one scroll; a viewer's own height caps are
+   for the side panel and run activity. */
+.dialog-frame [class*='max-h-'] {
+  max-height: none;
 }
 
 .workspace-dialog::backdrop {
-  background: rgb(10 11 8 / 58%);
+  background: rgb(10 11 8 / 52%);
+  backdrop-filter: blur(2px);
 }
 
 .dialog-heading,
 .dialog-footer {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  flex: none;
+  align-items: center;
   gap: 12px;
-  padding: 16px 20px;
+  padding: 12px 16px 12px 24px;
+  background: var(--color-surface);
 }
 
 .dialog-heading {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-surface);
+  min-height: 60px;
+  justify-content: space-between;
   border-bottom: 1px solid var(--color-border);
 }
 
 .dialog-heading h2 {
-  font-size: 20px;
-  font-weight: 645;
-  letter-spacing: -0.025em;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
 }
 
 .dialog-heading p {
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--color-text-muted);
   font-size: 13px;
 }
 
+.dialog-close {
+  display: inline-grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+}
+
+.dialog-close:hover,
+.dialog-close:focus-visible {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.dialog-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+
 .dialog-footer {
-  align-items: center;
+  justify-content: flex-end;
+  padding-right: 24px;
   border-top: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+/* A status line leads the footer; the actions sit at its right end. */
+.dialog-footer > :is(p, span):first-child {
+  margin-right: auto;
 }
 
 .dialog-footer .btn {
@@ -1130,7 +1549,7 @@ body {
 }
 
 .dialog-content {
-  padding: 16px 20px;
+  padding: 24px;
 }
 
 .run-inputs,
@@ -1182,7 +1601,7 @@ body {
 .workflow-picker-section > h3 {
   color: var(--color-text);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .workflow-picker-nav {
@@ -1196,7 +1615,7 @@ body {
 .workflow-picker-nav .btn[aria-pressed='true'] {
   background: var(--color-surface-muted);
   border-color: var(--color-border-strong);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .template-option {
@@ -1236,7 +1655,7 @@ body {
 
 .template-name {
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .template-description {
@@ -1283,7 +1702,7 @@ body {
   background: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface));
   color: var(--color-warning);
   font-size: 11px;
-  font-weight: 630;
+  font-weight: 600;
 }
 
 @media (min-width: 39rem) {
@@ -1294,7 +1713,7 @@ body {
 
 .help-sections h3 {
   margin-bottom: 5px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .help-sections :is(p, ol) {
@@ -1308,6 +1727,95 @@ body {
 
 .help-sections p + p {
   margin-top: 8px;
+}
+
+.help-grid {
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.help-grid > section {
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.tour {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+}
+
+.tour-steps {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+}
+
+.tour-steps button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: start;
+}
+
+.tour-steps button:hover,
+.tour-steps button[aria-current='step'] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.tour-steps button[aria-current='step'] {
+  font-weight: 500;
+}
+
+.tour-step-number {
+  display: inline-grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+[aria-current='step'] > .tour-step-number {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+.tour-stop {
+  display: grid;
+  max-width: 560px;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.tour-stop h3 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.tour-stop > p:not(.token-muted) {
+  color: var(--color-text-muted);
+  line-height: 1.55;
+}
+
+@media (max-width: 720px) {
+  .tour {
+    grid-template-columns: 1fr;
+  }
 }
 
 .inspector-dock {
@@ -1394,7 +1902,7 @@ body {
 .activity-tab[aria-pressed='true'] {
   border-bottom-color: var(--color-text);
   color: var(--color-text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .activity-empty {
@@ -1438,8 +1946,8 @@ body {
 
 .evaluation-header h1 {
   font-size: 1.35rem;
-  font-weight: 650;
-  letter-spacing: -0.025em;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
@@ -1475,8 +1983,8 @@ body {
 .evaluation-empty h2 {
   max-width: 22ch;
   font-size: 1.8rem;
-  font-weight: 630;
-  letter-spacing: -0.03em;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.15;
   text-wrap: balance;
 }
@@ -1502,7 +2010,7 @@ body {
 
 .evaluation-evidence-index dt {
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .evaluation-evidence-index dd,
@@ -1536,8 +2044,7 @@ body {
 .evaluation-content h2,
 .evaluation-inspector h3 {
   font-size: 1rem;
-  font-weight: 650;
-  letter-spacing: -0.015em;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -1605,7 +2112,7 @@ body {
 }
 
 .evaluation-table th {
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .evaluation-table small {
@@ -1619,6 +2126,7 @@ body {
 
 .evaluation-pair-filters {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 10px;
@@ -1626,6 +2134,13 @@ body {
 
 .evaluation-pair-filters button {
   min-height: 34px;
+}
+
+.evaluation-pair-filters > span {
+  align-self: center;
+  margin-inline-end: 4px;
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 
 .evaluation-pair-filters button[aria-pressed='true'],
@@ -1663,7 +2178,7 @@ body {
 .evaluation-matrix caption {
   padding: 9px 12px;
   text-align: left;
-  font-weight: 650;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -1687,7 +2202,7 @@ body {
 .evaluation-matrix td[data-diagonal='true'] button,
 .evaluation-matrix button:hover:not(:disabled) {
   background: var(--color-surface-muted);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .evaluation-matrix button:disabled {
@@ -1738,7 +2253,7 @@ body {
 .evaluation-inspector h4 {
   padding-top: 8px;
   border-top: 1px solid var(--color-border);
-  font-weight: 640;
+  font-weight: 600;
 }
 
 .evaluation-inspector .btn {
@@ -1796,7 +2311,7 @@ body {
 }
 
 .evaluation-splits dd {
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1989,7 +2504,7 @@ body {
   border-color: color-mix(in srgb, var(--color-accent) 65%, #343525);
   background: var(--color-accent);
   color: var(--color-accent-contrast);
-  font-weight: 640;
+  font-weight: 600;
 }
 
 .btn-primary:hover {
@@ -2026,9 +2541,7 @@ body {
 .token-card {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
-  background:
-    linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(0 0 0 / 0)),
-    var(--color-surface);
+  background: var(--color-surface);
   box-shadow: var(--shadow-sm);
 }
 
@@ -2282,9 +2795,33 @@ body {
   white-space: nowrap;
 }
 
+/* Inputs take the wide column and the model choice sits beside them; with
+   only one of the two the form is one readable column. */
 .prepare-run {
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
+  align-items: start;
+  gap: 20px 32px;
+}
+
+.prepare-main {
+  display: grid;
+  min-width: 0;
   gap: 20px;
-  padding-block: 20px;
+}
+
+.prepare-main:empty {
+  display: none;
+}
+
+.prepare-run:has(> .prepare-main:empty),
+.prepare-run:not(:has(> .prepare-model)) {
+  grid-template-columns: minmax(0, 640px);
+}
+
+@media (max-width: 720px) {
+  .prepare-run {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .prepare-field,
@@ -2297,7 +2834,7 @@ body {
 
 .prepare-run label {
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .prepare-field p,
@@ -2421,7 +2958,7 @@ body {
 .saved-workflows h3 {
   margin-bottom: 4px;
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .saved-workflows .btn {
@@ -2448,7 +2985,7 @@ body {
 
 .settings-local-models h3 {
   font-size: 13px;
-  font-weight: 620;
+  font-weight: 600;
   margin-bottom: 7px;
 }
 
@@ -2494,6 +3031,19 @@ body {
   margin-inline-end: 4px;
 }
 
+.workflow-run-warning mark {
+  padding: 0 3px;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.workflow-run-warning button {
+  margin-inline-start: 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
 .step-card-heading,
 .step-card-model-heading,
 .step-card-run-line {
@@ -2505,6 +3055,14 @@ body {
 .step-card-heading,
 .step-card-model-heading {
   justify-content: space-between;
+}
+
+.step-card-heading > :first-child {
+  flex: 1;
+}
+
+.step-card-heading .step-menu {
+  margin-inline-end: -6px;
 }
 
 .step-card-heading > :last-child {
@@ -2537,7 +3095,7 @@ body {
 
 .step-card-model-heading {
   color: var(--color-text-muted);
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .step-card-size {
@@ -2593,7 +3151,7 @@ body {
 .inspector-subheading {
   color: var(--color-text);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .inspector-section h3 {
@@ -2661,7 +3219,7 @@ body {
   margin-block-end: 9px;
   color: var(--color-text);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .prepare-field-heading,
@@ -2698,37 +3256,91 @@ body {
   gap: 9px;
 }
 
+/* Settings is a sidebar of sections and one pane; each side scrolls alone. */
+.dialog-frame > .settings-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  align-content: stretch;
+  overflow: hidden;
+}
+
+.settings-nav {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 16px 12px;
+  overflow: auto;
+  border-inline-end: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+}
+
+.settings-nav button {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  text-align: start;
+}
+
+.settings-nav button:hover {
+  color: var(--color-text);
+}
+
+.settings-nav button[aria-current='page'] {
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.settings-layout > .settings-body {
+  min-height: 0;
+  align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
 .settings-body {
   gap: 20px;
 }
 
-.settings-section > h3 {
-  color: var(--color-text);
-  font-size: 15px;
-  font-weight: 660;
-}
-
-.settings-section > p,
-.settings-fields,
-.settings-disclosure {
+.settings-section {
+  max-width: 680px;
   font-size: 12px;
 }
 
-.settings-disclosure {
-  padding-block-start: 8px;
-  border-block-start: 1px solid var(--color-border);
-}
-
-.settings-disclosure > summary {
-  min-height: 28px;
-  cursor: pointer;
+.settings-section > h3 {
   color: var(--color-text);
-  font-size: 13px;
-  font-weight: 630;
+  font-size: 16px;
+  font-weight: 600;
 }
 
-.settings-disclosure > summary + * {
-  margin-block-start: 4px;
+.settings-section > p,
+.settings-fields {
+  font-size: 12px;
+}
+
+@media (max-width: 720px) {
+  .dialog-frame > .settings-layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    display: flex;
+    padding: 8px;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--color-border);
+  }
+
+  .settings-nav button {
+    flex: none;
+  }
 }
 
 .settings-category-count,
@@ -2757,7 +3369,7 @@ body {
 .settings-connection-heading h4 {
   color: var(--color-text);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -2821,7 +3433,7 @@ body {
   padding-inline-end: 6px;
   color: var(--color-text);
   font-size: 12px;
-  font-weight: 630;
+  font-weight: 600;
 }
 
 .settings-event-list,
@@ -2830,14 +3442,6 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 12px;
-}
-
-.settings-footer {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  margin-block-start: 0;
-  background: var(--color-surface);
 }
 
 .settings-footer > .btn {
@@ -2919,7 +3523,7 @@ body {
   margin-block-start: 3px;
   color: var(--color-warning);
   font-size: 11px;
-  font-weight: 620;
+  font-weight: 600;
 }
 
 .review-panel-footer {
@@ -3013,4 +3617,190 @@ body {
 
 .review-request-details[open] > summary {
   margin-block-end: 4px;
+}
+
+/* The model name on an AI step doubles as its model picker. */
+.step-card-model-select {
+  width: 100%;
+  margin-block-start: 2px;
+  padding-block: 2px;
+  padding-inline-start: 0;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.step-card-model-select:hover {
+  background-color: var(--color-surface);
+}
+
+.step-menu {
+  position: relative;
+  flex: none;
+}
+
+.step-menu-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.step-menu-button svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.step-menu-button:hover,
+.step-menu-button[aria-expanded='true'] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.step-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.step-menu-list button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.step-menu-list button:hover,
+.step-menu-list button:focus-visible {
+  background: var(--color-surface-muted);
+}
+
+/* Add step sits at the bottom center of the canvas, clear of the zoom controls. */
+.step-dock {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+.step-dock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+}
+
+.step-dock-toggle span {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.step-dock-menu {
+  display: grid;
+  gap: 2px;
+  width: 280px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.step-dock-note {
+  padding: 4px 10px 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.step-dock-note span {
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.step-dock-menu button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.step-dock-menu button:hover,
+.step-dock-menu button:focus-visible {
+  background: var(--color-surface-muted);
+}
+
+.step-dock-menu strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.step-dock-menu small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.step-dock-icon {
+  width: 16px;
+  margin-top: 1px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.step-toast {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.step-toast button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+  cursor: pointer;
 }

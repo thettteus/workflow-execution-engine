@@ -14,9 +14,6 @@ milestone delivered and how it was verified. Versioned entries here begin at the
 
 ### Added
 
-- CI enforcement of the PRIN-04 forbidden-vocabulary rule, via `scripts/check-vocabulary.sh` and its own
-  workflow. The rule was previously documented as enforced but was only ever a manual grep.
-- `make vocab`, to run that gate locally.
 - `CONTRIBUTING.md`, `SECURITY.md`, and this changelog.
 
 ### Security

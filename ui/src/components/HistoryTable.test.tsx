@@ -56,7 +56,7 @@ describe('HistoryTable', () => {
     useLive.setState({ executionsError: 'server unreachable' })
     render(<HistoryTable />)
     expect(screen.getByRole('alert')).toHaveTextContent('server unreachable')
-    expect(screen.getByText('no executions recorded yet')).toBeInTheDocument()
+    expect(screen.getByText(/No runs recorded yet/)).toBeInTheDocument()
   })
 
   it('sorts by a clicked column, toggling direction on a second click', () => {
@@ -90,10 +90,10 @@ describe('HistoryTable', () => {
         .slice(1)
         .map((r) => r.textContent ?? '')
 
-    fireEvent.click(screen.getByRole('button', { name: /cost/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Cost/ }))
     expect(rowsInOrder()[0]).toContain('a') // desc by default: 0.05 before 0.01
 
-    fireEvent.click(screen.getByRole('button', { name: /cost/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Cost/ }))
     expect(rowsInOrder()[0]).toContain('b') // second click flips to asc: 0.01 first
   })
 

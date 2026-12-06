@@ -13,41 +13,13 @@ import type { Connection } from '../core/audit'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
-import { modelQualityNote, useLocalModels } from '../modelSelection'
+import {
+  KNOWN_PROVIDER_OPTIONS,
+  modelQualityNote,
+  type ProviderOption,
+  useLocalModels,
+} from '../modelSelection'
 import { rememberWorker } from '../workerModels'
-
-interface ProviderOption {
-  id: string
-  label: string
-  models: string[]
-  /** A saved connection, as opposed to a provider wee knows without one. */
-  connected?: boolean
-  /** What the model server said, for a connection whose models it lists. */
-  hint?: string
-}
-
-const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic',
-    models: [
-      'claude-sonnet-4-5',
-      'claude-sonnet-4-0',
-      'claude-opus-4-1',
-      'claude-haiku-3-5',
-    ],
-  },
-  {
-    id: 'kimi',
-    label: 'Kimi / Moonshot',
-    models: ['kimi-k2.6', 'kimi-k2.5', 'kimi-latest', 'kimi-thinking-preview'],
-  },
-]
 
 // WorkerEditor is M1.14c's Worker/Contract half — objective, constraints,
 // tools, and Contract's rules/successCriteria/maxRetries/outputSchema,
@@ -244,6 +216,29 @@ export function WorkerEditor({
     }
   }, [serverUrl, settingsRevision])
 
+  // A model changed on the canvas pins the step to a new version: follow it,
+  // keeping any unsaved edits to the rest of the draft.
+  useEffect(() => {
+    if (!draft || `${draft.id}@${draft.version}` === workerRef) return
+    let cancelled = false
+    fetchWorkerVersions(serverUrl, id, dir)
+      .then((vs) => {
+        const pinned = vs.find((v) => `${v.id}@${v.version}` === workerRef)
+        if (cancelled || !pinned) return
+        setVersions(vs)
+        setDraft(
+          (current) =>
+            current && { ...current, version: pinned.version, model: pinned.model },
+        )
+        onWorkerLoaded?.(pinned)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workerRef])
+
   function loadDraft(w: Worker) {
     setDraft(w)
     setSchemaText(JSON.stringify(w.contract.outputSchema, null, 2))
@@ -415,7 +410,7 @@ export function WorkerEditor({
             showModelList={Boolean(persistVersion)}
           />
           <label className="block min-w-0">
-            <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+            <span className="block text-[11px] text-neutral-500">
               Temperature
             </span>
             <input
@@ -476,7 +471,7 @@ export function WorkerEditor({
       <fieldset className="settings-fieldset">
         <legend>Instructions</legend>
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Description
           </span>
           <input
@@ -534,7 +529,7 @@ export function WorkerEditor({
         </div>
 
         <div className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Tools (one per line)
           </span>
           <textarea
@@ -550,7 +545,7 @@ export function WorkerEditor({
       <fieldset className="settings-fieldset">
         <legend>Output and retries</legend>
         <div className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Contract goal
           </span>
           <input
@@ -631,7 +626,7 @@ export function WorkerEditor({
         </label>
 
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Max retries
           </span>
           <input
@@ -667,7 +662,7 @@ export function WorkerEditor({
         />
 
         <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+          <span className="block text-[11px] text-neutral-500">
             Output schema (JSON)
           </span>
           <textarea
@@ -803,6 +798,8 @@ function providerOptionsFromConnections(
 // ModelChoice picks a provider and a model id: the provider from the saved
 // connections and the providers wee knows, the model from that provider's
 // list or typed freely, since servers name models however they like.
+const OTHER_MODEL = '\u0000other'
+
 function ModelChoice({
   value,
   options,
@@ -827,12 +824,18 @@ function ModelChoice({
   const connected = options.filter((o) => o.connected)
   const others = options.filter((o) => !o.connected)
   const unknown = value.provider !== '' && !current
+  // One field: a list when the provider names its models, a typed id otherwise
+  // or when the person picks "Other model ID".
+  const listed = Boolean(showModelList && current && current.models.length > 1)
+  const [typing, setTyping] = useState(false)
+  const inList = listed && Boolean(current?.models.includes(value.model))
+  const showInput = !listed || typing || (value.model !== '' && !inList)
   const fieldClass =
     'mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs disabled:bg-neutral-50'
   return (
     <div className="min-w-0 space-y-2">
       <label className="block min-w-0">
-        <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
+        <span className="block text-[11px] text-neutral-500">
           {providerLabel}
         </span>
         <select
@@ -841,6 +844,7 @@ function ModelChoice({
           onChange={(e) => {
             const provider = e.target.value
             const models = options.find((o) => o.id === provider)?.models ?? []
+            setTyping(false)
             onChange(
               provider,
               models.length === 1 || !showModelList ? (models[0] ?? '') : '',
@@ -872,48 +876,60 @@ function ModelChoice({
         </select>
       </label>
       <div className="min-w-0">
-        {showModelList && current && current.models.length > 1 && (
-          <select
-            aria-label="Available models"
-            value={current.models.includes(value.model) ? value.model : ''}
-            className={fieldClass}
-            disabled={disabled}
-            onChange={(e) => onChange(value.provider, e.target.value, true)}
-          >
-            <option value="">Choose an available model</option>
-            {current.models.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
+        {listed && (
+          <label className="block min-w-0">
+            <span className="block text-[11px] text-neutral-500">
+              {modelLabel}
+            </span>
+            <select
+              value={inList ? value.model : showInput ? OTHER_MODEL : ''}
+              className={fieldClass}
+              disabled={disabled}
+              onChange={(e) => {
+                const picked = e.target.value
+                setTyping(picked === OTHER_MODEL)
+                if (picked === OTHER_MODEL) onChange(value.provider, '')
+                else onChange(value.provider, picked, true)
+              }}
+            >
+              <option value="">Choose an available model</option>
+              {current?.models.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+              <option value={OTHER_MODEL}>Other model ID…</option>
+            </select>
+          </label>
         )}
-        <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            {modelLabel}
-          </span>
-          <input
-            type="text"
-            list={listId}
-            value={value.model}
-            disabled={disabled || value.provider === ''}
-            onBlur={(e) => onCommit?.(value.provider, e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-            }}
-            onChange={(e) => onChange(value.provider, e.target.value)}
-            placeholder={
-              value.provider === '' ? 'choose a provider first' : 'model id'
-            }
-            spellCheck={false}
-            className={`${fieldClass} font-mono`}
-          />
-          <datalist id={listId}>
-            {(current?.models ?? []).map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </label>
+        {showInput && (
+          <label className={listed ? 'mt-2 block' : 'block'}>
+            <span className="block text-[11px] text-neutral-500">
+              {listed ? `${modelLabel} ID` : modelLabel}
+            </span>
+            <input
+              type="text"
+              list={listId}
+              value={value.model}
+              disabled={disabled || value.provider === ''}
+              onBlur={(e) => onCommit?.(value.provider, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+              onChange={(e) => onChange(value.provider, e.target.value)}
+              placeholder={
+                value.provider === '' ? 'choose a provider first' : 'model id'
+              }
+              spellCheck={false}
+              className={`${fieldClass} font-mono`}
+            />
+            <datalist id={listId}>
+              {(current?.models ?? []).map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+        )}
         {current?.hint && (
           <p className="mt-0.5 text-[11px] text-neutral-500" role="status">
             {current.hint}
@@ -933,9 +949,7 @@ function FieldHeader({
 }) {
   return (
     <span className="flex items-center justify-between gap-2">
-      <span className="text-[11px] uppercase tracking-wide text-neutral-500">
-        {label}
-      </span>
+      <span className="text-[11px] text-neutral-500">{label}</span>
       <button
         type="button"
         className="btn px-1.5 py-0.5 text-[10px]"
@@ -966,13 +980,13 @@ function LongTextModal({
       description="Edit as plain text or Markdown."
       onClose={onCancel}
     >
-      <div className="dialog-content">
+      <div className="dialog-content flex flex-col">
         <textarea
           autoFocus
           aria-label={title}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          className="workspace-input min-h-48 resize-y font-mono text-sm"
+          className="workspace-input flex-1 resize-none font-mono text-sm"
         />
       </div>
       <div className="dialog-footer">
@@ -1008,9 +1022,7 @@ function CascadeEditor({
     onChange(tiers.map((t, j) => (j === i ? tier : t)))
   return (
     <fieldset className="block">
-      <legend className="block text-[11px] uppercase tracking-wide text-neutral-500">
-        Cascade
-      </legend>
+      <legend className="block text-[11px] text-neutral-500">Cascade</legend>
       <p className="text-[11px] text-neutral-500">
         Tried in order after the model above: each contract violation moves the
         next retry one tier up.

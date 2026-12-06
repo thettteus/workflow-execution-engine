@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 
+import { signal, type SignalKey } from '../core/status'
 import { useLive } from '../liveStore'
 
 type SortKey = 'workflow' | 'state' | 'spentCostUsd' | 'durationMs'
@@ -64,33 +65,33 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
         </p>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left font-mono text-[11px]">
+        <table className="w-full border-collapse text-left text-[12px]">
           <thead>
             <tr className="border-b border-neutral-200 text-neutral-500">
               <SortableHeader
-                label="workflow"
+                label="Workflow"
                 sortKey="workflow"
                 active={sortKey}
                 dir={sortDir}
                 onSort={toggleSort}
               />
-              <th className="py-1 pr-2 font-medium">id</th>
+              <th className="py-1 pr-2 font-medium">Run</th>
               <SortableHeader
-                label="status"
+                label="Status"
                 sortKey="state"
                 active={sortKey}
                 dir={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="cost"
+                label="Cost"
                 sortKey="spentCostUsd"
                 active={sortKey}
                 dir={sortDir}
                 onSort={toggleSort}
               />
               <SortableHeader
-                label="duration"
+                label="Duration"
                 sortKey="durationMs"
                 active={sortKey}
                 dir={sortDir}
@@ -106,7 +107,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
               >
                 <td className="py-1 pr-2 text-neutral-900">
                   {e.workflow}
-                  <span className="text-neutral-400">@{e.version}</span>
+                  <span className="font-mono text-neutral-400">@{e.version}</span>
                   {e.trigger && (
                     <span
                       className="block text-xs text-neutral-500"
@@ -119,7 +120,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                 <td className="py-1 pr-2">
                   <button
                     type="button"
-                    className="btn"
+                    className="history-run-link"
                     onClick={() => void openRun(e.id)}
                     title="Open recorded run"
                   >
@@ -127,20 +128,21 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                   </button>
                 </td>
                 <td className="py-1 pr-2">
-                  {e.state === 'paused' ? (
-                    <span className="history-waiting">needs review</span>
-                  ) : (
-                    e.state
-                  )}
+                  <StatusBadge state={e.state} />
                 </td>
-                <td className="py-1 pr-2">${e.spentCostUsd.toFixed(4)}</td>
-                <td className="py-1">{fmtMs(e.durationMs)}</td>
+                <td className="py-1 pr-2 font-mono tabular-nums">
+                  ${e.spentCostUsd.toFixed(4)}
+                </td>
+                <td className="py-1 font-mono tabular-nums">
+                  {fmtMs(e.durationMs)}
+                </td>
               </tr>
             ))}
             {sorted.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-2 text-neutral-400">
-                  no executions recorded yet
+                <td colSpan={5} className="py-2 text-neutral-500">
+                  No runs recorded yet. Press Run on a workflow and it appears
+                  here.
                 </td>
               </tr>
             )}
@@ -148,6 +150,16 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
         </table>
       </div>
     </div>
+  )
+}
+
+function StatusBadge({ state }: { state: string }) {
+  const s = signal(state as SignalKey)
+  return (
+    <span className={s.badgeClass}>
+      <span aria-hidden="true">{s.icon}</span>
+      {s.label}
+    </span>
   )
 }
 

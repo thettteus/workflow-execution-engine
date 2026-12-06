@@ -13,6 +13,7 @@ globalThis.ResizeObserver ??=
   ResizeObserverStub as unknown as typeof ResizeObserver
 
 Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+Element.prototype.scrollTo ??= function scrollTo() {}
 
 // jsdom does not implement the native dialog top layer. Keep the open state
 // representative for component tests. Browser checks cover focus and Escape.

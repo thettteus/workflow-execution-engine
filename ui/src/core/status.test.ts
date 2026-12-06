@@ -28,4 +28,13 @@ describe('status signals', () => {
       signal('deterministic').badgeClass,
     )
   })
+
+  it('keeps badges in sentence case and hue for meaning only', () => {
+    for (const [key, value] of Object.entries(signals)) {
+      expect(value.badgeClass, key).not.toContain('uppercase')
+      expect(value.badgeClass, key).not.toMatch(/violet|cyan|orange/)
+    }
+    expect(signal('failed').textClass).toContain('--color-danger')
+    expect(signal('succeeded').textClass).toContain('--color-success')
+  })
 })

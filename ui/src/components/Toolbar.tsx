@@ -21,11 +21,12 @@ import {
 } from '../workspacePersistence'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { useDeclaredModelNames } from '../workerModels'
+import { useDeclaredModelNames, useDeclaredProviders } from '../workerModels'
+import { useProviderKeys } from '../setupStatus'
 import { RunInputsModal } from './RunInputsModal'
-import { workflowLabel } from '../core/labels'
+import { inputLabel, workflowLabel } from '../core/labels'
 
-export type WorkspaceView = 'orchestrator' | 'workflow' | 'evaluations'
+export type WorkspaceView = 'orchestrator' | 'workflow' | 'evaluations' | 'docs'
 
 // Toolbar is the top bar: the workflow's id@version, import/export controls,
 // and the Live control group — start/watch a `wee serve` execution and see its
@@ -87,9 +88,9 @@ export function Toolbar({
   const storageError = useSaveFeedback((s) => s.storageError)
   const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
   const aiSteps = aiNodes.map((n) => n.id)
-  const declaredModels = useDeclaredModelNames(
-    aiNodes.flatMap((n) => n.data.node.worker ?? []),
-  )
+  const workerRefs = aiNodes.flatMap((n) => n.data.node.worker ?? [])
+  const declaredModels = useDeclaredModelNames(workerRefs)
+  const declaredProviders = useDeclaredProviders(workerRefs)
 
   const serverUrl = useLive((s) => s.serverUrl)
   const liveError = useLive((s) => s.error)
@@ -104,6 +105,24 @@ export function Toolbar({
   const discovery = useLocalModels(serverUrl)
   const selectedModel = useWorkflowModel()
   const chooseModel = useModelPreferences((s) => s.choose)
+  const providerKeys = useProviderKeys(serverUrl)
+
+  // What Run will need, said before the press instead of after a failure.
+  const runModel = selectedModel?.model ?? declaredModels.join(', ')
+  const asksFor = (meta.inputs ?? []).filter(
+    (d) => d.required && !d.default && !document?.runSetup?.inputs?.[d.name],
+  )
+  const missingKeys =
+    aiSteps.length > 0 && providerKeys
+      ? Array.from(
+          new Set(
+            (selectedModel ? [selectedModel.provider] : declaredProviders)
+              .map((p) => providerKeys[p])
+              .filter((k) => k && !k.set)
+              .map((k) => k.env),
+          ),
+        )
+      : []
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -266,6 +285,13 @@ export function Toolbar({
               >
                 Evaluations
               </button>
+              <button
+                type="button"
+                aria-pressed={workspaceView === 'docs'}
+                onClick={() => onWorkspaceViewChange('docs')}
+              >
+                Docs
+              </button>
             </nav>
           )}
         </div>
@@ -405,17 +431,39 @@ export function Toolbar({
               </button>
             </div>
           </div>
-          {selectedModel && aiSteps.length > 0 && (
-            <div className="workflow-run-summary">
-              <span
-                className="workflow-model-summary"
-                title={selectedModel.model}
-              >
-                <span className="token-muted">Next run model</span>{' '}
-                {selectedModel.model}
-              </span>
-            </div>
-          )}
+          {fileName &&
+            hasServerAddress &&
+            (aiSteps.length > 0 || asksFor.length > 0) && (
+              <div className="workflow-run-summary" aria-label="Before you run">
+                {aiSteps.length > 0 && (
+                  <span
+                    className="workflow-model-summary"
+                    title={runModel || undefined}
+                  >
+                    <span className="token-muted">Next run model</span>{' '}
+                    {runModel || 'you choose one when you press Run'}
+                  </span>
+                )}
+                {asksFor.length > 0 && (
+                  <span>
+                    <span className="token-muted">Run asks for</span>{' '}
+                    {asksFor.map((d) => inputLabel(d.name)).join(', ')}
+                  </span>
+                )}
+                {missingKeys.length > 0 && (
+                  <span className="workflow-run-warning" role="status">
+                    <mark>
+                      {missingKeys.join(' and ')}{' '}
+                      {missingKeys.length === 1 ? 'is' : 'are'} not set
+                    </mark>
+                    , so AI steps will fail.
+                    <button type="button" onClick={onOpenSettings}>
+                      Add key in Settings
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
           {hasWorkflow && (!fileName || !hasServerAddress) && (
             <p className="workflow-run-hint">
               {!fileName
@@ -589,7 +637,3 @@ function classifyIssue(text: string, state: RunState) {
     detail: text,
   }
 }
-
-// modelConnections lists the saved OpenAI-compatible model connections (local
-// model servers, Kimi) a run can choose from; none when settings are out of
-// reach, so Run still works.

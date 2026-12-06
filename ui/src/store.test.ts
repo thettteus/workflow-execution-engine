@@ -133,6 +133,54 @@ describe('workspace store', () => {
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['x'])
   })
 
+  it('deletes a step with its connections and restores both in one undo', () => {
+    useWorkspace.getState().importText(yaml, 'yaml')
+    useWorkspace.getState().selectNode('a')
+
+    useWorkspace.getState().removeNodes(['a'])
+    const after = useWorkspace.getState()
+    expect(after.nodes.map((n) => n.id)).toEqual(['b'])
+    expect(after.edges).toEqual([])
+    expect(after.selectedNodeId).toBeNull()
+    expect(after.removedSteps?.ids).toEqual(['a'])
+
+    useWorkspace.getState().undo()
+    const restored = useWorkspace.getState()
+    expect(restored.nodes.map((n) => n.id)).toEqual(['a', 'b'])
+    expect(restored.edges.map((e) => [e.source, e.target])).toEqual([['a', 'b']])
+  })
+
+  it('names a new tool step after its tool', () => {
+    useWorkspace.getState().addStep('tool', 'http')
+    useWorkspace.getState().addStep('tool', 'http')
+    useWorkspace.getState().addStep('worker')
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
+      'http-1',
+      'http-2',
+      'worker-1',
+    ])
+    expect(useWorkspace.getState().selectedNodeId).toBe('worker-1')
+  })
+
+  it('connects a new step after the selected step, or the last one', () => {
+    useWorkspace.getState().importText(yaml, 'yaml')
+    useWorkspace.getState().selectNode(null)
+    useWorkspace.getState().addStep('tool', 'git')
+    useWorkspace.getState().selectNode('a')
+    useWorkspace.getState().addStep('worker')
+
+    expect(
+      useWorkspace.getState().edges.map((e) => [e.source, e.target]),
+    ).toEqual([
+      ['a', 'b'],
+      ['b', 'git-1'],
+      ['a', 'worker-1'],
+    ])
+    expect(
+      useWorkspace.getState().workflow().nodes.map((n) => n.id),
+    ).toEqual(['a', 'b', 'git-1', 'worker-1'])
+  })
+
   it('places added nodes without overlap and can re-layout them', () => {
     const s = useWorkspace.getState()
     s.addNode({ id: 'x', worker: 'wx@1.0.0' })

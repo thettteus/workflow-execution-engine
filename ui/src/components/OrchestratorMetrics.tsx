@@ -88,6 +88,7 @@ export function OrchestratorMetrics({
                 <span className="orchestrator-chart-track">
                   <span
                     className="orchestrator-chart-bar"
+                    data-today={date.getTime() === today.getTime()}
                     style={{ height: `${(total / peak) * 100}%` }}
                     aria-hidden="true"
                   />
@@ -121,7 +122,7 @@ export function OrchestratorMetrics({
           <dd>{integer.format(tokens)}</dd>
         </div>
         <div>
-          <dt>Spend (USD)</dt>
+          <dt>API spend</dt>
           <dd>{usd.format(cost)}</dd>
         </div>
       </dl>

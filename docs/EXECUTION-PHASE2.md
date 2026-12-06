@@ -42,8 +42,11 @@ Rules:
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.18 is paused** (2026-12-05, owner decision, for M2.19): Workflow Library & Guided Product. Done:
-  workflow persistence (REQ-CTRL-08). Next when it resumes: the workflow library screen with restored tabs.
+- **M2.18 is active again** (2026-12-06, owner decision): Workflow Library & Guided Product. Done:
+  workflow persistence (REQ-CTRL-08) and most of the presentation pass. The owner added an editor and home
+  pass (REQ-UI-37..41): browser tab and selects, step editing on the canvas, the step settings panel, the
+  step output viewer, a data-first home, and hiding Evaluations until `wee eval` exists. Then: the workflow
+  library screen with restored tabs.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
   shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
@@ -919,7 +922,8 @@ Acceptance:
 
 **Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
 
-**Requirements:** REQ-CTRL-08 ([control plane](spec/control-plane.md)), REQ-UI-26..29 ([UI spec](spec/ui.md)).
+**Requirements:** REQ-CTRL-08..10 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and
+REQ-UI-37..43 ([UI spec](spec/ui.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md) (proposed).
 
 Tasks (each its own reviewed commit):
 
@@ -935,11 +939,33 @@ Tasks (each its own reviewed commit):
 - [ ] Guided tour (REQ-UI-26): anchored highlights on real controls, advanced by observed workspace state,
       skippable, resumable, keyboard and screen-reader operable. Built on the existing store, no new
       dependency.
-- [ ] CLI and SDK in the product (REQ-UI-29): references in Help, versioned with the binary; a copyable
-      `wee` command in run preparation and execution details. Bring `docs/cli-reference.md` and
-      `docs/sdk-reference.md` up to date with every command and entry point that exists at that time.
+- [ ] CLI and SDK in the product (REQ-UI-29): a Docs view in the main navigation with both references,
+      versioned with the binary; a copyable `wee` command in run preparation and execution details. Bring
+      `docs/cli-reference.md` and `docs/sdk-reference.md` up to date with every command and entry point
+      that exists at that time. Docs view done 2026-12-06: it opens on what wee is, shows every page in one
+      scroll that marks the page and section in view, the references ship with the UI build, both are
+      complete, and Go tests fail when a command, flag, or exported SDK name is missing. Remaining: the
+      copyable command.
 - [ ] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
-      a browser walkthrough on desktop and mobile in both themes.
+      a browser walkthrough on desktop and mobile in both themes. Done on 2026-12-06: theme-only status
+      hues, sentence-case labels and lighter headings, Run activity kept on the Editor, a setup checklist on
+      the empty editor, and a before-you-run line naming the model, required inputs, and a missing key.
+      Remaining: the browser walkthrough.
+- [ ] Browser tab and form controls (chore): the page title and icon name WEE; every select draws the same
+      arrow, inset like the field's text.
+- [x] Step editing on the canvas (REQ-UI-37): an expandable add-step control that connects the new step,
+      delete from a step menu with undo, and the AI step's model chosen on the step. Done 2026-12-06.
+- [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
+      workflow's sandbox (workspace root, allowed commands and hosts, timeout).
+- [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
+      in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
+- [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
+      engine's precompleted-steps path, then Test step in the step settings.
+- [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
+      formatted JSON, diffs; copy and download.
+- [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
+      saved workflows.
+- [ ] Evaluations view hidden until `wee eval` can produce a report (REQ-UI-41).
 
 Acceptance:
 

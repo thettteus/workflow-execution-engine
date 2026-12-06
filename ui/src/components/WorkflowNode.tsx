@@ -1,14 +1,22 @@
 import { Handle, type NodeProps, Position } from '@xyflow/react'
+import { useState } from 'react'
 
 import type { CanvasNode } from '../core/graph'
-import { nodeKind } from '../core/model'
+import { nodeKind, type ModelConfig } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
-import { useWorkflowModel, isSmallModel } from '../modelSelection'
+import {
+  isSmallModel,
+  KNOWN_PROVIDER_OPTIONS,
+  useLocalModels,
+  useWorkflowModel,
+} from '../modelSelection'
+import { persistStepModel } from '../workspacePersistence'
 import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
 import { useWorkerModel } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
+import { StepMenu } from './StepMenu'
 
 // WorkflowNode renders one graph node. Worker and tool nodes read distinctly (a
 // kind badge + the reference), so the graph's two node kinds are legible at a
@@ -95,11 +103,20 @@ export function WorkflowNode({
         </div>
         <span className={kindSignal.badgeClass}>
           <span aria-hidden="true">{kindSignal.icon}</span>
-          {kind === 'worker' ? 'AI step' : kindSignal.label}
+          {kind === 'worker'
+            ? 'AI step'
+            : kind === 'tool'
+              ? 'Deterministic'
+              : kindSignal.label}
         </span>
+        <StepMenu stepId={id} />
       </div>
       {kind === 'worker' && (
-        <div className="step-card-model" role="group" aria-label={`Model for step ${id}`}>
+        <div
+          className="step-card-model"
+          role="group"
+          aria-label={`Model for step ${id}`}
+        >
           <div className="step-card-model-heading">
             <span>
               {actual
@@ -110,7 +127,13 @@ export function WorkflowNode({
             </span>
             {smallModel && <span className="step-card-size">Small model</span>}
           </div>
-          {effective?.model ? (
+          {!actual && !preference && declared?.model && node.worker ? (
+            <StepModelPicker
+              stepId={id}
+              workerRef={node.worker}
+              model={declared}
+            />
+          ) : effective?.model ? (
             <div
               className="step-card-model-name"
               title={`Model: ${effective.provider} · ${effective.model}`}
@@ -132,7 +155,11 @@ export function WorkflowNode({
         </div>
       )}
       {isWatching && (
-        <div className="step-card-run" role="group" aria-label={`Execution of step ${id}`}>
+        <div
+          className="step-card-run"
+          role="group"
+          aria-label={`Execution of step ${id}`}
+        >
           <div className="step-card-run-line">
             <span className={statusSignal.badgeClass}>
               <span aria-hidden="true">{statusSignal.icon}</span>
@@ -170,5 +197,82 @@ export function WorkflowNode({
         className="!bg-neutral-400"
       />
     </div>
+  )
+}
+
+const OTHER_MODEL = '\u0000other'
+
+// StepModelPicker changes an AI step's model on the step itself, saved as a new
+// step version exactly as the step settings save it (REQ-UI-37, REQ-UI-34).
+// Other providers and typed ids stay in the step settings.
+function StepModelPicker({
+  stepId,
+  workerRef,
+  model,
+}: {
+  stepId: string
+  workerRef: string
+  model: ModelConfig
+}) {
+  const server = useLive((s) => s.serverUrl)
+  const documentId = useWorkspace((s) => s.activeDocumentId)
+  const local = useLocalModels(server, false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const title = `Model: ${model.provider} · ${model.model}`
+  if (!documentId)
+    return (
+      <div className="step-card-model-name" title={title}>
+        {model.model}
+      </div>
+    )
+  const models = Array.from(
+    new Set([
+      model.model,
+      ...(KNOWN_PROVIDER_OPTIONS.find((o) => o.id === model.provider)?.models ??
+        []),
+      ...(local.servers.find((s) => s.id === model.provider)?.models ?? []),
+    ]),
+  )
+  return (
+    <>
+      <select
+        className="nodrag step-card-model-select"
+        aria-label={`Change model of step ${stepId}`}
+        title={title}
+        value={model.model}
+        disabled={saving}
+        onChange={(e) => {
+          const picked = e.target.value
+          if (picked === OTHER_MODEL) {
+            useWorkspace.getState().selectNode(stepId)
+            return
+          }
+          setSaving(true)
+          setError(null)
+          persistStepModel(server, documentId, stepId, workerRef, {
+            provider: model.provider,
+            model: picked,
+          })
+            .catch((err) =>
+              setError(err instanceof Error ? err.message : String(err)),
+            )
+            .finally(() => setSaving(false))
+        }}
+      >
+        {models.map((m) => (
+          <option key={m} value={m}>
+            {m}
+          </option>
+        ))}
+        <option value={OTHER_MODEL}>Other provider or model…</option>
+      </select>
+      {saving && (
+        <span className="step-card-model-note" role="status">
+          Saving model…
+        </span>
+      )}
+      {error && <p className="step-card-error">{error}</p>}
+    </>
   )
 }

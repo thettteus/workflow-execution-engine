@@ -4,6 +4,7 @@ import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
 import { EvaluationWorkspace } from './components/EvaluationWorkspace'
 import { BranchWatches } from './components/BranchWatches'
+import { DocsView } from './components/DocsView'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
@@ -68,6 +69,7 @@ export default function App() {
   const hasRunTabs = useLive((s) => s.tabs.length > 0)
   const runOnly =
     workspaceView === 'workflow' && activeDocumentId === null && hasRunTabs
+  const dockOpen = activityOpen && workspaceView === 'workflow'
   const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
   const detailsOpen =
@@ -119,16 +121,19 @@ export default function App() {
       }
       if (key === 'w' || key === 't') {
         e.preventDefault()
-        addShortcutNode(key === 'w' ? 'worker' : 'tool')
+        useWorkspace.getState().addStep(key === 'w' ? 'worker' : 'tool')
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [workspaceView])
 
+  // Run activity belongs to the Editor: opening it from another view brings the
+  // person to the Editor instead of covering the dashboard or a report.
   function showActivity(view: ActivityView) {
     setActivityView(view)
     setActivityOpen(true)
+    setWorkspaceView('workflow')
   }
 
   function closeDetails() {
@@ -220,6 +225,7 @@ export default function App() {
           }}
         />
       )}
+      {workspaceView === 'docs' && <DocsView />}
       {workspaceView === 'workflow' && (
         <TabBar
           onOpenRun={() => showActivity('timeline')}
@@ -245,6 +251,7 @@ export default function App() {
             onNewWorkflow={newDocument}
             onStartTour={() => setTourStep(0)}
             onOpenHistory={() => showActivity('history')}
+            onOpenSettings={() => setSettingsOpen(true)}
             onWatchBranch={() => setWatchesOpen(true)}
           />
         </main>
@@ -286,7 +293,7 @@ export default function App() {
         visible={workspaceView === 'evaluations'}
         onOpenSourceRun={openSourceRun}
       />
-      {!runOnly && activityOpen && !timelineMaximized && (
+      {!runOnly && dockOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
           onDelta={(d) => setTimelineHeight(timelineHeight - d)}
@@ -296,9 +303,9 @@ export default function App() {
         className={
           runOnly ? 'timeline-dock flex-1 min-h-0' : 'timeline-dock shrink-0'
         }
-        data-expanded={runOnly || activityOpen}
+        data-expanded={runOnly || dockOpen}
         style={
-          activityOpen && !runOnly
+          dockOpen && !runOnly
             ? { height: timelineMaximized ? '70dvh' : timelineHeight }
             : undefined
         }
@@ -306,7 +313,7 @@ export default function App() {
         <Timeline
           view={activityView}
           onViewChange={setActivityView}
-          collapsed={!activityOpen && !runOnly}
+          collapsed={!dockOpen && !runOnly}
           maximized={timelineMaximized || runOnly}
           onToggleMaximize={
             runOnly ? undefined : () => setTimelineMaximized((m) => !m)
@@ -316,7 +323,10 @@ export default function App() {
               ? undefined
               : () => {
                   setTimelineMaximized(false)
-                  setActivityOpen((open) => !open)
+                  if (workspaceView !== 'workflow') {
+                    setWorkspaceView('workflow')
+                    setActivityOpen(true)
+                  } else setActivityOpen((open) => !open)
                 }
           }
         />
@@ -391,22 +401,6 @@ export default function App() {
   )
 }
 
-function addShortcutNode(kind: 'worker' | 'tool') {
-  const workspace = useWorkspace.getState()
-  const id = uniqueNodeId(kind, new Set(workspace.nodes.map((n) => n.id)))
-  workspace.addNode(
-    kind === 'worker'
-      ? { id, worker: `${id}@1.0.0` }
-      : { id, tool: { toolName: 'terminal', input: {} } },
-  )
-}
-
-function uniqueNodeId(kind: string, taken: Set<string>): string {
-  let i = 1
-  while (taken.has(`${kind}-${i}`)) i++
-  return `${kind}-${i}`
-}
-
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const tag = target.tagName.toLowerCase()
@@ -463,14 +457,7 @@ function HelpModal({
 }) {
   return (
     <WorkspaceDialog title="Workspace help" onClose={onClose}>
-      <div className="dialog-content help-sections">
-        <button
-          type="button"
-          className="btn btn-primary justify-self-start"
-          onClick={onStartTour}
-        >
-          Take a guided tour
-        </button>
+      <div className="dialog-content help-sections help-grid">
         <section>
           <h3>Run a workflow</h3>
           <ol>
@@ -508,6 +495,11 @@ function HelpModal({
           </p>
         </section>
       </div>
+      <div className="dialog-footer">
+        <button type="button" className="btn btn-primary" onClick={onStartTour}>
+          Take a guided tour
+        </button>
+      </div>
     </WorkspaceDialog>
   )
 }
@@ -542,22 +534,36 @@ function GuidedTour({
   const stop = tourStops[step]
   const last = step === tourStops.length - 1
   return (
-    <WorkspaceDialog title="Guided tour" onClose={() => onStep(null)} compact>
-      <div className="dialog-content help-sections" aria-live="polite">
-        <p>
-          Step {step + 1} of {tourStops.length}
-        </p>
-        <section>
+    <WorkspaceDialog
+      title="Guided tour"
+      description="From a template to a result in three steps"
+      onClose={() => onStep(null)}
+    >
+      <div className="dialog-content tour">
+        <ol className="tour-steps" aria-label="Tour steps">
+          {tourStops.map((s, i) => (
+            <li key={s.title}>
+              <button
+                type="button"
+                aria-current={i === step ? 'step' : undefined}
+                onClick={() => onStep(i)}
+              >
+                <span className="tour-step-number">{i + 1}</span>
+                {s.title}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <section className="tour-stop" aria-live="polite">
+          <p className="token-muted">
+            Step {step + 1} of {tourStops.length}
+          </p>
           <h3>{stop.title}</h3>
           <p>{stop.body}</p>
+          <button type="button" className="btn" onClick={onTry}>
+            {stop.action}
+          </button>
         </section>
-        <button
-          type="button"
-          className="btn justify-self-start"
-          onClick={onTry}
-        >
-          {stop.action}
-        </button>
       </div>
       <div className="dialog-footer">
         <button

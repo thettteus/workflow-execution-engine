@@ -78,7 +78,7 @@ describe('App', () => {
       screen.getByRole('button', { name: 'Editor', pressed: true }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+      screen.getByRole('heading', { name: 'Run your first workflow' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Import workflow' }),
@@ -103,7 +103,7 @@ describe('App', () => {
       await screen.findByRole('button', { name: 'Close Review queue' }),
     )
     expect(
-      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+      screen.getByRole('heading', { name: 'Run your first workflow' }),
     ).toBeInTheDocument()
   })
 
@@ -174,7 +174,7 @@ describe('App', () => {
 
     expect(useWorkspace.getState().workflow().nodes).toEqual([
       { id: 'worker-1', worker: 'worker-1@1.0.0' },
-      { id: 'tool-1', tool: { toolName: 'terminal', input: {} } },
+      { id: 'terminal-1', tool: { toolName: 'terminal', input: {} } },
     ])
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })

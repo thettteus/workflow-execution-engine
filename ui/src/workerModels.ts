@@ -78,13 +78,21 @@ export function useWorkerModel(
 
 // The canvas loads these immutable definitions. Run preparation uses the same
 // cache so the model summary agrees with the graph.
-export function useDeclaredModelNames(refs: string[]): string[] {
+function useDeclared(refs: string[], pick: (m: ModelConfig) => string[]) {
   const server = useLive((s) => s.serverUrl)
   const dir = dirOf(useWorkspace((s) => s.fileName))
   return useWorkerModels(useShallow((s) =>
     Array.from(new Set(refs.flatMap((ref) => {
-      const model = s.byKey[keyOf(server, dir, ref)]?.model
-      return model ? [model] : []
+      const model = s.byKey[keyOf(server, dir, ref)]
+      return model ? pick(model).filter(Boolean) : []
     }))),
   ))
 }
+
+export const useDeclaredModelNames = (refs: string[]) =>
+  useDeclared(refs, (m) => [m.model])
+
+// Every provider a cascade may reach, so a missing key is caught before the
+// escalation that needs it.
+export const useDeclaredProviders = (refs: string[]) =>
+  useDeclared(refs, (m) => [m, ...(m.cascade ?? [])].map((t) => t.provider))

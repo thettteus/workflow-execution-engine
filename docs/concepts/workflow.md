@@ -36,7 +36,7 @@ form and hashes identically:
 - **YAML/JSON directly** — the canonical, language-neutral form (ADR 0003: YAML canonical, JSON
   equivalent). Every example under `examples/` is this.
 - **The Go SDK** (`sdk/`) — a fluent builder (`workflow.New/.Worker/.Tool/.Parallel/.Merge/.Build`)
-  compiling to the exact same `domain.Workflow` a YAML file produces. See [sdk.md](sdk.md).
+  compiling to the exact same `domain.Workflow` a YAML file produces. See [sdk-reference.md](../sdk-reference.md).
 
 The UI (`ui/`) is a third client of the same format, never a proprietary one — import/export round-trips
 byte-for-byte modulo formatting (REQ-UI-01).

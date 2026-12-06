@@ -90,6 +90,22 @@ const CONNECTION_PRESETS = [
   },
 ] satisfies Connection[]
 
+type SettingsPane = 'models' | 'sources' | 'run' | 'notifications' | 'server'
+
+// Panes are only hidden, not unmounted, so a half-typed key or address
+// survives a switch.
+const SETTINGS_PANES: {
+  id: SettingsPane
+  label: string
+  kind?: Connection['kind']
+}[] = [
+  { id: 'models', label: 'Model providers', kind: 'model-provider' },
+  { id: 'sources', label: 'Change sources', kind: 'change-source' },
+  { id: 'run', label: 'Run defaults' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'server', label: 'WEE server' },
+]
+
 // SettingsModal is the M2.9 Connections surface. Secret values are write-only:
 // GET /api/secrets reports only presence for the env-var names referenced by
 // configured Connections, never values. Durable settings persist only
@@ -101,9 +117,16 @@ export function SettingsModal({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
-  initialSection?: 'models' | 'sources'
+  initialSection?: SettingsPane
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
+  const [pane, setPane] = useState<SettingsPane>(initialSection)
+  // Each opening starts on the section it was opened for.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) setPane(initialSection)
+  }
   const local = useLocalModels(serverUrl, open)
   const [status, setStatus] = useState<Record<string, boolean>>({})
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -468,36 +491,50 @@ export function SettingsModal({
   }
 
   return (
-    <WorkspaceDialog
-      title="Settings"
-      description="Manage model connections, run defaults, and notifications."
-      onClose={close}
-    >
-      <div className="dialog-content settings-body" inert={settingsBusy}>
-        {settingsLoadError && (
-          <div className="dialog-message dialog-error" role="alert">
-            <p>Could not load saved settings. {settingsLoadError}</p>
-            <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>Retry</button>
-          </div>
-        )}
-        {loading && (
-          <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
-            Checking credentials…
-          </div>
-        )}
-        {error && (
-          <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">
-            <div className="font-medium">Settings need attention</div>
-            <div>{error}</div>
-          </div>
-        )}
+    <WorkspaceDialog title="Settings" onClose={close}>
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Settings sections">
+          {SETTINGS_PANES.map((p) => {
+            const count = p.kind
+              ? connections.filter((c) => c.kind === p.kind).length
+              : 0
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-current={pane === p.id ? 'page' : undefined}
+                onClick={() => setPane(p.id)}
+              >
+                {p.label}
+                {count > 0 && (
+                  <span className="settings-category-count">{count}</span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+        <div className="dialog-content settings-body" inert={settingsBusy}>
+          {settingsLoadError && (
+            <div className="dialog-message dialog-error" role="alert">
+              <p>Could not load saved settings. {settingsLoadError}</p>
+              <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>Retry</button>
+            </div>
+          )}
+          {loading && (
+            <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
+              Checking credentials…
+            </div>
+          )}
+          {error && (
+            <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">
+              <div className="font-medium">Settings need attention</div>
+              <div>{error}</div>
+            </div>
+          )}
 
-        <section
-          className="settings-section"
-          aria-labelledby="settings-connections"
-        >
-          <h3 id="settings-connections">Connections</h3>
           <ConnectionCategory
+            id="settings-models"
+            hidden={pane !== 'models'}
             title="Model providers"
             description="Use a detected server or add a provider."
             presets={CONNECTION_PRESETS.filter(
@@ -505,7 +542,6 @@ export function SettingsModal({
             )}
             connections={connections.filter((c) => c.kind === 'model-provider')}
             onAdd={addConnection}
-            defaultOpen={initialSection === 'models'}
             detected={
               local.servers.length > 0 && (
                 <section
@@ -548,6 +584,8 @@ export function SettingsModal({
             )}
           </ConnectionCategory>
           <ConnectionCategory
+            id="settings-sources"
+            hidden={pane !== 'sources'}
             title="Change sources"
             description="Connect a repository or a source for PRs and patches."
             presets={CONNECTION_PRESETS.filter(
@@ -555,17 +593,21 @@ export function SettingsModal({
             )}
             connections={connections.filter((c) => c.kind === 'change-source')}
             onAdd={addConnection}
-            defaultOpen={initialSection === 'sources'}
           >
             {connections
               .filter((c) => c.kind === 'change-source')
               .map(renderConnection)}
           </ConnectionCategory>
-          <details className="settings-disclosure">
-            <summary>
-              WEE server{' '}
+          <section
+            className="settings-section"
+            aria-labelledby="settings-server"
+            hidden={pane !== 'server'}
+          >
+            <h3 id="settings-server">WEE server</h3>
+            <p className="token-muted">
+              This workspace talks to{' '}
               <span className="settings-server-address">{serverUrl}</span>
-            </summary>
+            </p>
             <ServerAddress
               key={serverUrl}
               current={serverUrl}
@@ -581,267 +623,272 @@ export function SettingsModal({
                 useLive.getState().setServerUrl(address)
               }}
             />
-          </details>
-        </section>
+          </section>
 
-        <section
-          className="settings-section"
-          aria-labelledby="settings-run-defaults"
-        >
-          <h3 id="settings-run-defaults">Run defaults</h3>
-          <p className="token-muted">
-            Choose a default cost limit and cache mode for this workspace.
-          </p>
-          <div className="settings-fields">
-            <div>
-              <label className="block text-[11px] font-medium text-neutral-700" htmlFor="settings-workspace-root">
-                Workspace root
-              </label>
-              <input
-                id="settings-workspace-root"
-                type="text"
-                aria-describedby="settings-workspace-root-help"
-                value={settings.workspaceRoot ?? ''}
-                onChange={(e) => {
-                  setSettingsFeedback('Unsaved changes.')
-                  setSettings((s) => ({
-                    ...s,
-                    workspaceRoot: e.target.value || undefined,
-                  }))
-                }}
-                placeholder="/path/to/local/repo-checkout"
-                className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-              />
-              <span id="settings-workspace-root-help" className="settings-field-help">
-                Saved as a workspace preference. Workflows configure their tool checkout in <code>wee.yaml</code>.
-              </span>
-            </div>
-            <div className="settings-field-grid">
-              <label className="flex-1">
-                <span className="text-[11px] font-medium text-neutral-700">
-                  Default cost limit (USD)
-                </span>
+          <section
+            className="settings-section"
+            aria-labelledby="settings-run-defaults"
+            hidden={pane !== 'run'}
+          >
+            <h3 id="settings-run-defaults">Run defaults</h3>
+            <p className="token-muted">
+              Choose a default cost limit and cache mode for this workspace.
+            </p>
+            <div className="settings-fields">
+              <div>
+                <label className="block text-[11px] font-medium text-neutral-700" htmlFor="settings-workspace-root">
+                  Workspace root
+                </label>
                 <input
-                  type="number"
-                  min={0}
-                  step={0.01}
-                  value={settings.defaultBudgetUsd ?? ''}
+                  id="settings-workspace-root"
+                  type="text"
+                  aria-describedby="settings-workspace-root-help"
+                  value={settings.workspaceRoot ?? ''}
                   onChange={(e) => {
                     setSettingsFeedback('Unsaved changes.')
                     setSettings((s) => ({
                       ...s,
-                      defaultBudgetUsd:
-                        e.target.value === ''
-                          ? undefined
-                          : Number(e.target.value),
+                      workspaceRoot: e.target.value || undefined,
                     }))
                   }}
-                  placeholder="0"
+                  placeholder="/path/to/local/repo-checkout"
                   className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
                 />
-                <span className="settings-field-help">
-                  0 uses the workflow’s limit.
+                <span id="settings-workspace-root-help" className="settings-field-help">
+                  Saved as a workspace preference. Workflows configure their tool checkout in <code>wee.yaml</code>.
                 </span>
-              </label>
-              <label className="flex-1">
-                <span className="text-[11px] font-medium text-neutral-700">
-                  Cache mode
-                </span>
-                <select
-                  value={settings.cacheMode ?? ''}
-                  onChange={(e) => {
-                    setSettingsFeedback('Unsaved changes.')
-                    setSettings((s) => ({
-                      ...s,
-                      cacheMode: e.target.value || undefined,
-                    }))
-                  }}
-                  className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                  aria-label="Cache mode"
-                >
-                  <option value="">Default (on)</option>
-                  <option value="on">On</option>
-                  <option value="readonly">Read-only</option>
-                  <option value="off">Off</option>
-                </select>
-              </label>
-            </div>
-          </div>
-        </section>
-        <details className="settings-disclosure">
-          <summary>Notifications</summary>
-          <div className="settings-fields">
-            <fieldset className="settings-fieldset">
-              <legend>Delivery</legend>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={notifications.enabled}
-                  onChange={(e) =>
-                    patchNotifications({ enabled: e.target.checked })
-                  }
-                />
-                In-app notifications
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={notifications.browserEnabled}
-                  onChange={(e) =>
-                    patchNotifications({
-                      browserEnabled: e.target.checked,
-                    })
-                  }
-                />
-                Browser notifications after permission
-              </label>
-            </fieldset>
-            <fieldset className="settings-fieldset">
-              <legend>Notify me about</legend>
-              <div className="settings-event-list">
-                {(
-                  [
-                    ['finished', 'finished'],
-                    ['failed', 'failed'],
-                    ['cancelled', 'cancelled'],
-                    ['budget-warning', 'budget warning'],
-                    ['budget-exceeded', 'budget exceeded'],
-                    ['contract-violation', 'contract violation'],
-                  ] satisfies Array<[NotificationEventKey, string]>
-                ).map(([key, label]) => (
-                  <label key={key} className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={notifications.events?.[key] !== false}
-                      onChange={(e) =>
-                        patchNotifications({
-                          events: {
-                            ...notifications.events,
-                            [key]: e.target.checked,
-                          },
-                        })
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
               </div>
-            </fieldset>
-            <fieldset className="settings-fieldset">
-              <legend>Filters</legend>
               <div className="settings-field-grid">
-                <label>
+                <label className="flex-1">
                   <span className="text-[11px] font-medium text-neutral-700">
-                    Minimum cost (USD)
+                    Default cost limit (USD)
                   </span>
                   <input
                     type="number"
                     min={0}
                     step={0.01}
-                    value={notifications.thresholds?.minCostUsd ?? ''}
-                    onChange={(e) =>
-                      patchNotifications({
-                        thresholds: {
-                          ...notifications.thresholds,
-                          minCostUsd:
-                            e.target.value === ''
-                              ? undefined
-                              : Number(e.target.value),
-                        },
-                      })
-                    }
+                    value={settings.defaultBudgetUsd ?? ''}
+                    onChange={(e) => {
+                      setSettingsFeedback('Unsaved changes.')
+                      setSettings((s) => ({
+                        ...s,
+                        defaultBudgetUsd:
+                          e.target.value === ''
+                            ? undefined
+                            : Number(e.target.value),
+                      }))
+                    }}
+                    placeholder="0"
                     className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
                   />
-                </label>
-                <label>
-                  <span className="text-[11px] font-medium text-neutral-700">
-                    Minimum duration (s)
+                  <span className="settings-field-help">
+                    0 uses the workflow’s limit.
                   </span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={notifications.thresholds?.minDurationSec ?? ''}
-                    onChange={(e) =>
-                      patchNotifications({
-                        thresholds: {
-                          ...notifications.thresholds,
-                          minDurationSec:
-                            e.target.value === ''
-                              ? undefined
-                              : Number(e.target.value),
-                        },
-                      })
-                    }
+                </label>
+                <label className="flex-1">
+                  <span className="text-[11px] font-medium text-neutral-700">
+                    Cache mode
+                  </span>
+                  <select
+                    value={settings.cacheMode ?? ''}
+                    onChange={(e) => {
+                      setSettingsFeedback('Unsaved changes.')
+                      setSettings((s) => ({
+                        ...s,
+                        cacheMode: e.target.value || undefined,
+                      }))
+                    }}
                     className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                  />
+                    aria-label="Cache mode"
+                  >
+                    <option value="">Default (on)</option>
+                    <option value="on">On</option>
+                    <option value="readonly">Read-only</option>
+                    <option value="off">Off</option>
+                  </select>
                 </label>
               </div>
-              <label className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={notifications.thresholds?.onFailureOnly ?? false}
-                  onChange={(e) =>
-                    patchNotifications({
-                      thresholds: {
-                        ...notifications.thresholds,
-                        onFailureOnly: e.target.checked,
-                      },
-                    })
-                  }
-                />
-                Failures only
-              </label>
-            </fieldset>
-            <fieldset className="settings-fieldset">
-              <legend>Quiet hours</legend>
-              <div className="settings-quiet-hours">
+            </div>
+          </section>
+          <section
+            className="settings-section"
+            aria-labelledby="settings-notifications"
+            hidden={pane !== 'notifications'}
+          >
+            <h3 id="settings-notifications">Notifications</h3>
+            <div className="settings-fields">
+              <fieldset className="settings-fieldset">
+                <legend>Delivery</legend>
                 <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
-                    checked={notifications.quietHours?.enabled ?? false}
+                    checked={notifications.enabled}
+                    onChange={(e) =>
+                      patchNotifications({ enabled: e.target.checked })
+                    }
+                  />
+                  In-app notifications
+                </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={notifications.browserEnabled}
+                    onChange={(e) =>
+                      patchNotifications({
+                        browserEnabled: e.target.checked,
+                      })
+                    }
+                  />
+                  Browser notifications after permission
+                </label>
+              </fieldset>
+              <fieldset className="settings-fieldset">
+                <legend>Notify me about</legend>
+                <div className="settings-event-list">
+                  {(
+                    [
+                      ['finished', 'finished'],
+                      ['failed', 'failed'],
+                      ['cancelled', 'cancelled'],
+                      ['budget-warning', 'budget warning'],
+                      ['budget-exceeded', 'budget exceeded'],
+                      ['contract-violation', 'contract violation'],
+                    ] satisfies Array<[NotificationEventKey, string]>
+                  ).map(([key, label]) => (
+                    <label key={key} className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={notifications.events?.[key] !== false}
+                        onChange={(e) =>
+                          patchNotifications({
+                            events: {
+                              ...notifications.events,
+                              [key]: e.target.checked,
+                            },
+                          })
+                        }
+                      />
+                      {label}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <fieldset className="settings-fieldset">
+                <legend>Filters</legend>
+                <div className="settings-field-grid">
+                  <label>
+                    <span className="text-[11px] font-medium text-neutral-700">
+                      Minimum cost (USD)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.01}
+                      value={notifications.thresholds?.minCostUsd ?? ''}
+                      onChange={(e) =>
+                        patchNotifications({
+                          thresholds: {
+                            ...notifications.thresholds,
+                            minCostUsd:
+                              e.target.value === ''
+                                ? undefined
+                                : Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                    />
+                  </label>
+                  <label>
+                    <span className="text-[11px] font-medium text-neutral-700">
+                      Minimum duration (s)
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={notifications.thresholds?.minDurationSec ?? ''}
+                      onChange={(e) =>
+                        patchNotifications({
+                          thresholds: {
+                            ...notifications.thresholds,
+                            minDurationSec:
+                              e.target.value === ''
+                                ? undefined
+                                : Number(e.target.value),
+                          },
+                        })
+                      }
+                      className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={notifications.thresholds?.onFailureOnly ?? false}
+                    onChange={(e) =>
+                      patchNotifications({
+                        thresholds: {
+                          ...notifications.thresholds,
+                          onFailureOnly: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Failures only
+                </label>
+              </fieldset>
+              <fieldset className="settings-fieldset">
+                <legend>Quiet hours</legend>
+                <div className="settings-quiet-hours">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={notifications.quietHours?.enabled ?? false}
+                      onChange={(e) =>
+                        patchNotifications({
+                          quietHours: {
+                            ...notifications.quietHours,
+                            enabled: e.target.checked,
+                          },
+                        })
+                      }
+                    />
+                    Enabled
+                  </label>
+                  <input
+                    aria-label="Quiet hours start"
+                    type="time"
+                    value={notifications.quietHours?.start ?? '22:00'}
                     onChange={(e) =>
                       patchNotifications({
                         quietHours: {
                           ...notifications.quietHours,
-                          enabled: e.target.checked,
+                          start: e.target.value,
                         },
                       })
                     }
+                    className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
                   />
-                  Enabled
-                </label>
-                <input
-                  aria-label="Quiet hours start"
-                  type="time"
-                  value={notifications.quietHours?.start ?? '22:00'}
-                  onChange={(e) =>
-                    patchNotifications({
-                      quietHours: {
-                        ...notifications.quietHours,
-                        start: e.target.value,
-                      },
-                    })
-                  }
-                  className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                />
-                <input
-                  aria-label="Quiet hours end"
-                  type="time"
-                  value={notifications.quietHours?.end ?? '07:00'}
-                  onChange={(e) =>
-                    patchNotifications({
-                      quietHours: {
-                        ...notifications.quietHours,
-                        end: e.target.value,
-                      },
-                    })
-                  }
-                  className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                />
-              </div>
-            </fieldset>
-          </div>
-        </details>
+                  <input
+                    aria-label="Quiet hours end"
+                    type="time"
+                    value={notifications.quietHours?.end ?? '07:00'}
+                    onChange={(e) =>
+                      patchNotifications({
+                        quietHours: {
+                          ...notifications.quietHours,
+                          end: e.target.value,
+                        },
+                      })
+                    }
+                    className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                  />
+                </div>
+              </fieldset>
+            </div>
+          </section>
+        </div>
       </div>
       <div className="dialog-footer settings-footer">
         {settingsFeedback && (
@@ -1013,34 +1060,31 @@ function normalizeGitHubAuthHeader(value: string) {
 }
 
 function ConnectionCategory({
+  id,
+  hidden,
   title,
   description,
   presets,
   connections,
   onAdd,
-  defaultOpen = false,
   detected,
   children,
 }: {
+  id: string
+  hidden: boolean
   title: string
   description: string
   presets: Connection[]
   connections: Connection[]
   onAdd: (id: string) => void
-  defaultOpen?: boolean
   detected?: ReactNode
   children: ReactNode
 }) {
   const configured = new Set(connections.map((c) => c.id))
   return (
-    <details className="settings-disclosure" open={defaultOpen}>
-      <summary>
-        {title}
-        {connections.length > 0 && (
-          <span className="settings-category-count">{connections.length}</span>
-        )}
-      </summary>
-      <p className="mt-1 text-xs text-neutral-500">{description}</p>
+    <section className="settings-section" aria-labelledby={id} hidden={hidden}>
+      <h3 id={id}>{title}</h3>
+      <p className="token-muted">{description}</p>
       {detected}
       <div
         className="action-cluster settings-add-actions"
@@ -1064,7 +1108,7 @@ function ConnectionCategory({
         ))}
       </div>
       {children}
-    </details>
+    </section>
   )
 }
 

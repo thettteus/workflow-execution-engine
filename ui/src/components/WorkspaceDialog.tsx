@@ -1,16 +1,21 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+
+// Pinch-zoom arrives as ctrl+wheel (Safari: gesture events); inside a dialog it
+// would zoom the page behind it.
+const stopZoom = (e: Event) => {
+  if (!(e instanceof WheelEvent) || e.ctrlKey) e.preventDefault()
+}
 
 export function WorkspaceDialog({
   title,
   description,
   onClose,
-  compact = false,
   children,
 }: {
   title: string
   description?: string
   onClose: () => void
-  compact?: boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -20,17 +25,22 @@ export function WorkspaceDialog({
     const dialog = ref.current
     if (!dialog) return
     dialog.showModal()
-    return () => dialog.close()
+    dialog.addEventListener('wheel', stopZoom, { passive: false })
+    dialog.addEventListener('gesturestart', stopZoom)
+    return () => {
+      dialog.removeEventListener('wheel', stopZoom)
+      dialog.removeEventListener('gesturestart', stopZoom)
+      dialog.close()
+    }
   }, [])
 
-  return (
+  // Rendered on body, not where it is opened: a dialog opened from a canvas
+  // step would otherwise pass its wheel and drag events to the canvas.
+  return createPortal(
     <dialog
       ref={ref}
-      className={
-        compact
-          ? 'workspace-dialog workspace-dialog-compact'
-          : 'workspace-dialog'
-      }
+      // nokey: the canvas's delete and arrow keys ignore it.
+      className="workspace-dialog nokey"
       aria-labelledby={id}
       aria-describedby={description ? `${id}-description` : undefined}
       onCancel={(event) => {
@@ -47,12 +57,21 @@ export function WorkspaceDialog({
             <h2 id={id}>{title}</h2>
             {description && <p id={`${id}-description`}>{description}</p>}
           </div>
-          <button type="button" className="btn" onClick={onClose}>
-            Close
+          <button
+            type="button"
+            className="dialog-close"
+            aria-label="Close"
+            title="Close (Esc)"
+            onClick={onClose}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
           </button>
         </header>
         {children}
       </div>
-    </dialog>
+    </dialog>,
+    document.body,
   )
 }

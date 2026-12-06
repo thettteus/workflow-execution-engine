@@ -94,3 +94,37 @@ export function modelQualityNote(id: string): string | null {
     ? 'A small model can miss important details or invent findings on long inputs. Use a smaller change or a larger model for results you will act on.'
     : null
 }
+
+// Providers wee knows without a saved connection, with their common models.
+export interface ProviderOption {
+  id: string
+  label: string
+  models: string[]
+  /** A saved connection, as opposed to a provider wee knows without one. */
+  connected?: boolean
+  /** What the model server said, for a connection whose models it lists. */
+  hint?: string
+}
+
+export const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic',
+    models: [
+      'claude-sonnet-4-5',
+      'claude-sonnet-4-0',
+      'claude-opus-4-1',
+      'claude-haiku-3-5',
+    ],
+  },
+  {
+    id: 'kimi',
+    label: 'Kimi / Moonshot',
+    models: ['kimi-k2.6', 'kimi-k2.5', 'kimi-latest', 'kimi-thinking-preview'],
+  },
+]

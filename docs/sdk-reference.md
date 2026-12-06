@@ -31,10 +31,17 @@ The example runs three review steps in parallel, then passes their outputs to th
 | `sdk.New(id, version)` | starts a builder |
 | `.Budget(domain.Budget)` | sets the required Budget field |
 | `.AIStep(nodeID, w)` | adds an AI step after the current steps |
+| `.Worker(nodeID, w)` | the same as `.AIStep`, named after the Worker definition it takes |
 | `.Tool(nodeID, tc)` | adds a tool-backed node depending on the current frontier |
 | `.Parallel(specs...)` | adds several nodes each depending on the current frontier; frontier becomes all of them |
 | `.Merge(nodeID, w, from...)` | adds a worker-backed node fanning in from `from` (or the whole frontier if omitted) |
+| `.Revise(nodeID, workerNodeID)` | names the upstream AI step that runs again when a reviewer requests changes at `nodeID`'s approval checkpoint; graph validation (`wee validate`) checks that it is upstream |
 | `.Build()` | validates and returns the compiled `*sdk.Workflow`, or the first error recorded along the way |
+
+`(*Workflow).Definition()` returns the built `domain.Workflow`, which hashes and serializes exactly like the
+same workflow written in YAML. `sdk.DescribeWorker(w, description)` returns a copy of a Worker with a
+description for people reading the workflow; the description is kept in the definition but never sent to
+the model.
 
 `sdk.Worker(nodeID, w)` / `sdk.Tool(nodeID, tc)` (package-level, not `*Builder` methods) build a `Spec` for
 use inside `Parallel` — the node id and the Worker are separate; the graph node references the Worker by
@@ -64,6 +71,8 @@ result, err := exec.Wait()                   // blocks for the final result
 | `Tools` | empty registry | sandboxed tool registry for tool-backed nodes — wire built-ins yourself if the workflow has any |
 | `Concurrency` | engine default | max nodes to run in parallel |
 | `Cache` | on | node cache mode |
+| `Inputs` | none | values for the workflow's declared inputs, as `wee run --input name=value` passes them |
+| `AllowMutationsWithoutApproval` | `false` | lets tool calls that change files or publish run without a human approval; by default the run pauses for one |
 
 `Run` returns immediately with an `*Execution`; the run itself happens on a background goroutine, the same
 `engine.Scheduler` `wee run` uses underneath.

@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..43 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -338,12 +338,14 @@ never discarded without confirmation. Deleting a workflow shall not delete its r
   same volumes, and reopen the workflow and its history unchanged.
 
 ### REQ-UI-29 — CLI and SDK reference in the product
-Help shall include the CLI and SDK references, versioned with the running binary (REQ-UI-15). When the user
-prepares a run or inspects an execution, the UI shall offer the equivalent `wee` command to copy.
+A Docs view in the main navigation shall show the CLI and SDK references, built with the UI from the
+repository's reference pages so they match the running binary (REQ-UI-15). When the user prepares a run or
+inspects an execution, the UI shall offer the equivalent `wee` command to copy.
 - **Rationale:** experienced users move between the workspace, the terminal, and CI; the same action should
   be one copy away.
-- **Planned for:** M2.18. **Acceptance:** a copied run command reproduces the run's inputs, budget, and
-  cache mode from a terminal.
+- **Planned for:** M2.18. **Acceptance:** every `wee` command and flag and every exported SDK name appears in
+  its reference page (`cli/cmd/docs_test.go`, `sdk/docs_test.go`); a copied run command reproduces the run's
+  inputs, budget, and cache mode from a terminal.
 
 ### REQ-UI-30 — Approval review
 When an execution pauses at an approval checkpoint, the UI shall open run activity, mark the paused node on
@@ -412,3 +414,53 @@ The UI shall label workflow and run tabs distinctly, keep remaining runs accessi
 template and explain its approval checkpoints before a run starts.
 - **Delivered by:** M2.21.
 - **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.
+
+### REQ-UI-37 — Direct step editing on the canvas
+The editor shall offer a visible, expandable control on the canvas to add an AI step or a tool step, and a
+visible delete action on the selected step and in its settings. When a step is deleted, the UI shall remove
+its connections and offer to undo. The UI shall let the person change an AI step's model on the step itself,
+saved as REQ-UI-34 describes.
+- **Rationale:** adding steps only through the command palette and deleting them only with a key press leaves
+  the two most basic edits undiscoverable.
+- **Planned for:** M2.18.
+
+### REQ-UI-38 — Step settings panel
+The step settings panel shall group its fields under clear headings with each label above its field, keep the
+step name and its actions in view while the panel scrolls, let every long text field expand, and fill a text
+field from a local Markdown file read in the browser.
+- **Planned for:** M2.18.
+
+### REQ-UI-39 — Step output viewer
+When a step has an output, the step shall offer to open it in a dialog that names the step and shows the
+output type, cost, and duration. The dialog shall render Markdown, format JSON, show diffs, and offer copy
+and download.
+- **Planned for:** M2.18.
+
+### REQ-UI-40 — Data-first home
+The Orchestrator home shall lead with run totals for the last seven days, each compared with the seven days
+before, and an "Active now" list of running runs, runs awaiting approval, and watched branches, each with a
+direct action. Saved workflows shall follow below them.
+- **Planned for:** M2.18.
+
+### REQ-UI-41 — Evaluations view follows report production
+The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation
+report (REQ-ROUTE-14). The report viewer of REQ-UI-25 is kept and returns with it.
+- **Rationale:** a view that only opens a file the product cannot make yet reads as a dead end.
+- **Planned for:** M2.18.
+
+### REQ-UI-42 — Tool step forms and permissions
+The step settings shall edit a tool step through a form built from the tool's input schema (REQ-CTRL-09)
+instead of raw JSON, keeping raw JSON as an option, and shall let a field take a workflow input or an
+earlier step's output. They shall show where the step runs, what the workflow allows it to use (commands
+for the terminal, hosts for HTTP), and its timeout, and shall warn before a run when the step names a
+command or host the workflow does not allow.
+- **Rationale:** a tool step that fails only at run time, against an allowlist the editor never shows,
+  cannot be built with confidence.
+- **Planned for:** M2.18.
+
+### REQ-UI-43 — Test a step on its own
+The step settings shall offer Test step, which starts a step test (REQ-CTRL-10) after showing the values it
+will use: workflow inputs, the source of the upstream outputs, and, for an AI step, the model and the step's
+cost limit. When the test finishes, the UI shall show its output in the step output viewer (REQ-UI-39) and
+link to its record.
+- **Planned for:** M2.18, after ADR 0022 is accepted.
