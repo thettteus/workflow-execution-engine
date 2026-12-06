@@ -10,6 +10,7 @@
   --color-border: #dcdcd5;
   --color-border-strong: #82827b;
   --color-text: #181916;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2352544c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-text-muted: #52544c;
   --color-text-subtle: #61635b;
   --color-accent: #effb52;
@@ -38,6 +39,7 @@
   --color-border: #383a32;
   --color-border-strong: #85877a;
   --color-text: #f4f4ed;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23babcb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --color-text-muted: #babcb0;
   --color-text-subtle: #a3a596;
   --color-accent: #edfa65;
@@ -101,6 +103,17 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Every select draws the same arrow, inset like the field's text, instead of
+   the browser's arrow pinned to the edge. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 28px;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px 6px;
 }
 
 .workspace-brand {
