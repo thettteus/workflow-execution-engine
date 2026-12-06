@@ -141,6 +141,11 @@ func New(cfg Config) *Server {
 	if dir == "" {
 		dir = "."
 	}
+	// Library paths are stored relative to dir, and a relative dir (the
+	// default ".") cannot relate to an absolute workspace path.
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
 	validator, err := validate.NewValidator()
 	if err != nil {
 		// The embedded, CI-checked schemas.FS failing to compile is a
