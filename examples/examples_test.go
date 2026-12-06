@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/registry"
@@ -495,4 +496,58 @@ func TestPRTemplatesAcceptABrowserPRURL(t *testing.T) {
 			t.Errorf("%s: no node fetches prUrl", rel)
 		}
 	}
+}
+
+// TestTemplateBundlesMatchTheirSources: each gallery bundle carries exactly the
+// workflow and Workers of its example directory, so a change to an example
+// cannot ship to the gallery without its bundle.
+func TestTemplateBundlesMatchTheirSources(t *testing.T) {
+	bundles, err := filepath.Glob("templates/*.tar")
+	if err != nil || len(bundles) == 0 {
+		t.Fatalf("no bundles: %v", err)
+	}
+	for _, bundle := range bundles {
+		name := strings.TrimSuffix(filepath.Base(bundle), ".tar")
+		fix := "regenerate it: go run ./cli export examples/" + name + "/workflow.yaml -o examples/templates/" + name + ".tar"
+		data, err := os.ReadFile(bundle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reg, err := registry.Import(data)
+		if err != nil {
+			t.Fatalf("import %s: %v", bundle, err)
+		}
+		_, wf, ok := reg.SoleWorkflow()
+		if !ok {
+			t.Fatalf("%s: expected one workflow", bundle)
+		}
+		if got, want := mustHash(t, wf), mustHash(t, readWorkflow(t, name+"/workflow.yaml")); got != want {
+			t.Errorf("%s workflow differs from examples/%s/workflow.yaml; %s", bundle, name, fix)
+		}
+		sources := map[string]domain.Worker{}
+		files, _ := filepath.Glob(filepath.Join(name, "*.worker.yaml"))
+		for _, f := range files {
+			w := readWorker(t, f)
+			sources[w.ID+"@"+w.Version] = w
+		}
+		for ref, w := range reg.Workers(wf) {
+			src, ok := sources[ref]
+			if !ok {
+				t.Errorf("%s Worker %s has no source in examples/%s; %s", bundle, ref, name, fix)
+				continue
+			}
+			if mustHash(t, w) != mustHash(t, src) {
+				t.Errorf("%s Worker %s differs from its source; %s", bundle, ref, fix)
+			}
+		}
+	}
+}
+
+func mustHash(t *testing.T, v any) string {
+	t.Helper()
+	h, err := canonical.Hash(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
 }
