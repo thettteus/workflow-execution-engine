@@ -1131,6 +1131,7 @@ select:not([multiple]):not([size]) {
   max-height: calc(100dvh - 24px);
   margin: auto;
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
@@ -1138,6 +1139,11 @@ select:not([multiple]):not([size]) {
 
 .workspace-dialog-compact {
   width: min(32rem, calc(100% - 24px));
+}
+
+/* The page behind an open dialog does not scroll. */
+html:has(.workspace-dialog[open]) {
+  overflow: hidden;
 }
 
 .workspace-dialog::backdrop {

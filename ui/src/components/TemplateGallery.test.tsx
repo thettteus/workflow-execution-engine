@@ -304,10 +304,9 @@ describe('TemplateGallery', () => {
 
   it('clicking outside (the backdrop) closes the gallery', () => {
     const onOpenChange = vi.fn()
-    const { container } = render(
-      <TemplateGallery open onOpenChange={onOpenChange} />,
-    )
-    fireEvent.click(container.firstElementChild!)
+    render(<TemplateGallery open onOpenChange={onOpenChange} />)
+    // A click on the dialog element itself lands on its backdrop.
+    fireEvent.click(screen.getByRole('dialog'))
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 })
