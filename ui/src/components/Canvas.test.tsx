@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
@@ -75,7 +75,17 @@ describe('Canvas', () => {
     expect(
       await screen.findByText('mlx-community/Qwen3-4B-4bit'),
     ).toBeInTheDocument()
-    expect(screen.getByTitle('Model: local · mlx-community/Qwen3-4B-4bit')).toBeInTheDocument()
+    const model = within(screen.getByLabelText('Model for step a'))
+    expect(
+      model.getByTitle('Model: local · mlx-community/Qwen3-4B-4bit'),
+    ).toBeInTheDocument()
+    expect(model.getByText('Small model')).toBeInTheDocument()
+    expect(
+      model.getByText('Use shorter inputs with this model.'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('Execution of step a'),
+    ).not.toBeInTheDocument()
   })
 
   it('asks for a model on a Worker node that has none saved (REQ-UI-33)', async () => {
@@ -83,7 +93,9 @@ describe('Canvas', () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
     render(<Canvas />)
 
-    expect(await screen.findByText('Choose a model')).toBeInTheDocument()
+    expect(
+      await screen.findByText('Choose a model in step settings'),
+    ).toBeInTheDocument()
   })
 
   it('themes React Flow controls and minimap through WEE classes', () => {

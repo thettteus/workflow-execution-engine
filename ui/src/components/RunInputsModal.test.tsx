@@ -104,7 +104,7 @@ describe('RunInputsModal', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
       target: { value: JSON.stringify(['local-ollama', 'qwen3:4b']) },
     })
-    expect(screen.getByText('Use with short inputs')).toBeInTheDocument()
+    expect(screen.getByText('Small model · use shorter inputs')).toBeInTheDocument()
     expect(onModelChange).toHaveBeenCalledWith(model)
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
     expect(onSubmit).toHaveBeenCalledWith({}, model)

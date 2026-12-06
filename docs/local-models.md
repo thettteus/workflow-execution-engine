@@ -12,7 +12,7 @@ Discovery uses the OpenAI-compatible endpoints below.
 | Ollama | 11434 | `local-ollama` |
 | LM Studio | 1234 | `local-studio` |
 
-For another address, choose **Connections → Add Local model** and enter the server's API URL, including `/v1` when the server uses it. In Docker, the server runs outside the container. Compose probes `host.docker.internal`; the model server must listen on an address the container can reach.
+For another address, choose **Connections → Add custom server** and enter the server's API URL, including `/v1` when the server uses it. In Docker, the server runs outside the container. Compose probes `host.docker.internal`; the model server must listen on an address the container can reach.
 
 ## Terminal and Go
 

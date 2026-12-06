@@ -20,8 +20,16 @@ import {
 import { useLive } from '../liveStore'
 import { budget as budgetSchema } from '../schemas'
 import { useWorkspace } from '../store'
-import { modelPreferenceKey, useModelPreferences, useWorkflowModel } from '../modelSelection'
-import { persistDocument, pinStepVersion, queueDocumentEdit } from '../workspacePersistence'
+import {
+  modelPreferenceKey,
+  useModelPreferences,
+  useWorkflowModel,
+} from '../modelSelection'
+import {
+  persistDocument,
+  pinStepVersion,
+  queueDocumentEdit,
+} from '../workspacePersistence'
 import { dirOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
@@ -43,7 +51,9 @@ export function Inspector({
   actions?: ReactNode
 }) {
   const documentId = useWorkspace((s) => s.activeDocumentId)
-  const libraryId = useWorkspace((s) => s.documents.find((doc) => doc.id === documentId)?.libraryId)
+  const libraryId = useWorkspace(
+    (s) => s.documents.find((doc) => doc.id === documentId)?.libraryId,
+  )
   const selectedId = useWorkspace((s) => s.selectedNodeId)
   const nodes = useWorkspace((s) => s.nodes)
   const fileName = useWorkspace((s) => s.fileName)
@@ -51,9 +61,13 @@ export function Inspector({
   const meta = useWorkspace((s) => s.meta)
   const setMeta = useWorkspace((s) => s.setMeta)
   const watchedRun = useLive((s) => s.live)
-  const runPath = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.workflowRef)
+  const runPath = useLive(
+    (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.workflowRef,
+  )
   const activeAudit = useLive((s) => s.audit)
-  const differentRun = runPath ? runPath !== fileName : Boolean(watchedRun.workflow && watchedRun.workflow !== meta.id)
+  const differentRun = runPath
+    ? runPath !== fileName
+    : Boolean(watchedRun.workflow && watchedRun.workflow !== meta.id)
   const audit = differentRun ? null : activeAudit
   const live = differentRun ? emptyLive() : watchedRun
   const serverUrl = useLive((s) => s.serverUrl)
@@ -67,7 +81,9 @@ export function Inspector({
       style={{ width }}
     >
       <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-        <span>{selected ? 'Node' : 'Workflow'}</span>
+        <span className="truncate" title={selected?.id}>
+          {selected?.id ?? 'Workflow'}
+        </span>
         {actions}
       </div>
       <div className="flex-1 overflow-auto p-3 text-sm">
@@ -128,40 +144,19 @@ function WorkflowInspector({
 
   return (
     <div className="space-y-3">
-      <Section title="Run setup">
-        <div className="space-y-2 rounded border border-neutral-200 bg-neutral-50 p-2">
-          <dl className="grid grid-cols-2 gap-2">
-            <Field label="workflow" value={`${meta.id}@${meta.version}`} />
-            <Field label="source" value={fileName ?? 'not imported'} />
-            <Field label="nodes" value={String(nodes.length)} />
-            <Field label="service" value={serverUrl} />
-          </dl>
-          {nodes.length === 0 && (
-            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800">
-              Import a workflow or choose a template before running.
-            </p>
-          )}
-          {meta.inputs && meta.inputs.length > 0 && (
-            <div>
-              <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-400">
-                Run inputs
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {meta.inputs.map((input) => (
-                  <span
-                    key={input.name}
-                    className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 ring-1 ring-neutral-200"
-                  >
-                    {input.name}
-                  </span>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+      <Section title="Workflow budget">
+        <p className="mb-2 text-xs token-muted">
+          Cost and token limits apply to model calls across the workflow.
+          Duration limits the full execution, including tool steps.
+        </p>
+        <SchemaForm
+          schema={budgetSchema}
+          formData={meta.budget}
+          onChange={(b) => onMetaChange({ ...meta, budget: b })}
+        />
       </Section>
 
-      <Section title="Latest execution">
+      <Section title="Selected run">
         {live.state === 'idle' && !audit ? (
           <p className="text-xs text-neutral-400">
             Run status, cost, cache, and failures appear here after execution.
@@ -193,18 +188,6 @@ function WorkflowInspector({
         )}
       </Section>
 
-      <Section title="Workflow budget">
-        <p className="mb-2 text-xs token-muted">
-          Cost and token limits apply to model calls across the workflow.
-          Duration limits the full execution, including tool steps.
-        </p>
-        <SchemaForm
-          schema={budgetSchema}
-          formData={meta.budget}
-          onChange={(b) => onMetaChange({ ...meta, budget: b })}
-        />
-      </Section>
-
       {audit?.inputs && Object.keys(audit.inputs).length > 0 && (
         <Section title="Inputs (this run)">
           <dl className="space-y-1">
@@ -223,7 +206,40 @@ function WorkflowInspector({
         </Section>
       )}
 
-      <Collapsible title="Workflow nodes">
+      <Collapsible title="Workflow source">
+        <div className="space-y-2 rounded border border-neutral-200 bg-neutral-50 p-2">
+          <dl className="grid grid-cols-2 gap-2">
+            <Field label="workflow" value={`${meta.id}@${meta.version}`} />
+            <Field label="source" value={fileName ?? 'not imported'} />
+            <Field label="nodes" value={String(nodes.length)} />
+            <Field label="service" value={serverUrl} />
+          </dl>
+          {nodes.length === 0 && (
+            <p className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800">
+              Import a workflow or choose a template before running.
+            </p>
+          )}
+          {meta.inputs && meta.inputs.length > 0 && (
+            <div>
+              <div className="mb-1 text-[10px] font-semibold uppercase text-neutral-400">
+                Run inputs
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {meta.inputs.map((input) => (
+                  <span
+                    key={input.name}
+                    className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-600 ring-1 ring-neutral-200"
+                  >
+                    {input.name}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </Collapsible>
+
+      <Collapsible title="Workflow steps">
         {nodes.length > 0 ? (
           <ul className="space-y-1">
             {nodes.map((node) => (
@@ -235,7 +251,11 @@ function WorkflowInspector({
                   {node.id}
                 </span>
                 <span className="shrink-0 text-neutral-500">
-                  {nodeKind(node)}
+                  {nodeKind(node) === 'worker'
+                    ? 'AI step'
+                    : nodeKind(node) === 'tool'
+                      ? 'Tool step'
+                      : 'Invalid'}
                 </span>
               </li>
             ))}
@@ -306,7 +326,8 @@ function NodeInspector({
   const violations = nodeEvents.filter(
     (e) => e.type === 'ContractViolation',
   ).length
-  const ran = liveNode?.status === 'succeeded' || liveNode?.status === 'cached'
+  const status = liveNode?.status ?? record?.state
+  const ran = status === 'succeeded' || status === 'cached'
   const contextHashes = audit ? contextHashesFor(audit, node.id) : []
 
   // Static once the node ends — a live-ticking clock belongs to the Timeline's
@@ -321,15 +342,6 @@ function NodeInspector({
 
   return (
     <div className="space-y-3">
-      <Section title="Definition">
-        <NodeDefinitionEditor
-          node={node}
-          kind={kind}
-          otherNodeIds={otherNodeIds}
-          onNodeChange={onNodeChange}
-        />
-      </Section>
-
       <Section title="Model and execution">
         <NodeExecutionIdentity
           node={node}
@@ -340,51 +352,59 @@ function NodeInspector({
         />
       </Section>
 
-      {/* Output is the primary inspection task. Definition editing and raw
-          execution detail remain available below, collapsed by default. */}
-      <Section title="Artifact" term="Artifact">
-        <ArtifactViewer record={record} />
-      </Section>
+      {(record || ran || liveNode?.error) && (
+        <Section title="Output" term="Artifact">
+          <ArtifactViewer record={record} />
+        </Section>
+      )}
 
-      <Section title="Validation">
-        {liveNode?.status === 'failed' && liveNode.error ? (
-          <p className="text-xs text-red-700">{liveNode.error}</p>
-        ) : violations > 0 ? (
-          <p className="text-xs text-amber-700">
-            {violations} contract violation{violations === 1 ? '' : 's'},
-            retried
-          </p>
-        ) : ran ? (
-          <p className="text-xs text-emerald-700">
-            valid — no contract violations
-          </p>
-        ) : (
-          <p className="text-xs text-neutral-400">not run yet</p>
-        )}
-      </Section>
+      {(status !== undefined || nodeEvents.length > 0) && (
+        <Section title="Run result">
+          {liveNode?.status === 'failed' && liveNode.error ? (
+            <p className="text-xs text-red-700">{liveNode.error}</p>
+          ) : violations > 0 ? (
+            <p className="text-xs text-amber-700">
+              {violations} contract violation{violations === 1 ? '' : 's'},
+              retried
+            </p>
+          ) : ran ? (
+            <p className="text-xs text-emerald-700">
+              valid — no contract violations
+            </p>
+          ) : (
+            <p className="text-xs text-neutral-400">not run yet</p>
+          )}
+          <div
+            className="inspector-measures"
+            aria-label={
+              kind === 'worker'
+                ? 'Model usage and duration'
+                : 'Execution timing'
+            }
+          >
+            {kind === 'tool' && (
+              <span className="token-muted">Execution timing</span>
+            )}
 
-      <Section
-        title={
-          kind === 'worker' ? 'Model usage and duration' : 'Execution timing'
-        }
-      >
-        <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-neutral-700">
-          {kind === 'worker' && (
-            <>
-              <span>
-                ${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}
-              </span>
-              <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
-            </>
-          )}
-          <span>Duration: {duration}</span>
-          {!!liveNode?.retries && (
-            <span className="text-amber-700">
-              {liveNode.retries} retr{liveNode.retries === 1 ? 'y' : 'ies'}
-            </span>
-          )}
-        </div>
-      </Section>
+            <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-neutral-700">
+              {kind === 'worker' && (
+                <>
+                  <span>
+                    ${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}
+                  </span>
+                  <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
+                </>
+              )}
+              <span>Duration: {duration}</span>
+              {!!liveNode?.retries && (
+                <span className="text-amber-700">
+                  {liveNode.retries} retr{liveNode.retries === 1 ? 'y' : 'ies'}
+                </span>
+              )}
+            </div>
+          </div>
+        </Section>
+      )}
 
       <Collapsible title="Resolved context">
         {contextHashes.length > 0 ? (
@@ -410,11 +430,21 @@ function NodeInspector({
             onWorkerRefChange={(newRef) =>
               onNodeChange({ ...node, worker: newRef })
             }
-            persistVersion={documentId ? (previous, save) => queueDocumentEdit(documentId, async () => {
-              const saved = await save()
-              pinStepVersion(documentId, node.id, previous, `${saved.id}@${saved.version}`)
-              await persistDocument(serverUrl, documentId)
-            }) : undefined}
+            persistVersion={
+              documentId
+                ? (previous, save) =>
+                    queueDocumentEdit(documentId, async () => {
+                      const saved = await save()
+                      pinStepVersion(
+                        documentId,
+                        node.id,
+                        previous,
+                        `${saved.id}@${saved.version}`,
+                      )
+                      await persistDocument(serverUrl, documentId)
+                    })
+                : undefined
+            }
             onWorkerLoaded={(w) => {
               setWorkerDefaultPolicy(w.contextPolicy)
               setAuthoredWorker(w)
@@ -447,6 +477,15 @@ function NodeInspector({
         </Collapsible>
       )}
 
+      <Collapsible title="Step definition">
+        <NodeDefinitionEditor
+          node={node}
+          kind={kind}
+          otherNodeIds={otherNodeIds}
+          onNodeChange={onNodeChange}
+        />
+      </Collapsible>
+
       <Collapsible title="Events">
         <EventList events={nodeEvents} fixedNodeId={node.id} />
       </Collapsible>
@@ -475,7 +514,7 @@ function NodeExecutionIdentity({
   if (kind === 'tool') {
     const version = audit ? resolvedToolVersion(audit, node.id) : undefined
     return (
-      <div className="space-y-2 rounded border border-cyan-200 bg-cyan-50 p-2 text-xs">
+      <div className="inspector-model-group">
         <span className={signal('deterministic').badgeClass}>
           <span aria-hidden="true">{signal('deterministic').icon}</span>
           {signal('deterministic').label}
@@ -497,65 +536,93 @@ function NodeExecutionIdentity({
     const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
     const worker = frozen?.worker ?? authoredWorker
     const nextModel = configuredModel ?? authoredWorker?.model
-    const provider = frozen?.provider ?? nextModel?.provider ?? 'not resolved yet'
-    const model = frozen?.model ?? nextModel?.model ?? 'not resolved yet'
+    const showNextModel =
+      !frozen ||
+      configuredModel ||
+      (nextModel &&
+        (nextModel.provider !== frozen.provider ||
+          nextModel.model !== frozen.model))
+    const description = worker?.description
+
     return (
-      <div className="space-y-2 rounded border border-violet-200 bg-violet-50 p-2 text-xs">
-        <span className={signal('model-backed').badgeClass}>
-          <span aria-hidden="true">{signal('model-backed').icon}</span>
-          {signal('model-backed').label}
-        </span>
-        <dl className="grid grid-cols-2 gap-x-3 gap-y-1">
-          <Field label="name" value={worker?.id ?? node.worker ?? 'unknown'} />
-          <Field label="version" value={worker?.version ?? 'not loaded'} />
-          <Field label="provider" value={provider} />
-          <Field label={frozen ? 'model id' : 'model for next run'} value={model} />
-          {frozen && nextModel && (nextModel.model !== model || nextModel.provider !== provider) && (
-            <Field label="model for next run" value={nextModel.model} />
-          )}
-          {!!worker?.model.cascade?.length && (
-            <Field
-              label="cascade"
-              value={worker.model.cascade.map((t) => t.model).join(' → ')}
-            />
-          )}
-          {answeredBy && (
-            <Field
-              label="answered by"
-              value={
-                escalations > 0
-                  ? `${answeredBy} (escalated ×${escalations})`
-                  : answeredBy
-              }
-            />
-          )}
-          <Field
-            label="source"
-            value={frozen ? 'frozen execution snapshot' : configuredModel ? 'saved run choice' : 'AI step settings'}
-          />
-          {frozen?.connection && (
-            <Field
-              label="connection"
-              value={`${frozen.connection.label || frozen.connection.id} · ${frozen.connection.type}`}
-            />
-          )}
-        </dl>
-        {configuredModel && path && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <span className="text-neutral-700">The Run dialog set one model for every AI step.</span>
-            <button className="btn" type="button" onClick={() => choose(modelPreferenceKey(server, path), null)}>
-              Use per-step models
-            </button>
-          </div>
+      <div className="inspector-model-groups">
+        {frozen && (
+          <section
+            className="inspector-model-group"
+            aria-label="Model in selected run"
+          >
+            <div className="inspector-subheading">Model in selected run</div>
+            <dl className="inspector-data">
+              <Field label="model id" value={frozen.model} />
+              <Field label="provider" value={frozen.provider} />
+              {answeredBy && answeredBy !== frozen.model && (
+                <Field
+                  label="answered by"
+                  value={
+                    escalations > 0
+                      ? `${answeredBy} · ${escalations} escalations`
+                      : answeredBy
+                  }
+                />
+              )}
+              {frozen.connection && (
+                <Field
+                  label="connection"
+                  value={`${frozen.connection.label || frozen.connection.id} · ${frozen.connection.type}`}
+                />
+              )}
+              <Field label="source" value="frozen execution snapshot" />
+            </dl>
+            <Collapsible title="Recorded step details">
+              <dl className="inspector-data">
+                <Field
+                  label="step version"
+                  value={`${frozen.worker.id}@${frozen.worker.version}`}
+                />
+                {!!frozen.worker.model.cascade?.length && (
+                  <Field
+                    label="fallback models"
+                    value={frozen.worker.model.cascade
+                      .map((tier) => tier.model)
+                      .join(' → ')}
+                  />
+                )}
+              </dl>
+            </Collapsible>
+          </section>
         )}
-        <div>
-          <div className="text-[10px] uppercase text-neutral-500">
-            description
-          </div>
-          <p className="text-neutral-800">
-            {worker?.description || 'No description provided.'}
-          </p>
-        </div>
+        {showNextModel && (
+          <section
+            className="inspector-model-group"
+            aria-label="Model for next run"
+          >
+            <div className="inspector-subheading">Model for next run</div>
+            <dl className="inspector-data">
+              <Field
+                label="model"
+                value={nextModel?.model || 'Choose a model in AI step settings'}
+              />
+              {nextModel?.provider && (
+                <Field label="provider" value={nextModel.provider} />
+              )}
+            </dl>
+            {configuredModel && path && (
+              <div className="inspector-model-override">
+                <p className="token-muted">
+                  This choice applies to every AI step.
+                </p>
+                <button
+                  className="btn"
+                  type="button"
+                  onClick={() => choose(modelPreferenceKey(server, path), null)}
+                >
+                  Use per-step models
+                </button>
+              </div>
+            )}
+          </section>
+        )}
+        {description && <p className="token-muted">{description}</p>}
       </div>
     )
   }
@@ -735,12 +802,10 @@ function Section({
   children: React.ReactNode
 }) {
   return (
-    <div>
-      <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
-        {term ? <Term name={term}>{title}</Term> : title}
-      </div>
+    <section className="inspector-section">
+      <h3>{term ? <Term name={term}>{title}</Term> : title}</h3>
       {children}
-    </div>
+    </section>
   )
 }
 
@@ -754,10 +819,8 @@ function Collapsible({
   children: React.ReactNode
 }) {
   return (
-    <details className="border-t border-neutral-200 pt-2" open={defaultOpen}>
-      <summary className="cursor-pointer select-none text-xs font-semibold uppercase text-neutral-500 hover:text-neutral-800">
-        {title}
-      </summary>
+    <details className="inspector-disclosure" open={defaultOpen}>
+      <summary>{title}</summary>
       <div className="mt-2">{children}</div>
     </details>
   )

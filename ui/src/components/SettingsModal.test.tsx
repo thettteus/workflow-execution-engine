@@ -181,9 +181,7 @@ describe('SettingsModal', () => {
       .mockResolvedValue({ cacheMode: 'on', defaultBudgetUsd: 2.5 })
     render(<SettingsModal open onOpenChange={() => {}} />)
 
-    const budget = await screen.findByPlaceholderText(
-      "0 = use each workflow's own",
-    )
+    const budget = await screen.findByLabelText(/Default cost limit/)
     fireEvent.change(budget, { target: { value: '2.5' } })
     expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
@@ -226,7 +224,7 @@ describe('SettingsModal', () => {
       .mockResolvedValue(['mlx-community/Qwen3-4B-4bit'])
     render(<SettingsModal open onOpenChange={() => {}} />)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Local model' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Add custom server' }))
     expect(await screen.findByLabelText('local base URL')).toHaveValue('http://127.0.0.1:8080/v1')
     expect(screen.queryByLabelText('Local model secret')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Check server' })).toBeDisabled()

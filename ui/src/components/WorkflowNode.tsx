@@ -40,8 +40,13 @@ export function WorkflowNode({
   const path = useWorkspace((s) => s.fileName)
   const workspaceId = useWorkspace((s) => s.meta.id)
   const runTab = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
-  const isWatching = live.state !== 'idle' && (runTab?.workflowRef ? runTab.workflowRef === path : !live.workflow || live.workflow === workspaceId)
-  const status: NodeStatus = (isWatching ? live.nodes[id]?.status : undefined) ?? 'pending'
+  const isWatching =
+    live.state !== 'idle' &&
+    (runTab?.workflowRef
+      ? runTab.workflowRef === path
+      : !live.workflow || live.workflow === workspaceId)
+  const status: NodeStatus =
+    (isWatching ? live.nodes[id]?.status : undefined) ?? 'pending'
   const statusSignal = signal(status)
   const nodeStatusLabel = status === 'succeeded' ? 'done' : statusSignal.label
   const showStatus = isWatching && status !== 'pending'
@@ -52,9 +57,10 @@ export function WorkflowNode({
   const error = liveNode?.error
   const declared = useWorkerModel(kind === 'worker' ? node.worker : undefined)
   const preference = useWorkflowModel()
-  const actual = isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
+  const actual =
+    isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
   const effective = actual ?? preference ?? declared
-  const noModel = !effective?.model && declared !== undefined
+  const smallModel = Boolean(effective?.model && isSmallModel(effective.model))
 
   return (
     <div
@@ -75,70 +81,86 @@ export function WorkflowNode({
         position={targetPosition}
         className="!bg-neutral-400"
       />
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-medium text-neutral-900" title={node.id}>
-          {node.id}
-        </span>
+      <div className="step-card-heading">
+        <div className="min-w-0">
+          <div
+            className="truncate font-semibold text-neutral-900"
+            title={node.id}
+          >
+            {node.id}
+          </div>
+          <div className="step-card-reference" title={detail}>
+            {detail}
+          </div>
+        </div>
         <span className={kindSignal.badgeClass}>
           <span aria-hidden="true">{kindSignal.icon}</span>
           {kind === 'worker' ? 'AI step' : kindSignal.label}
         </span>
       </div>
-      <div
-        className="mt-0.5 truncate font-mono text-xs text-neutral-500"
-        title={detail}
-      >
-        {detail}
-      </div>
-      {kind === 'worker' && effective?.model && (
-        <div
-          className="mt-0.5 truncate font-mono text-[11px] text-neutral-700"
-          title={`${actual ? 'Running with' : 'Model'}: ${effective.provider} · ${effective.model}`}
-        >
-          {effective.model}
-          {actual && <span className="workflow-node-model-tag">Running</span>}
+      {kind === 'worker' && (
+        <div className="step-card-model" role="group" aria-label={`Model for step ${id}`}>
+          <div className="step-card-model-heading">
+            <span>
+              {actual
+                ? 'Model in this run'
+                : preference
+                  ? 'Model for next run'
+                  : 'Model'}
+            </span>
+            {smallModel && <span className="step-card-size">Small model</span>}
+          </div>
+          {effective?.model ? (
+            <div
+              className="step-card-model-name"
+              title={`Model: ${effective.provider} · ${effective.model}`}
+            >
+              {effective.model}
+            </div>
+          ) : (
+            <span className="token-muted">
+              {declared === undefined
+                ? 'Resolving model…'
+                : 'Choose a model in step settings'}
+            </span>
+          )}
+          {smallModel && (
+            <p className="step-card-model-note">
+              Use shorter inputs with this model.
+            </p>
+          )}
         </div>
       )}
-      {kind === 'worker' && effective?.model && isSmallModel(effective.model) && (
-        <p className="workflow-node-model-advice">Best with short inputs</p>
-      )}
-      {kind === 'worker' && noModel && (
-        <div className="mt-0.5 text-[11px] font-medium text-amber-700">
-          Choose a model
-        </div>
-      )}
-      <div className="mt-1.5 flex min-h-5 items-center gap-1.5">
-        {showStatus ? (
-          <span className={statusSignal.badgeClass}>
-            <span aria-hidden="true">{statusSignal.icon}</span>
-            {nodeStatusLabel}
-          </span>
-        ) : (
-          <span className={signal('pending').badgeClass}>
-            <span aria-hidden="true">{signal('pending').icon}</span>
-            pending
-          </span>
-        )}
-        {!!liveNode?.escalations && (
-          <span
-            className={signal('escalated').badgeClass}
-            title={`cascade moved this node to ${liveNode.model ?? 'a costlier tier'}`}
-          >
-            <span aria-hidden="true">{signal('escalated').icon}</span>
-            {signal('escalated').label}
-          </span>
-        )}
-        {kind === 'worker' && (
-          <span className="truncate font-mono text-[10px] text-neutral-500">
-            ${cost.toFixed(4)} · {tokens} tok
-          </span>
-        )}
-      </div>
-      {error && (
-        <div
-          className={`mt-1 max-h-10 rounded border border-red-100 bg-red-50 px-1.5 py-1 text-[10px] leading-tight text-red-700 ${data.compact ? 'truncate' : 'overflow-hidden'}`}
-        >
-          <span title={error}>{error}</span>
+      {isWatching && (
+        <div className="step-card-run" role="group" aria-label={`Execution of step ${id}`}>
+          <div className="step-card-run-line">
+            <span className={statusSignal.badgeClass}>
+              <span aria-hidden="true">{statusSignal.icon}</span>
+              {showStatus ? nodeStatusLabel : 'pending'}
+            </span>
+            {!!liveNode?.escalations && (
+              <span
+                className={signal('escalated').badgeClass}
+                title={`Retried with ${liveNode.model ?? 'a fallback model'}`}
+              >
+                <span aria-hidden="true">{signal('escalated').icon}</span>
+                {signal('escalated').label}
+              </span>
+            )}
+            {kind === 'worker' && showStatus && (
+              <span className="step-card-usage">
+                ${cost.toFixed(4)} · {tokens} tok
+              </span>
+            )}
+          </div>
+          {error && (
+            <div
+              className={`step-card-error ${data.compact ? 'truncate' : 'overflow-hidden'}`}
+              title={error}
+            >
+              {error}
+            </div>
+          )}
         </div>
       )}
       <NodeArtifactPreview record={record} compact={data.compact} />

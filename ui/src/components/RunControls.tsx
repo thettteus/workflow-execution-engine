@@ -21,6 +21,10 @@ export function RunControls() {
   const reexecute = useLive((s) => s.reexecute)
   const clearNodeCache = useLive((s) => s.clearNodeCache)
 
+  const [cacheAction, setCacheAction] = useState<{
+    run: string
+    state: 'clearing' | 'cleared'
+  } | null>(null)
   const execId = live.executionId || audit?.executionId || null
 
   // Tick while running so the "idle Ns" liveness readout advances between
@@ -34,69 +38,88 @@ export function RunControls() {
 
   if (!execId) return null
 
-  const allNodes = Object.values(live.nodes)
-  const total = allNodes.length
-  const completed = allNodes.filter(
-    (n) => n.status === 'succeeded' || n.status === 'cached' || n.status === 'failed',
-  ).length
+  const cacheStatus = cacheAction?.run === execId ? cacheAction.state : null
   const idleMs = connected && lastEventAt ? now - lastEventAt : 0
-  const terminal = !connected && live.state !== 'idle' && live.state !== 'running'
-  const resumable = terminal && (live.state === 'failed' || live.state === 'cancelled')
+  const terminal =
+    !connected && live.state !== 'idle' && live.state !== 'running'
+  const resumable =
+    terminal && (live.state === 'failed' || live.state === 'cancelled')
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {connected && (
-        <span className="flex items-center gap-1.5 font-mono text-[11px] text-neutral-500" aria-label="run progress">
-          {total > 0 && (
-            <span className="hidden h-1 w-16 overflow-hidden rounded bg-neutral-200 md:block" aria-hidden="true">
-              <span
-                className="block h-full bg-blue-500"
-                style={{ width: `${total === 0 ? 0 : Math.round((completed / total) * 100)}%` }}
-              />
-            </span>
-          )}
-          <span>
-            {completed}/{total}
+    <div className="run-actions">
+      <div
+        className="action-cluster"
+        role="group"
+        aria-label="Execution controls"
+      >
+        {idleMs > 3000 && (
+          <span className="run-waiting">
+            Last update {Math.round(idleMs / 1000)}s ago
           </span>
-          {idleMs > 3000 && <span className="text-amber-600">working… idle {Math.round(idleMs / 1000)}s</span>}
-        </span>
-      )}
-      {connected && (
-        <button type="button" className="btn shrink-0" onClick={() => void cancel()} title="Cancel this run">
-          Cancel
-        </button>
-      )}
-      {resumable && (
-        <button
-          type="button"
-          className="btn shrink-0"
-          onClick={() => void retry()}
-          title="Resume this execution: reuse finished nodes, re-run the rest (does not re-pay for completed work)"
-        >
-          Resume
-        </button>
-      )}
-      {terminal && (
-        <button
-          type="button"
-          className="btn shrink-0"
-          onClick={() => void reexecute()}
-          title="Re-run the frozen workflow as a new execution; unchanged nodes are served from cache"
-        >
-          Re-run
-        </button>
-      )}
-      {terminal && (
-        <button
-          type="button"
-          className="btn shrink-0"
-          onClick={() => void clearNodeCache()}
-          title="Clear this execution's cached nodes so the next run recomputes them"
-        >
-          Clear cache
-        </button>
-      )}
-      {execId && (
+        )}
+        {connected && (
+          <button
+            type="button"
+            className="btn shrink-0"
+            onClick={() => void cancel()}
+            title="Cancel this run"
+          >
+            Cancel
+          </button>
+        )}
+        {resumable && (
+          <button
+            type="button"
+            className="btn shrink-0"
+            onClick={() => void retry()}
+            title="Resume this execution: reuse finished nodes, re-run the rest (does not re-pay for completed work)"
+          >
+            Resume
+          </button>
+        )}
+        {terminal && (
+          <button
+            type="button"
+            className="btn shrink-0"
+            onClick={() => void reexecute()}
+            title="Re-run the frozen workflow as a new execution; unchanged nodes are served from cache"
+          >
+            Re-run
+          </button>
+        )}
+      </div>
+      <div
+        className="action-cluster"
+        role="group"
+        aria-label="Run cache and download"
+      >
+        {terminal && (
+          <button
+            type="button"
+            className="btn shrink-0"
+            disabled={cacheStatus === 'clearing'}
+            onClick={async () => {
+              setCacheAction({ run: execId, state: 'clearing' })
+              await clearNodeCache()
+              const failed = Boolean(useLive.getState().error)
+              setCacheAction((current) =>
+                current?.run === execId
+                  ? failed
+                    ? null
+                    : { run: execId, state: 'cleared' }
+                  : current,
+              )
+            }}
+            title="Clear this execution's cached nodes so the next run recomputes them"
+          >
+            {cacheStatus === 'clearing' ? 'Clearing cache…' : 'Clear run cache'}
+          </button>
+        )}
+        {cacheStatus === 'cleared' && (
+          <span className="action-success" role="status">
+            Run cache cleared
+          </span>
+        )}
         <a
           className="btn shrink-0"
           href={bundleUrl(serverUrl, execId)}
@@ -105,7 +128,7 @@ export function RunControls() {
         >
           Download bundle
         </a>
-      )}
+      </div>
     </div>
   )
 }

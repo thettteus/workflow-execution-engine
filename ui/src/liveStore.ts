@@ -414,6 +414,7 @@ export function createLiveStore(
     clearNodeCache: async (nodeId) => {
       const id = currentExecId(get())
       if (!id) return
+      set({ error: null })
       try {
         await deps.clearCache(get().serverUrl, { executionId: id, nodeId })
         await get().loadAudit(id)

@@ -356,7 +356,7 @@ describe('WorkerEditor', () => {
     )
 
     expect(
-      await screen.findByText(/Choose a provider and a model/),
+      await screen.findByText(/Choose a provider and model/),
     ).toBeInTheDocument()
     expect(screen.getByLabelText('Model provider')).toHaveValue('')
     expect(screen.getByLabelText('Model')).toHaveValue('')
@@ -372,7 +372,7 @@ describe('WorkerEditor', () => {
     expect(
       screen.getByRole('button', { name: /save as new version/i }),
     ).toBeEnabled()
-    expect(screen.queryByText(/Choose a provider and a model/)).toBe(null)
+    expect(screen.queryByText(/Choose a provider and model/)).toBe(null)
   })
 
   it('offers a local model connection with the models its server lists (REQ-UI-33)', async () => {

@@ -1075,3 +1075,7 @@ Acceptance:
       The CLI discovered and called the same model. Both completed at 579 tokens and $0.
 - [x] Verification: Go race suite and vet, Compose config, UI typecheck, lint, 291 tests, and build.
       Run preparation inspected in Chrome on desktop and in a 440px mobile viewport.
+- [x] Follow-up on REQ-UI-34..36. Group model advice with model identity, distinguish recorded
+      and upcoming models, and place configuration and execution actions with the data they affect.
+      Verified on the canvas, run preparation, Settings, and recorded run activity in Chrome
+      at desktop and 440px mobile widths.

@@ -3,6 +3,7 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 import { fromGraph, metaOf, toGraph } from './graph'
+import { COMPACT_HEIGHT, STEP_WIDTH } from './layout'
 import { parseWorkflow, serializeWorkflow } from './serialize'
 import type { Workflow } from './model'
 
@@ -98,8 +99,10 @@ describe('shipped example', () => {
     const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
     const xs = graph.nodes.map((node) => node.position.x)
     const ys = graph.nodes.map((node) => node.position.y)
-    expect(Math.max(...xs) - Math.min(...xs) + 256).toBeLessThan(1200)
-    expect(Math.max(...ys) - Math.min(...ys) + 136).toBeLessThan(3200)
+    expect(Math.max(...xs) - Math.min(...xs) + STEP_WIDTH).toBeLessThan(1200)
+    expect(Math.max(...ys) - Math.min(...ys) + COMPACT_HEIGHT).toBeLessThan(
+      3200,
+    )
     for (const edge of graph.edges) {
       expect(nodes.get(edge.source)!.position.y).toBeLessThan(
         nodes.get(edge.target)!.position.y,

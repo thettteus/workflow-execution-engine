@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react'
 
-import { fetchLibrary, fetchLibraryWorkflow, importTemplate } from '../liveClient'
+import {
+  fetchLibrary,
+  fetchLibraryWorkflow,
+  importTemplate,
+} from '../liveClient'
 import type { LibraryEntry } from '../core/audit'
 import { workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
@@ -59,7 +63,13 @@ export function TemplateGallery({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    void fetchLibrary(serverUrl).then((entries) => { if (!cancelled) setSavedWorkflows(entries) }).catch(() => { if (!cancelled) setSavedWorkflows([]) })
+    void fetchLibrary(serverUrl)
+      .then((entries) => {
+        if (!cancelled) setSavedWorkflows(entries)
+      })
+      .catch(() => {
+        if (!cancelled) setSavedWorkflows([])
+      })
     void loadTemplates().finally(() => {
       if (!cancelled) setLoadedAddress(serverUrl)
     })
@@ -79,8 +89,15 @@ export function TemplateGallery({
     setImportingName(name)
     setImportError(null)
     try {
-      const { workflowPath, workflow, libraryId } = await importTemplate(serverUrl, name)
-      if (libraryId) importText(JSON.stringify(workflow), 'json', workflowPath, { id: libraryId, name })
+      const { workflowPath, workflow, libraryId } = await importTemplate(
+        serverUrl,
+        name,
+      )
+      if (libraryId)
+        importText(JSON.stringify(workflow), 'json', workflowPath, {
+          id: libraryId,
+          name,
+        })
       else importText(JSON.stringify(workflow), 'json', workflowPath)
       close()
     } catch (e) {
@@ -122,10 +139,19 @@ export function TemplateGallery({
           <section className="saved-workflows">
             <h3>Saved workflows</h3>
             {savedWorkflows.map((entry) => (
-              <button type="button" className="btn" key={entry.id} onClick={() => void openSaved(entry)}
-                disabled={importingName !== null}>
+              <button
+                type="button"
+                className="btn"
+                key={entry.id}
+                onClick={() => void openSaved(entry)}
+                disabled={importingName !== null}
+              >
                 <span>{workflowLabel(entry.name)}</span>
-                <small>{entry.id === entry.workflowId ? `v${entry.version}` : entry.id}</small>
+                <small>
+                  {entry.id === entry.workflowId
+                    ? `v${entry.version}`
+                    : entry.id}
+                </small>
               </button>
             ))}
           </section>
@@ -191,7 +217,9 @@ export function TemplateGallery({
                     className="template-option"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="template-name">{workflowLabel(t.name)}</div>
+                      <div className="template-name">
+                        {workflowLabel(t.name)}
+                      </div>
                       <span
                         className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                           t.writeCapable
@@ -229,26 +257,31 @@ export function TemplateGallery({
                       </span>
                     </div>
                     {inputs.length > 0 && (
-                      <ul className="mt-1.5 space-y-0.5 border-t border-neutral-100 pt-1.5">
-                        {inputs.map((input) => (
-                          <li
-                            key={input.name}
-                            className="text-xs text-neutral-500"
-                          >
-                            <span className="font-mono text-neutral-700">
-                              {input.name}
-                            </span>
-                            {input.required && (
-                              <span className="ml-1 text-[10px] text-red-600">
-                                required
+                      <div className="template-inputs">
+                        <div className="template-inputs-label">
+                          What you’ll need
+                        </div>
+                        <ul className="space-y-0.5">
+                          {inputs.map((input) => (
+                            <li
+                              key={input.name}
+                              className="text-xs text-neutral-500"
+                            >
+                              <span className="font-mono text-neutral-700">
+                                {input.name}
                               </span>
-                            )}
-                            {input.description && (
-                              <span> — {input.description}</span>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
+                              {input.required && (
+                                <span className="ml-1 text-[10px] text-red-600">
+                                  required
+                                </span>
+                              )}
+                              {input.description && (
+                                <span> — {input.description}</span>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     )}
                     <div className="template-open">
                       {importingName === t.name

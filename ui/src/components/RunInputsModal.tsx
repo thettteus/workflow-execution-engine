@@ -9,7 +9,11 @@ import {
   type RunModel,
 } from '../liveClient'
 import { useLive } from '../liveStore'
-import { modelQualityNote, refreshLocalModels } from '../modelSelection'
+import {
+  isSmallModel,
+  modelQualityNote,
+  refreshLocalModels,
+} from '../modelSelection'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const stepModels = 'steps'
@@ -53,6 +57,7 @@ export function RunInputsModal({
   )
   const [model, setModel] = useState<RunModel | null>(savedModel ?? null)
   const [manual, setManual] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [saved, setSaved] = useState<
     { connection: Connection; models: string[] }[]
   >([])
@@ -130,9 +135,10 @@ export function RunInputsModal({
     missing.length === 0 &&
     (!model || Boolean(model.model.trim() && model.provider.trim())) &&
     !unavailable
-  const qualityNote = model
-    ? modelQualityNote(model.model)
-    : (defaultModels.map(modelQualityNote).find(Boolean) ?? null)
+  const smallModels = (model ? [model.model] : defaultModels).filter(
+    isSmallModel,
+  )
+  const qualityNote = smallModels[0] ? modelQualityNote(smallModels[0]) : null
   const localCount = discovery.servers.reduce(
     (count, server) => count + server.models.length,
     0,
@@ -179,55 +185,84 @@ export function RunInputsModal({
           onSubmit(values, selection ?? undefined)
         }}
       >
-        {inputs.map((d, index) => {
-          const fieldId = `${formId}-${index}`
-          const label = d.name
-            .replace(/([a-z])([A-Z])/g, '$1 $2')
-            .replace(/[_-]/g, ' ')
-            .replace(/^./, (letter) => letter.toUpperCase())
-            .replace(/\b(Pr|Url|url|pr)\b/g, (word) => word.toUpperCase())
-          return (
-            <div className="prepare-field" key={d.name}>
-              <label htmlFor={fieldId}>{label}</label>
-              {d.description && (
-                <p id={`${fieldId}-hint`} className="token-muted">
-                  {d.description}
-                </p>
-              )}
-              <input
-                id={fieldId}
-                type={/url$/i.test(d.name) ? 'url' : 'text'}
-                required={d.required}
-                aria-describedby={d.description ? `${fieldId}-hint` : undefined}
-                value={values[d.name] ?? ''}
-                onChange={(e) =>
-                  setValues((v) => ({ ...v, [d.name]: e.target.value }))
-                }
-                placeholder={d.default}
-                className="workspace-input"
-              />
-            </div>
-          )
-        })}
+        {inputs.length > 0 && (
+          <fieldset className="prepare-inputs">
+            <legend>Workflow inputs</legend>
+            {inputs.map((d, index) => {
+              const fieldId = `${formId}-${index}`
+              const label = d.name
+                .replace(/([a-z])([A-Z])/g, '$1 $2')
+                .replace(/[_-]/g, ' ')
+                .replace(/^./, (letter) => letter.toUpperCase())
+                .replace(/\b(Pr|Url|url|pr)\b/g, (word) => word.toUpperCase())
+              return (
+                <div className="prepare-field" key={d.name}>
+                  <div className="prepare-field-heading">
+                    <label htmlFor={fieldId}>{label}</label>
+                    {d.required && (
+                      <span className="token-muted">Required</span>
+                    )}
+                  </div>
+                  {d.description && (
+                    <p id={`${fieldId}-hint`} className="token-muted">
+                      {d.description}
+                    </p>
+                  )}
+                  <input
+                    id={fieldId}
+                    type={/url$/i.test(d.name) ? 'url' : 'text'}
+                    required={d.required}
+                    aria-describedby={
+                      d.description ? `${fieldId}-hint` : undefined
+                    }
+                    value={values[d.name] ?? ''}
+                    onChange={(e) =>
+                      setValues((v) => ({ ...v, [d.name]: e.target.value }))
+                    }
+                    placeholder={d.default}
+                    className="workspace-input"
+                  />
+                </div>
+              )
+            })}
+          </fieldset>
+        )}
         {aiSteps.length > 0 && (
           <div className="prepare-model">
             <div className="prepare-model-heading">
               <label htmlFor={`${formId}-model`}>Model</label>
-              <span
-                className="model-online"
-                data-online={localCount > 0}
-                role="status"
-              >
-                {discovery.status === 'searching'
-                  ? 'Detecting local servers…'
-                  : discovery.status === 'error'
-                    ? 'Model discovery unavailable'
-                    : localCount
-                      ? `${localCount} local ${localCount === 1 ? 'model' : 'models'} available`
-                      : discovery.servers.length
-                        ? 'Server found · load a model'
-                        : 'No local servers detected'}
-              </span>
+              <div className="prepare-discovery">
+                <span
+                  className="model-online"
+                  data-online={localCount > 0}
+                  role="status"
+                >
+                  {discovery.status === 'searching'
+                    ? 'Detecting local servers…'
+                    : discovery.status === 'error'
+                      ? 'Model discovery unavailable'
+                      : localCount
+                        ? `${localCount} local ${localCount === 1 ? 'model' : 'models'} available`
+                        : discovery.servers.length
+                          ? 'Server found · load a model'
+                          : 'No local servers detected'}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={refreshing}
+                  onClick={async () => {
+                    setRefreshing(true)
+                    try {
+                      await refreshLocalModels(serverUrl)
+                    } finally {
+                      setRefreshing(false)
+                    }
+                  }}
+                >
+                  {refreshing ? 'Checking…' : 'Refresh'}
+                </button>
+              </div>
             </div>
             <select
               id={`${formId}-model`}
@@ -304,24 +339,13 @@ export function RunInputsModal({
                 </label>
               </div>
             )}
-            <div className="prepare-model-actions">
-              <p>
-                {model
-                  ? `Applies to ${aiSteps.length === 1 ? aiSteps[0] : `all ${aiSteps.length} AI steps`}.`
-                  : defaultModels.length > 0
-                    ? defaultModels.join(' · ')
-                    : 'Choose one model for every AI step.'}
-              </p>
-              <button
-                type="button"
-                onClick={() => void refreshLocalModels(serverUrl)}
-              >
-                Refresh
-              </button>
-              <button type="button" onClick={onSettings}>
-                Connections
-              </button>
-            </div>
+            <p className="prepare-model-scope token-muted">
+              {model
+                ? `Applies to ${aiSteps.length === 1 ? aiSteps[0] : `all ${aiSteps.length} AI steps`}.`
+                : defaultModels.length > 0
+                  ? defaultModels.join(' · ')
+                  : 'Choose one model for every AI step.'}
+            </p>
             {unavailable && (
               <div className="prepare-notice" role="alert">
                 The saved local model is unavailable. Start its server or pick
@@ -330,10 +354,21 @@ export function RunInputsModal({
             )}
             {qualityNote && (
               <div className="prepare-notice" role="status">
-                <strong>Use with short inputs</strong>
+                <strong>Small model · use shorter inputs</strong>
+                {!model && defaultModels.length > 1 && (
+                  <span>{smallModels.join(' · ')}</span>
+                )}
                 <span>{qualityNote}</span>
               </div>
             )}
+            <div className="prepare-model-actions">
+              {model && !manual && (
+                <p role="status">Model choice saved for next time.</p>
+              )}
+              <button type="button" className="btn" onClick={onSettings}>
+                Manage connections
+              </button>
+            </div>
           </div>
         )}
         {error && (
@@ -346,9 +381,7 @@ export function RunInputsModal({
         <p className="token-muted text-xs" aria-live="polite">
           {missing.length
             ? `Fill in ${missing.length === 1 ? 'the required input' : 'the required inputs'}.`
-            : model && !manual
-              ? 'Model choice saved for next time.'
-              : ''}
+            : ''}
         </p>
         <button
           type="submit"

@@ -4,9 +4,13 @@ import type { ReactNode, RefObject } from 'react'
 import { downloadText } from '../download'
 import { nodeKind } from '../core/model'
 import type { RunState } from '../core/live'
-import { signal } from '../core/status'
 import type { RunModel } from '../liveClient'
-import { modelPreferenceKey, useLocalModels, useModelPreferences, useWorkflowModel } from '../modelSelection'
+import {
+  modelPreferenceKey,
+  useLocalModels,
+  useModelPreferences,
+  useWorkflowModel,
+} from '../modelSelection'
 import { persistDocument, waitForDocumentEdits } from '../workspacePersistence'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
@@ -61,7 +65,9 @@ export function Toolbar({
   const activeId = useWorkspace((s) => s.activeDocumentId)
   const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
   const aiSteps = aiNodes.map((n) => n.id)
-  const declaredModels = useDeclaredModelNames(aiNodes.flatMap((n) => n.data.node.worker ?? []))
+  const declaredModels = useDeclaredModelNames(
+    aiNodes.flatMap((n) => n.data.node.worker ?? []),
+  )
 
   const serverUrl = useLive((s) => s.serverUrl)
   const liveError = useLive((s) => s.error)
@@ -99,22 +105,32 @@ export function Toolbar({
     }
   }
 
-  async function startRun(path: string, id: string, values?: Record<string, string>, model?: RunModel) {
+  async function startRun(
+    path: string,
+    id: string,
+    values?: Record<string, string>,
+    model?: RunModel,
+  ) {
     setStarting(true)
     setRunError(null)
     try {
       await waitForDocumentEdits(id)
-      const doc = useWorkspace.getState().documents.find((item) => item.id === id)
+      const doc = useWorkspace
+        .getState()
+        .documents.find((item) => item.id === id)
       if (!doc) return
       if (!doc.libraryId && doc.dirty) {
-        throw new Error('Export this edited workflow to its original file and import it again before running.')
+        throw new Error(
+          'Export this edited workflow to its original file and import it again before running.',
+        )
       }
       await persistDocument(serverUrl, id)
       const nodeIds = doc.nodes.map((node) => node.id)
       if (model) await run(path, nodeIds, values, model)
       else if (values) await run(path, nodeIds, values)
       else await run(path, nodeIds)
-      if (useLive.getState().error) throw new Error(useLive.getState().error ?? 'Could not start the run.')
+      if (useLive.getState().error)
+        throw new Error(useLive.getState().error ?? 'Could not start the run.')
       setPrepareFor(null)
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
@@ -127,7 +143,6 @@ export function Toolbar({
 
   const hasWorkflow = nodes.length > 0
   const hasServerAddress = serverUrl.trim().length > 0
-  const runSignal = signal(live.state)
   const preparing = Boolean(activeId && prepareFor === activeId && fileName)
   const issueText = error ?? liveError
   const issue = error
@@ -225,34 +240,28 @@ export function Toolbar({
         onChange={onFile}
         data-testid="import-input"
       />
-      {workspaceView === 'workflow' &&
-        (hasWorkflow || fileName) && (
-          <div className="workflow-toolbar">
-            <div className="min-w-0">
-              <h1 className="workflow-title" title={fileName ?? meta.id}>
-                {workflowLabel(meta.id)}
-              </h1>
-              <div className="workflow-summary">
-                <span>v{meta.version}</span>
-                <span>
-                  {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
-                </span>
-                {selectedModel && aiSteps.length > 0 && (
-                  <span className="workflow-model-summary" title={`Model for the next run: ${selectedModel.model}`}>{selectedModel.model}</span>
-                )}
-                {live.state !== 'idle' && (
-                  <span>
-                    <span aria-hidden="true">{runSignal.icon} </span>
-                    {runSignal.label[0].toUpperCase() +
-                      runSignal.label.slice(1)}
-                  </span>
-                )}
-              </div>
+      {workspaceView === 'workflow' && (hasWorkflow || fileName) && (
+        <div className="workflow-toolbar">
+          <div className="min-w-0">
+            <h1 className="workflow-title" title={fileName ?? meta.id}>
+              {workflowLabel(meta.id)}
+            </h1>
+            <div className="workflow-summary">
+              <span>v{meta.version}</span>
+              <span>
+                {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
+              </span>
             </div>
+          </div>
+          <div
+            className="workflow-actions"
+            role="group"
+            aria-label="Workflow actions"
+          >
             <div
-              className="workflow-actions"
+              className="action-cluster"
               role="group"
-              aria-label="Workflow actions"
+              aria-label="Workflow files"
             >
               <button type="button" className="btn" onClick={onOpenTemplates}>
                 Templates
@@ -272,6 +281,12 @@ export function Toolbar({
               >
                 Export
               </button>
+            </div>
+            <div
+              className="action-cluster"
+              role="group"
+              aria-label="Workflow details and run"
+            >
               {onToggleWorkflowDetails && (
                 <button
                   ref={detailsButtonRef}
@@ -294,15 +309,27 @@ export function Toolbar({
                 {starting ? 'Starting…' : 'Run'}
               </button>
             </div>
-            {hasWorkflow && (!fileName || !hasServerAddress) && (
-              <p className="workflow-run-hint">
-                {!fileName
-                  ? 'To run this draft, export it into the server’s workflow folder and import that file.'
-                  : 'Set the server address in Settings before starting a run.'}
-              </p>
-            )}
           </div>
-        )}
+          {selectedModel && aiSteps.length > 0 && (
+            <div className="workflow-run-summary">
+              <span
+                className="workflow-model-summary"
+                title={selectedModel.model}
+              >
+                <span className="token-muted">Next run model</span>{' '}
+                {selectedModel.model}
+              </span>
+            </div>
+          )}
+          {hasWorkflow && (!fileName || !hasServerAddress) && (
+            <p className="workflow-run-hint">
+              {!fileName
+                ? 'To run this draft, export it into the server’s workflow folder and import that file.'
+                : 'Set the server address in Settings before starting a run.'}
+            </p>
+          )}
+        </div>
+      )}
       {issue && (
         <div className="workspace-issue" role="alert">
           <strong>{issue.label}</strong>
@@ -323,10 +350,14 @@ export function Toolbar({
           defaultModels={declaredModels}
           discovery={discovery}
           savedModel={selectedModel}
-          onModelChange={(choice) => chooseModel(modelPreferenceKey(serverUrl, fileName), choice)}
+          onModelChange={(choice) =>
+            chooseModel(modelPreferenceKey(serverUrl, fileName), choice)
+          }
           onSettings={onOpenSettings}
           onCancel={() => setPrepareFor(null)}
-          onSubmit={(values, model) => void startRun(fileName, activeId, values, model)}
+          onSubmit={(values, model) =>
+            void startRun(fileName, activeId, values, model)
+          }
           busy={starting}
           error={runError}
         />

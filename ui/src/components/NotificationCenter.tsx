@@ -61,7 +61,9 @@ export function NotificationCenter({
             notificationApi,
           )
         }
-        return fresh.length === 0 ? prev : [...fresh, ...prev].slice(0, 50)
+        return fresh.length === 0
+          ? prev
+          : [...fresh.reverse(), ...prev].slice(0, 50)
       })
     })
   }, [derived, notificationApi, settings.browserEnabled])
@@ -109,21 +111,25 @@ export function NotificationCenter({
     <>
       {latest && !latest.read && (
         <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded border border-neutral-200 bg-white p-3 text-sm shadow-lg">
-          <div className="flex items-start justify-between gap-2">
+          <div className="notification-row">
             <div>
               <div className="font-semibold text-neutral-900">
                 {latest.title}
               </div>
               <div className="mt-1 text-xs text-neutral-600">{latest.body}</div>
             </div>
-            <div className="flex shrink-0 gap-1">
+            <div
+              className="action-cluster"
+              role="group"
+              aria-label="Actions for this notification"
+            >
               {reviewButton(latest)}
               <button
                 type="button"
                 className="btn"
                 onClick={() => dismiss(latest.id)}
               >
-                dismiss
+                Dismiss
               </button>
             </div>
           </div>
@@ -153,14 +159,25 @@ export function NotificationCenter({
               <div className="font-semibold text-neutral-900">
                 Notifications
               </div>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => void enableBrowser()}
-                disabled={permission === 'granted'}
+              <div
+                className="action-cluster"
+                role="group"
+                aria-label="Browser notifications"
               >
-                {permission === 'granted' ? 'Browser on' : 'Enable browser'}
-              </button>
+                {permission === 'granted' ? (
+                  <span className="token-muted text-xs">
+                    Browser permission granted
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => void enableBrowser()}
+                  >
+                    Enable browser notifications
+                  </button>
+                )}
+              </div>
             </div>
             {items.length === 0 ? (
               <p className="px-1 py-2 text-xs text-neutral-500">
@@ -173,7 +190,7 @@ export function NotificationCenter({
                     key={item.id}
                     className="rounded border border-neutral-100 p-2"
                   >
-                    <div className="flex items-start justify-between gap-2">
+                    <div className="notification-row">
                       <div>
                         <div className="font-medium text-neutral-900">
                           {item.title}
@@ -182,14 +199,18 @@ export function NotificationCenter({
                           {item.body}
                         </div>
                       </div>
-                      <div className="flex shrink-0 gap-1">
+                      <div
+                        className="action-cluster"
+                        role="group"
+                        aria-label="Actions for this notification"
+                      >
                         {reviewButton(item)}
                         <button
                           type="button"
                           className="btn"
                           onClick={() => dismiss(item.id)}
                         >
-                          dismiss
+                          Dismiss
                         </button>
                       </div>
                     </div>
