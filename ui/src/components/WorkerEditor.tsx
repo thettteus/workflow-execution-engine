@@ -803,6 +803,8 @@ function providerOptionsFromConnections(
 // ModelChoice picks a provider and a model id: the provider from the saved
 // connections and the providers wee knows, the model from that provider's
 // list or typed freely, since servers name models however they like.
+const OTHER_MODEL = '\u0000other'
+
 function ModelChoice({
   value,
   options,
@@ -827,6 +829,12 @@ function ModelChoice({
   const connected = options.filter((o) => o.connected)
   const others = options.filter((o) => !o.connected)
   const unknown = value.provider !== '' && !current
+  // One field: a list when the provider names its models, a typed id otherwise
+  // or when the person picks "Other model ID".
+  const listed = Boolean(showModelList && current && current.models.length > 1)
+  const [typing, setTyping] = useState(false)
+  const inList = listed && Boolean(current?.models.includes(value.model))
+  const showInput = !listed || typing || (value.model !== '' && !inList)
   const fieldClass =
     'mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 text-xs disabled:bg-neutral-50'
   return (
@@ -841,6 +849,7 @@ function ModelChoice({
           onChange={(e) => {
             const provider = e.target.value
             const models = options.find((o) => o.id === provider)?.models ?? []
+            setTyping(false)
             onChange(
               provider,
               models.length === 1 || !showModelList ? (models[0] ?? '') : '',
@@ -872,48 +881,60 @@ function ModelChoice({
         </select>
       </label>
       <div className="min-w-0">
-        {showModelList && current && current.models.length > 1 && (
-          <select
-            aria-label="Available models"
-            value={current.models.includes(value.model) ? value.model : ''}
-            className={fieldClass}
-            disabled={disabled}
-            onChange={(e) => onChange(value.provider, e.target.value, true)}
-          >
-            <option value="">Choose an available model</option>
-            {current.models.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
+        {listed && (
+          <label className="block min-w-0">
+            <span className="block text-[11px] text-neutral-500">
+              {modelLabel}
+            </span>
+            <select
+              value={inList ? value.model : showInput ? OTHER_MODEL : ''}
+              className={fieldClass}
+              disabled={disabled}
+              onChange={(e) => {
+                const picked = e.target.value
+                setTyping(picked === OTHER_MODEL)
+                if (picked === OTHER_MODEL) onChange(value.provider, '')
+                else onChange(value.provider, picked, true)
+              }}
+            >
+              <option value="">Choose an available model</option>
+              {current?.models.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+              <option value={OTHER_MODEL}>Other model ID…</option>
+            </select>
+          </label>
         )}
-        <label className="block">
-          <span className="block text-[11px] uppercase tracking-wide text-neutral-500">
-            {modelLabel}
-          </span>
-          <input
-            type="text"
-            list={listId}
-            value={value.model}
-            disabled={disabled || value.provider === ''}
-            onBlur={(e) => onCommit?.(value.provider, e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur()
-            }}
-            onChange={(e) => onChange(value.provider, e.target.value)}
-            placeholder={
-              value.provider === '' ? 'choose a provider first' : 'model id'
-            }
-            spellCheck={false}
-            className={`${fieldClass} font-mono`}
-          />
-          <datalist id={listId}>
-            {(current?.models ?? []).map((m) => (
-              <option key={m} value={m} />
-            ))}
-          </datalist>
-        </label>
+        {showInput && (
+          <label className={listed ? 'mt-2 block' : 'block'}>
+            <span className="block text-[11px] text-neutral-500">
+              {listed ? `${modelLabel} ID` : modelLabel}
+            </span>
+            <input
+              type="text"
+              list={listId}
+              value={value.model}
+              disabled={disabled || value.provider === ''}
+              onBlur={(e) => onCommit?.(value.provider, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur()
+              }}
+              onChange={(e) => onChange(value.provider, e.target.value)}
+              placeholder={
+                value.provider === '' ? 'choose a provider first' : 'model id'
+              }
+              spellCheck={false}
+              className={`${fieldClass} font-mono`}
+            />
+            <datalist id={listId}>
+              {(current?.models ?? []).map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+        )}
         {current?.hint && (
           <p className="mt-0.5 text-[11px] text-neutral-500" role="status">
             {current.hint}

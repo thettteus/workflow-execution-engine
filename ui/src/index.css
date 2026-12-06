@@ -818,7 +818,39 @@ body {
 }
 
 .workflow-guide strong {
-  font-weight: 640;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+/* The step to do next carries the highlighter; done steps step back. */
+.workflow-guide li[data-current='true'] {
+  border-color: var(--color-border-strong);
+}
+
+.workflow-guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.workflow-guide li[data-current='true'] .workflow-guide-mark {
+  border-color: transparent;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.workflow-guide-mark[data-done='true'] {
+  border-color: transparent;
+  color: var(--color-success);
 }
 
 .workflow-guide li > span:not(.workflow-guide-edge) {
@@ -1626,6 +1658,7 @@ body {
 
 .evaluation-pair-filters {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 10px;
@@ -1633,6 +1666,13 @@ body {
 
 .evaluation-pair-filters button {
   min-height: 34px;
+}
+
+.evaluation-pair-filters > span {
+  align-self: center;
+  margin-inline-end: 4px;
+  color: var(--color-text-muted);
+  font-size: 12px;
 }
 
 .evaluation-pair-filters button[aria-pressed='true'],
@@ -2497,6 +2537,19 @@ body {
 
 .workflow-run-summary .token-muted {
   margin-inline-end: 4px;
+}
+
+.workflow-run-warning mark {
+  padding: 0 3px;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.workflow-run-warning button {
+  margin-inline-start: 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
 .step-card-heading,

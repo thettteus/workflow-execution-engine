@@ -119,6 +119,46 @@ describe('Canvas', () => {
     ).toBeInTheDocument()
   })
 
+  it('marks the next setup step on the start screen from what the server holds', async () => {
+    useWorkspace.setState({ nodes: [] })
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({
+      OPENAI_API_KEY: false,
+      ANTHROPIC_API_KEY: false,
+    })
+    const settings = vi
+      .spyOn(liveClient, 'fetchSettings')
+      .mockResolvedValue({ connections: [] })
+    const onOpenSettings = vi.fn()
+
+    useLive.setState({ serverUrl: 'http://setup-none' })
+    const first = render(<Canvas onOpenSettings={onOpenSettings} />)
+    const connect = (await screen.findByText(/Add an API key/)).closest('li')!
+    expect(connect).toHaveAttribute('aria-current', 'step')
+    fireEvent.click(within(connect).getByRole('button', { name: 'Open Settings' }))
+    expect(onOpenSettings).toHaveBeenCalled()
+    first.unmount()
+
+    // A connection with no key env is keyless, so it counts as ready.
+    settings.mockResolvedValue({
+      connections: [
+        {
+          id: 'lab',
+          label: 'Lab server',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+        },
+      ],
+    })
+    useLive.setState({ serverUrl: 'http://setup-keyless' })
+    render(<Canvas onOpenSettings={onOpenSettings} />)
+    expect(await screen.findByText('Ready: Lab server')).toBeInTheDocument()
+    expect(
+      screen.getByText('Choose a workflow').closest('li'),
+    ).toHaveAttribute('aria-current', 'step')
+  })
+
   it('keeps automatic fit above the dense-workflow readability floor', () => {
     expect(READABLE_FIT_VIEW).toMatchObject({
       minZoom: 0.8,

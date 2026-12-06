@@ -78,7 +78,7 @@ describe('App', () => {
       screen.getByRole('button', { name: 'Editor', pressed: true }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+      screen.getByRole('heading', { name: 'Run your first workflow' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Import workflow' }),
@@ -103,7 +103,7 @@ describe('App', () => {
       await screen.findByRole('button', { name: 'Close Review queue' }),
     )
     expect(
-      screen.getByRole('heading', { name: 'Run your first workflow.' }),
+      screen.getByRole('heading', { name: 'Run your first workflow' }),
     ).toBeInTheDocument()
   })
 

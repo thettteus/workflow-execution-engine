@@ -249,6 +249,7 @@ export default function App() {
             onNewWorkflow={newDocument}
             onStartTour={() => setTourStep(0)}
             onOpenHistory={() => showActivity('history')}
+            onOpenSettings={() => setSettingsOpen(true)}
             onWatchBranch={() => setWatchesOpen(true)}
           />
         </main>

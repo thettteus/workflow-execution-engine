@@ -282,7 +282,7 @@ describe('Inspector', () => {
     })
 
     render(<Inspector />)
-    const model = await screen.findByRole('combobox', { name: 'Available models' })
+    const model = await screen.findByRole('combobox', { name: 'Model' })
     fireEvent.change(model, { target: { value: 'gpt-4.1' } })
     expect(await screen.findByText('Model saved')).toBeInTheDocument()
     expect(writeWorker).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ model: saved.model }), 'workflows/demo')

@@ -429,8 +429,9 @@ function Comparison({
         <div
           className="evaluation-pair-filters"
           role="group"
-          aria-label="Pair outcomes"
+          aria-labelledby="pair-filter-label"
         >
+          <span id="pair-filter-label">Filter cases</span>
           {outcomes.map((item) => (
             <button
               key={item}
