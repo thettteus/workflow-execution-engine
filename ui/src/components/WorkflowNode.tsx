@@ -95,7 +95,7 @@ export function WorkflowNode({
         </div>
         <span className={kindSignal.badgeClass}>
           <span aria-hidden="true">{kindSignal.icon}</span>
-          {kind === 'worker' ? 'AI step' : kindSignal.label}
+          {kind === 'worker' ? 'AI step' : kind === 'tool' ? 'Deterministic' : kindSignal.label}
         </span>
       </div>
       {kind === 'worker' && (

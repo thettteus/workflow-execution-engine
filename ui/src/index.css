@@ -1066,9 +1066,17 @@ body {
   overflow-wrap: anywhere;
 }
 
-.history-waiting {
-  color: var(--color-warning);
-  font-weight: 600;
+.history-run-link {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  color: var(--color-text);
+  text-decoration: underline;
+  text-decoration-color: var(--color-border);
+  text-underline-offset: 3px;
+}
+
+.history-run-link:hover,
+.history-run-link:focus-visible {
+  text-decoration-color: currentColor;
 }
 
 .workspace-dialog {
