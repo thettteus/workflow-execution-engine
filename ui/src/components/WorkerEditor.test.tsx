@@ -202,9 +202,13 @@ describe('WorkerEditor', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Add tier' }))
     }
     await waitFor(() =>
-      expect(screen.getByText(/cascade has 3 tiers but max retries is 2/)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/cascade has 3 tiers but max retries is 2/),
+      ).toBeInTheDocument(),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'remove cascade tier 3' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'remove cascade tier 3' }),
+    )
     fireEvent.change(screen.getByLabelText('cascade tier 2 model'), {
       target: { value: 'gpt-4.1' },
     })
@@ -319,6 +323,9 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Objective'), {
       target: { value: 'draft objective' },
     })
+    fireEvent.change(screen.getByLabelText('Model provider'), {
+      target: { value: 'openai' },
+    })
     fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
 
     await waitFor(() =>
@@ -328,11 +335,100 @@ describe('WorkerEditor', () => {
           id: 'reviewer',
           version: '1.0.0',
           objective: 'draft objective',
+          model: { provider: 'openai', model: 'gpt-4o-mini', params: {} },
         }),
         '',
       ),
     )
     expect(onWorkerRefChange).toHaveBeenCalledWith('reviewer@1.0.0')
+  })
+
+  it('starts a new Worker without a model and saves only once one is chosen', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
+    render(
+      <WorkerEditor
+        workerRef="fresh@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+
+    expect(
+      await screen.findByText(/Choose a provider and a model/),
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Model provider')).toHaveValue('')
+    expect(screen.getByLabelText('Model')).toHaveValue('')
+    expect(screen.getByLabelText('Model')).toBeDisabled()
+    expect(
+      screen.getByRole('button', { name: 'save as new version' }),
+    ).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Model provider'), {
+      target: { value: 'anthropic' },
+    })
+    expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-4-5')
+    expect(
+      screen.getByRole('button', { name: 'save as new version' }),
+    ).toBeEnabled()
+    expect(screen.queryByText(/Choose a provider and a model/)).toBe(null)
+  })
+
+  it('offers a local model connection with the models its server lists (REQ-UI-33)', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      connections: [
+        {
+          id: 'local',
+          label: 'Local model',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'http://127.0.0.1:8080/v1',
+        },
+      ],
+    })
+    const modelsSpy = vi
+      .spyOn(liveClient, 'fetchConnectionModels')
+      .mockResolvedValue(['mlx-community/Qwen3-4B-4bit'])
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    const saveWorkerSpy = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockResolvedValue(demoWorker('1.0.1'))
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+    await waitFor(() =>
+      expect(modelsSpy).toHaveBeenCalledWith('http://x', 'local'),
+    )
+    await screen.findByDisplayValue('review code')
+    expect(
+      screen.getByRole('option', { name: 'Local model' }),
+    ).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Model provider'), {
+      target: { value: 'local' },
+    })
+    expect(screen.getByLabelText('Model')).toHaveValue(
+      'mlx-community/Qwen3-4B-4bit',
+    )
+    expect(screen.getByText('1 model on this server.')).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
+
+    fireEvent.click(screen.getByRole('button', { name: 'save as new version' }))
+    await waitFor(() =>
+      expect(saveWorkerSpy).toHaveBeenCalledWith(
+        'http://x',
+        expect.objectContaining({
+          model: { provider: 'local', model: 'mlx-community/Qwen3-4B-4bit' },
+        }),
+        '',
+      ),
+    )
   })
 
   it('shows an objective snippet next to each version in the picker (M2.3)', async () => {
