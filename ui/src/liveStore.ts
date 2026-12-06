@@ -56,6 +56,9 @@ const defaultDeps: LiveDeps = {
 
 export interface LiveStoreState {
   serverUrl: string
+  /** Bumped when Settings are saved, so views reading connections reload. */
+  settingsRevision: number
+  settingsSaved: () => void
   tabs: RunTab[]
   activeTabId: string | null
   live: LiveState
@@ -200,6 +203,8 @@ export function createLiveStore(
 ): UseBoundStore<StoreApi<LiveStoreState>> {
   return create<LiveStoreState>((set, get) => ({
     serverUrl: defaultServerUrl(),
+    settingsRevision: 0,
+    settingsSaved: () => set((s) => ({ settingsRevision: s.settingsRevision + 1 })),
     tabs: [],
     activeTabId: null,
     live: emptyLive(),

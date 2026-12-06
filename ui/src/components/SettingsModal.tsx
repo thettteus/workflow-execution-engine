@@ -176,6 +176,7 @@ export function SettingsModal({
     try {
       const saved = await saveSettings(serverUrl, settings)
       setSettings(saved)
+      useLive.getState().settingsSaved()
       setSettingsFeedback('Settings saved.')
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)

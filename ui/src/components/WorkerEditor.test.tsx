@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as liveClient from '../liveClient'
+import { useLive } from '../liveStore'
 import type { Worker } from '../core/model'
 import { WorkerEditor } from './WorkerEditor'
 
@@ -429,6 +430,53 @@ describe('WorkerEditor', () => {
         '',
       ),
     )
+  })
+
+  it('points to Settings without a local connection and lists it once Settings are saved', async () => {
+    const settingsSpy = vi
+      .spyOn(liveClient, 'fetchSettings')
+      .mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue([
+      'mlx-community/Qwen3-4B-4bit',
+    ])
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+
+    expect(
+      await screen.findByText(
+        /A local model is not listed until it is connected/,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'Local model' })).toBe(null)
+
+    settingsSpy.mockResolvedValue({
+      connections: [
+        {
+          id: 'local',
+          label: 'Local model',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'http://host.docker.internal:8080/v1',
+        },
+      ],
+    })
+    act(() => useLive.getState().settingsSaved())
+
+    expect(
+      await screen.findByRole('option', { name: 'Local model' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(/A local model is not listed until it is connected/),
+    ).toBe(null)
   })
 
   it('shows an objective snippet next to each version in the picker (M2.3)', async () => {

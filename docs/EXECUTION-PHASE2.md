@@ -1037,7 +1037,8 @@ Tasks (each its own commit):
 - [x] Added by owner request after the proof: the Worker editor lists a local connection with the models its
       server serves (it offered OpenAI's names before), takes a typed model id, and starts a new Worker
       with no model instead of `openai`/`gpt-4o-mini`; save waits for a model. Each canvas Worker node shows
-      its declared model, or "Choose a model". REQ-UI-33. Verified by `WorkerEditor.test.tsx` and
+      its declared model, or "Choose a model". Without a saved model connection the editor says to add one
+      in Settings, and it reloads the connections when Settings are saved. REQ-UI-33. Verified by `WorkerEditor.test.tsx` and
       `Canvas.test.tsx`.
 - [x] Proof (2026-12-05): `mlx_lm.server` 0.32.2 serving `mlx-community/Qwen3-4B-4bit` on
       `127.0.0.1:8080` with `--chat-template-args '{"enable_thinking": false}'`, and `wee serve` with no

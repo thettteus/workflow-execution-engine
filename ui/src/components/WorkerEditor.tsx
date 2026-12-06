@@ -12,6 +12,7 @@ import {
 import type { Connection } from '../core/audit'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
+import { useLive } from '../liveStore'
 import { rememberWorker } from '../workerModels'
 
 interface ProviderOption {
@@ -97,6 +98,7 @@ export function WorkerEditor({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
+  const settingsRevision = useLive((s) => s.settingsRevision)
   const [providerOptions, setProviderOptions] = useState<ProviderOption[]>(
     KNOWN_PROVIDER_OPTIONS,
   )
@@ -194,7 +196,7 @@ export function WorkerEditor({
         // An OpenAI-compatible server (a local model, a gateway) serves its
         // own models: ask it rather than offering another provider's names.
         for (const option of options) {
-          if (option.hint === undefined || !option.connected) continue
+          if (option.hint === undefined) continue
           fetchConnectionModels(serverUrl, option.id)
             .then((models) =>
               models.length > 0
@@ -227,7 +229,7 @@ export function WorkerEditor({
     return () => {
       cancelled = true
     }
-  }, [serverUrl])
+  }, [serverUrl, settingsRevision])
 
   function loadDraft(w: Worker) {
     setDraft(w)
@@ -553,6 +555,14 @@ export function WorkerEditor({
           />
         </label>
       </div>
+      {!providerOptions.some((o) => o.connected) && (
+        <p className="text-[11px] text-neutral-500">
+          A local model is not listed until it is connected: open{' '}
+          <span className="font-medium text-neutral-700">Settings</span>, choose{' '}
+          <span className="font-medium text-neutral-700">Add Local model</span>,
+          and save.
+        </p>
+      )}
       {!modelChosen && (
         <p
           className="rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800"
