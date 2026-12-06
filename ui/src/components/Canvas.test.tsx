@@ -98,12 +98,25 @@ describe('Canvas', () => {
     ).toBeInTheDocument()
   })
 
-  it('themes React Flow controls and minimap through WEE classes', () => {
-    const { container } = render(<Canvas />)
+  it('themes React Flow controls through WEE classes and maps only larger graphs', () => {
+    const { container, unmount } = render(<Canvas />)
 
     expect(container.querySelector('.wee-flow')).toBeInTheDocument()
     expect(container.querySelector('.wee-flow-controls')).toBeInTheDocument()
-    expect(container.querySelector('.wee-flow-minimap')).toBeInTheDocument()
+    expect(container.querySelector('.wee-flow-minimap')).not.toBeInTheDocument()
+    unmount()
+
+    useWorkspace.setState({
+      nodes: Array.from({ length: 9 }, (_, i) => ({
+        id: `n${i}`,
+        position: { x: i * 300, y: 0 },
+        data: { node: { id: `n${i}`, worker: `n${i}@1.0.0` } },
+      })),
+    })
+    const larger = render(<Canvas />)
+    expect(
+      larger.container.querySelector('.wee-flow-minimap'),
+    ).toBeInTheDocument()
   })
 
   it('keeps automatic fit above the dense-workflow readability floor', () => {

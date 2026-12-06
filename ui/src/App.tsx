@@ -68,6 +68,7 @@ export default function App() {
   const hasRunTabs = useLive((s) => s.tabs.length > 0)
   const runOnly =
     workspaceView === 'workflow' && activeDocumentId === null && hasRunTabs
+  const dockOpen = activityOpen && workspaceView === 'workflow'
   const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
   const detailsOpen =
@@ -126,9 +127,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [workspaceView])
 
+  // Run activity belongs to the Editor: opening it from another view brings the
+  // person to the Editor instead of covering the dashboard or a report.
   function showActivity(view: ActivityView) {
     setActivityView(view)
     setActivityOpen(true)
+    setWorkspaceView('workflow')
   }
 
   function closeDetails() {
@@ -286,7 +290,7 @@ export default function App() {
         visible={workspaceView === 'evaluations'}
         onOpenSourceRun={openSourceRun}
       />
-      {!runOnly && activityOpen && !timelineMaximized && (
+      {!runOnly && dockOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"
           onDelta={(d) => setTimelineHeight(timelineHeight - d)}
@@ -296,9 +300,9 @@ export default function App() {
         className={
           runOnly ? 'timeline-dock flex-1 min-h-0' : 'timeline-dock shrink-0'
         }
-        data-expanded={runOnly || activityOpen}
+        data-expanded={runOnly || dockOpen}
         style={
-          activityOpen && !runOnly
+          dockOpen && !runOnly
             ? { height: timelineMaximized ? '70dvh' : timelineHeight }
             : undefined
         }
@@ -306,7 +310,7 @@ export default function App() {
         <Timeline
           view={activityView}
           onViewChange={setActivityView}
-          collapsed={!activityOpen && !runOnly}
+          collapsed={!dockOpen && !runOnly}
           maximized={timelineMaximized || runOnly}
           onToggleMaximize={
             runOnly ? undefined : () => setTimelineMaximized((m) => !m)
@@ -316,7 +320,10 @@ export default function App() {
               ? undefined
               : () => {
                   setTimelineMaximized(false)
-                  setActivityOpen((open) => !open)
+                  if (workspaceView !== 'workflow') {
+                    setWorkspaceView('workflow')
+                    setActivityOpen(true)
+                  } else setActivityOpen((open) => !open)
                 }
           }
         />

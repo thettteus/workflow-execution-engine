@@ -18,6 +18,7 @@ import { useWorkspace } from '../store'
 import { WorkflowNode } from './WorkflowNode'
 
 const nodeTypes: NodeTypes = { workflow: WorkflowNode }
+const MINIMAP_MIN_STEPS = 8
 
 // Canvas is the center pane: the workflow graph as a React Flow diagram, wired
 // straight to the store. Editing here (drag, connect) mutates the same graph
@@ -178,6 +179,8 @@ export function Canvas({
           showInteractive={false}
           fitViewOptions={{ ...READABLE_FIT_VIEW, minZoom: OVERVIEW_MIN_ZOOM }}
         />
+        {/* A map of a small graph only covers its steps. */}
+        {nodes.length > MINIMAP_MIN_STEPS && (
         <MiniMap
           pannable
           zoomable
@@ -186,6 +189,7 @@ export function Canvas({
           nodeColor="var(--color-surface-muted)"
           nodeStrokeColor="var(--color-border-strong)"
         />
+        )}
       </ReactFlow>
     </div>
   )
