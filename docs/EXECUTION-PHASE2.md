@@ -743,7 +743,7 @@ Tasks (each its own reviewed commit):
       renders the new event. Also (owner decision 2026-12-04): a tier editor in the Worker editor; an
       escalation emits `Retry` and then `ModelEscalated`; a tier's missing credential fails at escalation
       time, while every tier's provider is listed as a required connection up front.
-- [ ] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
+- [x] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
       cache and no writes to originals, scores Contract + agreement on named JSON paths (Wilson 95%),
       enforces the spend cap, persists the report under the workspace, and names a recommendation.
       Done when these tests pass with a fake provider, at no cost:
@@ -756,6 +756,9 @@ Tasks (each its own reviewed commit):
     `partial`, naming how many invocations did not run (the cap is passed by at most one call);
   - the recommendation names the cheapest candidate that meets the thresholds, or none, and no Worker
     definition changes.
+      Verified 2026-12-06 by `go test ./core/eval/` (`TestEvaluateRecordedInvocations`,
+      `TestSpendCapStopsDispatch`, `TestRecommendationIsAProposal`, `TestWilson`), `go test -race ./...`,
+      and `go vet ./...`.
 - [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
       unless `--include-content`.
 - [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned

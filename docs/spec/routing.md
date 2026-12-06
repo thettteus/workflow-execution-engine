@@ -57,28 +57,33 @@ from the log alone.
 When asked to evaluate a Worker version against candidate models, the evaluator shall find every recorded,
 successfully finished invocation of that Worker in the workspace, rebuild its exact inputs from the artifact
 store by hash, and run them against each candidate with the Worker otherwise unchanged. It shall not write
-to the original executions, the node cache, or any Worker definition.
+to the original executions, the node cache, or any Worker definition. An input the Worker already saw in
+an earlier invocation is evaluated once, and an invocation whose rebuilt input differs from its recorded
+context hashes is skipped with that reason.
 - **Rationale:** this is **not** re-execution (REQ-REPLAY-02 promises a byte-identical graph); swapping the
   model is a different question — "what would have happened?" — and is kept a separate operation so replay's
-  guarantee stays undiluted.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+  guarantee stays undiluted. Re-runs of one pull request would otherwise count as separate samples.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`.
 
 ### REQ-ROUTE-05 — Scorecard
 The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
 output on the JSON paths the caller names (with a 95% Wilson interval), mean cost, mean end-to-end latency
 (every attempt and its Contract validation, as cost counts every attempt), and total tokens, plus one row
-per (invocation × candidate). The report shall be persisted in the workspace and each candidate output
-stored content-addressed (REQ-ARTIFACT).
+per (invocation × candidate). An output that fails the Contract counts as a disagreement; a call that
+fails for another reason, such as an unreachable provider, is counted apart and left out of both rates.
+The report shall be persisted in the workspace and each candidate output stored content-addressed
+(REQ-ARTIFACT).
 - **Rationale:** a pass rate on 12 samples is not a pass rate on 1,200; the interval makes the sample size
   impossible to ignore. Agreement with the recorded output treats the production model as the reference:
   the question is whether a cheaper model would have produced what was actually accepted.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`, `eval.TestWilson`.
 
 ### REQ-ROUTE-06 — Evaluation spend cap
 The evaluator shall stop dispatching once cumulative spend reaches the caller's cap (default US$ 0.50) and
-mark the report `partial`, naming how many invocations were not run.
+mark the report `partial`, naming how many invocations were not run. A call already started finishes, so
+spend can pass the cap by at most one call.
 - **Rationale:** PRIN-05 — an evaluation is N × M model calls; it must never become a silent bill.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestSpendCapStopsDispatch`.
 
 ### REQ-ROUTE-07 — Recommendation is a proposal, never a mutation
 The evaluator shall name the cheapest candidate whose pass rate and agreement meet the caller's thresholds
@@ -86,7 +91,7 @@ The evaluator shall name the cheapest candidate whose pass rate and agreement me
 version. It shall never apply the change.
 - **Rationale:** PRIN-03/versioning — a model change is a definition change; a human versions it, with the
   scorecard as recorded evidence. This closes the feedback loop without an autonomous one.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestRecommendationIsAProposal`.
 
 ## Dataset
 

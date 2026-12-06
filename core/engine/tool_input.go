@@ -74,9 +74,9 @@ func resolveToolInput(v any, inputs []NodeInput, wfInputs map[string]string, con
 // point is that an audit trail can show what a run actually ran against.
 //
 // "${nodeID.path}" resolves against the upstream NodeInput whose FromNode is
-// nodeID, via the existing dotted-path walker (lookupPath, conditional.go —
+// nodeID, via the existing dotted-path walker (LookupPath, conditional.go —
 // same package, no new parsing). An empty path (no ".", e.g. "${diff}")
-// returns that node's entire parsed output, per lookupPath's own contract.
+// returns that node's entire parsed output, per LookupPath's own contract.
 func resolvePlaceholder(s string, inputs []NodeInput, wfInputs map[string]string, connectionRefs map[string]ConnectionRef, secrets map[string]string, refHashes map[string]bool) (any, error) {
 	m := placeholderRe.FindStringSubmatch(s)
 	if m == nil {
@@ -150,7 +150,7 @@ func resolvePlaceholder(s string, inputs []NodeInput, wfInputs map[string]string
 		if err := json.Unmarshal(in.Content, &doc); err != nil {
 			return nil, fmt.Errorf("placeholder %q: upstream artifact from %q is not valid JSON: %w", s, nodeID, err)
 		}
-		got, found := lookupPath(doc, path)
+		got, found := LookupPath(doc, path)
 		if !found {
 			return nil, fmt.Errorf("placeholder %q: path %q not found in %q's output", s, path, nodeID)
 		}

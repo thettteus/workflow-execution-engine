@@ -1,0 +1,506 @@
+// Package eval answers "what would another model have produced?" over recorded
+// runs (REQ-ROUTE-04..07). It rebuilds a Worker's recorded inputs from the
+// artifact store, runs them on candidate models with the Worker otherwise
+// unchanged, and scores each candidate against the recorded output. It never
+// writes to an execution, the node cache, or a Worker definition, and its
+// recommendation applies nothing.
+package eval
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/policy"
+	"github.com/thettteus/workflow-execution-engine/core/registry"
+	"github.com/thettteus/workflow-execution-engine/core/store"
+)
+
+// Defaults when the caller leaves a field at zero.
+const (
+	DefaultMaxCostUSD   = 0.50 // REQ-ROUTE-06
+	DefaultMinPassRate  = 0.90
+	DefaultMinAgreement = 0.80
+)
+
+// maxTransientRetries bounds retries on a flaky provider, as a run's
+// maxRetriesPerNode does.
+const maxTransientRetries = 2
+
+// Row statuses.
+const (
+	StatusPassed            = "passed"
+	StatusContractViolation = "contract_violation"
+	StatusError             = "error"
+)
+
+// Options say what to evaluate and how far to go.
+type Options struct {
+	// Worker is the Worker version as runs recorded it, "id@version".
+	Worker string
+	// Candidates are the models to try. Each keeps the Worker's own model
+	// parameters (temperature, max tokens), as a run-level model does.
+	Candidates []domain.ModelConfig
+	// Agree names the JSON paths compared with the recorded output, such as
+	// "verdict". Dots separate keys; numeric segments index arrays.
+	Agree []string
+	// MaxCostUSD stops dispatching once spend reaches it. A call already
+	// started finishes, so spend can pass the cap by at most one call.
+	MaxCostUSD float64
+	// MinPassRate and MinAgreement are what the recommended candidate must reach.
+	MinPassRate, MinAgreement float64
+}
+
+// Report is a persisted evaluation (REQ-ROUTE-05).
+type Report struct {
+	ID         string   `json:"id"`
+	Worker     string   `json:"worker"`
+	CreatedAt  string   `json:"createdAt"`
+	Agree      []string `json:"agree"`
+	MaxCostUSD float64  `json:"maxCostUsd"`
+	SpentUSD   float64  `json:"spentUsd"`
+	// Cases is how many distinct recorded inputs were found to evaluate.
+	Cases int `json:"cases"`
+	// Partial is set when the spend cap stopped dispatch; NotRun counts the
+	// (case, candidate) pairs left out.
+	Partial bool    `json:"partial"`
+	NotRun  int     `json:"notRun,omitempty"`
+	Skipped []Skip  `json:"skipped,omitempty"`
+	Scores  []Score `json:"scores"`
+	Rows    []Row   `json:"rows"`
+	// Recommendation is a proposal for a person to act on (REQ-ROUTE-07).
+	Recommendation string `json:"recommendation"`
+}
+
+// Skip is a recorded invocation left out, and why.
+type Skip struct {
+	ExecutionID string `json:"executionId"`
+	Node        string `json:"node"`
+	Reason      string `json:"reason"`
+}
+
+// Score is one candidate's scorecard line.
+type Score struct {
+	Provider string `json:"provider"`
+	Model    string `json:"model"`
+	// N counts cases that reached a Contract decision; Errors counts the ones
+	// that failed for another reason, such as an unreachable provider.
+	N        int     `json:"n"`
+	Errors   int     `json:"errors,omitempty"`
+	PassRate float64 `json:"passRate"`
+	// Agreement is the share of the N cases whose output matched the recorded
+	// output on every Agree path; an output that failed the Contract does not
+	// match. AgreementLow and AgreementHigh are its 95% Wilson interval.
+	Agreement     float64 `json:"agreement"`
+	AgreementLow  float64 `json:"agreementLow"`
+	AgreementHigh float64 `json:"agreementHigh"`
+	MeanCostUSD   float64 `json:"meanCostUsd"`
+	MeanLatencyMs float64 `json:"meanLatencyMs"`
+	Tokens        int64   `json:"tokens"`
+}
+
+// Row is one (case, candidate) result.
+type Row struct {
+	ExecutionID string `json:"executionId"`
+	Node        string `json:"node"`
+	// Reference names the model that produced the recorded output, and
+	// ReferenceHash that output in the artifact store.
+	Reference     string  `json:"reference"`
+	ReferenceHash string  `json:"referenceHash"`
+	Provider      string  `json:"provider"`
+	Model         string  `json:"model"`
+	Status        string  `json:"status"`
+	Error         string  `json:"error,omitempty"`
+	OutputHash    string  `json:"outputHash,omitempty"`
+	Agree         bool    `json:"agree"`
+	CostUSD       float64 `json:"costUsd"`
+	Tokens        int64   `json:"tokens"`
+	LatencyMs     int64   `json:"latencyMs"`
+}
+
+// Dir is where reports are kept under a workspace.
+func Dir(workspace string) string { return filepath.Join(workspace, "evaluations") }
+
+// Run evaluates opts.Worker's recorded invocations in workspace against each
+// candidate, persists the report under Dir(workspace), and returns it.
+func Run(ctx context.Context, workspace string, providers *model.Registry, opts Options) (*Report, error) {
+	if _, _, err := registry.ParseRef(opts.Worker); err != nil {
+		return nil, fmt.Errorf("eval: worker: %w", err)
+	}
+	if len(opts.Candidates) == 0 {
+		return nil, errors.New("eval: name at least one candidate model")
+	}
+	if len(opts.Agree) == 0 {
+		return nil, errors.New("eval: name at least one JSON path to compare, such as verdict")
+	}
+	if opts.MaxCostUSD <= 0 {
+		opts.MaxCostUSD = DefaultMaxCostUSD
+	}
+	if opts.MinPassRate <= 0 {
+		opts.MinPassRate = DefaultMinPassRate
+	}
+	if opts.MinAgreement <= 0 {
+		opts.MinAgreement = DefaultMinAgreement
+	}
+	for i, c := range opts.Candidates {
+		if c.Provider == "" || c.Model == "" {
+			return nil, fmt.Errorf("eval: candidate %d needs a provider and a model", i+1)
+		}
+		if _, err := providers.Get(c.Provider); err != nil {
+			return nil, fmt.Errorf("eval: candidate %s:%s: %w", c.Provider, c.Model, err)
+		}
+	}
+
+	st := store.New(workspace)
+	cases, skipped, err := recorded(eventlog.New(workspace), st, workspace, opts.Worker)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	rep := &Report{
+		ID:         reportID(opts.Worker, now),
+		Worker:     opts.Worker,
+		CreatedAt:  now.Format(time.RFC3339),
+		Agree:      opts.Agree,
+		MaxCostUSD: opts.MaxCostUSD,
+		Cases:      len(cases),
+		Skipped:    skipped,
+		Rows:       []Row{},
+	}
+
+	// Case by case, every candidate in turn, so a capped report still compares
+	// the candidates on the same cases.
+	for _, c := range cases {
+		for _, cand := range opts.Candidates {
+			if rep.SpentUSD >= opts.MaxCostUSD {
+				rep.NotRun++
+				continue
+			}
+			row, err := runCase(ctx, st, providers, opts, c, cand)
+			if err != nil {
+				return nil, err
+			}
+			rep.SpentUSD += row.CostUSD
+			rep.Rows = append(rep.Rows, row)
+		}
+	}
+	rep.Partial = rep.NotRun > 0
+	rep.Scores = scores(opts.Candidates, rep.Rows)
+	rep.Recommendation = recommend(opts, rep.Scores)
+	return rep, save(workspace, rep)
+}
+
+func runCase(ctx context.Context, st *store.Store, providers *model.Registry, opts Options, c invocation, cand domain.ModelConfig) (Row, error) {
+	w := c.worker
+	w.Model = w.Model.WithModel(cand)
+	exec := engine.NewWorkerExecutor(engine.MapWorkerSource{opts.Worker: w}, providers)
+	start := time.Now()
+	res, err := engine.RunDetached(ctx, exec, engine.NodeRequest{Node: c.node, Inputs: c.inputs}, maxTransientRetries)
+	row := Row{
+		ExecutionID: c.execID, Node: c.node.ID,
+		Reference: c.reference, ReferenceHash: c.referenceHash,
+		Provider: cand.Provider, Model: cand.Model,
+		CostUSD: res.CostUSD, Tokens: res.Tokens, LatencyMs: time.Since(start).Milliseconds(),
+	}
+	switch {
+	case err == nil:
+		hash, perr := st.Put(res.Content)
+		if perr != nil {
+			return Row{}, fmt.Errorf("eval: store candidate output: %w", perr)
+		}
+		row.Status, row.OutputHash = StatusPassed, hash
+		row.Agree = agrees(c.output, res.Content, opts.Agree)
+	case ctx.Err() != nil:
+		return Row{}, ctx.Err()
+	case engine.IsContractViolation(err):
+		row.Status, row.Error = StatusContractViolation, err.Error()
+	default:
+		row.Status, row.Error = StatusError, err.Error()
+	}
+	return row, nil
+}
+
+// invocation is one recorded, successful run of the Worker, rebuilt.
+type invocation struct {
+	execID        string
+	node          domain.Node
+	worker        domain.Worker // as the run pinned it
+	inputs        []engine.NodeInput
+	reference     string // provider:model that answered
+	referenceHash string
+	output        any // the recorded output, parsed
+}
+
+// recorded finds every successfully finished invocation of ref in the
+// workspace and rebuilds its inputs from the artifact store. An input the
+// Worker already saw in an earlier case is evaluated once.
+func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invocation, []Skip, error) {
+	entries, err := os.ReadDir(filepath.Join(workspace, "executions"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("eval: list executions: %w", err)
+	}
+	var cases []invocation
+	var skipped []Skip
+	seen := map[string]bool{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		id := e.Name()
+		var snap engine.Snapshot
+		if log.ReadSnapshot(id, &snap) != nil {
+			continue
+		}
+		w, ok := snap.Workers[ref]
+		if !ok {
+			continue
+		}
+		events, err := log.ReadAll(id)
+		if err != nil {
+			return nil, nil, fmt.Errorf("eval: read %s: %w", id, err)
+		}
+		hash := map[string]string{}
+		typ := map[string]domain.ArtifactType{}
+		finished := map[string]map[string]any{}
+		output := map[string]string{}
+		for _, ev := range events {
+			switch ev.Type {
+			case domain.ArtifactCreated:
+				hash[ev.NodeID], _ = ev.Payload["hash"].(string)
+				t, _ := ev.Payload["type"].(string)
+				typ[ev.NodeID] = domain.ArtifactType(t)
+			case domain.WorkerFinished:
+				finished[ev.NodeID] = ev.Payload
+				output[ev.NodeID] = hash[ev.NodeID]
+			}
+		}
+		for _, n := range snap.Workflow.Nodes {
+			fin, ok := finished[n.ID]
+			if n.Worker != ref || !ok {
+				continue
+			}
+			c, key, reason := rebuild(st, snap, w, n, fin, hash, typ, output[n.ID])
+			if reason == "" && seen[key] {
+				reason = "same input as an earlier case"
+			}
+			if reason != "" {
+				skipped = append(skipped, Skip{ExecutionID: id, Node: n.ID, Reason: reason})
+				continue
+			}
+			seen[key] = true
+			c.execID = id
+			cases = append(cases, c)
+		}
+	}
+	return cases, skipped, nil
+}
+
+// rebuild reloads one invocation's inputs and recorded output. It returns a
+// reason instead when the record cannot reproduce what the Worker saw.
+func rebuild(st *store.Store, snap engine.Snapshot, w domain.Worker, n domain.Node, fin map[string]any,
+	hash map[string]string, typ map[string]domain.ArtifactType, outputHash string) (invocation, string, string) {
+	// Upstream outputs in edge order, as the scheduler hands them over.
+	var inputs []engine.NodeInput
+	var items []policy.Item
+	for _, e := range snap.Workflow.Edges {
+		if e.To != n.ID {
+			continue
+		}
+		h := hash[e.From]
+		if h == "" {
+			return invocation{}, "", "upstream output " + e.From + " is not recorded"
+		}
+		content, err := st.Get(h)
+		if err != nil {
+			return invocation{}, "", "upstream output " + e.From + " is missing from the artifact store"
+		}
+		inputs = append(inputs, engine.NodeInput{FromNode: e.From, Content: content, Type: typ[e.From], Hash: h})
+		items = append(items, policy.Item{FromNode: e.From, Type: typ[e.From], Hash: h, Content: content})
+	}
+	pol := w.ContextPolicy
+	if n.ContextPolicy != nil {
+		pol = *n.ContextPolicy
+	}
+	admitted, err := policy.Resolve(pol, items)
+	if err != nil {
+		return invocation{}, "", "context policy: " + err.Error()
+	}
+	got := policy.Hashes(admitted)
+	// A cache hit records no context hashes; its input is checked by the
+	// earlier case it repeats.
+	if rec, ok := fin["contextHashes"].([]any); ok && !sameHashes(rec, got) {
+		return invocation{}, "", "rebuilt input differs from what the Worker saw"
+	}
+	if outputHash == "" {
+		return invocation{}, "", "no recorded output"
+	}
+	raw, err := st.Get(outputHash)
+	if err != nil {
+		return invocation{}, "", "recorded output is missing from the artifact store"
+	}
+	var out any
+	if json.Unmarshal(raw, &out) != nil {
+		return invocation{}, "", "recorded output is not JSON"
+	}
+	provider, _ := fin["provider"].(string)
+	mdl, _ := fin["model"].(string)
+	if mdl == "" { // recorded before WorkerFinished named the model
+		provider, mdl = w.Model.Provider, w.Model.Model
+	}
+	if provider == "" {
+		provider = model.DefaultProvider
+	}
+	return invocation{
+		node: n, worker: w, inputs: inputs,
+		reference: provider + ":" + mdl, referenceHash: outputHash, output: out,
+	}, strings.Join(got, ","), ""
+}
+
+func sameHashes(rec []any, got []string) bool {
+	if len(rec) != len(got) {
+		return false
+	}
+	for i := range rec {
+		if s, _ := rec[i].(string); s != got[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// agrees reports whether out matches the recorded output on every path.
+func agrees(recorded any, out []byte, paths []string) bool {
+	var got any
+	if json.Unmarshal(out, &got) != nil {
+		return false
+	}
+	for _, p := range paths {
+		a, okA := engine.LookupPath(recorded, p)
+		b, okB := engine.LookupPath(got, p)
+		if okA != okB || !reflect.DeepEqual(a, b) {
+			return false
+		}
+	}
+	return true
+}
+
+func scores(cands []domain.ModelConfig, rows []Row) []Score {
+	out := make([]Score, 0, len(cands))
+	for _, c := range cands {
+		s := Score{Provider: c.Provider, Model: c.Model}
+		var passed, agreed, dispatched int
+		var cost, latency float64
+		for _, r := range rows {
+			if r.Provider != c.Provider || r.Model != c.Model {
+				continue
+			}
+			dispatched++
+			cost += r.CostUSD
+			latency += float64(r.LatencyMs)
+			s.Tokens += r.Tokens
+			switch r.Status {
+			case StatusError:
+				s.Errors++
+				continue
+			case StatusPassed:
+				passed++
+			}
+			s.N++
+			if r.Agree {
+				agreed++
+			}
+		}
+		if s.N > 0 {
+			s.PassRate = float64(passed) / float64(s.N)
+			s.Agreement = float64(agreed) / float64(s.N)
+			s.AgreementLow, s.AgreementHigh = Wilson(agreed, s.N)
+		}
+		if dispatched > 0 {
+			s.MeanCostUSD = cost / float64(dispatched)
+			s.MeanLatencyMs = latency / float64(dispatched)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// Wilson returns the 95% Wilson score interval for k successes in n trials.
+func Wilson(k, n int) (low, high float64) {
+	if n == 0 {
+		return 0, 0
+	}
+	const z = 1.959963984540054
+	p, nn := float64(k)/float64(n), float64(n)
+	d := 1 + z*z/nn
+	center := (p + z*z/(2*nn)) / d
+	margin := z * math.Sqrt(p*(1-p)/nn+z*z/(4*nn*nn)) / d
+	return math.Max(0, center-margin), math.Min(1, center+margin)
+}
+
+// recommend names the cheapest candidate meeting both thresholds as a proposed
+// next Worker version, or says that none does. It changes nothing.
+func recommend(opts Options, ss []Score) string {
+	best := -1
+	for i, s := range ss {
+		if s.N == 0 || s.PassRate < opts.MinPassRate || s.Agreement < opts.MinAgreement {
+			continue
+		}
+		if best < 0 || s.MeanCostUSD < ss[best].MeanCostUSD {
+			best = i
+		}
+	}
+	if best < 0 {
+		return fmt.Sprintf("No candidate reaches a %.0f%% pass rate and %.0f%% agreement. Keep the current model.",
+			opts.MinPassRate*100, opts.MinAgreement*100)
+	}
+	id, version, _ := registry.ParseRef(opts.Worker)
+	return fmt.Sprintf("Proposed, not applied: %s@%s, the same Worker on %s:%s.",
+		id, nextMinor(version), ss[best].Provider, ss[best].Model)
+}
+
+// nextMinor bumps x.y.z to x.(y+1).0; anything else is returned with a suffix.
+func nextMinor(v string) string {
+	parts := strings.Split(v, ".")
+	if len(parts) == 3 {
+		if minor, err := strconv.Atoi(parts[1]); err == nil {
+			return fmt.Sprintf("%s.%d.0", parts[0], minor+1)
+		}
+	}
+	return v + "-next"
+}
+
+func reportID(worker string, now time.Time) string {
+	id, _, _ := registry.ParseRef(worker)
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return fmt.Sprintf("%s-%s-%s", id, now.Format("20060102T150405"), hex.EncodeToString(b))
+}
+
+func save(workspace string, rep *Report) error {
+	b, err := json.MarshalIndent(rep, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(Dir(workspace), 0o755); err != nil {
+		return fmt.Errorf("eval: save report: %w", err)
+	}
+	return os.WriteFile(filepath.Join(Dir(workspace), rep.ID+".json"), append(b, '\n'), 0o644)
+}

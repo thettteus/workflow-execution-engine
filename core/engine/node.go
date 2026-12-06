@@ -227,7 +227,7 @@ func (s *Scheduler) executeNode(
 		s.emit(execID, domain.Retry, logicalID, payload)
 		// A contract violation that moves the next attempt to another model is
 		// an escalation, recorded with both models (REQ-ROUTE-03).
-		if am, ok := attemptModelOf(err); ok && isContractViolation(err) && am.Next != am.Used {
+		if am, ok := attemptModelOf(err); ok && IsContractViolation(err) && am.Next != am.Used {
 			esc := map[string]any{
 				"attempt": attempt,
 				"from":    am.Used.payload(),
@@ -255,7 +255,7 @@ func (s *Scheduler) executeNode(
 		}
 		// A terminal contract violation gets its own explicit event before the
 		// generic Failure (REQ-CONTRACT-03) — never a silent pass-through.
-		if isContractViolation(err) {
+		if IsContractViolation(err) {
 			s.emit(execID, domain.ContractViolation, logicalID, map[string]any{"error": err.Error(), "diagnostic": diagnostic.Payload(err, logicalID)})
 		}
 		failure := map[string]any{"error": err.Error(), "diagnostic": diagnostic.Payload(err, logicalID)}
@@ -374,9 +374,9 @@ func (s *Scheduler) cacheHit(execID, logicalID, key string) (NodeResult, bool, m
 	}, true, nil
 }
 
-// isContractViolation reports whether err (or anything it wraps) is a contract
+// IsContractViolation reports whether err (or anything it wraps) is a contract
 // violation.
-func isContractViolation(err error) bool {
+func IsContractViolation(err error) bool {
 	var cve contractViolationError
 	return errors.As(err, &cve)
 }

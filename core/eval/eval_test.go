@@ -1,0 +1,287 @@
+package eval_test
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/thettteus/workflow-execution-engine/core/cache"
+	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/eval"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/store"
+)
+
+// fake plays every model by name. The source Worker emits the diff number set
+// for the run; reviewers read it back from their prompt and answer by model:
+//   - "ref" (unpriced): approve even diffs, request changes on odd ones;
+//   - "gpt-4o-mini": agrees with "ref" on diffs 0..7, flips 8 and 9;
+//   - "gpt-4.1": always agrees, and costs US$ 0.10 per call (50,000 input tokens);
+//   - "broken": never returns valid output.
+type fake struct {
+	mu      sync.Mutex
+	diff    int
+	prompts map[string][]string
+}
+
+var diffRe = regexp.MustCompile(`change-(\d+)`)
+
+func (f *fake) Complete(_ context.Context, msgs []model.Message, p model.Params) (model.Response, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var prompt strings.Builder
+	for _, m := range msgs {
+		prompt.WriteString(m.Content)
+	}
+	if f.prompts == nil {
+		f.prompts = map[string][]string{}
+	}
+	f.prompts[p.Model] = append(f.prompts[p.Model], prompt.String())
+	if p.Model == "src" {
+		return model.Response{Content: fmt.Sprintf(`{"diff":"change-%d"}`, f.diff)}, nil
+	}
+	m := diffRe.FindStringSubmatch(prompt.String())
+	n, _ := strconv.Atoi(m[1])
+	verdict := map[bool]string{true: "approve", false: "request-changes"}
+	switch p.Model {
+	case "ref":
+		return model.Response{Content: fmt.Sprintf(`{"verdict":%q}`, verdict[n%2 == 0])}, nil
+	case "gpt-4o-mini":
+		return model.Response{Content: fmt.Sprintf(`{"verdict":%q}`, verdict[(n%2 == 0) != (n >= 8)]), InputTokens: 1000}, nil
+	case "gpt-4.1":
+		return model.Response{Content: fmt.Sprintf(`{"verdict":%q}`, verdict[n%2 == 0]), InputTokens: 50_000}, nil
+	default:
+		return model.Response{Content: `{"nope":1}`}, nil
+	}
+}
+
+func registry(f *fake) *model.Registry {
+	r := model.NewRegistry()
+	r.Register("openai", f)
+	return r
+}
+
+var workers = map[string]domain.Worker{
+	"source@1.0.0": {
+		ID: "source", Version: "1.0.0", Objective: "fetch a diff",
+		Contract: domain.Contract{Goal: "emit the diff", OutputSchema: map[string]any{"type": "object"}},
+		Model:    domain.ModelConfig{Provider: "openai", Model: "src"},
+	},
+	"reviewer@1.0.0": {
+		ID: "reviewer", Version: "1.0.0", Objective: "review a diff",
+		Contract: domain.Contract{
+			Goal: "give a verdict",
+			OutputSchema: map[string]any{
+				"type": "object", "required": []any{"verdict"},
+				"properties": map[string]any{"verdict": map[string]any{"enum": []any{"approve", "request-changes"}}},
+			},
+			MaxRetries: 1,
+		},
+		Model: domain.ModelConfig{Provider: "openai", Model: "ref", Params: map[string]any{"temperature": 0}},
+	},
+}
+
+var flow = &domain.Workflow{
+	ID: "pr", Version: "1.0.0",
+	Nodes: []domain.Node{{ID: "fetch", Worker: "source@1.0.0"}, {ID: "review", Worker: "reviewer@1.0.0"}},
+	Edges: []domain.Edge{{From: "fetch", To: "review"}},
+}
+
+// record runs the workflow once per diff, as real runs would leave the
+// workspace: event logs, snapshots, artifacts, and cache entries.
+func record(t *testing.T, base string, f *fake, diffs ...int) {
+	t.Helper()
+	exec := engine.NewWorkerExecutor(engine.MapWorkerSource(workers), registry(f))
+	s := engine.New(exec, store.New(base), eventlog.New(base), cache.New(base))
+	for i, d := range diffs {
+		f.diff = d
+		id := fmt.Sprintf("pr-%02d", i)
+		// Cache off: the source Worker has no inputs, so a cache hit would
+		// replay the first diff in every run.
+		if _, err := s.Run(context.Background(), flow, engine.RunOptions{ExecutionID: id, Concurrency: 1, Workers: workers, Cache: engine.CacheOff}); err != nil {
+			t.Fatalf("record %s: %v", id, err)
+		}
+	}
+}
+
+func candidates(models ...string) []domain.ModelConfig {
+	var out []domain.ModelConfig
+	for _, m := range models {
+		out = append(out, domain.ModelConfig{Provider: "openai", Model: m})
+	}
+	return out
+}
+
+// tree hashes every file under dir, so a test can tell whether anything changed.
+func tree(t *testing.T, dir string) string {
+	t.Helper()
+	h := sha256.New()
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		fmt.Fprintf(h, "%s %x\n", path, sha256.Sum256(b))
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TestEvaluateRecordedInvocations is REQ-ROUTE-04/05: only successful
+// invocations of the named Worker are cases, each candidate sees the recorded
+// input, agreement is scored with its interval, and nothing recorded changes.
+func TestEvaluateRecordedInvocations(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0) // the last run repeats diff 0
+	// A run whose reviewer never passes its Contract is not a case.
+	broken := workers["reviewer@1.0.0"]
+	broken.Model.Model = "broken"
+	ws := map[string]domain.Worker{"source@1.0.0": workers["source@1.0.0"], "reviewer@1.0.0": broken}
+	s := engine.New(engine.NewWorkerExecutor(engine.MapWorkerSource(ws), registry(f)), store.New(base), eventlog.New(base), cache.New(base))
+	f.diff = 42
+	if _, err := s.Run(context.Background(), flow, engine.RunOptions{ExecutionID: "pr-failed", Concurrency: 1, Workers: ws, Cache: engine.CacheOff}); err == nil {
+		t.Fatal("the broken reviewer should fail its run")
+	}
+	if err := os.MkdirAll(filepath.Join(base, "cache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	before := map[string]string{"executions": tree(t, filepath.Join(base, "executions")), "cache": tree(t, filepath.Join(base, "cache"))}
+	f.prompts = nil
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+
+	if rep.Cases != 10 || len(rep.Rows) != 10 {
+		t.Fatalf("cases = %d, rows = %d, want 10 distinct successful invocations", rep.Cases, len(rep.Rows))
+	}
+	if len(rep.Skipped) != 1 || rep.Skipped[0].Reason != "same input as an earlier case" {
+		t.Errorf("skipped = %+v, want the repeated diff only", rep.Skipped)
+	}
+	for _, r := range rep.Rows {
+		if r.ExecutionID == "pr-failed" || r.Reference != "openai:ref" {
+			t.Errorf("unexpected case %+v", r)
+		}
+	}
+	// Each candidate call carries exactly the recorded upstream output.
+	for i, p := range f.prompts["gpt-4o-mini"] {
+		if !strings.Contains(p, fmt.Sprintf(`"change-%d"`, i)) {
+			t.Errorf("call %d did not carry recorded diff %d", i, i)
+		}
+	}
+
+	s0 := rep.Scores[0]
+	if s0.N != 10 || s0.PassRate != 1 || s0.Agreement != 0.8 {
+		t.Errorf("score = %+v, want n 10, pass 100%%, agreement 80%%", s0)
+	}
+	if math.Abs(s0.AgreementLow-0.490) > 0.001 || math.Abs(s0.AgreementHigh-0.943) > 0.001 {
+		t.Errorf("interval = %.3f–%.3f, want 0.490–0.943", s0.AgreementLow, s0.AgreementHigh)
+	}
+
+	if got := tree(t, filepath.Join(base, "executions")); got != before["executions"] {
+		t.Error("evaluation changed a recorded execution")
+	}
+	if got := tree(t, filepath.Join(base, "cache")); got != before["cache"] {
+		t.Error("evaluation changed the node cache")
+	}
+	log := eventlog.New(base)
+	for _, r := range rep.Rows {
+		if err := log.Verify(r.ExecutionID); err != nil {
+			t.Errorf("chain of %s: %v", r.ExecutionID, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(eval.Dir(base), rep.ID+".json")); err != nil {
+		t.Errorf("report not persisted: %v", err)
+	}
+	if out, err := store.New(base).Get(rep.Rows[0].OutputHash); err != nil || !strings.Contains(string(out), "verdict") {
+		t.Errorf("candidate output not stored by hash: %v", err)
+	}
+}
+
+// TestSpendCapStopsDispatch is REQ-ROUTE-06: at US$ 0.10 a call and a US$ 0.25
+// cap, the third call is the last, and the report says what did not run.
+func TestSpendCapStopsDispatch(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4.1"), Agree: []string{"verdict"}, MaxCostUSD: 0.25,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(rep.Rows) != 3 || !rep.Partial || rep.NotRun != 7 {
+		t.Errorf("rows = %d, partial = %v, notRun = %d; want 3, true, 7", len(rep.Rows), rep.Partial, rep.NotRun)
+	}
+	if math.Abs(rep.SpentUSD-0.30) > 1e-9 {
+		t.Errorf("spent = %v, want 0.30 (the cap is passed by at most one call)", rep.SpentUSD)
+	}
+}
+
+// TestRecommendationIsAProposal is REQ-ROUTE-07: the cheapest candidate that
+// meets the thresholds is proposed as a next version, a failing candidate is
+// scored as Contract failures, and no Worker definition changes.
+func TestRecommendationIsAProposal(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	before := tree(t, filepath.Join(base, "executions"))
+	run := func(minAgree float64) *eval.Report {
+		rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+			Worker: "reviewer@1.0.0", Candidates: candidates("broken", "gpt-4.1", "gpt-4o-mini"),
+			Agree: []string{"verdict"}, MaxCostUSD: 5, MinAgreement: minAgree,
+		})
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
+		return rep
+	}
+
+	rep := run(0.8)
+	if want := "Proposed, not applied: reviewer@1.1.0, the same Worker on openai:gpt-4o-mini."; rep.Recommendation != want {
+		t.Errorf("recommendation = %q, want %q", rep.Recommendation, want)
+	}
+	if b := rep.Scores[0]; b.PassRate != 0 || b.Agreement != 0 || b.N != 10 {
+		t.Errorf("broken candidate = %+v, want 10 Contract failures", b)
+	}
+	if got := run(0.9).Recommendation; !strings.Contains(got, "openai:gpt-4.1") {
+		t.Errorf("at 90%% agreement the recommendation = %q, want gpt-4.1", got)
+	}
+	if got := run(1.01).Recommendation; !strings.HasPrefix(got, "No candidate") {
+		t.Errorf("recommendation = %q, want none", got)
+	}
+	if tree(t, filepath.Join(base, "executions")) != before {
+		t.Error("a recommendation changed a recorded Worker")
+	}
+}
+
+func TestWilson(t *testing.T) {
+	for _, c := range []struct {
+		k, n      int
+		low, high float64
+	}{{8, 10, 0.490, 0.943}, {0, 10, 0, 0.278}, {10, 10, 0.722, 1}, {0, 0, 0, 0}} {
+		low, high := eval.Wilson(c.k, c.n)
+		if math.Abs(low-c.low) > 0.001 || math.Abs(high-c.high) > 0.001 {
+			t.Errorf("Wilson(%d, %d) = %.3f–%.3f, want %.3f–%.3f", c.k, c.n, low, high, c.low, c.high)
+		}
+	}
+}
