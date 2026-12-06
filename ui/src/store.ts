@@ -106,6 +106,13 @@ export interface WorkspaceState {
   markSaved: () => void
   relayout: () => void
   undo: () => void
+  /** addStep adds a fresh AI step, or a tool step for the named tool, and selects it. */
+  addStep: (kind: 'worker' | 'tool', toolName?: string) => void
+  /** removeNodes deletes steps with their connections as one undoable edit. */
+  removeNodes: (ids: string[]) => void
+  /** The steps the last delete removed, with the history entry that restores
+   *  them: an undo offer stays valid only while that entry is the latest. */
+  removedSteps: { ids: string[]; snapshot: WorkspaceSnapshot } | null
 }
 
 function graphOf(state: WorkspaceState): CanvasGraph {
@@ -172,6 +179,25 @@ function pushHistory(state: WorkspaceState): WorkspaceSnapshot[] {
   return [...state.history, snapshotOf(state)].slice(-50)
 }
 
+/** stepToFollow is the step a new one connects after when none is selected:
+ *  the last step nothing follows yet. */
+export function stepToFollow(nodes: CanvasNode[], edges: CanvasEdge[]) {
+  return [...nodes].reverse().find((n) => !edges.some((e) => e.source === n.id))
+    ?.id
+}
+
+// positionAfter places a step right of its source, or in the next free grid
+// slot when that spot is taken.
+function positionAfter(source: CanvasNode, nodes: CanvasNode[]) {
+  const spot = { x: source.position.x + STEP_WIDTH + 80, y: source.position.y }
+  const taken = nodes.some(
+    (n) =>
+      Math.abs(n.position.x - spot.x) < STEP_WIDTH + 28 &&
+      Math.abs(n.position.y - spot.y) < PREVIEW_HEIGHT,
+  )
+  return taken ? nextNodePosition(nodes) : spot
+}
+
 function nextNodePosition(nodes: CanvasNode[]) {
   const columns = 3
   const gap = 28
@@ -208,6 +234,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   documents: [],
   activeDocumentId: null,
   history: [],
+  removedSteps: null,
   arrangement: 0,
 
   importText: (text, format, fileName, library) => {
@@ -421,6 +448,75 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         ...applyCurrentDocument(next, dirty),
       }
     }),
+  addStep: (kind, toolName = 'terminal') =>
+    set((state) => {
+      const taken = new Set(state.nodes.map((n) => n.id))
+      const base = kind === 'worker' ? 'worker' : toolName
+      let i = 1
+      while (taken.has(`${base}-${i}`)) i++
+      const id = `${base}-${i}`
+      const node: WFNode =
+        kind === 'worker'
+          ? { id, worker: `${id}@1.0.0` }
+          : { id, tool: { toolName, input: {} } }
+      // A step with no connection fails validation once a workflow has two
+      // steps, so a new step follows the selected step, or the last one.
+      const from = state.selectedNodeId ?? stepToFollow(state.nodes, state.edges)
+      const source = state.nodes.find((n) => n.id === from)
+      const next = {
+        ...state,
+        nodes: [
+          ...state.nodes,
+          {
+            id,
+            position: source
+              ? positionAfter(source, state.nodes)
+              : nextNodePosition(state.nodes),
+            data: { node },
+          },
+        ],
+        edges: source
+          ? addEdge(
+              { source: source.id, target: id, sourceHandle: null, targetHandle: null },
+              state.edges,
+            )
+          : state.edges,
+        selectedNodeId: id,
+      }
+      return {
+        nodes: next.nodes,
+        edges: next.edges,
+        selectedNodeId: id,
+        history: pushHistory(state),
+        ...applyCurrentDocument(next),
+      }
+    }),
+
+  removeNodes: (ids) =>
+    set((state) => {
+      const gone = new Set(ids)
+      const next = {
+        ...state,
+        nodes: state.nodes.filter((n) => !gone.has(n.id)),
+        edges: state.edges.filter(
+          (e) => !gone.has(e.source) && !gone.has(e.target),
+        ),
+        selectedNodeId:
+          state.selectedNodeId && gone.has(state.selectedNodeId)
+            ? null
+            : state.selectedNodeId,
+      }
+      const history = pushHistory(state)
+      return {
+        nodes: next.nodes,
+        edges: next.edges,
+        selectedNodeId: next.selectedNodeId,
+        removedSteps: { ids, snapshot: history[history.length - 1] },
+        history,
+        ...applyCurrentDocument(next),
+      }
+    }),
+
   undo: () =>
     set((state) => {
       const previous = state.history[state.history.length - 1]

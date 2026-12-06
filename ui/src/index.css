@@ -2578,6 +2578,14 @@ select:not([multiple]):not([size]) {
   justify-content: space-between;
 }
 
+.step-card-heading > :first-child {
+  flex: 1;
+}
+
+.step-card-heading .step-menu {
+  margin-inline-end: -6px;
+}
+
 .step-card-heading > :last-child {
   flex-shrink: 0;
 }
@@ -3084,4 +3092,171 @@ select:not([multiple]):not([size]) {
 
 .review-request-details[open] > summary {
   margin-block-end: 4px;
+}
+
+.step-menu {
+  position: relative;
+  flex: none;
+}
+
+.step-menu-button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.step-menu-button svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+.step-menu-button:hover,
+.step-menu-button[aria-expanded='true'] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.step-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  min-width: 140px;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.step-menu-list button {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--color-danger);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.step-menu-list button:hover,
+.step-menu-list button:focus-visible {
+  background: var(--color-surface-muted);
+}
+
+/* Add step sits at the bottom center of the canvas, clear of the zoom controls. */
+.step-dock {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  z-index: 20;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  transform: translateX(-50%);
+}
+
+.step-dock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+}
+
+.step-dock-toggle span {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.step-dock-menu {
+  display: grid;
+  gap: 2px;
+  width: 280px;
+  padding: 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.step-dock-note {
+  padding: 4px 10px 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.step-dock-note span {
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.step-dock-menu button {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  text-align: left;
+  cursor: pointer;
+}
+
+.step-dock-menu button:hover,
+.step-dock-menu button:focus-visible {
+  background: var(--color-surface-muted);
+}
+
+.step-dock-menu strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.step-dock-menu small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.step-dock-icon {
+  width: 16px;
+  margin-top: 1px;
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.step-toast {
+  position: absolute;
+  bottom: 64px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+
+.step-toast button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 600;
+  cursor: pointer;
 }

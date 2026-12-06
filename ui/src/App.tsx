@@ -120,7 +120,7 @@ export default function App() {
       }
       if (key === 'w' || key === 't') {
         e.preventDefault()
-        addShortcutNode(key === 'w' ? 'worker' : 'tool')
+        useWorkspace.getState().addStep(key === 'w' ? 'worker' : 'tool')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -397,22 +397,6 @@ export default function App() {
       )}
     </div>
   )
-}
-
-function addShortcutNode(kind: 'worker' | 'tool') {
-  const workspace = useWorkspace.getState()
-  const id = uniqueNodeId(kind, new Set(workspace.nodes.map((n) => n.id)))
-  workspace.addNode(
-    kind === 'worker'
-      ? { id, worker: `${id}@1.0.0` }
-      : { id, tool: { toolName: 'terminal', input: {} } },
-  )
-}
-
-function uniqueNodeId(kind: string, taken: Set<string>): string {
-  let i = 1
-  while (taken.has(`${kind}-${i}`)) i++
-  return `${kind}-${i}`
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {

@@ -9,6 +9,7 @@ import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
 import { useWorkerModel } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
+import { StepMenu } from './StepMenu'
 
 // WorkflowNode renders one graph node. Worker and tool nodes read distinctly (a
 // kind badge + the reference), so the graph's two node kinds are legible at a
@@ -95,11 +96,20 @@ export function WorkflowNode({
         </div>
         <span className={kindSignal.badgeClass}>
           <span aria-hidden="true">{kindSignal.icon}</span>
-          {kind === 'worker' ? 'AI step' : kind === 'tool' ? 'Deterministic' : kindSignal.label}
+          {kind === 'worker'
+            ? 'AI step'
+            : kind === 'tool'
+              ? 'Deterministic'
+              : kindSignal.label}
         </span>
+        <StepMenu stepId={id} />
       </div>
       {kind === 'worker' && (
-        <div className="step-card-model" role="group" aria-label={`Model for step ${id}`}>
+        <div
+          className="step-card-model"
+          role="group"
+          aria-label={`Model for step ${id}`}
+        >
           <div className="step-card-model-heading">
             <span>
               {actual
@@ -132,7 +142,11 @@ export function WorkflowNode({
         </div>
       )}
       {isWatching && (
-        <div className="step-card-run" role="group" aria-label={`Execution of step ${id}`}>
+        <div
+          className="step-card-run"
+          role="group"
+          aria-label={`Execution of step ${id}`}
+        >
           <div className="step-card-run-line">
             <span className={statusSignal.badgeClass}>
               <span aria-hidden="true">{statusSignal.icon}</span>
@@ -172,3 +186,4 @@ export function WorkflowNode({
     </div>
   )
 }
+

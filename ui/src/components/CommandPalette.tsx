@@ -31,7 +31,7 @@ export function CommandPalette({
   const fileName = useWorkspace((s) => s.fileName)
   const exportText = useWorkspace((s) => s.exportText)
   const workflow = useWorkspace((s) => s.workflow)
-  const addNode = useWorkspace((s) => s.addNode)
+  const addStep = useWorkspace((s) => s.addStep)
   const nodes = useWorkspace((s) => s.nodes)
   const selectNode = useWorkspace((s) => s.selectNode)
   const newDocument = useWorkspace((s) => s.newDocument)
@@ -62,15 +62,6 @@ export function CommandPalette({
           ? null
           : `${problems.length} problem(s): ${problems[0]}`,
     })
-  }
-
-  function addFreshNode(kind: 'worker' | 'tool') {
-    const id = uniqueId(kind, new Set(nodes.map((n) => n.id)))
-    addNode(
-      kind === 'worker'
-        ? { id, worker: `${id}@1.0.0` }
-        : { id, tool: { toolName: 'terminal', input: {} } },
-    )
   }
 
   function runWorkflow() {
@@ -192,14 +183,14 @@ export function CommandPalette({
             <Item
               icon="W"
               hint="node"
-              onSelect={() => run(() => addFreshNode('worker'))}
+              onSelect={() => run(() => addStep('worker'))}
             >
               Add AI step
             </Item>
             <Item
               icon="T"
               hint="node"
-              onSelect={() => run(() => addFreshNode('tool'))}
+              onSelect={() => run(() => addStep('tool'))}
             >
               Add tool step
             </Item>
@@ -258,11 +249,4 @@ function Item({
       )}
     </Command.Item>
   )
-}
-
-// uniqueId returns "<kind>-N" not already taken.
-function uniqueId(kind: string, taken: Set<string>): string {
-  let i = 1
-  while (taken.has(`${kind}-${i}`)) i++
-  return `${kind}-${i}`
 }

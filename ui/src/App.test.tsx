@@ -174,7 +174,7 @@ describe('App', () => {
 
     expect(useWorkspace.getState().workflow().nodes).toEqual([
       { id: 'worker-1', worker: 'worker-1@1.0.0' },
-      { id: 'tool-1', tool: { toolName: 'terminal', input: {} } },
+      { id: 'terminal-1', tool: { toolName: 'terminal', input: {} } },
     ])
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })

@@ -28,6 +28,7 @@ import {
 import { persistStepVersion } from '../workspacePersistence'
 import { dirOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
+import { StepMenu } from './StepMenu'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
 import { SchemaForm } from './SchemaForm'
@@ -80,7 +81,10 @@ export function Inspector({
         <span className="truncate" title={selected?.id}>
           {selected?.id ?? 'Workflow'}
         </span>
-        {actions}
+        <span className="flex shrink-0 items-center gap-1.5">
+          {selected && <StepMenu stepId={selected.id} />}
+          {actions}
+        </span>
       </div>
       <div className="flex-1 overflow-auto p-3 text-sm">
         {selected ? (

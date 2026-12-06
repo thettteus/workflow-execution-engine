@@ -1,4 +1,9 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  within,
+} from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
@@ -157,6 +162,28 @@ describe('Canvas', () => {
     expect(
       screen.getByText('Choose a workflow').closest('li'),
     ).toHaveAttribute('aria-current', 'step')
+  })
+
+  it('adds a step from the dock and undoes a delete from its notice', () => {
+    render(<Canvas />)
+    fireEvent.click(screen.getByRole('button', { name: /Add step/ }))
+    fireEvent.click(screen.getByRole('button', { name: /HTTP request/ }))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
+      'a',
+      'http-1',
+    ])
+
+    // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
+    fireEvent.click(screen.getByLabelText('Actions for step http-1'))
+    fireEvent.click(screen.getByText('Delete step'))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['a'])
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted http-1')
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
+      'a',
+      'http-1',
+    ])
+    expect(screen.queryByText('Deleted http-1')).not.toBeInTheDocument()
   })
 
   it('keeps automatic fit above the dense-workflow readability floor', () => {
