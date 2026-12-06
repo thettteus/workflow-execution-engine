@@ -20,23 +20,13 @@ import {
 import { useLive } from '../liveStore'
 import { budget as budgetSchema } from '../schemas'
 import { useWorkspace } from '../store'
+import { dirOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
 import { SchemaForm } from './SchemaForm'
 import { Term } from './Term'
 import { WorkerEditor } from './WorkerEditor'
-
-/** dirOf returns the directory portion of a workspace fileName ("" for a
- *  bare basename — a plain browser-imported file always resolves against the
- *  server's own --dir root; a template import nests under <dir>/<name>/,
- *  M1.14's handleImportTemplate). Mirrors the server's own filepath.Join(dir,
- *  "") no-op for the root case. */
-function dirOf(fileName: string | null): string {
-  if (!fileName) return ''
-  const i = fileName.lastIndexOf('/')
-  return i === -1 ? '' : fileName.slice(0, i)
-}
 
 // Inspector is the right pane: the selected node's full picture — Goal,
 // Contract, validation result, resolved context, artifact, cost/tokens/
@@ -363,12 +353,16 @@ function NodeInspector({
       </Section>
 
       <Section
-        title={kind === 'worker' ? 'Model usage and duration' : 'Execution timing'}
+        title={
+          kind === 'worker' ? 'Model usage and duration' : 'Execution timing'
+        }
       >
         <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-neutral-700">
           {kind === 'worker' && (
             <>
-              <span>${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}</span>
+              <span>
+                ${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}
+              </span>
               <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
             </>
           )}
@@ -505,7 +499,11 @@ function NodeExecutionIdentity({
           {answeredBy && (
             <Field
               label="answered by"
-              value={escalations > 0 ? `${answeredBy} (escalated ×${escalations})` : answeredBy}
+              value={
+                escalations > 0
+                  ? `${answeredBy} (escalated ×${escalations})`
+                  : answeredBy
+              }
             />
           )}
           <Field

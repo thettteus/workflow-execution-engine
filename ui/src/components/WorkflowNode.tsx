@@ -5,6 +5,7 @@ import { nodeKind } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
+import { useWorkerModel } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
 
 // WorkflowNode renders one graph node. Worker and tool nodes read distinctly (a
@@ -44,6 +45,9 @@ export function WorkflowNode({
   const cost = liveNode?.costUsd ?? record?.costUsd ?? 0
   const tokens = liveNode?.tokens ?? record?.tokens ?? 0
   const error = liveNode?.error
+  const declared = useWorkerModel(kind === 'worker' ? node.worker : undefined)
+  const noModel =
+    declared === null || (declared !== undefined && !declared.model)
 
   return (
     <div
@@ -79,6 +83,20 @@ export function WorkflowNode({
       >
         {detail}
       </div>
+      {kind === 'worker' && declared?.model && (
+        <div
+          className="mt-0.5 truncate font-mono text-[11px] text-neutral-700"
+          title={`model: ${declared.provider} · ${declared.model}`}
+        >
+          <span className="text-neutral-400">{declared.provider} · </span>
+          {declared.model}
+        </div>
+      )}
+      {kind === 'worker' && noModel && (
+        <div className="mt-0.5 text-[11px] font-medium text-amber-700">
+          Choose a model
+        </div>
+      )}
       <div className="mt-1.5 flex min-h-5 items-center gap-1.5">
         {showStatus ? (
           <span className={statusSignal.badgeClass}>
