@@ -3094,6 +3094,25 @@ select:not([multiple]):not([size]) {
   margin-block-end: 4px;
 }
 
+/* The model name on an AI step doubles as its model picker. */
+.step-card-model-select {
+  width: 100%;
+  margin-block-start: 2px;
+  padding-block: 2px;
+  padding-inline-start: 0;
+  border: 0;
+  border-radius: 4px;
+  background-color: transparent;
+  color: var(--color-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.step-card-model-select:hover {
+  background-color: var(--color-surface);
+}
+
 .step-menu {
   position: relative;
   flex: none;

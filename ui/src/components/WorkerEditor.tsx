@@ -13,41 +13,13 @@ import type { Connection } from '../core/audit'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
-import { modelQualityNote, useLocalModels } from '../modelSelection'
+import {
+  KNOWN_PROVIDER_OPTIONS,
+  modelQualityNote,
+  type ProviderOption,
+  useLocalModels,
+} from '../modelSelection'
 import { rememberWorker } from '../workerModels'
-
-interface ProviderOption {
-  id: string
-  label: string
-  models: string[]
-  /** A saved connection, as opposed to a provider wee knows without one. */
-  connected?: boolean
-  /** What the model server said, for a connection whose models it lists. */
-  hint?: string
-}
-
-const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic',
-    models: [
-      'claude-sonnet-4-5',
-      'claude-sonnet-4-0',
-      'claude-opus-4-1',
-      'claude-haiku-3-5',
-    ],
-  },
-  {
-    id: 'kimi',
-    label: 'Kimi / Moonshot',
-    models: ['kimi-k2.6', 'kimi-k2.5', 'kimi-latest', 'kimi-thinking-preview'],
-  },
-]
 
 // WorkerEditor is M1.14c's Worker/Contract half — objective, constraints,
 // tools, and Contract's rules/successCriteria/maxRetries/outputSchema,
@@ -243,6 +215,29 @@ export function WorkerEditor({
       cancelled = true
     }
   }, [serverUrl, settingsRevision])
+
+  // A model changed on the canvas pins the step to a new version: follow it,
+  // keeping any unsaved edits to the rest of the draft.
+  useEffect(() => {
+    if (!draft || `${draft.id}@${draft.version}` === workerRef) return
+    let cancelled = false
+    fetchWorkerVersions(serverUrl, id, dir)
+      .then((vs) => {
+        const pinned = vs.find((v) => `${v.id}@${v.version}` === workerRef)
+        if (cancelled || !pinned) return
+        setVersions(vs)
+        setDraft(
+          (current) =>
+            current && { ...current, version: pinned.version, model: pinned.model },
+        )
+        onWorkerLoaded?.(pinned)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workerRef])
 
   function loadDraft(w: Worker) {
     setDraft(w)

@@ -2,6 +2,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -184,6 +185,52 @@ describe('Canvas', () => {
       'http-1',
     ])
     expect(screen.queryByText('Deleted http-1')).not.toBeInTheDocument()
+  })
+
+  it('saves a model picked on the step as a new step version', async () => {
+    useLive.setState({ serverUrl: 'http://models-pick' })
+    const worker = {
+      id: 'a',
+      version: '1.0.0',
+      objective: '',
+      constraints: [],
+      tools: [],
+      contextPolicy: { mode: 'full' },
+      contract: {
+        goal: '',
+        rules: [],
+        outputSchema: {},
+        successCriteria: [],
+        maxRetries: 0,
+      },
+      model: { provider: 'openai', model: 'gpt-4o-mini' },
+    }
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([worker])
+    const save = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockImplementation(async (_server, w) => ({ ...w, version: '1.0.1' }))
+    // The open document holds the same step the canvas shows, as in the app.
+    useWorkspace.setState((s) => ({
+      documents: s.documents.map((d) => ({ ...d, nodes: s.nodes })),
+    }))
+    render(<Canvas />)
+
+    // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
+    const picker = await screen.findByLabelText('Change model of step a')
+    fireEvent.change(picker, { target: { value: 'gpt-4.1' } })
+
+    await waitFor(() =>
+      expect(useWorkspace.getState().nodes[0].data.node.worker).toBe(
+        'a@1.0.1',
+      ),
+    )
+    expect(save).toHaveBeenCalledWith(
+      'http://models-pick',
+      expect.objectContaining({
+        model: { provider: 'openai', model: 'gpt-4.1' },
+      }),
+      '',
+    )
   })
 
   it('keeps automatic fit above the dense-workflow readability floor', () => {

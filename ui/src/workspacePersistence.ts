@@ -1,15 +1,18 @@
 import { create } from 'zustand'
 import type { LibraryEntry, LibraryRunSetup } from './core/audit'
 import { fromGraph, metaOf, toGraph } from './core/graph'
-import type { Worker, Workflow } from './core/model'
+import type { ModelConfig, Worker, Workflow } from './core/model'
 import {
   fetchLibraryWorkflow,
+  fetchWorkerVersions,
   renameLibraryWorkflow,
   saveLibraryRunSetup,
   saveLibraryWorkflow,
+  saveWorker,
 } from './liveClient'
 import { useLive } from './liveStore'
 import { useWorkspace, type WorkspaceDocument } from './store'
+import { dirOf, rememberWorker } from './workerModels'
 
 const pending = new Map<string, Promise<void>>()
 const failedSteps = new Map<string, Set<string>>()
@@ -77,6 +80,29 @@ export function persistStepVersion(
     if (useLive.getState().serverUrl !== server) return
     pinStepVersion(id, stepId, previous, `${saved.id}@${saved.version}`)
     await persistDocument(server, id)
+  })
+}
+
+/** persistStepModel saves a step's Worker with another model as a new version
+ *  and pins the step to it, the path the step settings take for a model edit. */
+export function persistStepModel(
+  server: string,
+  documentId: string,
+  stepId: string,
+  ref: string,
+  model: Pick<ModelConfig, 'provider' | 'model'>,
+) {
+  const doc = useWorkspace.getState().documents.find((d) => d.id === documentId)
+  const dir = dirOf(doc?.fileName ?? null)
+  return persistStepVersion(server, documentId, stepId, ref, async () => {
+    const [id, version] = ref.split('@')
+    const current = (await fetchWorkerVersions(server, id, dir)).find(
+      (w) => w.version === version,
+    )
+    if (!current) throw new Error(`${ref} is not saved yet; open step settings to save it`)
+    const saved = await saveWorker(server, { ...current, model: { ...current.model, ...model } }, dir)
+    rememberWorker(server, dir, saved)
+    return saved
   })
 }
 
