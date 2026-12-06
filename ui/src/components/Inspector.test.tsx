@@ -288,7 +288,7 @@ describe('Inspector', () => {
     expect(writeWorker).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ model: saved.model }), 'workflows/demo')
     expect(writeWorkflow).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({
       nodes: [expect.objectContaining({ id: 'review', worker: 'reviewer@1.0.1' })],
-    }))
+    }), undefined)
     expect(useWorkspace.getState().workflow().nodes[0].worker).toBe('reviewer@1.0.1')
   })
 

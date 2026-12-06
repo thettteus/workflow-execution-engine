@@ -4,7 +4,7 @@
 // and browser-API-free so the fold itself is unit-tested without a server
 // (ADR 0010, github.com/coder/websocket on the server side).
 
-import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, Settings, Template } from './core/audit'
+import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, LibraryRunSetup, Settings, Template } from './core/audit'
 import type { WFEvent } from './core/live'
 import type { Workflow, Worker } from './core/model'
 
@@ -394,12 +394,20 @@ export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
 }
 
 /** fetchLibraryWorkflow GETs /api/workflows/{id}: the entry and its current definition. */
-export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workflow): Promise<LibraryEntry> {
-  return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow })
+export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workflow, expectedHash?: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow, expectedHash })
 }
 
 export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow }> {
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
+}
+
+export function renameLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/rename`, { name })
+}
+
+export function saveLibraryRunSetup(baseUrl: string, id: string, setup: LibraryRunSetup): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}/run-setup`, setup)
 }
 
 export interface NewBranchWatch {

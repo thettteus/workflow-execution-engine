@@ -25,11 +25,7 @@ import {
   useModelPreferences,
   useWorkflowModel,
 } from '../modelSelection'
-import {
-  persistDocument,
-  pinStepVersion,
-  queueDocumentEdit,
-} from '../workspacePersistence'
+import { persistStepVersion } from '../workspacePersistence'
 import { dirOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
@@ -433,16 +429,7 @@ function NodeInspector({
             persistVersion={
               documentId
                 ? (previous, save) =>
-                    queueDocumentEdit(documentId, async () => {
-                      const saved = await save()
-                      pinStepVersion(
-                        documentId,
-                        node.id,
-                        previous,
-                        `${saved.id}@${saved.version}`,
-                      )
-                      await persistDocument(serverUrl, documentId)
-                    })
+                    persistStepVersion(serverUrl, documentId, node.id, previous, save)
                 : undefined
             }
             onWorkerLoaded={(w) => {

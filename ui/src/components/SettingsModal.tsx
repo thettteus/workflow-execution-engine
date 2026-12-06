@@ -115,8 +115,13 @@ export function SettingsModal({
   // distinct from the in-memory secrets above.
   const [settings, setSettings] = useState<Settings>({})
   const [savedConnections, setSavedConnections] = useState<Connection[]>([])
+  const [settingsLoadedFor, setSettingsLoadedFor] = useState<string | null>(null)
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null)
+  const [settingsReload, setSettingsReload] = useState(0)
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
+  const savedSettings = useRef<Settings | null>(null)
+  const settingsSave = useRef<Promise<boolean> | null>(null)
   const secretsStatusLoadSeq = useRef(0)
 
   useEffect(() => {
@@ -159,33 +164,48 @@ export function SettingsModal({
     fetchSettings(serverUrl)
       .then((s) => {
         if (cancelled) return
+        savedSettings.current = s
         setSettings(s)
         setSavedConnections(s.connections ?? [])
+        setSettingsLoadedFor(serverUrl)
+        setSettingsLoadError(null)
       })
-      .catch(() => {
-        // Non-fatal: an unreachable server already surfaces via the secrets
-        // load above; the durable section just stays at its defaults.
+      .catch((e: unknown) => {
+        if (cancelled) return
+        setSettingsLoadedFor(null)
+        setSettingsLoadError(e instanceof Error ? e.message : String(e))
       })
     return () => {
       cancelled = true
     }
-  }, [open, serverUrl])
+  }, [open, serverUrl, settingsReload])
 
-  async function saveDurable() {
+  function saveDurable(force = false): Promise<boolean> {
+    if (settingsSave.current) return settingsSave.current
+    if (settingsLoadedFor !== serverUrl) return Promise.resolve(false)
+    if (!force && settings === savedSettings.current) return Promise.resolve(true)
     setSettingsBusy(true)
     setSettingsFeedback('Saving settings…')
-    try {
-      const saved = await saveSettings(serverUrl, settings)
-      setSettings(saved)
-      setSavedConnections(saved.connections ?? [])
-      useLive.getState().settingsSaved()
-      setSettingsFeedback('Settings saved.')
-    } catch (e) {
-      const message = e instanceof Error ? e.message : String(e)
-      setSettingsFeedback(`Save failed: ${message}`)
-    } finally {
-      setSettingsBusy(false)
-    }
+    const pending = saveSettings(serverUrl, settings)
+      .then((saved) => {
+        if (useLive.getState().serverUrl !== serverUrl) return false
+        savedSettings.current = saved
+        setSettings((current) => current === settings ? saved : current)
+        setSavedConnections(saved.connections ?? [])
+        useLive.getState().settingsSaved()
+        setSettingsFeedback('Settings saved.')
+        return true
+      }, (e: unknown) => {
+        const message = e instanceof Error ? e.message : String(e)
+        setSettingsFeedback(`Save failed: ${message}`)
+        return false
+      })
+      .finally(() => {
+        settingsSave.current = null
+        setSettingsBusy(false)
+      })
+    settingsSave.current = pending
+    return pending
   }
 
   function patchConnection(id: string, patch: Partial<Connection>) {
@@ -219,8 +239,23 @@ export function SettingsModal({
 
   if (!open) return null
 
-  function close() {
+  function resetSecrets() {
+    setDrafts({})
+    setFieldFeedback({})
     setError(null)
+  }
+
+  function close() {
+    if (settingsBusy) return
+    if (settingsLoadedFor === serverUrl && settings !== savedSettings.current) {
+      void saveDurable().then((saved) => {
+        if (!saved) return
+        resetSecrets()
+        onOpenChange(false)
+      })
+      return
+    }
+    resetSecrets()
     onOpenChange(false)
   }
 
@@ -438,7 +473,13 @@ export function SettingsModal({
       description="Manage model connections, run defaults, and notifications."
       onClose={close}
     >
-      <div className="dialog-content settings-body">
+      <div className="dialog-content settings-body" inert={settingsBusy}>
+        {settingsLoadError && (
+          <div className="dialog-message dialog-error" role="alert">
+            <p>Could not load saved settings. {settingsLoadError}</p>
+            <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>Retry</button>
+          </div>
+        )}
         {loading && (
           <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
             Checking credentials…
@@ -525,7 +566,21 @@ export function SettingsModal({
               WEE server{' '}
               <span className="settings-server-address">{serverUrl}</span>
             </summary>
-            <ServerAddress key={serverUrl} current={serverUrl} />
+            <ServerAddress
+              key={serverUrl}
+              current={serverUrl}
+              onApply={async (address) => {
+                if (settingsLoadedFor === serverUrl && !(await saveDurable())) return
+                resetSecrets()
+                setStatus({})
+                setSettings({})
+                setSavedConnections([])
+                setSettingsFeedback(null)
+                setSettingsLoadError(null)
+                setSettingsLoadedFor(null)
+                useLive.getState().setServerUrl(address)
+              }}
+            />
           </details>
         </section>
 
@@ -535,15 +590,17 @@ export function SettingsModal({
         >
           <h3 id="settings-run-defaults">Run defaults</h3>
           <p className="token-muted">
-            These settings apply to runs in this workspace.
+            Choose a default cost limit and cache mode for this workspace.
           </p>
           <div className="settings-fields">
-            <label className="block">
-              <span className="text-[11px] font-medium text-neutral-700">
+            <div>
+              <label className="block text-[11px] font-medium text-neutral-700" htmlFor="settings-workspace-root">
                 Workspace root
-              </span>
+              </label>
               <input
+                id="settings-workspace-root"
                 type="text"
+                aria-describedby="settings-workspace-root-help"
                 value={settings.workspaceRoot ?? ''}
                 onChange={(e) => {
                   setSettingsFeedback('Unsaved changes.')
@@ -555,7 +612,10 @@ export function SettingsModal({
                 placeholder="/path/to/local/repo-checkout"
                 className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
               />
-            </label>
+              <span id="settings-workspace-root-help" className="settings-field-help">
+                Saved as a workspace preference. Workflows configure their tool checkout in <code>wee.yaml</code>.
+              </span>
+            </div>
             <div className="settings-field-grid">
               <label className="flex-1">
                 <span className="text-[11px] font-medium text-neutral-700">
@@ -801,8 +861,8 @@ export function SettingsModal({
         <button
           type="button"
           className="btn btn-primary"
-          disabled={settingsBusy}
-          onClick={() => void saveDurable()}
+          disabled={settingsBusy || settingsLoadedFor !== serverUrl}
+          onClick={() => void saveDurable(true)}
         >
           {settingsBusy ? 'Saving settings' : 'Save settings'}
         </button>
@@ -885,9 +945,8 @@ function ModelCheck({
   )
 }
 
-function ServerAddress({ current }: { current: string }) {
+function ServerAddress({ current, onApply }: { current: string; onApply: (address: string) => Promise<void> }) {
   const [address, setAddress] = useState(current)
-  const setServerUrl = useLive((s) => s.setServerUrl)
 
   return (
     <form
@@ -912,7 +971,9 @@ function ServerAddress({ current }: { current: string }) {
           input.reportValidity()
           return
         }
-        setServerUrl(address.trim())
+        const normalized = next.href.replace(/\/+$/, '')
+        setAddress(normalized)
+        if (normalized !== current) void onApply(normalized)
       }}
     >
       <label className="block" htmlFor="server-address">
@@ -937,6 +998,9 @@ function ServerAddress({ current }: { current: string }) {
       >
         Use this server
       </button>
+      {address.trim() === current && (
+        <p className="token-muted text-xs">This browser remembers the server address.</p>
+      )}
     </form>
   )
 }

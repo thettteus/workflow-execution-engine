@@ -1083,3 +1083,9 @@ Acceptance:
       Advanced view, PR link validation, checkout and GitHub setup guidance, and clearer per-step approval
       controls (REQ-UI-36, REQ-UI-30). Imported the restored 21-step bundle in Chrome, checked Run at 440px,
       and verified the changed approval panel on an isolated pending file write.
+- [x] Added Orchestrator as the starting view. It shows saved workflows, next-run setup, recent activity,
+      and workspace settings. Editor changes, names, tabs, and reusable run setup survive reloads
+      (REQ-CTRL-08, REQ-UI-28, REQ-UI-34..36).
+- [x] Verified in Chrome at desktop and 440px. Restored the renamed PR Review workflow, its 60,000-token
+      budget, an MLX model, and a saved PR input after reload. A read-only smoke run appeared on its
+      own workflow row and in recent activity. Passed Go race and vet, plus UI build, lint, and 296 tests.

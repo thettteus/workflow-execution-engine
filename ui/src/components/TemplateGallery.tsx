@@ -2,13 +2,13 @@ import { useEffect, useId, useState } from 'react'
 
 import {
   fetchLibrary,
-  fetchLibraryWorkflow,
   importTemplate,
 } from '../liveClient'
 import type { LibraryEntry, Template } from '../core/audit'
 import { inputLabel, workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { libraryChanged, openLibraryDocument } from '../workspacePersistence'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const starterOrder: Record<string, number> = {
@@ -41,9 +41,11 @@ function formatDuration(ms: number): string {
 export function TemplateGallery({
   open,
   onOpenChange,
+  onWorkflowOpened,
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
+  onWorkflowOpened?: () => void
 }) {
   const templates = useLive((s) => s.templates)
   const templatesError = useLive((s) => s.templatesError)
@@ -123,6 +125,7 @@ export function TemplateGallery({
     setOpenError(null)
     try {
       await load()
+      onWorkflowOpened?.()
       close()
     } catch (error) {
       setOpenError(error instanceof Error ? error.message : String(error))
@@ -133,30 +136,23 @@ export function TemplateGallery({
 
   function pick(template: Template) {
     void openWorkflow(`template:${template.name}`, async () => {
-      const { workflowPath, workflow, libraryId } = await importTemplate(
+      const { workflowPath, workflow, libraryId, entry } = await importTemplate(
         serverUrl,
         template.name,
       )
       if (libraryId)
-        importText(JSON.stringify(workflow), 'json', workflowPath, {
+        importText(JSON.stringify(workflow), 'json', workflowPath, entry ?? {
           id: libraryId,
           name: template.name,
         })
       else importText(JSON.stringify(workflow), 'json', workflowPath)
+      if (libraryId) libraryChanged()
     })
   }
 
   function openSaved(item: LibraryEntry) {
-    const workspace = useWorkspace.getState()
-    const opened = workspace.documents.find((doc) => doc.libraryId === item.id)
-    if (opened) {
-      workspace.switchDocument(opened.id)
-      close()
-      return
-    }
     void openWorkflow(`saved:${item.id}`, async () => {
-      const { entry, workflow } = await fetchLibraryWorkflow(serverUrl, item.id)
-      importText(JSON.stringify(workflow), 'json', entry.path, entry)
+      await openLibraryDocument(serverUrl, item.id)
     })
   }
 

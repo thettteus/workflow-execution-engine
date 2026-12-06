@@ -2,27 +2,37 @@ import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { workflowLabel } from '../core/labels'
 import { TabItem } from './TabItem'
+import { persistDocument, queueDocumentEdit, renameDocument } from '../workspacePersistence'
 
 export function WorkspaceTabs({ onOpenRun }: { onOpenRun: () => void }) {
   const documents = useWorkspace((s) => s.documents)
   const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
   const switchDocument = useWorkspace((s) => s.switchDocument)
   const closeDocument = useWorkspace((s) => s.closeDocument)
-  const renameDocument = useWorkspace((s) => s.renameDocument)
+  const server = useLive((s) => s.serverUrl)
   const newDocument = useWorkspace((s) => s.newDocument)
   const hasRuns = useLive((s) => s.tabs.length > 0)
 
-  function requestClose(id: string) {
+  async function requestClose(id: string) {
     const doc = documents.find((d) => d.id === id)
     if (!doc) return
+    if (doc.libraryId) {
+      try {
+        await queueDocumentEdit(server, id, () => persistDocument(server, id))
+      } catch {
+        // The unsaved document can still be kept open or explicitly discarded.
+      }
+    }
+    if (useLive.getState().serverUrl !== server) return
+    const current = useWorkspace.getState()
     if (
-      doc.dirty &&
+      current.documents.find((item) => item.id === id)?.dirty &&
       !window.confirm('Close this workflow? Unsaved edits will be discarded.')
     ) {
       return
     }
     closeDocument(id)
-    if (documents.length === 1 && hasRuns) onOpenRun()
+    if (current.documents.length === 1 && hasRuns) onOpenRun()
   }
 
   return (
@@ -58,10 +68,10 @@ export function WorkspaceTabs({ onOpenRun }: { onOpenRun: () => void }) {
                 ? doc.customLabel
                 : workflowLabel(doc.label)
             }
-            onClose={() => requestClose(doc.id)}
+            onClose={() => void requestClose(doc.id)}
             closeTitle="Close document"
             closeAriaLabel={`Close ${doc.label}`}
-            onRename={(label) => renameDocument(doc.id, label)}
+            onRename={(label) => void renameDocument(server, doc.id, label)}
           />
         )
       })}

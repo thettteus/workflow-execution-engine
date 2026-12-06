@@ -11,12 +11,21 @@ import {
   useModelPreferences,
   useWorkflowModel,
 } from '../modelSelection'
-import { persistDocument, waitForDocumentEdits } from '../workspacePersistence'
+import {
+  checkStepSaves,
+  openLibraryDocument,
+  persistDocument,
+  persistRunSetup,
+  queueDocumentEdit,
+  useSaveFeedback,
+} from '../workspacePersistence'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { useDeclaredModelNames } from '../workerModels'
 import { RunInputsModal } from './RunInputsModal'
 import { workflowLabel } from '../core/labels'
+
+export type WorkspaceView = 'orchestrator' | 'workflow' | 'evaluations'
 
 // Toolbar is the top bar: the workflow's id@version, import/export controls,
 // and the Live control group — start/watch a `wee serve` execution and see its
@@ -39,6 +48,8 @@ export function Toolbar({
   runButtonRef,
   workspaceView = 'workflow',
   onWorkspaceViewChange,
+  requestedRunFor,
+  onCloseRequestedRun,
 }: {
   onOpenPalette: () => void
   onOpenTemplates: () => void
@@ -53,8 +64,10 @@ export function Toolbar({
   workflowDetailsOpen?: boolean
   detailsButtonRef?: RefObject<HTMLButtonElement | null>
   runButtonRef?: RefObject<HTMLButtonElement | null>
-  workspaceView?: 'workflow' | 'evaluations'
-  onWorkspaceViewChange?: (view: 'workflow' | 'evaluations') => void
+  workspaceView?: WorkspaceView
+  onWorkspaceViewChange?: (view: WorkspaceView) => void
+  requestedRunFor?: string | null
+  onCloseRequestedRun?: () => void
 }) {
   const localFileRef = useRef<HTMLInputElement>(null)
   const fileRef = importInputRef ?? localFileRef
@@ -65,6 +78,13 @@ export function Toolbar({
   const importFromPath = useWorkspace((s) => s.importFromPath)
   const exportText = useWorkspace((s) => s.exportText)
   const activeId = useWorkspace((s) => s.activeDocumentId)
+  const document = useWorkspace((s) =>
+    s.documents.find((doc) => doc.id === s.activeDocumentId),
+  )
+  const saveError = useSaveFeedback((s) =>
+    activeId ? s.errors[activeId] : undefined,
+  )
+  const storageError = useSaveFeedback((s) => s.storageError)
   const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
   const aiSteps = aiNodes.map((n) => n.id)
   const declaredModels = useDeclaredModelNames(
@@ -75,7 +95,10 @@ export function Toolbar({
   const liveError = useLive((s) => s.error)
   const live = useLive((s) => s.live)
   const run = useLive((s) => s.run)
-  const [prepareFor, setPrepareFor] = useState<string | null>(null)
+  const [prepareFor, setPrepareFor] = useState<{
+    server: string
+    documentId: string
+  } | null>(null)
   const [starting, setStarting] = useState(false)
   const [runError, setRunError] = useState<string | null>(null)
   const discovery = useLocalModels(serverUrl)
@@ -97,13 +120,45 @@ export function Toolbar({
     )
   }
 
-  function onRun() {
+  async function onRun() {
     if (!fileName || !activeId) return
     setRunError(null)
     if ((meta.inputs?.length ?? 0) > 0 || aiSteps.length > 0) {
-      setPrepareFor(activeId)
+      if (document?.libraryId) {
+        try {
+          await openLibraryDocument(serverUrl, document.libraryId)
+        } catch (error) {
+          useLive.setState({
+            error: error instanceof Error ? error.message : String(error),
+          })
+          return
+        }
+      }
+      setPrepareFor({ server: serverUrl, documentId: activeId })
     } else {
       void startRun(fileName, activeId)
+    }
+  }
+
+  function closeRunSetup() {
+    setPrepareFor(null)
+    setRunError(null)
+    onCloseRequestedRun?.()
+  }
+
+  async function saveRunSetup(
+    id: string,
+    path: string,
+    choice: RunModel | null,
+    inputs?: Record<string, string>,
+  ) {
+    if (document?.libraryId) {
+      await persistRunSetup(serverUrl, id, document.libraryId, {
+        model: choice,
+        inputs,
+      })
+    } else {
+      chooseModel(modelPreferenceKey(serverUrl, path), choice)
     }
   }
 
@@ -116,28 +171,36 @@ export function Toolbar({
     setStarting(true)
     setRunError(null)
     try {
-      await waitForDocumentEdits(id)
+      if (values && document?.libraryId) {
+        await saveRunSetup(id, path, model ?? null, values)
+      } else {
+        await queueDocumentEdit(serverUrl, id, () =>
+          persistDocument(serverUrl, id),
+        )
+      }
+      if (useLive.getState().serverUrl !== serverUrl)
+        throw new Error('The workspace server changed. Reopen run setup.')
       const doc = useWorkspace
         .getState()
         .documents.find((item) => item.id === id)
       if (!doc) return
+      checkStepSaves(serverUrl, doc)
       if (!doc.libraryId && doc.dirty) {
         throw new Error(
           'Export this edited workflow to its original file and import it again before running.',
         )
       }
-      await persistDocument(serverUrl, id)
       const nodeIds = doc.nodes.map((node) => node.id)
       if (model) await run(path, nodeIds, values, model)
       else if (values) await run(path, nodeIds, values)
       else await run(path, nodeIds)
       if (useLive.getState().error)
         throw new Error(useLive.getState().error ?? 'Could not start the run.')
-      setPrepareFor(null)
+      closeRunSetup()
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setRunError(message)
-      if (!prepareFor) useLive.setState({ error: message })
+      if (!preparing) useLive.setState({ error: message })
     } finally {
       setStarting(false)
     }
@@ -145,7 +208,16 @@ export function Toolbar({
 
   const hasWorkflow = nodes.length > 0
   const hasServerAddress = serverUrl.trim().length > 0
-  const preparing = Boolean(activeId && prepareFor === activeId && fileName)
+  const preparing = Boolean(
+    activeId &&
+    ((prepareFor?.documentId === activeId && prepareFor.server === serverUrl) ||
+      requestedRunFor === activeId) &&
+    fileName,
+  )
+  const title =
+    document?.customLabel && document.customLabel !== meta.id
+      ? document.customLabel
+      : workflowLabel(meta.id)
   const issueText = error ?? liveError
   const issue = error
     ? { label: 'Workflow needs attention', detail: error }
@@ -175,10 +247,17 @@ export function Toolbar({
             <nav className="workspace-nav" aria-label="Workspace views">
               <button
                 type="button"
+                aria-pressed={workspaceView === 'orchestrator'}
+                onClick={() => onWorkspaceViewChange('orchestrator')}
+              >
+                Orchestrator
+              </button>
+              <button
+                type="button"
                 aria-pressed={workspaceView === 'workflow'}
                 onClick={() => onWorkspaceViewChange('workflow')}
               >
-                Workflows
+                Editor
               </button>
               <button
                 type="button"
@@ -246,13 +325,27 @@ export function Toolbar({
         <div className="workflow-toolbar">
           <div className="min-w-0">
             <h1 className="workflow-title" title={fileName ?? meta.id}>
-              {workflowLabel(meta.id)}
+              {title}
             </h1>
             <div className="workflow-summary">
               <span>v{meta.version}</span>
               <span>
                 {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
               </span>
+              {document?.libraryId && (
+                <span
+                  className="workflow-save-state"
+                  data-state={
+                    saveError ? 'error' : document.dirty ? 'pending' : 'saved'
+                  }
+                >
+                  {saveError
+                    ? 'Save failed'
+                    : document.dirty
+                      ? 'Saving changes…'
+                      : 'Saved to workspace'}
+                </span>
+              )}
             </div>
           </div>
           <div
@@ -332,6 +425,29 @@ export function Toolbar({
           )}
         </div>
       )}
+      {workspaceView === 'workflow' && saveError && activeId && (
+        <div className="workspace-issue" role="alert">
+          <strong>Workflow save failed</strong>
+          <span>{saveError}</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void queueDocumentEdit(serverUrl, activeId, () =>
+                persistDocument(serverUrl, activeId),
+              ).catch(() => {})
+            }
+          >
+            Retry save
+          </button>
+        </div>
+      )}
+      {storageError && (
+        <div className="workspace-issue" role="alert">
+          <strong>Browser storage unavailable</strong>
+          <span>Open tabs and drafts may be lost when you reload.</span>
+        </div>
+      )}
       {issue && (
         <div className="workspace-issue" role="alert">
           <strong>{issue.label}</strong>
@@ -347,18 +463,23 @@ export function Toolbar({
         <RunInputsModal
           key={activeId}
           workflowId={meta.id}
-          workflowName={workflowLabel(meta.id)}
+          workflowName={title}
           inputs={meta.inputs ?? []}
           aiSteps={aiSteps}
           defaultModels={declaredModels}
           discovery={discovery}
           savedModel={selectedModel}
-          onModelChange={(choice) =>
-            chooseModel(modelPreferenceKey(serverUrl, fileName), choice)
+          savedInputs={document?.runSetup?.inputs}
+          onModelChange={(choice) => saveRunSetup(activeId, fileName, choice)}
+          onSaveSetup={
+            document?.libraryId
+              ? (values, choice) =>
+                  saveRunSetup(activeId, fileName, choice, values)
+              : undefined
           }
           onSettings={onOpenSettings}
           onSourceSettings={onOpenSourceSettings}
-          onCancel={() => setPrepareFor(null)}
+          onCancel={closeRunSetup}
           onSubmit={(values, model) =>
             void startRun(fileName, activeId, values, model)
           }

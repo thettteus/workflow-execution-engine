@@ -328,6 +328,9 @@ The UI shall list the saved workflows with name, version, last-run status, and l
 shall create, open, rename, duplicate, import, export, and delete workflows, asking for confirmation before a
 delete. Open tabs shall be restored after a reload, and a workflow with unsaved changes shall be marked and
 never discarded without confirmation. Deleting a workflow shall not delete its recorded executions.
+- The Orchestrator shall show saved workflows alongside recent executions and workspace settings.
+  For a saved workflow, it shall show the next-run model and saved input count. Editing the workflow or
+  saving its run setup shall persist those changes without starting an execution.
 - **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
   same volumes, and reopen the workflow and its history unchanged.
 

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import type { Connection } from '../core/audit'
 import { inputLabel } from '../core/labels'
@@ -31,7 +31,9 @@ export function RunInputsModal({
   defaultModels = [],
   discovery,
   savedModel,
+  savedInputs,
   onModelChange,
+  onSaveSetup,
   onSettings,
   onSourceSettings = onSettings,
   onCancel,
@@ -49,7 +51,12 @@ export function RunInputsModal({
     status: 'searching' | 'ready' | 'error'
   }
   savedModel?: RunModel | null
-  onModelChange: (model: RunModel | null) => void
+  savedInputs?: Record<string, string>
+  onModelChange: (model: RunModel | null) => void | Promise<void>
+  onSaveSetup?: (
+    values: Record<string, string>,
+    model: RunModel | null,
+  ) => Promise<void>
   onSettings: () => void
   onSourceSettings?: () => void
   onCancel: () => void
@@ -61,11 +68,19 @@ export function RunInputsModal({
   const serverUrl = useLive((s) => s.serverUrl)
   const settingsRevision = useLive((s) => s.settingsRevision)
   const [values, setValues] = useState(() =>
-    Object.fromEntries(inputs.map((d) => [d.name, d.default ?? ''])),
+    Object.fromEntries(
+      inputs.map((d) => [d.name, savedInputs?.[d.name] ?? d.default ?? '']),
+    ),
   )
   const [model, setModel] = useState<RunModel | null>(savedModel ?? null)
   const [manual, setManual] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [savingSetup, setSavingSetup] = useState(false)
+  const [saveFeedback, setSaveFeedback] = useState<{
+    text: string
+    failed?: boolean
+  } | null>(null)
+  const saveSequence = useRef(0)
   const [saved, setSaved] = useState<
     { connection: Connection; models: string[] }[]
   >([])
@@ -146,11 +161,10 @@ export function RunInputsModal({
   const prUrl = values.prUrl?.trim() ?? ''
   const canonicalPrUrl = githubPullRequest.exec(prUrl)?.[1] ?? ''
   const invalidPR = Boolean(expectsGitHubPR && prUrl && !canonicalPrUrl)
+  const validModel =
+    !model || Boolean(model.model.trim() && model.provider.trim())
   const canRun =
-    missing.length === 0 &&
-    !invalidPR &&
-    (!model || Boolean(model.model.trim() && model.provider.trim())) &&
-    !unavailable
+    missing.length === 0 && !invalidPR && validModel && !unavailable
   const smallModels = (model ? [model.model] : defaultModels).filter(
     isSmallModel,
   )
@@ -162,7 +176,43 @@ export function RunInputsModal({
 
   function choose(value: RunModel | null, persist = true) {
     setModel(value)
-    if (persist) onModelChange(value)
+    if (persist)
+      void save(() => onModelChange(value), 'Model choice saved for next time.')
+    else setSaveFeedback(null)
+  }
+
+  async function save(
+    action: () => void | Promise<void>,
+    success: string,
+    completeSetup = false,
+  ) {
+    const sequence = ++saveSequence.current
+    setSaveFeedback({
+      text: completeSetup ? 'Saving run setup…' : 'Saving model choice…',
+    })
+    if (completeSetup) setSavingSetup(true)
+    try {
+      await action()
+      if (sequence === saveSequence.current) setSaveFeedback({ text: success })
+    } catch (error) {
+      if (sequence === saveSequence.current)
+        setSaveFeedback({
+          text: error instanceof Error ? error.message : String(error),
+          failed: true,
+        })
+    } finally {
+      if (completeSetup) setSavingSetup(false)
+    }
+  }
+
+  function currentSetup() {
+    return {
+      selection: model && {
+        provider: model.provider.trim(),
+        model: model.model.trim(),
+      },
+      inputs: expectsGitHubPR ? { ...values, prUrl: canonicalPrUrl } : values,
+    }
   }
 
   function changeSelection(value: string) {
@@ -193,15 +243,10 @@ export function RunInputsModal({
         className="dialog-content run-inputs prepare-run"
         onSubmit={(event) => {
           event.preventDefault()
-          if (!canRun || busy) return
-          const selection = model
-            ? { provider: model.provider.trim(), model: model.model.trim() }
-            : null
-          if (manual) onModelChange(selection)
-          onSubmit(
-            expectsGitHubPR ? { ...values, prUrl: canonicalPrUrl } : values,
-            selection ?? undefined,
-          )
+          if (!canRun || busy || savingSetup) return
+          const { selection, inputs } = currentSetup()
+          if (manual && !onSaveSetup) void onModelChange(selection)
+          onSubmit(inputs, selection ?? undefined)
         }}
       >
         {autofix && (
@@ -418,13 +463,22 @@ export function RunInputsModal({
               </div>
             )}
             <div className="prepare-model-actions">
-              {model && !manual && (
-                <p role="status">Model choice saved for next time.</p>
-              )}
               <button type="button" className="btn" onClick={onSettings}>
                 Manage connections
               </button>
             </div>
+          </div>
+        )}
+        {saveFeedback && (
+          <div
+            className={
+              saveFeedback.failed
+                ? 'dialog-message dialog-error'
+                : 'prepare-save-feedback'
+            }
+            role={saveFeedback.failed ? 'alert' : 'status'}
+          >
+            {saveFeedback.text}
           </div>
         )}
         {error && (
@@ -445,14 +499,33 @@ export function RunInputsModal({
                 ? 'Writes require approval.'
                 : ''}
         </p>
-        <button
-          type="submit"
-          form={formId}
-          className="btn btn-primary"
-          disabled={!canRun || busy}
-        >
-          {busy ? 'Starting…' : 'Run'}
-        </button>
+        <div className="prepare-footer-actions">
+          {onSaveSetup && (inputs.length > 0 || aiSteps.length > 0) && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy || savingSetup || invalidPR || !validModel}
+              onClick={() => {
+                const { selection, inputs } = currentSetup()
+                void save(
+                  () => onSaveSetup(inputs, selection),
+                  'Run setup saved to workspace.',
+                  true,
+                )
+              }}
+            >
+              Save setup
+            </button>
+          )}
+          <button
+            type="submit"
+            form={formId}
+            className="btn btn-primary"
+            disabled={!canRun || busy || savingSetup}
+          >
+            {busy ? 'Starting…' : 'Run'}
+          </button>
+        </div>
       </div>
     </WorkspaceDialog>
   )

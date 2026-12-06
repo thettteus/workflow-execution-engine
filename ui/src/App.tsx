@@ -7,25 +7,23 @@ import { BranchWatches } from './components/BranchWatches'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
+import { Orchestrator } from './components/Orchestrator'
 import { ResizeHandle } from './components/ResizeHandle'
 import { SettingsModal } from './components/SettingsModal'
 import { TabBar } from './components/TabBar'
 import { TemplateGallery } from './components/TemplateGallery'
 import { Timeline, type ActivityView } from './components/Timeline'
-import { Toolbar } from './components/Toolbar'
+import { Toolbar, type WorkspaceView } from './components/Toolbar'
 import { usePersistedSize } from './core/resizable'
 import { useThemeMode } from './core/theme'
 import { useLive, type LiveStoreState } from './liveStore'
 import { useWorkspace } from './store'
+import { connectWorkspacePersistence, openLibraryDocument } from './workspacePersistence'
 
 function startedRunId(state: LiveStoreState) {
   return state.live.state === 'idle' ? null : state.live.executionId
 }
 
-// App is the single workspace — one screen, no router, no page navigation
-// (VISION UI Philosophy). Toolbar on top, Canvas center, Inspector right,
-// Timeline bottom, ⌘K command palette and the Template gallery over
-// everything.
 export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
@@ -35,9 +33,8 @@ export default function App() {
   )
   const [helpOpen, setHelpOpen] = useState(false)
   const [watchesOpen, setWatchesOpen] = useState(false)
-  const [workspaceView, setWorkspaceView] = useState<
-    'workflow' | 'evaluations'
-  >('workflow')
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('orchestrator')
+  const [requestedRun, setRequestedRun] = useState<{ server: string; documentId: string } | null>(null)
   const [tourStep, setTourStep] = useState<number | null>(null)
   const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(
     null,
@@ -45,6 +42,8 @@ export default function App() {
   const importInputRef = useRef<HTMLInputElement>(null)
   const detailsButtonRef = useRef<HTMLButtonElement>(null)
   const runButtonRef = useRef<HTMLButtonElement>(null)
+  const serverUrl = useLive((s) => s.serverUrl)
+  const loadedServer = useRef(serverUrl)
   const theme = useThemeMode()
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
@@ -74,6 +73,12 @@ export default function App() {
   const detailsOpen =
     selectedNodeId !== null ||
     (activeDocumentId !== null && activeDocumentId === workflowDetailsFor)
+
+  useEffect(() => {
+    const replace = loadedServer.current !== serverUrl
+    loadedServer.current = serverUrl
+    return connectWorkspacePersistence(serverUrl, replace)
+  }, [serverUrl])
 
   useEffect(
     () =>
@@ -139,10 +144,19 @@ export default function App() {
       live.switchTab(id)
     } else {
       await live.loadHistorical(id)
-      if (useLive.getState().audit?.executionId !== id) return false
+      const loaded = useLive.getState()
+      if (loaded.audit?.executionId !== id) return false
+      if (loaded.live.state === 'running')
+        loaded.watch(id, loaded.audit.workflow.nodes.map((node) => node.id))
     }
     showActivity('timeline')
     return true
+  }
+
+  async function openSavedWorkflow(id: string, prepare: boolean) {
+    const documentId = await openLibraryDocument(serverUrl, id)
+    if (prepare) setRequestedRun({ server: serverUrl, documentId })
+    else setWorkspaceView('workflow')
   }
 
   return (
@@ -173,6 +187,8 @@ export default function App() {
         importInputRef={importInputRef}
         workspaceView={workspaceView}
         onWorkspaceViewChange={setWorkspaceView}
+        requestedRunFor={requestedRun?.server === serverUrl ? requestedRun.documentId : null}
+        onCloseRequestedRun={() => setRequestedRun(null)}
         detailsButtonRef={detailsButtonRef}
         runButtonRef={runButtonRef}
         workflowDetailsOpen={detailsOpen}
@@ -185,6 +201,25 @@ export default function App() {
               }
         }
       />
+      {workspaceView === 'orchestrator' && (
+        <Orchestrator
+          onBrowse={() => setGalleryOpen(true)}
+          onOpenWorkflow={openSavedWorkflow}
+          onOpenRun={async (id) => {
+            const opened = await openSourceRun(id)
+            if (opened) setWorkspaceView('workflow')
+            return opened
+          }}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenWatches={() => setWatchesOpen(true)}
+          onOpenDrafts={() => {
+            const workspace = useWorkspace.getState()
+            const draft = workspace.documents.find((doc) => !doc.libraryId)
+            if (draft) workspace.switchDocument(draft.id)
+            setWorkspaceView('workflow')
+          }}
+        />
+      )}
       {workspaceView === 'workflow' && (
         <TabBar
           onOpenRun={() => showActivity('timeline')}
@@ -314,7 +349,11 @@ export default function App() {
           }}
         />
       )}
-      <TemplateGallery open={galleryOpen} onOpenChange={setGalleryOpen} />
+      <TemplateGallery
+        open={galleryOpen}
+        onOpenChange={setGalleryOpen}
+        onWorkflowOpened={() => setWorkspaceView('workflow')}
+      />
       <SettingsModal
         open={settingsOpen}
         initialSection={settingsSection}

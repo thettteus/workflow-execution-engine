@@ -202,9 +202,10 @@ export function defaultServerUrl(
  *  instance components use. */
 export function createLiveStore(
   deps: LiveDeps = defaultDeps,
+  initialServerUrl = defaultServerUrl(),
 ): UseBoundStore<StoreApi<LiveStoreState>> {
   return create<LiveStoreState>((set, get) => ({
-    serverUrl: defaultServerUrl(),
+    serverUrl: initialServerUrl,
     settingsRevision: 0,
     settingsSaved: () => set((s) => ({ settingsRevision: s.settingsRevision + 1 })),
     tabs: [],
@@ -220,7 +221,20 @@ export function createLiveStore(
     templatesError: null,
     lastEventAt: null,
 
-    setServerUrl: (url) => set({ serverUrl: url }),
+    setServerUrl: (url) => {
+      if (url === get().serverUrl) return
+      for (const tab of get().tabs) tab.stop?.()
+      set({
+        serverUrl: url,
+        tabs: [],
+        activeTabId: null,
+        ...activeFields([], null),
+        executions: [],
+        executionsError: null,
+        templates: [],
+        templatesError: null,
+      })
+    },
 
     watch: (execId, nodeIds) => {
       const stop = deps.watchExecution(
@@ -281,17 +295,20 @@ export function createLiveStore(
     },
 
     loadExecutions: async () => {
+      const server = get().serverUrl
       try {
-        const executions = await deps.fetchExecutions(get().serverUrl)
-        set({ executions, executionsError: null })
+        const executions = await deps.fetchExecutions(server)
+        if (get().serverUrl === server) set({ executions, executionsError: null })
       } catch (e) {
-        set({ executionsError: e instanceof Error ? e.message : String(e) })
+        if (get().serverUrl === server) set({ executionsError: e instanceof Error ? e.message : String(e) })
       }
     },
 
     loadHistorical: async (execId) => {
+      const server = get().serverUrl
       try {
-        const audit = await deps.fetchAudit(get().serverUrl, execId)
+        const audit = await deps.fetchAudit(server, execId)
+        if (get().serverUrl !== server) return
         const nodeIds = audit.workflow.nodes.map((n) => n.id)
         const tab: RunTab = {
           id: execId,
@@ -310,7 +327,7 @@ export function createLiveStore(
           return { tabs, activeTabId: execId, ...activeFields(tabs, execId) }
         })
       } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
+        if (get().serverUrl === server) set({ error: e instanceof Error ? e.message : String(e) })
       }
     },
 
@@ -324,15 +341,17 @@ export function createLiveStore(
     },
 
     run: async (workflowRef, nodeIds, inputs, model) => {
+      const server = get().serverUrl
       set({ error: null })
       try {
         const execId = model
-          ? await deps.startRun(get().serverUrl, workflowRef, inputs, model)
-          : await deps.startRun(get().serverUrl, workflowRef, inputs)
+          ? await deps.startRun(server, workflowRef, inputs, model)
+          : await deps.startRun(server, workflowRef, inputs)
+        if (get().serverUrl !== server) return
         get().watch(execId, nodeIds)
         set((s) => ({ tabs: s.tabs.map((tab) => tab.id === execId ? { ...tab, workflowRef, requestedModel: model } : tab) }))
       } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
+        if (get().serverUrl === server) set({ error: e instanceof Error ? e.message : String(e) })
       }
     },
 
@@ -454,4 +473,22 @@ export function createLiveStore(
   }))
 }
 
-export const useLive = createLiveStore()
+const addressKey = 'wee.serverAddress'
+
+function savedServerUrl() {
+  try {
+    return localStorage.getItem(addressKey) || defaultServerUrl()
+  } catch {
+    return defaultServerUrl()
+  }
+}
+
+export const useLive = createLiveStore(defaultDeps, savedServerUrl())
+useLive.subscribe((state, previous) => {
+  if (state.serverUrl === previous.serverUrl) return
+  try {
+    localStorage.setItem(addressKey, state.serverUrl)
+  } catch {
+    // The selected server remains usable when browser storage is unavailable.
+  }
+})

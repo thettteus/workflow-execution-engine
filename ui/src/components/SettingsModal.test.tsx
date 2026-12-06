@@ -16,6 +16,21 @@ describe('SettingsModal', () => {
     expect(screen.queryByText('Settings')).not.toBeInTheDocument()
   })
 
+  it('saves connection edits when Settings closes', async () => {
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    const save = vi.spyOn(liveClient, 'saveSettings').mockImplementation(async (_server, settings) => settings)
+    const close = vi.fn()
+    render(<SettingsModal open onOpenChange={close} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save settings' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Add OpenAI' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(close).toHaveBeenCalledWith(false))
+    expect(save).toHaveBeenCalledWith(expect.any(String), {
+      connections: [expect.objectContaining({ id: 'openai' })],
+    })
+  })
+
   it('starts clean without expanded provider/env-var rows', async () => {
     vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
@@ -295,9 +310,9 @@ describe('SettingsModal', () => {
     )
     render(<SettingsModal open onOpenChange={() => {}} />)
 
-    fireEvent.click(
-      await screen.findByRole('button', { name: 'Save settings' }),
-    )
+    const saveButton = screen.getByRole('button', { name: 'Save settings' })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    fireEvent.click(saveButton)
 
     expect(
       await screen.findByText('Save failed: disk is read-only'),

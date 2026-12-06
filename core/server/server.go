@@ -201,6 +201,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PUT /api/workflows/{id}", s.handleLibrarySave)
 	s.mux.HandleFunc("DELETE /api/workflows/{id}", s.handleLibraryDelete)
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
+	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
@@ -273,6 +274,8 @@ func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
 type ExecutionSummary struct {
 	ID           string  `json:"id"`
 	Workflow     string  `json:"workflow"`
+	WorkflowPath string  `json:"workflowPath,omitempty"`
+	StartedAt    string  `json:"startedAt,omitempty"`
 	Version      string  `json:"version"`
 	State        string  `json:"state"`
 	SpentCostUSD float64 `json:"spentCostUsd"`
@@ -604,7 +607,8 @@ type importTemplateResponse struct {
 	WorkflowPath string          `json:"workflowPath"`
 	Workflow     domain.Workflow `json:"workflow"`
 	// LibraryID is the workflow library entry the import created (REQ-CTRL-08).
-	LibraryID string `json:"libraryId"`
+	LibraryID string       `json:"libraryId"`
+	Entry     LibraryEntry `json:"entry"`
 }
 
 // handleImportTemplate unpacks a template bundle (registry.Import) and writes
@@ -679,6 +683,7 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		WorkflowPath: entry.Path,
 		Workflow:     wf,
 		LibraryID:    libraryID,
+		Entry:        entry,
 	})
 }
 
@@ -979,6 +984,14 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	sum := summarize(id, events)
 	if rp, err := s.readRunParams(id); err == nil {
 		sum.Trigger = rp.Trigger
+		if rp.Workflow != "" {
+			sum.WorkflowPath = filepath.Clean(rp.Workflow)
+			if filepath.IsAbs(sum.WorkflowPath) {
+				if relative, err := filepath.Rel(s.dir, sum.WorkflowPath); err == nil {
+					sum.WorkflowPath = relative
+				}
+			}
+		}
 	}
 	return sum
 }
@@ -1001,6 +1014,7 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 			sum.Workflow, _ = ev.Payload["workflow"].(string)
 			sum.Version, _ = ev.Payload["version"].(string)
 			startedAt = ev.Timestamp
+			sum.StartedAt = startedAt.Format(time.RFC3339Nano)
 		case domain.ExecutionFinished:
 			if st, ok := ev.Payload["state"].(string); ok {
 				sum.State = st

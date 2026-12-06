@@ -13,6 +13,7 @@ import {
   type NodeChange,
 } from '@xyflow/react'
 import { create } from 'zustand'
+import type { LibraryEntry, LibraryRunSetup } from './core/audit'
 
 import {
   type CanvasEdge,
@@ -53,6 +54,8 @@ export interface WorkspaceDocument {
   label: string
   customLabel?: string
   libraryId?: string
+  libraryHash?: string
+  runSetup?: LibraryRunSetup
   meta: WorkflowMeta
   nodes: CanvasNode[]
   edges: CanvasEdge[]
@@ -83,7 +86,7 @@ export interface WorkspaceState {
   history: WorkspaceSnapshot[]
   arrangement: number
 
-  importText: (text: string, format: Format, fileName?: string, library?: { id: string; name: string }) => void
+  importText: (text: string, format: Format, fileName?: string, library?: Pick<LibraryEntry, 'id' | 'name'> & Partial<Pick<LibraryEntry, 'hash' | 'runSetup'>>) => void
   importFromPath: (text: string, path: string) => void
   exportText: (format: Format) => string
   workflow: () => Workflow
@@ -117,9 +120,9 @@ function documentFromState(
   const previous = state.documents.find((doc) => doc.id === id)
   const customLabel = previous?.customLabel
   return {
+    ...previous,
     id,
     label: customLabel ?? state.meta.id,
-    libraryId: previous?.libraryId,
     customLabel,
     meta: state.meta,
     nodes: state.nodes,
@@ -232,7 +235,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           ...docs,
           documents: library
             ? docs.documents.map((doc) => doc.id === docs.activeDocumentId
-                ? { ...doc, libraryId: library.id, label: library.name, customLabel: library.name }
+                ? { ...doc, libraryId: library.id, libraryHash: library.hash, runSetup: library.runSetup, label: library.name, customLabel: library.name }
                 : doc)
             : docs.documents,
         }
@@ -422,8 +425,22 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((state) => {
       const previous = state.history[state.history.length - 1]
       if (!previous) return {}
+      const documents = previous.documents.map((doc) => {
+        const current = state.documents.find(({ id }) => id === doc.id)
+        if (!current?.libraryId) return doc
+        const definition = (item: WorkspaceDocument) =>
+          JSON.stringify(fromGraph(item, item.meta))
+        return {
+          ...current,
+          meta: doc.meta,
+          nodes: doc.nodes,
+          edges: doc.edges,
+          dirty: current.dirty || definition(current) !== definition(doc),
+        }
+      })
       return {
         ...previous,
+        documents,
         history: state.history.slice(0, -1),
       }
     }),

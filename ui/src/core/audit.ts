@@ -13,6 +13,7 @@
 
 import type { Budget, Worker, Workflow } from './model'
 import type { WFEvent } from './live'
+import type { RunModel } from '../liveClient'
 
 export type NodeRecordState =
   'pending' | 'running' | 'succeeded' | 'failed' | 'skipped'
@@ -63,6 +64,7 @@ export interface TemplateInput {
  *  imports live under the server workspace state dir, not the repository root. */
 export interface ImportedTemplate {
   libraryId?: string
+  entry?: LibraryEntry
   workflowPath: string
   workflow: Workflow
 }
@@ -74,6 +76,8 @@ export interface ImportedTemplate {
 export interface ExecutionSummary {
   id: string
   workflow: string
+  workflowPath?: string
+  startedAt?: string
   version: string
   state: string
   spentCostUsd: number
@@ -102,6 +106,12 @@ export interface LibraryEntry {
   hash: string
   createdAt: string
   updatedAt: string
+  runSetup?: LibraryRunSetup
+}
+
+export interface LibraryRunSetup {
+  model: RunModel | null
+  inputs?: Record<string, string>
 }
 
 /** WatchRecord mirrors core/server.WatchRecord. */

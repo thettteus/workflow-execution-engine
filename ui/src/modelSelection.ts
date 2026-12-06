@@ -30,9 +30,13 @@ export const useModelPreferences = create<{
 export function useWorkflowModel() {
   const server = useLive((s) => s.serverUrl)
   const path = useWorkspace((s) => s.fileName)
-  return useModelPreferences((s) =>
+  const runSetup = useWorkspace((s) =>
+    s.documents.find((doc) => doc.id === s.activeDocumentId)?.runSetup,
+  )
+  const previousChoice = useModelPreferences((s) =>
     path ? s.choices[modelPreferenceKey(server, path)] : undefined,
   )
+  return runSetup ? runSetup.model : previousChoice
 }
 
 type Discovery = {

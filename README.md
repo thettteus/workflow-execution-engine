@@ -10,12 +10,14 @@
 docker compose up --build
 ```
 
-1. Open [localhost:7676](http://localhost:7676), choose **Templates**, and open **PR Review**.
+1. Open [localhost:7676](http://localhost:7676). In **Orchestrator**, choose **Browse templates** and open **PR Review**.
 2. Click **Run** and paste a public GitHub pull request URL.
 3. Pick a detected model and click **Run**. If you use a hosted or custom model server, add it under **Connections** in the same dialog.
 4. Open the review step to read its findings. The run tab keeps its timeline and result.
 
 Start and load a model in your local server before step 3. Available models refresh automatically, and `wee` remembers your selection for the next run. Use **Details → AI step settings** to set a model on an individual step. [Local model setup](docs/local-models.md)
+
+Return to **Orchestrator** to see saved workflows, the setup for their next run, and recent activity. Use **Prepare run → Save setup** to save the model and inputs without starting a run. Edits to saved workflows are saved automatically, and the browser restores your open editor tabs.
 
 ## Four starter workflows
 

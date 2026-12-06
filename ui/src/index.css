@@ -153,6 +153,261 @@ body {
   font-weight: 650;
 }
 
+.orchestrator {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-bg);
+}
+
+.orchestrator-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(20px, 4vw, 56px) clamp(14px, 4vw, 54px);
+}
+
+.orchestrator-heading,
+.orchestrator-section-heading,
+.orchestrator-workflow-heading,
+.orchestrator-watches,
+.orchestrator-drafts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.orchestrator-heading {
+  margin-bottom: 30px;
+}
+
+.orchestrator-heading h1 {
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  line-height: 1.18;
+}
+
+.orchestrator-heading p,
+.orchestrator-watches p {
+  margin-top: 4px;
+  color: var(--color-text-muted);
+}
+
+.orchestrator-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(236px, 290px);
+  gap: clamp(20px, 3vw, 36px);
+  align-items: start;
+}
+
+.orchestrator-section-heading {
+  min-height: 36px;
+  margin-bottom: 10px;
+}
+
+.orchestrator-section-heading h2 {
+  font-size: 17px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+
+.orchestrator-search.workspace-input {
+  width: min(100%, 210px);
+  padding-block: 6px;
+  background: var(--color-surface);
+}
+
+.orchestrator-panel {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  overflow: clip;
+}
+
+.orchestrator-list > li + li,
+.orchestrator-configuration > div + div {
+  border-top: 1px solid var(--color-border);
+}
+
+.orchestrator-workflow {
+  padding: 15px 16px 14px;
+}
+
+.orchestrator-workflow-name,
+.orchestrator-workflow-facts > div,
+.orchestrator-activity > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.orchestrator-workflow-name h3,
+.orchestrator-activity strong,
+.orchestrator-watches h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.orchestrator-workflow-name span,
+.orchestrator-activity time,
+.orchestrator-watches p {
+  display: block;
+  font-size: 12px;
+}
+
+.orchestrator-row-actions,
+.prepare-footer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orchestrator-workflow-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(100px, 1fr);
+  gap: 12px;
+  margin-top: 13px;
+}
+
+.orchestrator-workflow-facts dt,
+.orchestrator-configuration dt {
+  margin-bottom: 3px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.orchestrator-workflow-facts dd,
+.orchestrator-configuration dd,
+.orchestrator-empty,
+.orchestrator-drafts {
+  font-size: 13px;
+}
+
+.orchestrator-next-setup span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+}
+
+.orchestrator-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 24px 16px;
+  color: var(--color-text-muted);
+}
+
+.orchestrator-empty strong {
+  color: var(--color-text);
+}
+
+.orchestrator-drafts,
+.orchestrator-watches {
+  margin-top: 12px;
+  padding: 10px 0;
+}
+
+.orchestrator-activity-heading {
+  margin-top: 26px;
+}
+
+.orchestrator-activity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 16px;
+}
+
+.orchestrator-run-state {
+  display: inline-flex;
+  width: fit-content;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.orchestrator-run-state[data-state='running'] {
+  color: var(--color-info);
+}
+
+.orchestrator-run-state[data-state='paused'],
+.workflow-save-state[data-state='pending'] {
+  color: var(--color-warning);
+}
+
+.orchestrator-run-state[data-state='succeeded'],
+.workflow-save-state[data-state='saved'],
+.prepare-save-feedback {
+  color: var(--color-success);
+}
+
+.orchestrator-run-state[data-state='failed'],
+.workflow-save-state[data-state='error'],
+.orchestrator-edit-status[data-error='true'] {
+  color: var(--color-danger);
+}
+
+.orchestrator-configuration > div {
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+}
+
+.orchestrator-configuration li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: 8px;
+  padding-block: 3px;
+}
+
+.orchestrator-configuration li span,
+.orchestrator-edit-status,
+.prepare-save-feedback {
+  font-size: 12px;
+}
+
+.orchestrator-edit-status {
+  margin-top: 7px;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 800px) {
+  .orchestrator-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .orchestrator-heading {
+    margin-bottom: 18px;
+  }
+
+  .orchestrator-heading p {
+    font-size: 13px;
+  }
+
+  .orchestrator-workflow-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .orchestrator-activity {
+    grid-template-columns: 1fr auto;
+  }
+
+  .orchestrator-activity > div {
+    grid-column: 1 / -1;
+  }
+}
+
 .workspace-utilities .btn,
 .workflow-actions .btn,
 .dialog-heading .btn {
