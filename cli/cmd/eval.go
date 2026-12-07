@@ -1,8 +1,12 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
+	"os/signal"
 	"path/filepath"
 	"sort"
 	"text/tabwriter"
@@ -16,6 +20,7 @@ import (
 )
 
 type evalFlags struct {
+	reference  string
 	candidates []string
 	agree      []string
 	maxCost    float64
@@ -27,7 +32,8 @@ type evalFlags struct {
 
 // newEvalCmd implements `wee eval <worker@version>` (REQ-ROUTE-09): a thin
 // caller of core/eval that runs a Worker's recorded inputs on candidate models
-// and prints the scorecard. It exits 2 when the spend cap left cases unrun.
+// and prints the scorecard. It exits 2 when the spend cap left cases unrun and
+// 130 on Ctrl+C, after keeping and printing the partial report.
 func newEvalCmd() *cobra.Command {
 	var f evalFlags
 	cmd := &cobra.Command{
@@ -38,7 +44,7 @@ func newEvalCmd() *cobra.Command {
 			"reports Contract pass rate, agreement with the recorded output on the\n" +
 			"--agree fields (with a 95% interval), cost, and latency, keeps the report\n" +
 			"in the workspace, and proposes a model without changing anything.\n" +
-			"Exit codes: 0 done, 2 stopped at --max-cost, 3 invalid arguments.",
+			"Exit codes: 0 done, 2 stopped at --max-cost, 3 invalid arguments, 130 SIGINT.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runEval(cmd, args[0], f)
@@ -46,6 +52,7 @@ func newEvalCmd() *cobra.Command {
 	}
 	fl := cmd.Flags()
 	fl.StringArrayVar(&f.candidates, "candidate", nil, "a model to try, as provider:model (repeatable)")
+	fl.StringVar(&f.reference, "reference", "", "compare only with runs this model answered, as provider:model (needed when runs used more than one)")
 	fl.StringSliceVar(&f.agree, "agree", nil, "output field to compare with the recorded output, such as verdict (repeatable)")
 	fl.Float64Var(&f.maxCost, "max-cost", eval.DefaultMaxCostUSD, "stop starting calls once spend reaches this many USD")
 	fl.Float64Var(&f.minPass, "min-pass", eval.DefaultMinPassRate, "Contract pass rate a proposed model must reach (0-1)")
@@ -74,11 +81,17 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 		return coded(ExitValidation, err)
 	}
 
-	rep, err := eval.Run(cmd.Context(), f.workspace, providers.Configured(cfg), eval.Options{
-		Worker: worker, Candidates: cands, Agree: f.agree,
+	// Ctrl+C stops starting calls; the partial report is still kept and shown.
+	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+	defer stop()
+	rep, err := eval.Run(ctx, f.workspace, providers.Configured(cfg), eval.Options{
+		Worker: worker, Reference: f.reference, Candidates: cands, Agree: f.agree,
 		MaxCostUSD: f.maxCost, MinPassRate: f.minPass, MinAgreement: f.minAgree,
 	})
-	if err != nil {
+	if errors.Is(err, eval.ErrMixedReferences) {
+		return coded(ExitValidation, fmt.Errorf("%w; choose one with --reference", err))
+	}
+	if err != nil && !(rep != nil && errors.Is(err, context.Canceled)) {
 		return coded(ExitValidation, err)
 	}
 
@@ -89,6 +102,9 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 	} else {
 		printReport(cmd, f.workspace, rep)
 	}
+	if rep.Cancelled {
+		return coded(ExitCancelled, fmt.Errorf("cancelled with %d calls not run", rep.NotRun))
+	}
 	if rep.Partial {
 		return coded(ExitBudget, fmt.Errorf("stopped at --max-cost %.2f with %d calls not started", rep.MaxCostUSD, rep.NotRun))
 	}
@@ -97,7 +113,7 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 
 func printReport(cmd *cobra.Command, workspace string, rep *eval.Report) {
 	out := cmd.OutOrStdout()
-	fmt.Fprintf(out, "%s: %d cases, US$ %.4f spent of US$ %.2f\n", rep.Worker, rep.Cases, rep.SpentUSD, rep.MaxCostUSD)
+	fmt.Fprintf(out, "%s: %d cases compared with %s, US$ %.4f spent of US$ %.2f\n", rep.Worker, rep.Cases, rep.Reference, rep.SpentUSD, rep.MaxCostUSD)
 	if len(rep.Skipped) > 0 {
 		reasons := map[string]int{}
 		for _, s := range rep.Skipped {
@@ -117,10 +133,12 @@ func printReport(cmd *cobra.Command, workspace string, rep *eval.Report) {
 	fmt.Fprintf(tw, "candidate\tcases\tcontract\tagreement (95%% interval)\tcases for %.0f%%\tmean cost\tmean latency\terrors\n", rep.MinAgreement*100)
 	for _, s := range rep.Scores {
 		needed := fmt.Sprint(s.CasesNeeded)
-		switch s.CasesNeeded {
-		case 0:
+		switch {
+		case s.N == 0:
+			needed = "no cases"
+		case s.CasesNeeded == 0:
 			needed = "enough"
-		case -1:
+		case s.CasesNeeded == -1:
 			needed = "rate too low"
 		}
 		fmt.Fprintf(tw, "%s:%s\t%d\t%.0f%%\t%.0f%% (%.0f%%–%.0f%%)\t%s\tUS$ %.4f\t%.1fs\t%d\n",

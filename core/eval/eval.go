@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,10 @@ const (
 type Options struct {
 	// Worker is the Worker version as runs recorded it, "id@version".
 	Worker string
+	// Reference, as provider:model, keeps only the invocations that model
+	// answered. It is required when they come from more than one model, so a
+	// scorecard never mixes references.
+	Reference string
 	// Candidates are the models to try. Each keeps the Worker's own model
 	// parameters (temperature, max tokens), as a run-level model does.
 	Candidates []domain.ModelConfig
@@ -77,18 +82,22 @@ type Report struct {
 	Agree      []string `json:"agree"`
 	MaxCostUSD float64  `json:"maxCostUsd"`
 	SpentUSD   float64  `json:"spentUsd"`
+	// Reference is the model whose recorded outputs every case compares with.
+	Reference string `json:"reference"`
 	// MinPassRate and MinAgreement are the thresholds the recommendation used.
 	MinPassRate  float64 `json:"minPassRate"`
 	MinAgreement float64 `json:"minAgreement"`
 	// Cases is how many distinct recorded inputs were found to evaluate.
 	Cases int `json:"cases"`
-	// Partial is set when the spend cap stopped dispatch; NotRun counts the
-	// (case, candidate) pairs left out.
-	Partial bool    `json:"partial"`
-	NotRun  int     `json:"notRun,omitempty"`
-	Skipped []Skip  `json:"skipped,omitempty"`
-	Scores  []Score `json:"scores"`
-	Rows    []Row   `json:"rows"`
+	// Partial is set when the spend cap or a cancellation stopped dispatch;
+	// NotRun counts the (case, candidate) pairs left out. Cancelled says it was
+	// a cancellation; the spend of a call cut short is not known.
+	Partial   bool    `json:"partial"`
+	Cancelled bool    `json:"cancelled,omitempty"`
+	NotRun    int     `json:"notRun,omitempty"`
+	Skipped   []Skip  `json:"skipped,omitempty"`
+	Scores    []Score `json:"scores"`
+	Rows      []Row   `json:"rows"`
 	// Recommendation is a proposal for a person to act on (REQ-ROUTE-07).
 	Recommendation string `json:"recommendation"`
 }
@@ -143,11 +152,16 @@ type Row struct {
 	LatencyMs     int64   `json:"latencyMs"`
 }
 
+// ErrMixedReferences is returned when the recorded invocations were answered
+// by more than one model and Options.Reference does not choose one.
+var ErrMixedReferences = errors.New("eval: the recorded runs come from more than one model")
+
 // Dir is where reports are kept under a workspace.
 func Dir(workspace string) string { return filepath.Join(workspace, "evaluations") }
 
 // Run evaluates opts.Worker's recorded invocations in workspace against each
-// candidate, persists the report under Dir(workspace), and returns it.
+// candidate, persists the report under Dir(workspace), and returns it. When
+// ctx is cancelled it keeps and returns the partial report with ctx's error.
 func Run(ctx context.Context, workspace string, providers *model.Registry, opts Options) (*Report, error) {
 	if _, _, err := registry.ParseRef(opts.Worker); err != nil {
 		return nil, fmt.Errorf("eval: worker: %w", err)
@@ -177,9 +191,40 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 	}
 
 	st := store.New(workspace)
-	cases, skipped, err := recorded(eventlog.New(workspace), st, workspace, opts.Worker)
+	all, skipped, err := recorded(eventlog.New(workspace), st, workspace, opts.Worker)
 	if err != nil {
 		return nil, err
+	}
+	refs := map[string]bool{}
+	for _, c := range all {
+		refs[c.reference] = true
+	}
+	if opts.Reference == "" && len(refs) > 1 {
+		names := make([]string, 0, len(refs))
+		for r := range refs {
+			names = append(names, r)
+		}
+		sort.Strings(names)
+		return nil, fmt.Errorf("%w: %s was answered by %s", ErrMixedReferences, opts.Worker, strings.Join(names, ", "))
+	}
+	// An input the Worker already saw in an earlier case is evaluated once,
+	// counting only the chosen reference's runs.
+	var cases []invocation
+	seen := map[string]bool{}
+	for _, c := range all {
+		if opts.Reference != "" && c.reference != opts.Reference {
+			continue
+		}
+		if seen[c.key] {
+			skipped = append(skipped, Skip{ExecutionID: c.execID, Node: c.node.ID, Reason: "same input as an earlier case"})
+			continue
+		}
+		seen[c.key] = true
+		cases = append(cases, c)
+	}
+	reference := opts.Reference
+	if reference == "" && len(cases) > 0 {
+		reference = cases[0].reference
 	}
 	now := time.Now().UTC()
 	rep := &Report{
@@ -188,6 +233,7 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		CreatedAt:   now.Format(time.RFC3339),
 		Agree:       opts.Agree,
 		MaxCostUSD:  opts.MaxCostUSD,
+		Reference:   reference,
 		MinPassRate: opts.MinPassRate, MinAgreement: opts.MinAgreement,
 		Cases:   len(cases),
 		Skipped: skipped,
@@ -198,11 +244,15 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 	// the candidates on the same cases.
 	for _, c := range cases {
 		for _, cand := range opts.Candidates {
-			if rep.SpentUSD >= opts.MaxCostUSD {
+			if rep.SpentUSD >= opts.MaxCostUSD || ctx.Err() != nil {
 				rep.NotRun++
 				continue
 			}
 			row, err := runCase(ctx, st, providers, opts, c, cand)
+			if err != nil && ctx.Err() != nil {
+				rep.NotRun++ // cut short: no result, and no known spend
+				continue
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -210,10 +260,13 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 			rep.Rows = append(rep.Rows, row)
 		}
 	}
-	rep.Partial = rep.NotRun > 0
+	rep.Partial, rep.Cancelled = rep.NotRun > 0, ctx.Err() != nil
 	rep.Scores = scores(opts.Candidates, rep.Rows, opts.MinAgreement)
 	rep.Recommendation = recommend(opts, rep.Scores)
-	return rep, save(workspace, rep)
+	if err := save(workspace, rep); err != nil {
+		return nil, err
+	}
+	return rep, ctx.Err()
 }
 
 func runCase(ctx context.Context, st *store.Store, providers *model.Registry, opts Options, c invocation, cand domain.ModelConfig) (Row, error) {
@@ -254,12 +307,12 @@ type invocation struct {
 	inputs        []engine.NodeInput
 	reference     string // provider:model that answered
 	referenceHash string
-	output        any // the recorded output, parsed
+	output        any    // the recorded output, parsed
+	key           string // the admitted input hashes, for spotting repeats
 }
 
 // recorded finds every successfully finished invocation of ref in the
-// workspace and rebuilds its inputs from the artifact store. An input the
-// Worker already saw in an earlier case is evaluated once.
+// workspace and rebuilds its inputs from the artifact store.
 func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invocation, []Skip, error) {
 	entries, err := os.ReadDir(filepath.Join(workspace, "executions"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -270,7 +323,6 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 	}
 	var cases []invocation
 	var skipped []Skip
-	seen := map[string]bool{}
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -309,15 +361,11 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 				continue
 			}
 			c, key, reason := rebuild(st, snap, w, n, fin, hash, typ, output[n.ID])
-			if reason == "" && seen[key] {
-				reason = "same input as an earlier case"
-			}
 			if reason != "" {
 				skipped = append(skipped, Skip{ExecutionID: id, Node: n.ID, Reason: reason})
 				continue
 			}
-			seen[key] = true
-			c.execID = id
+			c.execID, c.key = id, key
 			cases = append(cases, c)
 		}
 	}

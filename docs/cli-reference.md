@@ -88,7 +88,9 @@ any model connection saved there (REQ-CLI-06).
 Answers "would another model have given the same answer?" from runs you already recorded. Eval finds
 every recorded run in which the AI step finished, rebuilds the exact input it saw from the workspace
 (nothing is fetched again), and runs that input on each candidate model with the step otherwise
-unchanged. An input that ran more than once counts once.
+unchanged. An input that ran more than once counts once. Every case compares with one model: when the
+recorded runs were answered by more than one, eval names them and asks you to choose with `--reference`,
+so a scorecard never mixes them.
 
 For each candidate it reports how many outputs passed the Contract, how many agreed with the recorded
 output on the `--agree` fields, with a 95% interval, and the mean cost and latency. An output that fails
@@ -105,6 +107,7 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 | Flag | Default | Meaning |
 |---|---|---|
 | `--candidate` | | a model to try, as `provider:model`, with the same providers as `wee run --model` (repeatable) |
+| `--reference` | | compare only with the runs this model answered, as `provider:model`; needed when the runs used more than one model |
 | `--agree` | | output field to compare with the recorded output, such as `verdict`; dots reach nested fields and numbers index lists, as in `issues.0.severity` (repeatable) |
 | `--max-cost` | `0.5` | stop starting calls once spend reaches this many USD; a call already started finishes |
 | `--min-pass` | `0.9` | Contract pass rate a proposed model must reach, from 0 to 1 |
@@ -114,12 +117,13 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 | `-h`, `--help` | | help for eval |
 
 **Exit codes:** `0` done, `2` stopped at `--max-cost` with calls not started (the report is marked
-`partial`), `3` invalid arguments or an offline local model server.
+`partial`), `3` invalid arguments or an offline local model server, `130` Ctrl+C. After Ctrl+C the report
+is still kept, marked `partial` and `cancelled`, with what was spent; a call cut short has no known cost.
 
 ```sh
 wee eval reviewer@1.1.0 --candidate openai:gpt-4o-mini --agree verdict
-wee eval reviewer@1.1.0 --candidate openai:gpt-4o-mini --candidate local:mlx-community/Qwen3-4B-4bit \
-  --agree verdict --max-cost 0.10 --json > report.json
+wee eval reviewer@1.1.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini \
+  --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10 --json > report.json
 ```
 
 ## `wee list`

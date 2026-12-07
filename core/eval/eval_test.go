@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"math"
@@ -103,11 +104,17 @@ var flow = &domain.Workflow{
 // workspace: event logs, snapshots, artifacts, and cache entries.
 func record(t *testing.T, base string, f *fake, diffs ...int) {
 	t.Helper()
+	recordWith(t, base, f, workers, "pr", diffs...)
+}
+
+// recordWith is record with other Worker definitions and execution ids.
+func recordWith(t *testing.T, base string, f *fake, workers map[string]domain.Worker, prefix string, diffs ...int) {
+	t.Helper()
 	exec := engine.NewWorkerExecutor(engine.MapWorkerSource(workers), registry(f))
 	s := engine.New(exec, store.New(base), eventlog.New(base), cache.New(base))
 	for i, d := range diffs {
 		f.diff = d
-		id := fmt.Sprintf("pr-%02d", i)
+		id := fmt.Sprintf("%s-%02d", prefix, i)
 		// Cache off: the source Worker has no inputs, so a cache hit would
 		// replay the first diff in every run.
 		if _, err := s.Run(context.Background(), flow, engine.RunOptions{ExecutionID: id, Concurrency: 1, Workers: workers, Cache: engine.CacheOff}); err != nil {
@@ -283,6 +290,79 @@ func TestRecommendationIsAProposal(t *testing.T) {
 	}
 	if tree(t, filepath.Join(base, "executions")) != before {
 		t.Error("a recommendation changed a recorded Worker")
+	}
+}
+
+// TestReferenceIsChosenNotMixed: runs answered by two models are never scored
+// together. Without a reference the evaluation refuses and names both; with
+// one, only its runs are cases, and an older run of the same input on the
+// other model does not hide them as repeats.
+func TestReferenceIsChosenNotMixed(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4) // answered by openai:ref, ids pr-*
+	big := map[string]domain.Worker{"source@1.0.0": workers["source@1.0.0"], "reviewer@1.0.0": workers["reviewer@1.0.0"]}
+	r := big["reviewer@1.0.0"]
+	r.Model.Model = "gpt-4.1"
+	big["reviewer@1.0.0"] = r
+	recordWith(t, base, f, big, "big", 0, 1, 2) // the same diffs on openai:gpt-4.1, ids big-* (listed first)
+
+	opts := eval.Options{Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"}}
+	_, err := eval.Run(context.Background(), base, registry(f), opts)
+	if !errors.Is(err, eval.ErrMixedReferences) || !strings.Contains(err.Error(), "openai:gpt-4.1, openai:ref") {
+		t.Fatalf("err = %v, want ErrMixedReferences naming both models", err)
+	}
+	for ref, want := range map[string]int{"openai:gpt-4.1": 3, "openai:ref": 5} {
+		opts.Reference = ref
+		rep, err := eval.Run(context.Background(), base, registry(f), opts)
+		if err != nil {
+			t.Fatalf("Run(%s): %v", ref, err)
+		}
+		if rep.Cases != want || len(rep.Skipped) != 0 || rep.Reference != ref {
+			t.Errorf("%s: cases = %d, skipped = %+v, reference = %q; want %d cases, none skipped", ref, rep.Cases, rep.Skipped, rep.Reference, want)
+		}
+	}
+}
+
+// cancelAt cancels the evaluation during its nth model call, as Ctrl+C would.
+type cancelAt struct {
+	model.Provider
+	n, at  int
+	cancel context.CancelFunc
+}
+
+func (c *cancelAt) Complete(ctx context.Context, msgs []model.Message, p model.Params) (model.Response, error) {
+	c.n++
+	if c.n == c.at {
+		c.cancel()
+		return model.Response{}, ctx.Err()
+	}
+	return c.Provider.Complete(ctx, msgs, p)
+}
+
+// TestCancelKeepsThePartialReport: a cancelled evaluation keeps what it ran
+// and spent, marks the report partial and cancelled, and returns the
+// cancellation.
+func TestCancelKeepsThePartialReport(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	reg := model.NewRegistry()
+	reg.Register("openai", &cancelAt{Provider: f, at: 4, cancel: cancel})
+	rep, err := eval.Run(ctx, base, reg, eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4.1"), Agree: []string{"verdict"}, MaxCostUSD: 5,
+	})
+	if !errors.Is(err, context.Canceled) || rep == nil {
+		t.Fatalf("err = %v, report = %v; want the cancellation and a report", err, rep)
+	}
+	if len(rep.Rows) != 3 || rep.NotRun != 7 || !rep.Partial || !rep.Cancelled || math.Abs(rep.SpentUSD-0.30) > 1e-9 {
+		t.Errorf("rows = %d, notRun = %d, partial = %v, cancelled = %v, spent = %v; want 3, 7, true, true, 0.30",
+			len(rep.Rows), rep.NotRun, rep.Partial, rep.Cancelled, rep.SpentUSD)
+	}
+	if _, err := os.Stat(filepath.Join(eval.Dir(base), rep.ID+".json")); err != nil {
+		t.Errorf("partial report not kept: %v", err)
 	}
 }
 

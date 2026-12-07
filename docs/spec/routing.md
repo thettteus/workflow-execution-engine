@@ -59,11 +59,14 @@ successfully finished invocation of that Worker in the workspace, rebuild its ex
 store by hash, and run them against each candidate with the Worker otherwise unchanged. It shall not write
 to the original executions, the node cache, or any Worker definition. An input the Worker already saw in
 an earlier invocation is evaluated once, and an invocation whose rebuilt input differs from its recorded
-context hashes is skipped with that reason.
+context hashes is skipped with that reason. When the invocations were answered by more than one model, the
+caller shall name the reference model, and only its invocations are cases; otherwise the evaluator refuses
+and names the models.
 - **Rationale:** this is **not** re-execution (REQ-REPLAY-02 promises a byte-identical graph); swapping the
   model is a different question — "what would have happened?" — and is kept a separate operation so replay's
   guarantee stays undiluted. Re-runs of one pull request would otherwise count as separate samples.
-- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`,
+  `eval.TestReferenceIsChosenNotMixed`.
 
 ### REQ-ROUTE-05 — Scorecard
 The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
@@ -81,9 +84,11 @@ The report shall be persisted in the workspace and each candidate output stored 
 ### REQ-ROUTE-06 — Evaluation spend cap
 The evaluator shall stop dispatching once cumulative spend reaches the caller's cap (default US$ 0.50) and
 mark the report `partial`, naming how many invocations were not run. A call already started finishes, so
-spend can pass the cap by at most one call.
+spend can pass the cap by at most one call. A cancelled evaluation also keeps its report, marked `partial`
+and `cancelled`, with the spend of the calls that finished.
 - **Rationale:** PRIN-05 — an evaluation is N × M model calls; it must never become a silent bill.
-- **Delivered by:** M2.14. **Verified by:** `eval.TestSpendCapStopsDispatch`.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestSpendCapStopsDispatch`,
+  `eval.TestCancelKeepsThePartialReport`.
 
 ### REQ-ROUTE-07 — Recommendation is a proposal, never a mutation
 The evaluator shall name the cheapest candidate whose pass rate meets the caller's threshold and whose

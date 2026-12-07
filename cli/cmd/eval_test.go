@@ -28,7 +28,7 @@ func TestEvalFromTheTerminal(t *testing.T) {
 		t.Errorf("local endpoint saw %v, want the recorded call then other-model", got)
 	}
 	// One case at 100% has an interval of 21%–100%: not enough to propose at 80%.
-	for _, want := range []string{"writer@1.0.0: 1 cases", "local:other-model", "100% (21%–100%)", "cases for 80%", "16",
+	for _, want := range []string{"writer@1.0.0: 1 cases compared with local:tiny-local-model", "local:other-model", "100% (21%–100%)", "cases for 80%", "16",
 		"local:other-model agrees on 100% of 1 cases; at that rate, 16 cases would show it.", "report: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
@@ -64,6 +64,20 @@ func TestEvalFromTheTerminal(t *testing.T) {
 	_, err = execCLI(t, "eval", "writer@1.0.0", "--candidate", "openai:gpt-4.1", "--candidate", "local:other-model",
 		"--agree", "text", "--max-cost", "0.00001")
 	assertExit(t, err, ExitBudget)
+
+	// A second recorded run on another model: eval asks which one to compare with.
+	if out, err := execCLI(t, "run", wf, "--json", "--model", "local:bigger-model"); err != nil {
+		t.Fatalf("record on another model: %v\n%s", err, out)
+	}
+	_, err = execCLI(t, "eval", "writer@1.0.0", "--candidate", "local:other-model", "--agree", "text")
+	assertExit(t, err, ExitValidation)
+	if !strings.Contains(err.Error(), "local:bigger-model, local:tiny-local-model; choose one with --reference") {
+		t.Errorf("mixed references: %v", err)
+	}
+	out, err = execCLI(t, "eval", "writer@1.0.0", "--reference", "local:bigger-model", "--candidate", "local:other-model", "--agree", "text")
+	if err != nil || !strings.Contains(out, "1 cases compared with local:bigger-model") {
+		t.Errorf("--reference local:bigger-model: %v\n%s", err, out)
+	}
 
 	_, err = execCLI(t, "eval", "writer@1.0.0", "--candidate", "local:other-model")
 	assertExit(t, err, ExitValidation)

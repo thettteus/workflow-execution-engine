@@ -795,8 +795,8 @@ Tasks (each its own reviewed commit):
         is at most US$ 0.40, and `wee replay` verifies every chain, all checked by one script. Owner:
         note the provider balance before and after; the difference matches WEE's recorded cost within
         10%.
-  - [ ] Real evaluation (at most US$ 0.10): `wee eval --agree verdict --max-cost 0.10` with `gpt-4o-mini`
-        and the local model as candidates. Done when the report is not `partial`, each candidate has at
+  - [ ] Real evaluation (at most US$ 0.10): `wee eval reviewer@1.1.0 --reference openai:gpt-4.1 --agree
+        verdict --max-cost 0.10` with `gpt-4o-mini` and the local model as candidates. Done when the report is not `partial`, each candidate has at
         least 15 cases, and it shows agreement with its interval and mean cost per candidate, checked on
         the report JSON. Owner: read three disagreements and decide which model was wrong.
   - [ ] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
