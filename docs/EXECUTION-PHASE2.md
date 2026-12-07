@@ -765,6 +765,9 @@ Tasks (each its own reviewed commit):
       for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog. `wee eval` lands first, with a
       CLI test on a fake provider; `TestCLIReferenceCoversEveryCommandAndFlag` keeps its reference page
       complete.
+      `wee eval` delivered 2026-12-06: `TestEvalFromTheTerminal` (scorecard, kept report, `--json`, exit 2
+      at the cap, exit 3 on bad arguments). On a copy of the local workspace it found 2 distinct inputs
+      for `reviewer@1.1.0` among 6 successful runs, which is why the proof records new reference runs.
 - [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
       reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
       trace IDs; optional split manifest, training observations, and routing metadata only when their

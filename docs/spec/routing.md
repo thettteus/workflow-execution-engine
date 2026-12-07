@@ -111,7 +111,8 @@ Evaluation shall be available as `wee eval` and dataset export as `wee dataset e
 `core/eval`.
 - **Rationale:** the CLI is available to local workflows and CI. The workspace HTTP surface
   (REQ-ROUTE-13) follows after the CLI and uses the same evaluator.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `wee eval`: `cmd.TestEvalFromTheTerminal`; `wee dataset export`:
+  _pending_.
 
 ### REQ-ROUTE-14 — Evaluation report export for labeled cases
 When a caller supplies a versioned rubric and an independently annotated cohort, the evaluator shall export
