@@ -237,9 +237,11 @@ func TestSpendCapStopsDispatch(t *testing.T) {
 	}
 }
 
-// TestRecommendationIsAProposal is REQ-ROUTE-07: the cheapest candidate that
-// meets the thresholds is proposed as a next version, a failing candidate is
-// scored as Contract failures, and no Worker definition changes.
+// TestRecommendationIsAProposal is REQ-ROUTE-07: the cheapest candidate whose
+// agreement interval clears the threshold is proposed as a next version; when
+// none does, the closest one is named with the cases it would need; a failing
+// candidate is scored as Contract failures; and no Worker definition changes.
+// With 10 cases, gpt-4o-mini agrees 80% (49%–94%) and gpt-4.1 100% (72%–100%).
 func TestRecommendationIsAProposal(t *testing.T) {
 	base := t.TempDir()
 	f := &fake{}
@@ -256,18 +258,28 @@ func TestRecommendationIsAProposal(t *testing.T) {
 		return rep
 	}
 
-	rep := run(0.8)
+	rep := run(0.45)
 	if want := "Proposed, not applied: reviewer@1.1.0, the same Worker on openai:gpt-4o-mini."; rep.Recommendation != want {
 		t.Errorf("recommendation = %q, want %q", rep.Recommendation, want)
 	}
 	if b := rep.Scores[0]; b.PassRate != 0 || b.Agreement != 0 || b.N != 10 {
 		t.Errorf("broken candidate = %+v, want 10 Contract failures", b)
 	}
-	if got := run(0.9).Recommendation; !strings.Contains(got, "openai:gpt-4.1") {
-		t.Errorf("at 90%% agreement the recommendation = %q, want gpt-4.1", got)
+	if got := run(0.6).Recommendation; !strings.Contains(got, "openai:gpt-4.1.") {
+		t.Errorf("at 60%% the recommendation = %q, want gpt-4.1, the only interval above it", got)
 	}
-	if got := run(1.01).Recommendation; !strings.HasPrefix(got, "No candidate") {
-		t.Errorf("recommendation = %q, want none", got)
+
+	rep = run(0.8)
+	if want := "No candidate shows 80% agreement with 95% confidence yet. openai:gpt-4.1 agrees on 100% of 10 cases; at that rate, 16 cases would show it."; rep.Recommendation != want {
+		t.Errorf("recommendation = %q, want %q", rep.Recommendation, want)
+	}
+	for i, want := range []int{-1, 16, -1} { // broken, gpt-4.1, gpt-4o-mini (80% is not above 80%)
+		if got := rep.Scores[i].CasesNeeded; got != want {
+			t.Errorf("%s cases needed = %d, want %d", rep.Scores[i].Model, got, want)
+		}
+	}
+	if got := run(0.45).Scores[2].CasesNeeded; got != 0 {
+		t.Errorf("gpt-4o-mini at 45%%: cases needed = %d, want 0 (already shown)", got)
 	}
 	if tree(t, filepath.Join(base, "executions")) != before {
 		t.Error("a recommendation changed a recorded Worker")

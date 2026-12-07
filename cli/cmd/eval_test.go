@@ -27,10 +27,16 @@ func TestEvalFromTheTerminal(t *testing.T) {
 	if got := calls(); len(got) != 2 || got[1] != "other-model" {
 		t.Errorf("local endpoint saw %v, want the recorded call then other-model", got)
 	}
-	for _, want := range []string{"writer@1.0.0: 1 cases", "local:other-model", "100% (21%–100%)", "Proposed, not applied: writer@1.1.0", "report: "} {
+	// One case at 100% has an interval of 21%–100%: not enough to propose at 80%.
+	for _, want := range []string{"writer@1.0.0: 1 cases", "local:other-model", "100% (21%–100%)", "cases for 80%", "16",
+		"local:other-model agrees on 100% of 1 cases; at that rate, 16 cases would show it.", "report: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+	out, err = execCLI(t, "eval", "writer@1.0.0", "--candidate", "local:other-model", "--agree", "text", "--min-agree", "0.2")
+	if err != nil || !strings.Contains(out, "Proposed, not applied: writer@1.1.0") || !strings.Contains(out, "enough") {
+		t.Errorf("at --min-agree 0.2 one case is enough: %v\n%s", err, out)
 	}
 
 	out, err = execCLI(t, "eval", "writer@1.0.0", "--candidate", "local:other-model", "--agree", "text", "--json")

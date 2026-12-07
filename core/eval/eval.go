@@ -62,7 +62,10 @@ type Options struct {
 	// MaxCostUSD stops dispatching once spend reaches it. A call already
 	// started finishes, so spend can pass the cap by at most one call.
 	MaxCostUSD float64
-	// MinPassRate and MinAgreement are what the recommended candidate must reach.
+	// MinPassRate is the Contract pass rate the recommended candidate must
+	// reach. MinAgreement is the agreement it must show with 95% confidence:
+	// the lower end of its interval must reach it, so a small sample cannot
+	// carry a recommendation.
 	MinPassRate, MinAgreement float64
 }
 
@@ -74,6 +77,9 @@ type Report struct {
 	Agree      []string `json:"agree"`
 	MaxCostUSD float64  `json:"maxCostUsd"`
 	SpentUSD   float64  `json:"spentUsd"`
+	// MinPassRate and MinAgreement are the thresholds the recommendation used.
+	MinPassRate  float64 `json:"minPassRate"`
+	MinAgreement float64 `json:"minAgreement"`
 	// Cases is how many distinct recorded inputs were found to evaluate.
 	Cases int `json:"cases"`
 	// Partial is set when the spend cap stopped dispatch; NotRun counts the
@@ -112,6 +118,10 @@ type Score struct {
 	MeanCostUSD   float64 `json:"meanCostUsd"`
 	MeanLatencyMs float64 `json:"meanLatencyMs"`
 	Tokens        int64   `json:"tokens"`
+	// CasesNeeded is how many cases at the observed agreement would put the
+	// interval's lower end at MinAgreement: 0 when these cases already do, -1
+	// when the observed agreement is not above it, so no number of cases would.
+	CasesNeeded int `json:"casesNeeded"`
 }
 
 // Row is one (case, candidate) result.
@@ -173,14 +183,15 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 	}
 	now := time.Now().UTC()
 	rep := &Report{
-		ID:         reportID(opts.Worker, now),
-		Worker:     opts.Worker,
-		CreatedAt:  now.Format(time.RFC3339),
-		Agree:      opts.Agree,
-		MaxCostUSD: opts.MaxCostUSD,
-		Cases:      len(cases),
-		Skipped:    skipped,
-		Rows:       []Row{},
+		ID:          reportID(opts.Worker, now),
+		Worker:      opts.Worker,
+		CreatedAt:   now.Format(time.RFC3339),
+		Agree:       opts.Agree,
+		MaxCostUSD:  opts.MaxCostUSD,
+		MinPassRate: opts.MinPassRate, MinAgreement: opts.MinAgreement,
+		Cases:   len(cases),
+		Skipped: skipped,
+		Rows:    []Row{},
 	}
 
 	// Case by case, every candidate in turn, so a capped report still compares
@@ -200,7 +211,7 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		}
 	}
 	rep.Partial = rep.NotRun > 0
-	rep.Scores = scores(opts.Candidates, rep.Rows)
+	rep.Scores = scores(opts.Candidates, rep.Rows, opts.MinAgreement)
 	rep.Recommendation = recommend(opts, rep.Scores)
 	return rep, save(workspace, rep)
 }
@@ -402,7 +413,7 @@ func agrees(recorded any, out []byte, paths []string) bool {
 	return true
 }
 
-func scores(cands []domain.ModelConfig, rows []Row) []Score {
+func scores(cands []domain.ModelConfig, rows []Row, minAgreement float64) []Score {
 	out := make([]Score, 0, len(cands))
 	for _, c := range cands {
 		s := Score{Provider: c.Provider, Model: c.Model}
@@ -433,6 +444,7 @@ func scores(cands []domain.ModelConfig, rows []Row) []Score {
 			s.Agreement = float64(agreed) / float64(s.N)
 			s.AgreementLow, s.AgreementHigh = Wilson(agreed, s.N)
 		}
+		s.CasesNeeded = casesNeeded(agreed, s.N, minAgreement)
 		if dispatched > 0 {
 			s.MeanCostUSD = cost / float64(dispatched)
 			s.MeanLatencyMs = latency / float64(dispatched)
@@ -455,17 +467,48 @@ func Wilson(k, n int) (low, high float64) {
 	return math.Max(0, center-margin), math.Min(1, center+margin)
 }
 
-// recommend names the cheapest candidate meeting both thresholds as a proposed
-// next Worker version, or says that none does. It changes nothing.
+// casesNeeded finds the smallest sample at agreement k/n whose interval's
+// lower end reaches target (see Score.CasesNeeded).
+func casesNeeded(k, n int, target float64) int {
+	if n == 0 {
+		return -1
+	}
+	if low, _ := Wilson(k, n); low >= target {
+		return 0
+	}
+	p := float64(k) / float64(n)
+	if p <= target {
+		return -1
+	}
+	for m := n + 1; m <= 1_000_000; m++ {
+		if low, _ := Wilson(int(math.Round(p*float64(m))), m); low >= target {
+			return m
+		}
+	}
+	return -1
+}
+
+// recommend names the cheapest candidate that reaches the pass rate and shows
+// the agreement with 95% confidence as a proposed next Worker version. When
+// none does, it names the candidate closest to showing it. It changes nothing.
 func recommend(opts Options, ss []Score) string {
-	best := -1
+	best, closest := -1, -1
 	for i, s := range ss {
-		if s.N == 0 || s.PassRate < opts.MinPassRate || s.Agreement < opts.MinAgreement {
+		if s.N > 0 && s.PassRate >= opts.MinPassRate && s.CasesNeeded > 0 &&
+			(closest < 0 || s.CasesNeeded < ss[closest].CasesNeeded) {
+			closest = i
+		}
+		if s.N == 0 || s.PassRate < opts.MinPassRate || s.AgreementLow < opts.MinAgreement {
 			continue
 		}
 		if best < 0 || s.MeanCostUSD < ss[best].MeanCostUSD {
 			best = i
 		}
+	}
+	if best < 0 && closest >= 0 {
+		c := ss[closest]
+		return fmt.Sprintf("No candidate shows %.0f%% agreement with 95%% confidence yet. %s:%s agrees on %.0f%% of %d cases; at that rate, %d cases would show it.",
+			opts.MinAgreement*100, c.Provider, c.Model, c.Agreement*100, c.N, c.CasesNeeded)
 	}
 	if best < 0 {
 		return fmt.Sprintf("No candidate reaches a %.0f%% pass rate and %.0f%% agreement. Keep the current model.",

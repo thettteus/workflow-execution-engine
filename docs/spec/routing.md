@@ -86,11 +86,15 @@ spend can pass the cap by at most one call.
 - **Delivered by:** M2.14. **Verified by:** `eval.TestSpendCapStopsDispatch`.
 
 ### REQ-ROUTE-07 — Recommendation is a proposal, never a mutation
-The evaluator shall name the cheapest candidate whose pass rate and agreement meet the caller's thresholds
-(or state that none does), and present it as a proposed Worker change — same Worker, model swapped, next
-version. It shall never apply the change.
+The evaluator shall name the cheapest candidate whose pass rate meets the caller's threshold and whose
+agreement interval's lower bound meets the agreement threshold, and present it as a proposed Worker
+change — same Worker, model swapped, next version. For each candidate it shall report how many cases at
+the observed agreement would bring the lower bound to the threshold, and when no candidate qualifies it
+shall name the closest one. It shall never apply the change.
 - **Rationale:** PRIN-03/versioning — a model change is a definition change; a human versions it, with the
-  scorecard as recorded evidence. This closes the feedback loop without an autonomous one.
+  scorecard as recorded evidence. This closes the feedback loop without an autonomous one. The lower
+  bound keeps a small sample from carrying a proposal: two agreeing cases out of two clear an 80% point
+  estimate but have an interval of 34%–100%.
 - **Delivered by:** M2.14. **Verified by:** `eval.TestRecommendationIsAProposal`.
 
 ## Dataset

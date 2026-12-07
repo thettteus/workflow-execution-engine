@@ -49,7 +49,7 @@ func newEvalCmd() *cobra.Command {
 	fl.StringSliceVar(&f.agree, "agree", nil, "output field to compare with the recorded output, such as verdict (repeatable)")
 	fl.Float64Var(&f.maxCost, "max-cost", eval.DefaultMaxCostUSD, "stop starting calls once spend reaches this many USD")
 	fl.Float64Var(&f.minPass, "min-pass", eval.DefaultMinPassRate, "Contract pass rate a proposed model must reach (0-1)")
-	fl.Float64Var(&f.minAgree, "min-agree", eval.DefaultMinAgreement, "agreement a proposed model must reach (0-1)")
+	fl.Float64Var(&f.minAgree, "min-agree", eval.DefaultMinAgreement, "agreement a proposed model must show with 95% confidence (0-1)")
 	fl.BoolVar(&f.json, "json", false, "print the report as JSON")
 	fl.StringVar(&f.workspace, "workspace", workspaceDir, "workspace state directory")
 	return cmd
@@ -114,11 +114,18 @@ func printReport(cmd *cobra.Command, workspace string, rep *eval.Report) {
 	}
 	fmt.Fprintln(out)
 	tw := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "candidate\tcases\tcontract\tagreement (95% interval)\tmean cost\tmean latency\terrors")
+	fmt.Fprintf(tw, "candidate\tcases\tcontract\tagreement (95%% interval)\tcases for %.0f%%\tmean cost\tmean latency\terrors\n", rep.MinAgreement*100)
 	for _, s := range rep.Scores {
-		fmt.Fprintf(tw, "%s:%s\t%d\t%.0f%%\t%.0f%% (%.0f%%–%.0f%%)\tUS$ %.4f\t%.1fs\t%d\n",
+		needed := fmt.Sprint(s.CasesNeeded)
+		switch s.CasesNeeded {
+		case 0:
+			needed = "enough"
+		case -1:
+			needed = "rate too low"
+		}
+		fmt.Fprintf(tw, "%s:%s\t%d\t%.0f%%\t%.0f%% (%.0f%%–%.0f%%)\t%s\tUS$ %.4f\t%.1fs\t%d\n",
 			s.Provider, s.Model, s.N, s.PassRate*100, s.Agreement*100, s.AgreementLow*100, s.AgreementHigh*100,
-			s.MeanCostUSD, s.MeanLatencyMs/1000, s.Errors)
+			needed, s.MeanCostUSD, s.MeanLatencyMs/1000, s.Errors)
 	}
 	_ = tw.Flush()
 	fmt.Fprintln(out)

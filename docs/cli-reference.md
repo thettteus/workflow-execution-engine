@@ -96,7 +96,10 @@ the Contract counts as a disagreement. Agreement compares with the model that ra
 candidate would have produced the same answer, not whether either answer was right.
 
 The report is kept in `.workflow/evaluations/`. Eval proposes the cheapest candidate that reaches
-`--min-pass` and `--min-agree` as a next version of the step, and changes nothing: recorded runs, the
+`--min-pass` and shows `--min-agree` with 95% confidence, meaning the low end of its interval reaches it,
+as a next version of the step. A few lucky cases are not enough: one case out of one has an interval of
+21%–100%. For each candidate the report says how many cases at its current agreement would show
+`--min-agree`, and when none qualifies it names the closest. Eval changes nothing: recorded runs, the
 cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 
 | Flag | Default | Meaning |
@@ -105,7 +108,7 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 | `--agree` | | output field to compare with the recorded output, such as `verdict`; dots reach nested fields and numbers index lists, as in `issues.0.severity` (repeatable) |
 | `--max-cost` | `0.5` | stop starting calls once spend reaches this many USD; a call already started finishes |
 | `--min-pass` | `0.9` | Contract pass rate a proposed model must reach, from 0 to 1 |
-| `--min-agree` | `0.8` | agreement a proposed model must reach, from 0 to 1 |
+| `--min-agree` | `0.8` | agreement a proposed model must show with 95% confidence (the low end of its interval), from 0 to 1 |
 | `--json` | | print the report as JSON |
 | `--workspace` | `".workflow"` | workspace state directory |
 | `-h`, `--help` | | help for eval |
