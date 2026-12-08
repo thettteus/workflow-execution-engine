@@ -141,7 +141,9 @@ describe('Canvas', () => {
     const first = render(<Canvas onOpenSettings={onOpenSettings} />)
     const connect = (await screen.findByText(/Add an API key/)).closest('li')!
     expect(connect).toHaveAttribute('aria-current', 'step')
-    fireEvent.click(within(connect).getByRole('button', { name: 'Open Settings' }))
+    fireEvent.click(
+      within(connect).getByRole('button', { name: 'Open Settings' }),
+    )
     expect(onOpenSettings).toHaveBeenCalled()
     first.unmount()
 
@@ -160,9 +162,10 @@ describe('Canvas', () => {
     useLive.setState({ serverUrl: 'http://setup-keyless' })
     render(<Canvas onOpenSettings={onOpenSettings} />)
     expect(await screen.findByText('Ready: Lab server')).toBeInTheDocument()
-    expect(
-      screen.getByText('Choose a workflow').closest('li'),
-    ).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByText('Choose a workflow').closest('li')).toHaveAttribute(
+      'aria-current',
+      'step',
+    )
   })
 
   it('adds a step from the dock and undoes a delete from its notice', () => {
@@ -206,6 +209,10 @@ describe('Canvas', () => {
       model: { provider: 'openai', model: 'gpt-4o-mini' },
     }
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([worker])
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue([
+      'gpt-4o-mini',
+      'gpt-4.1',
+    ])
     const save = vi
       .spyOn(liveClient, 'saveWorker')
       .mockImplementation(async (_server, w) => ({ ...w, version: '1.0.1' }))
@@ -220,9 +227,7 @@ describe('Canvas', () => {
     fireEvent.change(picker, { target: { value: 'gpt-4.1' } })
 
     await waitFor(() =>
-      expect(useWorkspace.getState().nodes[0].data.node.worker).toBe(
-        'a@1.0.1',
-      ),
+      expect(useWorkspace.getState().nodes[0].data.node.worker).toBe('a@1.0.1'),
     )
     expect(save).toHaveBeenCalledWith(
       'http://models-pick',

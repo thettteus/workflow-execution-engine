@@ -274,6 +274,7 @@ describe('Inspector', () => {
     vi.mocked(liveClient.fetchWorkerVersions).mockResolvedValue([original])
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['gpt-4o-mini', 'gpt-4.1'])
     const saved = { ...original, version: '1.0.1', model: { ...original.model, model: 'gpt-4.1' } }
     const writeWorker = vi.spyOn(liveClient, 'saveWorker').mockResolvedValue(saved)
     const writeWorkflow = vi.spyOn(liveClient, 'saveLibraryWorkflow').mockResolvedValue({
@@ -282,7 +283,9 @@ describe('Inspector', () => {
     })
 
     render(<Inspector />)
-    const model = await screen.findByRole('combobox', { name: 'Model' })
+    // The list arrives from the provider; until then the field is a typed id.
+    await screen.findByRole('option', { name: 'gpt-4.1' })
+    const model = screen.getByRole('combobox', { name: 'Model' })
     fireEvent.change(model, { target: { value: 'gpt-4.1' } })
     expect(await screen.findByText('Model saved')).toBeInTheDocument()
     expect(writeWorker).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ model: saved.model }), 'workflows/demo')

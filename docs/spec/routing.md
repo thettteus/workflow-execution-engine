@@ -61,12 +61,13 @@ to the original executions, the node cache, or any Worker definition. An input t
 an earlier invocation is evaluated once, and an invocation whose rebuilt input differs from its recorded
 context hashes is skipped with that reason. When the invocations were answered by more than one model, the
 caller shall name the reference model, and only its invocations are cases; otherwise the evaluator refuses
-and names the models.
+and names the models. When the caller names executions, only their invocations are cases, the report
+records that list, and an execution without a finished invocation of the Worker is refused.
 - **Rationale:** this is **not** re-execution (REQ-REPLAY-02 promises a byte-identical graph); swapping the
   model is a different question — "what would have happened?" — and is kept a separate operation so replay's
   guarantee stays undiluted. Re-runs of one pull request would otherwise count as separate samples.
 - **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`,
-  `eval.TestReferenceIsChosenNotMixed`.
+  `eval.TestReferenceIsChosenNotMixed`, `eval.TestExecutionFilter`.
 
 ### REQ-ROUTE-05 — Scorecard
 The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
@@ -221,7 +222,10 @@ progress and outcome by stable ID, support cancellation, and make completed or p
 after a restart. On interruption it shall preserve accounted spend and observed results, and expose the
 job as interrupted unless it can resume without repeating work. Opening a saved report shall not dispatch
 model calls. An SDK entry point may later call the same evaluator.
-- **Planned for:** M2.16 for the HTTP surface. The SDK entry point remains in the backlog.
+- **Delivered by:** M2.14 for the HTTP surface (pulled forward from M2.16 on 2026-12-08). The SDK entry
+  point remains in the backlog. A job that a stopped service left running is shown as interrupted; it does
+  not resume. **Verified by:** `server.TestEvalJobFromTheWorkspace`,
+  `server.TestEvalJobCancelAndInterruption`.
 - **Acceptance:** open the produced report from the evaluation history after service recreation and verify
   that partial results, the spend cap, and source execution links agree with the recorded job.
 

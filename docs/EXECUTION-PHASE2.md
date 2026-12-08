@@ -784,7 +784,20 @@ Tasks (each its own reviewed commit):
 - [ ] Proof (owner decision 2026-12-06): a real scorecard for the `pr-review` Worker, whose `verdict` is a
       discrete agreement path and whose run costs about a cent on `gpt-4.1`. The recorded
       `pr-review-autofix` executions mostly re-run one pull request. Total spend at most US$ 0.50, and
-      nothing is spent until the evaluator and `wee eval` pass for free. Steps, in order:
+      nothing is spent until the evaluator and `wee eval` pass for free. The whole experiment lives in
+      [`examples/pr-review/proof/`](../examples/pr-review/proof/README.md). The scripts are tracked; a
+      proof's sample, workspace, and report live in its own `PROOF_DIR` and are not (owner decision
+      2026-12-08, replacing the 2026-12-07 plan to commit the workspace). Steps, in order:
+  - [x] Proof kit (owner decision 2026-12-07): `select-prs.sh` picks PRs from `repos.txt` by explicit
+        filters and records every exclusion with its reason in `prs.tsv`; `run-reference.sh` records
+        the reference runs in the proof's own workspace, prints its plan unless `--yes`, resumes, and
+        stops before a run could pass the cap; `check-reference-runs.sh` checks cases, spend, and chains;
+        `render-report.sh` writes `REPORT.md` with the scorecard, disagreements, Contract failures,
+        agreements, breakdowns by repository and by reference verdict, and the owner's
+        `annotations.tsv`. `wee eval --execution` (repeatable) narrows the cases to named runs and keeps
+        the list in the report. Verified 2026-12-07 for free with local models as reference and
+        candidate on 4 selected PRs: plan without `--yes`, resume, spend stop, check PASS, rendered
+        report; `eval.TestExecutionFilter`.
   - [ ] Dry run (US$ 0): `wee eval` over the recorded `pr-review` executions with a local model as the
         candidate. Done when the report is in the workspace, not `partial`, with sample size, Contract
         pass rate, agreement with its interval, and zero cost. Owner: compare one report row with its
@@ -792,10 +805,16 @@ Tasks (each its own reviewed commit):
   - [ ] Reference runs (at most US$ 0.40): `wee run examples/pr-review/workflow.yaml --model
         openai:gpt-4.1` on 20 small pull requests from public Go repositories, on a list the owner
         approves. Done when at least 15 runs finish on 15 distinct pull requests, their summed `costUsd`
-        is at most US$ 0.40, and `wee replay` verifies every chain, all checked by one script. Owner:
-        note the provider balance before and after; the difference matches WEE's recorded cost within
-        10%.
-  - [ ] Real evaluation (at most US$ 0.10): `wee eval reviewer@1.1.0 --reference openai:gpt-4.1 --agree
+        is at most US$ 0.40, and `wee replay` verifies every chain, all checked by
+        `examples/pr-review/proof/check-reference-runs.sh`, which also leaves out a run whose diff fetch
+        was not HTTP 200. Owner: note the provider balance before and after; the difference matches
+        WEE's recorded cost within 10%.
+  - [x] Reviewer 1.2.0 (owner decision 2026-12-08, before the reference runs): each issue also carries
+        its `file` and a verbatim `snippet` of the flagged diff lines, so a reader of the evaluation sees
+        the code each model pointed at. `max_tokens` 700 → 1200 for the quoted code; the workflow's
+        US$ 0.03 per-run cap is unchanged. The Evaluations results show both full answers per case,
+        compare only single-value fields (`verdict`, `score`), and name a failed call with its error.
+  - [ ] Real evaluation (at most US$ 0.10): `wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --agree
         verdict --max-cost 0.10` with `gpt-4o-mini` and the local model as candidates. Done when the report is not `partial`, each candidate has at
         least 15 cases, and it shows agreement with its interval and mean cost per candidate, checked on
         the report JSON. Owner: read three disagreements and decide which model was wrong.
@@ -902,13 +921,22 @@ Tasks (each its own reviewed commit):
       with status, recent activity, Open run, Check now, Pause/Resume, Remove, and a create form. Binding a
       watch from run preparation remains open.
       Verified with `go test ./... -race`, `go vet ./...`, `make vocab`, UI tests (266), lint, and build.
-- [ ] Evaluation job API (REQ-ROUTE-13): `POST /api/evals` with a pinned cohort, candidates, and spend
-      cap; `GET /api/evals/{id}` for progress and outcome; cancel; list history. Jobs call `core/eval`.
-      After a restart, completed and partial reports remain available; an interrupted job keeps its
-      accounted spend and observed results and is shown as interrupted unless it can resume without
-      repeating work.
-- [ ] Evaluations UI: start a job, follow progress, cancel, and open a saved report from history in the
-      existing workspace. Opening a report dispatches no model call. Replace the "Planned" note.
+- [x] Evaluation job API (REQ-ROUTE-13), pulled forward into M2.14 on 2026-12-08 by the owner: `POST
+      /api/evals` with candidates, fields, optional executions, and spend cap; `GET /api/evals/sources`
+      lists the AI steps with recorded inputs; `GET /api/evals/jobs/{id}` for progress and outcome;
+      `POST /api/evals/jobs/{id}/cancel`; `GET /api/evals` for history; `GET /api/evals/reports/{id}`
+      reads a saved report without a model call. Jobs call `core/eval`, one at a time, and are saved
+      after every call under `evaluations/jobs/`, so a job a stopped service left running reads as
+      interrupted with its accounted spend and rows. It does not resume.
+      Verified 2026-12-08 by `TestEvalJobFromTheWorkspace` and `TestEvalJobCancelAndInterruption`
+      (`go test -race`), and against `wee serve` with a local MLX model: a job stopped by killing the
+      service read as interrupted with its finished row; a full job saved its report.
+- [x] Evaluations UI (2026-12-08): the Evaluations view starts a job (step, reference, fields,
+      candidates with local-model suggestions, cap, optional runs), follows its progress, cancels it,
+      and opens saved reports from history: scorecard, proposal, and cases filtered by disagreement,
+      Contract failure, or agreement and by candidate, each linked to its recorded run. The labeled
+      report viewer (REQ-UI-25) stays behind Open labeled report. `EvalRuns.test.tsx`; UI tests (312),
+      lint, and build pass. Not yet checked in a browser by the owner.
 - [ ] Proof: an isolated repository watch and a capped evaluation job, each survived across a container
       recreation with the same volumes. Figures recorded here.
 

@@ -21,6 +21,7 @@ import (
 
 type evalFlags struct {
 	reference  string
+	executions []string
 	candidates []string
 	agree      []string
 	maxCost    float64
@@ -53,6 +54,7 @@ func newEvalCmd() *cobra.Command {
 	fl := cmd.Flags()
 	fl.StringArrayVar(&f.candidates, "candidate", nil, "a model to try, as provider:model (repeatable)")
 	fl.StringVar(&f.reference, "reference", "", "compare only with runs this model answered, as provider:model (needed when runs used more than one)")
+	fl.StringArrayVar(&f.executions, "execution", nil, "evaluate only this recorded execution, by id (repeatable)")
 	fl.StringSliceVar(&f.agree, "agree", nil, "output field to compare with the recorded output, such as verdict (repeatable)")
 	fl.Float64Var(&f.maxCost, "max-cost", eval.DefaultMaxCostUSD, "stop starting calls once spend reaches this many USD")
 	fl.Float64Var(&f.minPass, "min-pass", eval.DefaultMinPassRate, "Contract pass rate a proposed model must reach (0-1)")
@@ -85,7 +87,7 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 	defer stop()
 	rep, err := eval.Run(ctx, f.workspace, providers.Configured(cfg), eval.Options{
-		Worker: worker, Reference: f.reference, Candidates: cands, Agree: f.agree,
+		Worker: worker, Reference: f.reference, Executions: f.executions, Candidates: cands, Agree: f.agree,
 		MaxCostUSD: f.maxCost, MinPassRate: f.minPass, MinAgreement: f.minAgree,
 	})
 	if errors.Is(err, eval.ErrMixedReferences) {

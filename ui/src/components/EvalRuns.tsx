@@ -1,0 +1,1409 @@
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+
+import { downloadText } from '../download'
+import {
+  cancelEval,
+  fetchEvalHistory,
+  fetchEvalJob,
+  fetchEvalReport,
+  fetchConnectionModels,
+  fetchEvalSources,
+  fetchLocalModels,
+  fetchSettings,
+  startEval,
+  type EvalJob,
+  type EvalReport,
+  type EvalReportSummary,
+  type EvalRequest,
+  type EvalRow,
+  type EvalSource,
+} from '../liveClient'
+import { useLive } from '../liveStore'
+import { KNOWN_PROVIDER_OPTIONS } from '../modelSelection'
+
+const pct = (n: number) => `${Math.round(n * 100)}%`
+const usd = (n: number) => (n === 0 ? 'free' : `US$ ${n.toFixed(4)}`)
+const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`
+const when = (iso: string) => iso.replace('T', ' ').slice(0, 16)
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** modelName shows "local-mlx:mlx-community/Qwen3-4B-4bit" as "Qwen3-4B-4bit". */
+function modelName(ref: string): string {
+  const model = ref.includes(':') ? ref.slice(ref.indexOf(':') + 1) : ref
+  return model.split('/').pop() || ref
+}
+
+// The reference, under any provider that serves the same model, is not a candidate.
+const modelOf = (ref: string) => ref.slice(ref.indexOf(':') + 1)
+
+const providerOf = (ref: string) =>
+  ref.startsWith('local-') ? 'local' : ref.split(':')[0]
+
+const answer = (vs?: unknown[]) =>
+  vs && vs.length > 0
+    ? vs.map((v) => (v == null ? 'no answer' : String(v))).join(' · ')
+    : 'no answer'
+
+const candidateOf = (r: EvalRow) => `${r.provider}:${r.model}`
+
+/** caseLabel names a case by its run's first text input: a pull request URL as owner/repo#N. */
+function caseLabel(
+  inputs?: Record<string, unknown> | null,
+): { text: string; href?: string } | null {
+  for (const v of Object.values(inputs ?? {})) {
+    if (typeof v !== 'string') continue
+    const pr = v.match(
+      /^https:\/\/(?:api\.)?github\.com\/(?:repos\/)?([^/]+)\/([^/]+)\/pulls?\/(\d+)/,
+    )
+    if (pr)
+      return {
+        text: `${pr[1]}/${pr[2]}#${pr[3]}`,
+        href: `https://github.com/${pr[1]}/${pr[2]}/pull/${pr[3]}`,
+      }
+    return { text: v.length > 60 ? `${v.slice(0, 57)}…` : v }
+  }
+  return null
+}
+
+const groups = [
+  { id: 'differ', label: 'Different answer' },
+  { id: 'invalid', label: 'Failed or invalid' },
+  { id: 'same', label: 'Same answer' },
+  { id: 'all', label: 'All' },
+] as const
+type Group = (typeof groups)[number]['id']
+
+function inGroup(r: EvalRow, g: Group): boolean {
+  if (g === 'differ') return r.status === 'passed' && !r.agree
+  if (g === 'invalid') return r.status !== 'passed'
+  if (g === 'same') return r.agree
+  return true
+}
+
+type View =
+  | { kind: 'list' }
+  | { kind: 'new' }
+  | { kind: 'report'; id: string }
+  | { kind: 'job'; id: string }
+
+// EvalRuns answers "would another model give the same answers?" from the
+// workspace's recorded runs: start an evaluation, follow it, and read saved
+// results (REQ-ROUTE-13). Reading results calls no model.
+export function EvalRuns({
+  onOpenSourceRun,
+  onOpenSettings,
+  onOpenEditor,
+}: {
+  onOpenSourceRun: (id: string) => Promise<boolean>
+  onOpenSettings?: () => void
+  onOpenEditor?: () => void
+}) {
+  const baseUrl = useLive((s) => s.serverUrl)
+  const [view, setView] = useState<View>({ kind: 'list' })
+  const [sources, setSources] = useState<EvalSource[] | null>(null)
+  const [jobs, setJobs] = useState<EvalJob[]>([])
+  const [reports, setReports] = useState<EvalReportSummary[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  const reload = useCallback(
+    () =>
+      Promise.all([fetchEvalSources(baseUrl), fetchEvalHistory(baseUrl)]).then(
+        ([s, h]) => {
+          setSources(s)
+          setJobs(h.jobs)
+          setReports(h.reports)
+          setError(null)
+        },
+        (e: unknown) => setError(message(e)),
+      ),
+    [baseUrl],
+  )
+
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  const running = jobs.find((j) => j.state === 'running') ?? null
+  const runningId = running?.id
+
+  // Follow the running evaluation; when it ends, show its results to a user
+  // still waiting on it.
+  useEffect(() => {
+    if (!runningId) return
+    const timer = window.setInterval(() => {
+      fetchEvalJob(baseUrl, runningId).then(
+        (j) => {
+          setJobs((all) => all.map((x) => (x.id === j.id ? j : x)))
+          if (j.state === 'running') return
+          void reload()
+          setView((v) =>
+            v.kind === 'job' && v.id === j.id && j.reportId
+              ? { kind: 'report', id: j.reportId }
+              : v,
+          )
+        },
+        () => undefined,
+      )
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [baseUrl, runningId, reload])
+
+  const back = () => setView({ kind: 'list' })
+
+  return (
+    <div className="evaluation-content eval-page">
+      {error && (
+        <p className="evaluation-error" role="alert">
+          {error}
+        </p>
+      )}
+      {running && (
+        <RunningBanner
+          job={running}
+          onCancel={() =>
+            void cancelEval(baseUrl, running.id).catch((e: unknown) =>
+              setError(message(e)),
+            )
+          }
+        />
+      )}
+      {view.kind === 'list' && (
+        <ListView
+          sources={sources}
+          jobs={jobs}
+          reports={reports}
+          onNew={() => setView({ kind: 'new' })}
+          onOpen={setView}
+          onOpenEditor={onOpenEditor}
+        />
+      )}
+      {view.kind === 'new' && (
+        <NewEvaluation
+          sources={sources ?? []}
+          busy={running !== null}
+          onOpenSettings={onOpenSettings}
+          onBack={back}
+          onStart={async (req) => {
+            const started = await startEval(baseUrl, req)
+            setJobs((all) => [started, ...all])
+            setView({ kind: 'job', id: started.id })
+          }}
+        />
+      )}
+      {view.kind === 'report' && (
+        <ReportLoader
+          key={view.id}
+          id={view.id}
+          onBack={back}
+          onOpenSourceRun={onOpenSourceRun}
+        />
+      )}
+      {view.kind === 'job' && (
+        <JobView
+          job={jobs.find((j) => j.id === view.id)}
+          onBack={back}
+          onOpenSourceRun={onOpenSourceRun}
+        />
+      )}
+    </div>
+  )
+}
+
+function RunningBanner({
+  job,
+  onCancel,
+}: {
+  job: EvalJob
+  onCancel: () => void
+}) {
+  return (
+    <section className="eval-running" aria-label="Evaluation in progress">
+      <div>
+        <strong>
+          Trying {job.request.candidates.map(modelName).join(', ')} on{' '}
+          {job.request.worker}
+        </strong>
+        <p>
+          {job.done} of {job.total || '…'} answers · {usd(job.spentUsd)} spent
+          of a US$ {job.request.maxCostUsd.toFixed(2)} limit
+        </p>
+        <progress
+          max={job.total || 1}
+          value={job.done}
+          aria-label="Answers received"
+        />
+      </div>
+      <button type="button" className="btn" onClick={onCancel}>
+        Stop
+      </button>
+    </section>
+  )
+}
+
+function ListView({
+  sources,
+  jobs,
+  reports,
+  onNew,
+  onOpen,
+  onOpenEditor,
+}: {
+  sources: EvalSource[] | null
+  jobs: EvalJob[]
+  reports: EvalReportSummary[]
+  onNew: () => void
+  onOpen: (v: View) => void
+  onOpenEditor?: () => void
+}) {
+  // A finished job is listed through its report; one without a report alone.
+  const unfinished = jobs.filter((j) => !j.reportId && j.state !== 'running')
+  const usable = (sources ?? []).filter((s) => s.fields.length > 0)
+  const nothingRecorded = sources !== null && usable.length === 0
+  const inputs = usable.reduce((n, s) => n + s.inputs, 0)
+  const first = reports.length === 0 && unfinished.length === 0
+  const start = nothingRecorded ? (
+    onOpenEditor && (
+      <button type="button" className="btn btn-primary" onClick={onOpenEditor}>
+        Go to the Editor and run a workflow
+      </button>
+    )
+  ) : (
+    <button
+      type="button"
+      className="btn btn-primary"
+      onClick={onNew}
+      disabled={sources === null}
+    >
+      New evaluation
+    </button>
+  )
+  return (
+    <>
+      {first ? (
+        <section
+          className="evaluation-empty eval-hero"
+          aria-labelledby="eval-intro-title"
+        >
+          <div>
+            <h2 id="eval-intro-title">
+              Would a cheaper model give the same answers?
+            </h2>
+            <p>
+              Take what your AI steps already answered, ask other models the
+              exact same thing, and see side by side where they agree.
+            </p>
+            <p className="eval-hero-status" role="status">
+              {sources === null
+                ? 'Looking for recorded runs…'
+                : nothingRecorded
+                  ? 'No AI step has run in this workspace yet, so there is nothing to compare. Run a workflow once, then come back.'
+                  : `Ready: ${inputs} recorded ${inputs === 1 ? 'input' : 'inputs'} from ${usable.length} AI ${usable.length === 1 ? 'step' : 'steps'} in this workspace.`}
+            </p>
+            {start}
+          </div>
+          <dl
+            className="evaluation-evidence-index"
+            aria-label="Where everything comes from"
+          >
+            <div>
+              <dt>The questions: your past runs</dt>
+              <dd>
+                Every time a workflow runs, wee saves what each AI step received
+                and what it answered. Those saved inputs are what the other
+                models get. Nothing to upload.
+              </dd>
+            </div>
+            <div>
+              <dt>The models: this computer or a provider</dt>
+              <dd>
+                Models served here by Ollama, LM Studio, or MLX are free.
+                OpenAI, Anthropic, or a connection from Settings charge per
+                call, up to a limit you set.
+              </dd>
+            </div>
+            <div>
+              <dt>The result: same answer or not</dt>
+              <dd>
+                For each input, what your current model said next to what the
+                other one said, and how many matched.
+              </dd>
+            </div>
+            <div>
+              <dt>Your workflow: unchanged</dt>
+              <dd>Nothing switches models on its own. You decide.</dd>
+            </div>
+          </dl>
+        </section>
+      ) : (
+        <section className="eval-intro" aria-labelledby="eval-intro-title">
+          <div>
+            <h2 id="eval-intro-title">Evaluations</h2>
+            <p>
+              Each one asked other models the inputs your AI steps already
+              answered, and counted how often they gave the same answer.
+            </p>
+          </div>
+          {start}
+        </section>
+      )}
+      {(reports.length > 0 || unfinished.length > 0) && (
+        <section aria-labelledby="eval-past-title">
+          <h2 id="eval-past-title" className="eval-section-title">
+            Past evaluations
+          </h2>
+          <div className="evaluation-table-frame">
+            <table className="evaluation-table">
+              <thead>
+                <tr>
+                  <th scope="col">Date</th>
+                  <th scope="col">Step tested</th>
+                  <th scope="col">Compared with</th>
+                  <th scope="col">Result</th>
+                  <th scope="col">
+                    <span className="eval-sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {unfinished.map((j) => (
+                  <tr key={j.id}>
+                    <td>{when(j.startedAt)}</td>
+                    <td>{j.request.worker}</td>
+                    <td>
+                      {j.request.reference
+                        ? modelName(j.request.reference)
+                        : 'the model that ran'}
+                    </td>
+                    <td>
+                      {j.state === 'interrupted'
+                        ? `Interrupted after ${j.done} of ${j.total || '?'} answers`
+                        : `Failed: ${j.error ?? 'unknown error'}`}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => onOpen({ kind: 'job', id: j.id })}
+                      >
+                        View
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {reports.map((r) => (
+                  <tr key={r.id}>
+                    <td>{when(r.createdAt)}</td>
+                    <td>{r.worker}</td>
+                    <td title={r.reference}>{modelName(r.reference)}</td>
+                    <td>
+                      <ul className="eval-results">
+                        {(r.results ?? []).map((x) => (
+                          <li key={x.candidate} title={x.candidate}>
+                            <strong>{modelName(x.candidate)}</strong>: same
+                            answer in {x.agreed} of {x.cases}
+                          </li>
+                        ))}
+                      </ul>
+                      {(r.partial || r.cancelled) && (
+                        <span className="eval-tag">
+                          {r.cancelled
+                            ? 'Stopped early'
+                            : 'Hit the spend limit'}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => onOpen({ kind: 'report', id: r.id })}
+                      >
+                        View results
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+    </>
+  )
+}
+
+/** ModelGroup is one place models can come from, for the "models to try" step. */
+interface ModelGroup {
+  id: string
+  title: string
+  note: string
+  free?: boolean
+  models: string[]
+  /** Why the provider could not list its models. */
+  error?: string
+}
+
+const hostedKeys: Record<string, string> = {
+  openai: 'OPENAI_API_KEY',
+  anthropic: 'ANTHROPIC_API_KEY',
+}
+
+/** loadModelGroups lists models wee can call: local servers, the hosted
+ * providers it knows, and the model connections saved in Settings. */
+async function loadModelGroups(baseUrl: string): Promise<ModelGroup[]> {
+  const [local, settings] = await Promise.all([
+    fetchLocalModels(baseUrl).catch(() => []),
+    fetchSettings(baseUrl).catch(() => null),
+  ])
+  const groups: ModelGroup[] = local
+    .filter((s) => s.models.length > 0)
+    .map((s) => ({
+      id: s.id,
+      title: `${s.label}, on this computer`,
+      note: `Free. Found running on this computer at ${s.baseUrl}; nothing leaves your machine.`,
+      free: true,
+      models: s.models.map((m) => `${s.id}:${m}`),
+    }))
+  // Every list below comes from the provider itself, never from wee.
+  const listed = (id: string) =>
+    fetchConnectionModels(baseUrl, id).then(
+      (models) => ({ models: models.map((m) => `${id}:${m}`) }),
+      (e: unknown) => ({
+        models: [] as string[],
+        error: e instanceof Error ? e.message : String(e),
+      }),
+    )
+  for (const p of KNOWN_PROVIDER_OPTIONS) {
+    if (!hostedKeys[p.id]) continue
+    groups.push({
+      id: p.id,
+      title: p.label,
+      note: `Charged per call by ${p.label}. Uses the key in ${settings?.providerKeyEnv?.[p.id] || hostedKeys[p.id]} where wee runs. The models ${p.label} lists for that key:`,
+      ...(await listed(p.id)),
+    })
+  }
+  const taken = new Set(groups.map((g) => g.id))
+  // A saved connection to a server already found running is the same models twice.
+  const url = (u?: string) => (u ?? '').replace(/\/+$/, '')
+  const running = new Set(local.map((s) => url(s.baseUrl)))
+  for (const c of settings?.connections ?? []) {
+    if (
+      c.kind !== 'model-provider' ||
+      taken.has(c.id) ||
+      running.has(url(c.baseUrl))
+    )
+      continue
+    groups.push({
+      id: c.id,
+      title: c.label,
+      note: `Your “${c.label}” connection in Settings${c.baseUrl ? `, at ${c.baseUrl}` : ''}. The models it lists:`,
+      ...(await listed(c.id)),
+    })
+  }
+  return groups
+}
+
+const wizardSteps = ['Step to test', 'Models to try', 'Check and start']
+
+function NewEvaluation({
+  sources,
+  busy,
+  onBack,
+  onStart,
+  onOpenSettings,
+}: {
+  sources: EvalSource[]
+  busy: boolean
+  onBack: () => void
+  onStart: (req: EvalRequest) => Promise<void>
+  onOpenSettings?: () => void
+}) {
+  const id = useId()
+  const baseUrl = useLive((s) => s.serverUrl)
+  const [step, setStep] = useState(0)
+  const [chosenWorker, setWorker] = useState('')
+  const [chosenReference, setReference] = useState('')
+  const [chosenAgree, setAgree] = useState<string[] | null>(null)
+  const [models, setModels] = useState<string[]>([])
+  const [catalog, setCatalog] = useState<ModelGroup[] | null>(null)
+  const [typed, setTyped] = useState('')
+  const [runs, setRuns] = useState('')
+  const [cap, setCap] = useState('0.10')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    void loadModelGroups(baseUrl).then(setCatalog)
+  }, [baseUrl])
+
+  // Only steps with output fields can be compared.
+  const usable = sources.filter((s) => s.fields.length > 0)
+  const worker = chosenWorker || usable[0]?.worker || ''
+  const source = usable.find((s) => s.worker === worker)
+  const references = source?.references ?? []
+  const reference = references.length === 1 ? references[0] : chosenReference
+  // Lists and objects (such as a list of issues) almost never match word for
+  // word, so only single-value fields are offered for the comparison.
+  const comparable = source?.comparable ?? source?.fields ?? []
+  const shownOnly = (source?.fields ?? []).filter(
+    (f) => !comparable.includes(f),
+  )
+  const agree =
+    chosenAgree ??
+    (comparable.includes('verdict') ? ['verdict'] : comparable.slice(0, 1))
+  const stepName = (s?: EvalSource) =>
+    s?.steps?.length ? s.steps.join(', ') : (s?.worker ?? '')
+
+  const toggle = (m: string) =>
+    setModels(
+      models.includes(m) ? models.filter((x) => x !== m) : [...models, m],
+    )
+  const typedValid = /^[^\s:]+:\S+$/.test(typed.trim())
+  const addTyped = () => {
+    const v = typed.trim()
+    if (!models.includes(v)) setModels([...models, v])
+    setTyped('')
+  }
+
+  const blockers = [
+    !source
+      ? 'Pick a step.'
+      : references.length > 1 && !reference
+        ? 'Choose whose answers to compare against.'
+        : '',
+    models.length === 0 ? 'Pick at least one model.' : '',
+    agree.length === 0
+      ? 'Choose at least one field that must match.'
+      : !(Number(cap) > 0)
+        ? 'Set a spend limit above zero.'
+        : busy
+          ? 'Another evaluation is running. Wait for it or stop it.'
+          : '',
+  ]
+  const missing = blockers[step]
+  const calls = (source?.inputs ?? 0) * models.length
+  const paid = models.some(
+    (m) => !catalog?.find((g) => g.free && g.models.includes(m)),
+  )
+
+  return (
+    <section aria-labelledby={`${id}-title`}>
+      <button type="button" className="eval-back" onClick={onBack}>
+        ← Evaluations
+      </button>
+      <div>
+        <h2 id={`${id}-title`} className="eval-page-title">
+          New evaluation
+        </h2>
+        <ol className="eval-progress" aria-label="Progress">
+          {wizardSteps.map((label, i) => (
+            <li
+              key={label}
+              aria-current={i === step ? 'step' : undefined}
+              data-done={i < step || undefined}
+            >
+              {i + 1}. {label}
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <form
+        className="eval-form"
+        onSubmit={async (event) => {
+          event.preventDefault()
+          if (missing || !source) return
+          if (step < 2) {
+            setStep(step + 1)
+            return
+          }
+          setSaving(true)
+          setError(null)
+          try {
+            const ids = runs.split(/[\s,]+/).filter(Boolean)
+            await onStart({
+              worker: source.worker,
+              reference: reference || undefined,
+              candidates: models,
+              agree,
+              executions: ids.length > 0 ? ids : undefined,
+              maxCostUsd: Number(cap),
+            })
+          } catch (e) {
+            setError(message(e))
+          } finally {
+            setSaving(false)
+          }
+        }}
+      >
+        {step === 0 && (
+          <fieldset className="eval-step">
+            <legend>Which step of your workflow do you want to test?</legend>
+            <p className="eval-help">
+              An AI step is a box on your workflow&apos;s canvas that asks a
+              model to do something, such as reviewing a pull request. Every
+              time it runs, wee records what it received and what it answered.
+              Pick one: its recorded inputs are what the other models will see.
+              The list below comes from the runs recorded in this workspace.
+            </p>
+            <div className="eval-options">
+              {usable.map((s) => (
+                <label key={s.worker} className="eval-option">
+                  <input
+                    type="radio"
+                    name={`${id}-worker`}
+                    checked={s.worker === worker}
+                    onChange={() => {
+                      setWorker(s.worker)
+                      setReference('')
+                      setAgree(null)
+                    }}
+                  />
+                  <span>
+                    <strong>{stepName(s)}</strong>
+                    {s.objective && <span>{s.objective}</span>}
+                    <small>
+                      {s.inputs} recorded {s.inputs === 1 ? 'input' : 'inputs'}{' '}
+                      · answered by {s.references.map(modelName).join(', ')} ·
+                      step definition {s.worker}
+                    </small>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {references.length > 1 && (
+              <>
+                <label className="eval-field">
+                  <span>Compare against the answers of</span>
+                  <select
+                    className="workspace-input"
+                    value={reference}
+                    onChange={(e) => setReference(e.target.value)}
+                  >
+                    <option value="">Choose a model</option>
+                    {references.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="eval-help">
+                  More than one model answered these runs. Pick the one you use
+                  today, so every case is compared with the same model.
+                </p>
+              </>
+            )}
+          </fieldset>
+        )}
+
+        {step === 1 && (
+          <fieldset className="eval-step">
+            <legend>Which models should try the same inputs?</legend>
+            <p className="eval-help">
+              Each model you pick gets the {source?.inputs} recorded{' '}
+              {source?.inputs === 1 ? 'input' : 'inputs'} of{' '}
+              <strong>{stepName(source)}</strong>, one call per input. Pick
+              cheaper or local models to see whether they could replace{' '}
+              <strong>{modelName(reference)}</strong>.
+            </p>
+            {catalog === null && (
+              <p className="eval-help">Looking for models…</p>
+            )}
+            {catalog !== null && !catalog.some((g) => g.free) && (
+              <p className="eval-note">
+                No model is running on this computer. To try one for free, start
+                Ollama, LM Studio, or an MLX server, then come back to this
+                step.
+              </p>
+            )}
+            {catalog?.map((g) => (
+              <div
+                key={g.id}
+                className="eval-group"
+                role="group"
+                aria-label={g.title}
+              >
+                <p>
+                  <strong>{g.title}</strong>{' '}
+                  <span className="eval-help">{g.note}</span>
+                </p>
+                {g.models.length === 0 ? (
+                  <p className="eval-help">
+                    {g.error
+                      ? `Could not list its models: ${g.error}`
+                      : 'It lists no models.'}{' '}
+                    Type one below.
+                  </p>
+                ) : (
+                  <div className="eval-checks">
+                    {g.models
+                      .filter((m) => modelOf(m) !== modelOf(reference))
+                      .map((m) => (
+                        <label key={m} title={m}>
+                          <input
+                            type="checkbox"
+                            checked={models.includes(m)}
+                            onChange={() => toggle(m)}
+                          />
+                          {modelName(m)}
+                        </label>
+                      ))}
+                  </div>
+                )}
+              </div>
+            ))}
+            <details>
+              <summary>A model not listed here</summary>
+              <div className="eval-add">
+                <label className="eval-field">
+                  <span>Provider and model, as provider:model</span>
+                  <input
+                    className="workspace-input"
+                    value={typed}
+                    onChange={(e) => setTyped(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        if (typedValid) addTyped()
+                      }
+                    }}
+                    placeholder="openai:gpt-4o-mini"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!typedValid}
+                  onClick={addTyped}
+                >
+                  Add
+                </button>
+              </div>
+              {models
+                .filter((m) => !catalog?.some((g) => g.models.includes(m)))
+                .map((m) => (
+                  <label key={m} className="eval-checks">
+                    <input type="checkbox" checked onChange={() => toggle(m)} />
+                    {m}
+                  </label>
+                ))}
+            </details>
+            {onOpenSettings && (
+              <p className="eval-help">
+                Want another provider?{' '}
+                <button
+                  type="button"
+                  className="eval-link"
+                  onClick={onOpenSettings}
+                >
+                  Add a connection in Settings
+                </button>
+              </p>
+            )}
+          </fieldset>
+        )}
+
+        {step === 2 && source && (
+          <fieldset className="eval-step">
+            <legend>Check and start</legend>
+            <p className="eval-summary">
+              wee will send the {source.inputs} recorded{' '}
+              {source.inputs === 1 ? 'input' : 'inputs'} of{' '}
+              <strong>{stepName(source)}</strong> to{' '}
+              <strong>{models.map(modelName).join(', ')}</strong> ({calls}{' '}
+              {calls === 1 ? 'call' : 'calls'}) and compare each answer with
+              what <strong>{modelName(reference)}</strong> said. Your workflow
+              and its runs do not change.
+            </p>
+            <div className="eval-field">
+              <span>An answer counts as the same when these fields match</span>
+              <div className="eval-checks">
+                {comparable.map((f) => (
+                  <label key={f}>
+                    <input
+                      type="checkbox"
+                      checked={agree.includes(f)}
+                      onChange={(e) =>
+                        setAgree(
+                          e.target.checked
+                            ? [...agree, f]
+                            : agree.filter((x) => x !== f),
+                        )
+                      }
+                    />
+                    {f}
+                  </label>
+                ))}
+              </div>
+              <small className="eval-help">
+                Pick the field that carries the decision, such as a verdict.
+                {shownOnly.length > 0 &&
+                  ` ${shownOnly.join(', ')} ${shownOnly.length === 1 ? 'is a list or text' : 'are lists or text'} that rarely match${shownOnly.length === 1 ? 'es' : ''} word for word: shown in every case for you to read, not compared.`}
+              </small>
+            </div>
+            <label className="eval-field eval-narrow">
+              <span>Spend limit (US$)</span>
+              <input
+                className="workspace-input"
+                type="number"
+                min="0.01"
+                step="0.01"
+                value={cap}
+                onChange={(e) => setCap(e.target.value)}
+              />
+            </label>
+            <p className="eval-help">
+              {paid
+                ? 'wee stops starting new calls once this much is spent, and keeps what it got.'
+                : 'Every model you picked is free, so nothing will be spent.'}
+            </p>
+            <details>
+              <summary>Use only some recorded runs</summary>
+              <label className="eval-field">
+                <span>
+                  Run ids, one per line. Leave empty to use every run.
+                </span>
+                <textarea
+                  className="workspace-input"
+                  rows={2}
+                  value={runs}
+                  onChange={(e) => setRuns(e.target.value)}
+                />
+              </label>
+            </details>
+          </fieldset>
+        )}
+
+        {error && (
+          <p className="evaluation-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="eval-submit">
+          {step > 0 && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setStep(step - 1)}
+            >
+              Back
+            </button>
+          )}
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={missing !== '' || saving}
+            aria-describedby={missing ? `${id}-missing` : undefined}
+          >
+            {step < 2 ? 'Next' : saving ? 'Starting…' : 'Start evaluation'}
+          </button>
+          {missing && (
+            <span id={`${id}-missing`} className="eval-help">
+              {missing}
+            </span>
+          )}
+        </div>
+      </form>
+    </section>
+  )
+}
+
+function ReportLoader({
+  id,
+  onBack,
+  onOpenSourceRun,
+}: {
+  id: string
+  onBack: () => void
+  onOpenSourceRun: (id: string) => Promise<boolean>
+}) {
+  const baseUrl = useLive((s) => s.serverUrl)
+  const [report, setReport] = useState<EvalReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    fetchEvalReport(baseUrl, id).then(setReport, (e: unknown) =>
+      setError(message(e)),
+    )
+  }, [baseUrl, id])
+  return (
+    <section aria-label="Evaluation results">
+      <button type="button" className="eval-back" onClick={onBack}>
+        ← Evaluations
+      </button>
+      {error && (
+        <p className="evaluation-error" role="alert">
+          {error}
+        </p>
+      )}
+      {!report && !error && <p className="eval-help">Loading results…</p>}
+      {report && (
+        <ReportView report={report} onOpenSourceRun={onOpenSourceRun} />
+      )}
+    </section>
+  )
+}
+
+function ReportView({
+  report,
+  onOpenSourceRun,
+}: {
+  report: EvalReport
+  onOpenSourceRun: (id: string) => Promise<boolean>
+}) {
+  const fields = report.agree.join(' and ')
+  const proposed = report.recommendation.startsWith('Proposed')
+  const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`
+  return (
+    <>
+      <h2 className="eval-page-title">Results for {report.worker}</h2>
+      <p className="eval-subtitle">
+        {cases(report.cases)}. Each one is an input{' '}
+        <strong title={report.reference}>{modelName(report.reference)}</strong>{' '}
+        already answered, sent again to the models below. Two answers count as
+        the same when their <code>{fields}</code> match. ·{' '}
+        {when(report.createdAt)}
+      </p>
+      {(report.partial || report.cancelled) && (
+        <p className="eval-warning">
+          {report.cancelled
+            ? 'This evaluation was stopped early.'
+            : 'This evaluation hit its spend limit.'}{' '}
+          {report.notRun ?? 0} answers were not requested, so these results
+          cover only part of the cases.
+        </p>
+      )}
+      {report.cases < 10 && (
+        <p className="eval-warning">
+          {cases(report.cases)} is too few to conclude anything: read the
+          answers below case by case. Record at least 15 runs of this step
+          before trusting the numbers.
+        </p>
+      )}
+
+      <div className="eval-cards">
+        {report.scores.map((s) => {
+          const name = `${s.provider}:${s.model}`
+          const mine = report.rows.filter((r) => candidateOf(r) === name)
+          const agreed = mine.filter((r) => r.agree).length
+          const failed = mine.filter((r) => r.status === 'error')
+          const invalid = mine.filter(
+            (r) => r.status === 'contract_violation',
+          ).length
+          const answered = mine.length - failed.length
+          return (
+            <article key={name} className="eval-card" aria-label={name}>
+              <h3 title={name}>
+                {modelName(name)} <small>{providerOf(name)}</small>
+              </h3>
+              {answered === 0 ? (
+                <>
+                  <p className="eval-big eval-bad">No answers</p>
+                  <p>
+                    All {failed.length} {failed.length === 1 ? 'call' : 'calls'}{' '}
+                    failed, so nothing was compared.
+                  </p>
+                  {failed[0]?.error && (
+                    <p className="eval-error-text">{failed[0].error}</p>
+                  )}
+                  <p className="eval-help">
+                    Usually a missing API key or a model server that is not
+                    running where wee runs.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="eval-big">
+                    {agreed} of {mine.length}
+                  </p>
+                  <p>gave the same {fields}</p>
+                  {(failed.length > 0 || invalid > 0) && (
+                    <p className="eval-error-text">
+                      {[
+                        failed.length > 0 &&
+                          `${failed.length} ${failed.length === 1 ? 'call' : 'calls'} failed`,
+                        invalid > 0 &&
+                          `${invalid} ${invalid === 1 ? 'answer' : 'answers'} broke the output format`,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  )}
+                  <dl className="eval-facts">
+                    <div>
+                      <dt>Cost per case</dt>
+                      <dd>{usd(s.meanCostUsd)}</dd>
+                    </div>
+                    <div>
+                      <dt>Time per case</dt>
+                      <dd>{secs(s.meanLatencyMs)}</dd>
+                    </div>
+                    {s.n >= 10 && (
+                      <div>
+                        <dt>Same answer, likely</dt>
+                        <dd>
+                          {pct(s.agreementLow)}–{pct(s.agreementHigh)}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+                </>
+              )}
+            </article>
+          )
+        })}
+      </div>
+
+      <p className={proposed ? 'eval-verdict eval-verdict-go' : 'eval-verdict'}>
+        <strong>
+          {proposed
+            ? 'The evidence supports a switch.'
+            : 'Not enough evidence to switch.'}
+        </strong>{' '}
+        {report.recommendation} Nothing was changed; you decide. The same answer
+        as {modelName(report.reference)} is not proof of a correct one: read the
+        cases.
+      </p>
+
+      <Cases
+        rows={report.rows}
+        agree={report.agree}
+        reference={report.reference}
+        runs={report.runs}
+        outputs={report.outputs}
+        onOpenSourceRun={onOpenSourceRun}
+      />
+
+      <details className="eval-details">
+        <summary>Technical details</summary>
+        <dl className="eval-facts">
+          <div>
+            <dt>Report</dt>
+            <dd>
+              <code>{report.id}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd>
+              {usd(report.spentUsd)} of a US$ {report.maxCostUsd.toFixed(2)}{' '}
+              limit
+            </dd>
+          </div>
+          <div>
+            <dt>To propose a switch</dt>
+            <dd>
+              valid output in at least {pct(report.minPassRate)} of cases, and
+              the same answer in at least {pct(report.minAgreement)} with 95%
+              confidence
+            </dd>
+          </div>
+          {report.skipped && report.skipped.length > 0 && (
+            <div>
+              <dt>Runs left out</dt>
+              <dd>
+                {report.skipped.length} (a repeated input, or one that could not
+                be rebuilt)
+              </dd>
+            </div>
+          )}
+        </dl>
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            downloadText(
+              JSON.stringify(
+                { ...report, runs: undefined, outputs: undefined },
+                null,
+                2,
+              ),
+              `${report.id}.json`,
+            )
+          }
+        >
+          Download report JSON
+        </button>
+      </details>
+    </>
+  )
+}
+
+function JobView({
+  job,
+  onBack,
+  onOpenSourceRun,
+}: {
+  job?: EvalJob
+  onBack: () => void
+  onOpenSourceRun: (id: string) => Promise<boolean>
+}) {
+  return (
+    <section aria-label="Evaluation">
+      <button type="button" className="eval-back" onClick={onBack}>
+        ← Evaluations
+      </button>
+      {!job ? (
+        <p className="eval-help">Loading…</p>
+      ) : (
+        <>
+          <h2 className="eval-page-title">{job.request.worker}</h2>
+          <p className="eval-subtitle">
+            {job.state === 'running'
+              ? 'Running. The results open here when it finishes.'
+              : job.state === 'interrupted'
+                ? 'The service stopped during this evaluation. The answers received and their cost were kept; start a new evaluation to finish.'
+                : `It failed: ${job.error ?? 'unknown error'}.`}{' '}
+            {job.done} of {job.total || '?'} answers, {usd(job.spentUsd)} spent.
+          </p>
+          <Cases
+            rows={job.rows ?? []}
+            agree={job.request.agree}
+            reference={job.request.reference ?? 'Original model'}
+            onOpenSourceRun={onOpenSourceRun}
+          />
+        </>
+      )}
+    </section>
+  )
+}
+
+const isLong = (key: string, v: string) =>
+  key === 'snippet' || v.includes('\n') || v.length > 80
+
+/** Answer shows one model's full answer: single values first, then each list
+ * item on its own, with quoted code kept as code. */
+function Answer({
+  output,
+  agree,
+  fallback,
+}: {
+  output: unknown
+  agree: string[]
+  fallback?: unknown[]
+}) {
+  if (output === null || typeof output !== 'object' || Array.isArray(output)) {
+    return <p>{answer(fallback)}</p>
+  }
+  const entries = Object.entries(output as Record<string, unknown>)
+  const single = entries.filter(([, v]) => v === null || typeof v !== 'object')
+  const lists = entries.filter(([, v]) => v !== null && typeof v === 'object')
+  return (
+    <div className="eval-answer">
+      <dl className="eval-answer-values">
+        {single.map(([k, v]) => (
+          <div key={k} data-compared={agree.includes(k) || undefined}>
+            <dt>{k}</dt>
+            <dd>{String(v)}</dd>
+          </div>
+        ))}
+      </dl>
+      {lists.map(([k, v]) => {
+        const items = Array.isArray(v) ? v : [v]
+        return (
+          <div key={k}>
+            <p className="eval-answer-list-title">
+              {k} ({items.length})
+            </p>
+            {items.length === 0 ? (
+              <p className="eval-help">none</p>
+            ) : (
+              <ol className="eval-items">
+                {items.map((item, i) => (
+                  <li key={i}>
+                    <Item item={item} />
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Item({ item }: { item: unknown }) {
+  if (item === null || typeof item !== 'object') return <>{String(item)}</>
+  // Severity leads the heading; a message always reads as prose and code as code.
+  const e = Object.entries(item as Record<string, unknown>).sort(
+    ([a], [b]) => Number(b === 'severity') - Number(a === 'severity'),
+  )
+  const prose = (k: string, v: unknown) =>
+    k === 'message' || isLong(k, String(v))
+  const short = e.filter(([k, v]) => !prose(k, v))
+  const long = e
+    .filter(([k, v]) => prose(k, v))
+    .sort(([a], [b]) => Number(a === 'snippet') - Number(b === 'snippet'))
+  const severity = (item as Record<string, unknown>).severity
+  return (
+    <>
+      <p className="eval-item-head">
+        {short.map(([k, v]) => (
+          <span
+            key={k}
+            data-severity={k === 'severity' ? String(severity) : undefined}
+            title={k}
+          >
+            {k === 'line' ? `line ${String(v)}` : String(v)}
+          </span>
+        ))}
+      </p>
+      {long.map(([k, v]) =>
+        k === 'snippet' || String(v).includes('\n') ? (
+          <pre key={k} className="eval-snippet">
+            <code>{String(v)}</code>
+          </pre>
+        ) : (
+          <p key={k}>{String(v)}</p>
+        ),
+      )}
+    </>
+  )
+}
+
+function Cases({
+  rows,
+  agree,
+  reference,
+  runs,
+  outputs,
+  onOpenSourceRun,
+}: {
+  rows: EvalRow[]
+  agree: string[]
+  reference: string
+  runs?: EvalReport['runs']
+  outputs?: EvalReport['outputs']
+  onOpenSourceRun: (id: string) => Promise<boolean>
+}) {
+  const [group, setGroup] = useState<Group>('differ')
+  const [candidate, setCandidate] = useState('')
+  const candidates = useMemo(() => [...new Set(rows.map(candidateOf))], [rows])
+  const pick = (r: EvalRow, g: Group) =>
+    inGroup(r, g) && (!candidate || candidateOf(r) === candidate)
+  const shown = rows.filter((r) => pick(r, group))
+  // One card per recorded input, with every model's answer side by side.
+  const byCase = new Map<string, EvalRow[]>()
+  for (const r of shown)
+    byCase.set(r.executionId, [...(byCase.get(r.executionId) ?? []), r])
+  return (
+    <section aria-labelledby="eval-cases-title">
+      <h3 id="eval-cases-title" className="eval-section-title">
+        Case by case
+      </h3>
+      <div className="eval-toolbar">
+        <div role="group" aria-label="Show cases" className="eval-tabs">
+          {groups.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              aria-pressed={group === g.id}
+              onClick={() => setGroup(g.id)}
+            >
+              {g.label} ({rows.filter((r) => pick(r, g.id)).length})
+            </button>
+          ))}
+        </div>
+        {candidates.length > 1 && (
+          <label className="eval-inline">
+            Model
+            <select
+              className="workspace-input"
+              value={candidate}
+              onChange={(e) => setCandidate(e.target.value)}
+            >
+              <option value="">All models</option>
+              {candidates.map((c) => (
+                <option key={c} value={c}>
+                  {modelName(c)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {byCase.size === 0 ? (
+        <p className="eval-help">No cases in this group.</p>
+      ) : (
+        [...byCase].map(([id, caseRows]) => {
+          const label = caseLabel(runs?.[id])
+          const ref = caseRows[0]
+          return (
+            <article
+              key={id}
+              className="eval-case"
+              aria-label={label?.text ?? id}
+            >
+              <header className="eval-case-head">
+                {label?.href ? (
+                  <a href={label.href} target="_blank" rel="noreferrer">
+                    {label.text}
+                  </a>
+                ) : (
+                  <strong>{label?.text ?? id}</strong>
+                )}
+                <button
+                  type="button"
+                  className="eval-run-link"
+                  onClick={() => void onOpenSourceRun(id)}
+                  aria-label={`Open recorded run ${id}`}
+                >
+                  recorded run
+                </button>
+              </header>
+              <div className="eval-case-columns">
+                <section className="eval-column">
+                  <h4>
+                    {modelName(reference)} <small>reference</small>
+                  </h4>
+                  <Answer
+                    output={outputs?.[ref.referenceHash]}
+                    agree={agree}
+                    fallback={ref.referenceValues}
+                  />
+                </section>
+                {caseRows.map((r) => (
+                  <section key={candidateOf(r)} className="eval-column">
+                    <h4 title={candidateOf(r)}>
+                      {modelName(candidateOf(r))}{' '}
+                      <span
+                        className={
+                          r.agree ? 'eval-match eval-match-yes' : 'eval-match'
+                        }
+                      >
+                        {r.status === 'error'
+                          ? 'Call failed'
+                          : r.status === 'contract_violation'
+                            ? 'Invalid output'
+                            : r.agree
+                              ? `Same ${agree.join(' · ')}`
+                              : `Different ${agree.join(' · ')}`}
+                      </span>
+                    </h4>
+                    {r.status === 'passed' ? (
+                      <Answer
+                        output={
+                          r.outputHash ? outputs?.[r.outputHash] : undefined
+                        }
+                        agree={agree}
+                        fallback={r.values}
+                      />
+                    ) : (
+                      <p className="eval-error-text">
+                        {r.error ?? 'No answer.'}
+                      </p>
+                    )}
+                    <p className="eval-help">
+                      {secs(r.latencyMs)} · {usd(r.costUsd)}
+                    </p>
+                  </section>
+                ))}
+              </div>
+            </article>
+          )
+        })
+      )}
+    </section>
+  )
+}

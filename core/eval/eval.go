@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -58,6 +59,9 @@ type Options struct {
 	// answered. It is required when they come from more than one model, so a
 	// scorecard never mixes references.
 	Reference string
+	// Executions, when set, keeps only the invocations recorded in these
+	// executions. Each must hold a finished invocation of Worker.
+	Executions []string
 	// Candidates are the models to try. Each keeps the Worker's own model
 	// parameters (temperature, max tokens), as a run-level model does.
 	Candidates []domain.ModelConfig
@@ -72,6 +76,17 @@ type Options struct {
 	// the lower end of its interval must reach it, so a small sample cannot
 	// carry a recommendation.
 	MinPassRate, MinAgreement float64
+	// Progress, when set, is called after each call finishes, from the
+	// goroutine running Run.
+	Progress func(Progress)
+}
+
+// Progress reports how far an evaluation got: Done of Total (case, candidate)
+// calls, the spend so far, and the row the last call produced.
+type Progress struct {
+	Done, Total int
+	SpentUSD    float64
+	Row         Row
 }
 
 // Report is a persisted evaluation (REQ-ROUTE-05).
@@ -84,6 +99,8 @@ type Report struct {
 	SpentUSD   float64  `json:"spentUsd"`
 	// Reference is the model whose recorded outputs every case compares with.
 	Reference string `json:"reference"`
+	// Executions is the execution filter the cases were chosen with, if any.
+	Executions []string `json:"executions,omitempty"`
 	// MinPassRate and MinAgreement are the thresholds the recommendation used.
 	MinPassRate  float64 `json:"minPassRate"`
 	MinAgreement float64 `json:"minAgreement"`
@@ -139,17 +156,21 @@ type Row struct {
 	Node        string `json:"node"`
 	// Reference names the model that produced the recorded output, and
 	// ReferenceHash that output in the artifact store.
-	Reference     string  `json:"reference"`
-	ReferenceHash string  `json:"referenceHash"`
-	Provider      string  `json:"provider"`
-	Model         string  `json:"model"`
-	Status        string  `json:"status"`
-	Error         string  `json:"error,omitempty"`
-	OutputHash    string  `json:"outputHash,omitempty"`
-	Agree         bool    `json:"agree"`
-	CostUSD       float64 `json:"costUsd"`
-	Tokens        int64   `json:"tokens"`
-	LatencyMs     int64   `json:"latencyMs"`
+	Reference     string `json:"reference"`
+	ReferenceHash string `json:"referenceHash"`
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	Status        string `json:"status"`
+	Error         string `json:"error,omitempty"`
+	OutputHash    string `json:"outputHash,omitempty"`
+	// ReferenceValues and Values hold each Agree path's value in the
+	// recorded and the candidate output, in Agree order (null when absent).
+	ReferenceValues []any   `json:"referenceValues,omitempty"`
+	Values          []any   `json:"values,omitempty"`
+	Agree           bool    `json:"agree"`
+	CostUSD         float64 `json:"costUsd"`
+	Tokens          int64   `json:"tokens"`
+	LatencyMs       int64   `json:"latencyMs"`
 }
 
 // ErrMixedReferences is returned when the recorded invocations were answered
@@ -195,6 +216,20 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 	if err != nil {
 		return nil, err
 	}
+	if len(opts.Executions) > 0 {
+		want := map[string]bool{}
+		for _, id := range opts.Executions {
+			want[id] = true
+		}
+		found := map[string]bool{}
+		all = slices.DeleteFunc(all, func(c invocation) bool { found[c.execID] = true; return !want[c.execID] })
+		skipped = slices.DeleteFunc(skipped, func(s Skip) bool { found[s.ExecutionID] = true; return !want[s.ExecutionID] })
+		for _, id := range opts.Executions {
+			if !found[id] {
+				return nil, fmt.Errorf("eval: execution %s has no finished invocation of %s", id, opts.Worker)
+			}
+		}
+	}
 	refs := map[string]bool{}
 	for _, c := range all {
 		refs[c.reference] = true
@@ -234,6 +269,7 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		Agree:       opts.Agree,
 		MaxCostUSD:  opts.MaxCostUSD,
 		Reference:   reference,
+		Executions:  opts.Executions,
 		MinPassRate: opts.MinPassRate, MinAgreement: opts.MinAgreement,
 		Cases:   len(cases),
 		Skipped: skipped,
@@ -258,6 +294,9 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 			}
 			rep.SpentUSD += row.CostUSD
 			rep.Rows = append(rep.Rows, row)
+			if opts.Progress != nil {
+				opts.Progress(Progress{Done: len(rep.Rows), Total: len(cases) * len(opts.Candidates), SpentUSD: rep.SpentUSD, Row: row})
+			}
 		}
 	}
 	rep.Partial, rep.Cancelled = rep.NotRun > 0, ctx.Err() != nil
@@ -280,6 +319,7 @@ func runCase(ctx context.Context, st *store.Store, providers *model.Registry, op
 		Reference: c.reference, ReferenceHash: c.referenceHash,
 		Provider: cand.Provider, Model: cand.Model,
 		CostUSD: res.CostUSD, Tokens: res.Tokens, LatencyMs: time.Since(start).Milliseconds(),
+		ReferenceValues: values(c.output, opts.Agree),
 	}
 	switch {
 	case err == nil:
@@ -289,6 +329,10 @@ func runCase(ctx context.Context, st *store.Store, providers *model.Registry, op
 		}
 		row.Status, row.OutputHash = StatusPassed, hash
 		row.Agree = agrees(c.output, res.Content, opts.Agree)
+		var got any
+		if json.Unmarshal(res.Content, &got) == nil {
+			row.Values = values(got, opts.Agree)
+		}
 	case ctx.Err() != nil:
 		return Row{}, ctx.Err()
 	case engine.IsContractViolation(err):
@@ -459,6 +503,15 @@ func agrees(recorded any, out []byte, paths []string) bool {
 		}
 	}
 	return true
+}
+
+// values reads each path from out; a missing one is nil.
+func values(out any, paths []string) []any {
+	vs := make([]any, len(paths))
+	for i, p := range paths {
+		vs[i], _ = engine.LookupPath(out, p)
+	}
+	return vs
 }
 
 func scores(cands []domain.ModelConfig, rows []Row, minAgreement float64) []Score {

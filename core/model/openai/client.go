@@ -36,6 +36,7 @@ type Client struct {
 	apiKey  string
 	http    *http.Client
 	timeout time.Duration
+	extra   map[string]any
 }
 
 // Option configures a Client.
@@ -51,6 +52,10 @@ func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey = k } }
 
 // WithHTTPClient supplies a custom *http.Client (timeouts, transport).
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
+
+// WithExtra adds request keys this endpoint needs on every call. A Worker's own
+// params override them.
+func WithExtra(extra map[string]any) Option { return func(c *Client) { c.extra = extra } }
 
 // WithTimeout sets the HTTP client timeout when a custom client is not supplied.
 func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = d } }
@@ -94,6 +99,9 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 	body := map[string]any{
 		"model":    params.Model,
 		"messages": toChatMessages(messages),
+	}
+	for k, v := range c.extra {
+		body[k] = v
 	}
 	// Worker-declared knobs pass through opaquely; they never override the two
 	// keys we own.

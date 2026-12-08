@@ -1,12 +1,14 @@
 package providers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +16,12 @@ import (
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 )
+
+// localExtra turns off the thinking phase of reasoning models such as Qwen3.
+// Otherwise it spends a Worker's max_tokens before the answer starts, and the
+// output fails the Contract as empty JSON.
+// shortcut: verified on MLX only; if Ollama or LM Studio reject the key, send it per server.
+var localExtra = map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false}}
 
 // LocalServer is a fixed, keyless OpenAI-compatible endpoint supported by discovery.
 type LocalServer struct {
@@ -74,7 +82,7 @@ func localCompletionClient() *http.Client {
 }
 
 func localModels(ctx context.Context, server LocalServer) ([]string, error) {
-	return listModels(ctx, localProbeClient, server.BaseURL, "")
+	return listModels(ctx, localProbeClient, modelsURL(server.BaseURL), nil)
 }
 
 // CheckLocalModels rejects unreachable or missing models at the built-in
@@ -111,17 +119,31 @@ func CheckLocalModels(ctx context.Context, cfg Config, workers map[string]domain
 func ListModels(ctx context.Context, baseURL, key string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return listModels(ctx, http.DefaultClient, baseURL, key)
+	var h http.Header
+	if key != "" {
+		h = http.Header{"Authorization": {"Bearer " + key}}
+	}
+	return listModels(ctx, http.DefaultClient, modelsURL(baseURL), h)
 }
 
-func listModels(ctx context.Context, client *http.Client, baseURL, key string) ([]string, error) {
-	url := strings.TrimRight(baseURL, "/") + "/models"
+// ListAnthropicModels reads Anthropic's model catalog, which shares the
+// {"data":[{"id"}]} shape but authenticates with its own headers.
+func ListAnthropicModels(ctx context.Context, baseURL, key string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	h := http.Header{"X-Api-Key": {key}, "Anthropic-Version": {"2023-06-01"}}
+	return listModels(ctx, http.DefaultClient, modelsURL(baseURL)+"?limit=1000", h)
+}
+
+func modelsURL(baseURL string) string { return strings.TrimRight(baseURL, "/") + "/models" }
+
+func listModels(ctx context.Context, client *http.Client, url string, header http.Header) ([]string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("bad base URL: %w", err)
 	}
-	if key != "" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -147,4 +169,30 @@ func listModels(ctx context.Context, client *http.Client, baseURL, key string) (
 	}
 	slices.Sort(models)
 	return slices.Compact(models), nil
+}
+
+// nonChat marks OpenAI catalog entries the chat endpoint cannot answer.
+// shortcut: name patterns, not a capability flag (the catalog has none); extend as OpenAI adds kinds.
+var nonChat = regexp.MustCompile(`embedding|whisper|tts|dall-e|moderation|image|realtime|audio|transcribe|search|babbage|davinci|sora|computer-use`)
+
+// ListHosted lists the models a built-in provider ("openai", "anthropic")
+// serves to the key wee runs with, so the UI offers what the provider has
+// rather than a list written into wee. An empty baseURL means the public API.
+func ListHosted(ctx context.Context, provider, baseURL string) ([]string, error) {
+	switch provider {
+	case "openai":
+		key := os.Getenv("OPENAI_API_KEY")
+		if key == "" {
+			return nil, fmt.Errorf("set OPENAI_API_KEY where wee runs to list OpenAI's models")
+		}
+		models, err := ListModels(ctx, cmp.Or(baseURL, "https://api.openai.com/v1"), key)
+		return slices.DeleteFunc(models, nonChat.MatchString), err
+	case "anthropic":
+		key := os.Getenv("ANTHROPIC_API_KEY")
+		if key == "" {
+			return nil, fmt.Errorf("set ANTHROPIC_API_KEY where wee runs to list Anthropic's models")
+		}
+		return ListAnthropicModels(ctx, cmp.Or(baseURL, "https://api.anthropic.com/v1"), key)
+	}
+	return nil, fmt.Errorf("%q is not a built-in provider", provider)
 }

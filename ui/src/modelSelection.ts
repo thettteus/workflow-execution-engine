@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import {
+  fetchConnectionModels,
   fetchLocalModels,
   type LocalModelServer,
   type RunModel,
@@ -30,8 +31,8 @@ export const useModelPreferences = create<{
 export function useWorkflowModel() {
   const server = useLive((s) => s.serverUrl)
   const path = useWorkspace((s) => s.fileName)
-  const runSetup = useWorkspace((s) =>
-    s.documents.find((doc) => doc.id === s.activeDocumentId)?.runSetup,
+  const runSetup = useWorkspace(
+    (s) => s.documents.find((doc) => doc.id === s.activeDocumentId)?.runSetup,
   )
   const previousChoice = useModelPreferences((s) =>
     path ? s.choices[modelPreferenceKey(server, path)] : undefined,
@@ -95,7 +96,8 @@ export function modelQualityNote(id: string): string | null {
     : null
 }
 
-// Providers wee knows without a saved connection, with their common models.
+// Providers wee knows without a saved connection. Their models are never
+// written here: the UI asks the provider through the server (REQ-MODEL-06).
 export interface ProviderOption {
   id: string
   label: string
@@ -106,25 +108,37 @@ export interface ProviderOption {
   hint?: string
 }
 
+/** Built-in providers the server can list models for without a connection. */
+export const LISTED_PROVIDERS = new Set(['openai', 'anthropic'])
+
 export const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
-  {
-    id: 'openai',
-    label: 'OpenAI',
-    models: ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1-mini', 'gpt-4.1'],
-  },
-  {
-    id: 'anthropic',
-    label: 'Anthropic',
-    models: [
-      'claude-sonnet-4-5',
-      'claude-sonnet-4-0',
-      'claude-opus-4-1',
-      'claude-haiku-3-5',
-    ],
-  },
-  {
-    id: 'kimi',
-    label: 'Kimi / Moonshot',
-    models: ['kimi-k2.6', 'kimi-k2.5', 'kimi-latest', 'kimi-thinking-preview'],
-  },
+  { id: 'openai', label: 'OpenAI', models: [] },
+  { id: 'anthropic', label: 'Anthropic', models: [] },
+  { id: 'kimi', label: 'Kimi / Moonshot', models: [] },
 ]
+
+const providerLists = new Map<string, Promise<string[]>>()
+
+/** useProviderModels is the model list a built-in provider gives the server's
+ *  key, asked once per page load; empty while loading or when it cannot list. */
+export function useProviderModels(server: string, provider: string): string[] {
+  const [models, setModels] = useState<string[]>([])
+  useEffect(() => {
+    if (!server || !LISTED_PROVIDERS.has(provider)) return
+    const key = `${server} ${provider}`
+    if (!providerLists.has(key))
+      providerLists.set(
+        key,
+        fetchConnectionModels(server, provider).catch(() => {
+          providerLists.delete(key)
+          return []
+        }),
+      )
+    let live = true
+    void providerLists.get(key)!.then((m) => live && setModels(m))
+    return () => {
+      live = false
+    }
+  }, [server, provider])
+  return models
+}

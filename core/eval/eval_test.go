@@ -377,3 +377,66 @@ func TestWilson(t *testing.T) {
 		}
 	}
 }
+
+// TestExecutionFilter: naming executions keeps only their cases, records the
+// filter in the report, and an execution without the Worker is an error.
+func TestExecutionFilter(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 0, 1, 2, 3, 4) // ids pr-00..pr-04
+	opts := eval.Options{Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"},
+		Executions: []string{"pr-01", "pr-03"}}
+	rep, err := eval.Run(context.Background(), base, registry(f), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rep.Rows {
+		ids = append(ids, r.ExecutionID)
+	}
+	if rep.Cases != 2 || strings.Join(ids, ",") != "pr-01,pr-03" || strings.Join(rep.Executions, ",") != "pr-01,pr-03" {
+		t.Errorf("cases = %d, rows = %v, executions = %v; want pr-01 and pr-03 only, recorded in the report", rep.Cases, ids, rep.Executions)
+	}
+	opts.Executions = []string{"pr-01", "nope"}
+	if _, err := eval.Run(context.Background(), base, registry(f), opts); err == nil || !strings.Contains(err.Error(), "nope") {
+		t.Errorf("err = %v, want an error naming the unknown execution", err)
+	}
+}
+
+// TestSourcesProgressAndValues: Sources lists what Run would compare, Progress
+// reports each call, and every row carries the compared values side by side.
+func TestSourcesProgressAndValues(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 8, 9, 8) // the third run repeats diff 8
+	srcs, err := eval.Sources(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rv *eval.Source
+	for i := range srcs {
+		if srcs[i].Worker == "reviewer@1.0.0" {
+			rv = &srcs[i]
+		}
+	}
+	if rv == nil || rv.Invocations != 3 || rv.Inputs != 2 || strings.Join(rv.References, ",") != "openai:ref" || strings.Join(rv.Fields, ",") != "verdict" {
+		t.Fatalf("sources = %+v, want reviewer@1.0.0 with 3 invocations, 2 inputs, openai:ref, verdict", srcs)
+	}
+
+	var seen []eval.Progress
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"},
+		Progress: func(p eval.Progress) { seen = append(seen, p) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[1].Done != 2 || seen[1].Total != 2 {
+		t.Fatalf("progress = %+v, want 1/2 then 2/2", seen)
+	}
+	// gpt-4o-mini flips diffs 8 and 9: the values show the disagreement.
+	r := rep.Rows[0]
+	if r.Agree || fmt.Sprint(r.ReferenceValues) != "[approve]" || fmt.Sprint(r.Values) != "[request-changes]" {
+		t.Errorf("row 0 = agree %v, reference %v, candidate %v; want a disagreement approve vs request-changes", r.Agree, r.ReferenceValues, r.Values)
+	}
+}

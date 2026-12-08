@@ -191,3 +191,28 @@ func TestOversizedSuccessResponseIsRejectedAsPartialOutput(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// TestExtraKeysAreSentAndWorkerParamsWin: a connection's own request keys go
+// out on every call, and a Worker's params override them.
+func TestExtraKeysAreSentAndWorkerParamsWin(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{}"}}]}`)
+	}))
+	defer srv.Close()
+
+	p := openai.New(openai.WithBaseURL(srv.URL), openai.WithAPIKey(""),
+		openai.WithExtra(map[string]any{"chat_template_kwargs": map[string]any{"enable_thinking": false}, "temperature": 1}))
+	if _, err := p.Complete(context.Background(), []model.Message{{Role: model.RoleUser, Content: "hi"}},
+		model.Params{Model: "m", Extra: map[string]any{"temperature": 0}}); err != nil {
+		t.Fatal(err)
+	}
+	if kw, _ := gotBody["chat_template_kwargs"].(map[string]any); kw["enable_thinking"] != false {
+		t.Errorf("connection key not sent: %v", gotBody)
+	}
+	if gotBody["temperature"] != float64(0) {
+		t.Errorf("Worker param must win over the connection's, got temperature %v", gotBody["temperature"])
+	}
+}

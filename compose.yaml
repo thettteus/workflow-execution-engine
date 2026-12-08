@@ -15,6 +15,10 @@ services:
     environment:
       WEE_LOCAL_MODEL_HOST: host.docker.internal
       WEE_WORKSPACE_ROOT: /workflows
+      # Provider keys come from the shell or the project's .env, never this file.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GITHUB_AUTH_HEADER: ${GITHUB_AUTH_HEADER:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped

@@ -108,6 +108,7 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 |---|---|---|
 | `--candidate` | | a model to try, as `provider:model`, with the same providers as `wee run --model` (repeatable) |
 | `--reference` | | compare only with the runs this model answered, as `provider:model`; needed when the runs used more than one model |
+| `--execution` | | evaluate only this recorded execution, by id (repeatable); the report keeps the list, and an id without a finished run of the step is an error |
 | `--agree` | | output field to compare with the recorded output, such as `verdict`; dots reach nested fields and numbers index lists, as in `issues.0.severity` (repeatable) |
 | `--max-cost` | `0.5` | stop starting calls once spend reaches this many USD; a call already started finishes |
 | `--min-pass` | `0.9` | Contract pass rate a proposed model must reach, from 0 to 1 |
@@ -121,8 +122,8 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 is still kept, marked `partial` and `cancelled`, with what was spent; a call cut short has no known cost.
 
 ```sh
-wee eval reviewer@1.1.0 --candidate openai:gpt-4o-mini --agree verdict
-wee eval reviewer@1.1.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini \
+wee eval reviewer@1.2.0 --candidate openai:gpt-4o-mini --agree verdict
+wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini \
   --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10 --json > report.json
 ```
 

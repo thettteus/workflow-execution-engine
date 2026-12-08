@@ -11,6 +11,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/cli/internal/runner"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
+	"github.com/thettteus/workflow-execution-engine/core/model"
 	"github.com/thettteus/workflow-execution-engine/core/model/providers"
 	"github.com/thettteus/workflow-execution-engine/core/server"
 	"github.com/thettteus/workflow-execution-engine/core/settings"
@@ -65,6 +66,18 @@ func newServeCmd() *cobra.Command {
 				Dir:          dir,
 				TemplatesDir: templates,
 				UIDir:        uiDir,
+				EvalProviders: func(ctx context.Context, cands []domain.ModelConfig) (*model.Registry, error) {
+					set, _ := settings.New(workspace).Load()
+					cfg := providerConfig(set)
+					workers := map[string]domain.Worker{}
+					for i, c := range cands {
+						workers[fmt.Sprint(i)] = domain.Worker{Model: c}
+					}
+					if err := providers.CheckLocalModels(ctx, cfg, workers); err != nil {
+						return nil, err
+					}
+					return providers.Configured(cfg), nil
+				},
 			})
 			// Settle any run a prior process left in flight before accepting
 			// requests, so no execution is ever reported as silently running.
