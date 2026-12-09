@@ -83,6 +83,50 @@ wee run workflow.yaml --model local:mlx-community/Qwen3-4B-4bit
 `wee run` resolves providers from the workspace settings, like `wee serve`: a Worker or `--model` can name
 any model connection saved there (REQ-CLI-06).
 
+## `wee eval <worker@version>`
+
+Answers "would another model have given the same answer?" from runs you already recorded. Eval finds
+every recorded run in which the AI step finished, rebuilds the exact input it saw from the workspace
+(nothing is fetched again), and runs that input on each candidate model with the step otherwise
+unchanged. An input that ran more than once counts once. Every case compares with one model: when the
+recorded runs were answered by more than one, eval names them and asks you to choose with `--reference`,
+so a scorecard never mixes them.
+
+For each candidate it reports how many outputs passed the Contract, how many agreed with the recorded
+output on the `--agree` fields, with a 95% interval, and the mean cost and latency. An output that fails
+the Contract counts as a disagreement. Agreement compares with the model that ran: it says whether the
+candidate would have produced the same answer, not whether either answer was right.
+
+The report is kept in `.workflow/evaluations/`. Eval proposes the cheapest candidate that reaches
+`--min-pass` and shows `--min-agree` with 95% confidence, meaning the low end of its interval reaches it,
+as a next version of the step. A few lucky cases are not enough: one case out of one has an interval of
+21%–100%. For each candidate the report says how many cases at its current agreement would show
+`--min-agree`, and when none qualifies it names the closest. Eval changes nothing: recorded runs, the
+cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--candidate` | | a model to try, as `provider:model`, with the same providers as `wee run --model` (repeatable) |
+| `--reference` | | compare only with the runs this model answered, as `provider:model`; needed when the runs used more than one model |
+| `--execution` | | evaluate only this recorded execution, by id (repeatable); the report keeps the list, and an id without a finished run of the step is an error |
+| `--agree` | | output field to compare with the recorded output, such as `verdict`; dots reach nested fields and numbers index lists, as in `issues.0.severity` (repeatable) |
+| `--max-cost` | `0.5` | stop starting calls once spend reaches this many USD; a call already started finishes |
+| `--min-pass` | `0.9` | Contract pass rate a proposed model must reach, from 0 to 1 |
+| `--min-agree` | `0.8` | agreement a proposed model must show with 95% confidence (the low end of its interval), from 0 to 1 |
+| `--json` | | print the report as JSON |
+| `--workspace` | `".workflow"` | workspace state directory |
+| `-h`, `--help` | | help for eval |
+
+**Exit codes:** `0` done, `2` stopped at `--max-cost` with calls not started (the report is marked
+`partial`), `3` invalid arguments or an offline local model server, `130` Ctrl+C. After Ctrl+C the report
+is still kept, marked `partial` and `cancelled`, with what was spent; a call cut short has no known cost.
+
+```sh
+wee eval reviewer@1.2.0 --candidate openai:gpt-4o-mini --agree verdict
+wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini \
+  --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10 --json > report.json
+```
+
 ## `wee list`
 
 Lists workflows in this directory and recorded executions.

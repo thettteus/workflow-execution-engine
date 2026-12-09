@@ -33,6 +33,12 @@ compose.override.yaml
 docs/private/
 
 # Local proof and planning notes.
+# A model proof's data, if kept next to the kit instead of in PROOF_DIR.
+/examples/pr-review/proof/repos.txt
+/examples/pr-review/proof/prs.tsv
+/examples/pr-review/proof/annotations.tsv
+/examples/pr-review/proof/workspace/
+/examples/pr-review/proof/REPORT.md
 /LOCAL-MODEL-TEST.md
 /M2.21-RUN-READINESS.md
 /sdk-pr-review

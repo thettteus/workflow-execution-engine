@@ -35,6 +35,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/thettteus/workflow-execution-engine/core/cache"
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
@@ -81,26 +82,28 @@ const defaultPoll = 40 * time.Millisecond
 // non-secret config, and `assemble`/`newID` are the injected seam that turns a
 // workflow ref into a runnable engine without core/server importing the CLI.
 type Server struct {
-	log          *eventlog.Log
-	store        *store.Store
-	cache        *cache.Cache
-	settings     *settings.Store
-	validator    *validate.Validator
-	workspace    string
-	dir          string
-	templatesDir string
-	uiDir        string
-	assemble     Assembler
-	newID        func(workflowID string) string
-	defaultCache engine.CacheMode
-	runs         *runRegistry
-	libraryMu    sync.Mutex // serializes workflow library writes
-	decisionMu   sync.Mutex // makes check, append, and launch one step per approval decision
-	watchMu      sync.Mutex // serializes branch watch config and state
-	watchCheckMu sync.Mutex // serializes branch checks so a head is dispatched once
-	github       githubClient
-	mux          *http.ServeMux
-	poll         time.Duration
+	log           *eventlog.Log
+	store         *store.Store
+	cache         *cache.Cache
+	settings      *settings.Store
+	validator     *validate.Validator
+	workspace     string
+	dir           string
+	templatesDir  string
+	uiDir         string
+	assemble      Assembler
+	newID         func(workflowID string) string
+	defaultCache  engine.CacheMode
+	runs          *runRegistry
+	libraryMu     sync.Mutex // serializes workflow library writes
+	decisionMu    sync.Mutex // makes check, append, and launch one step per approval decision
+	watchMu       sync.Mutex // serializes branch watch config and state
+	watchCheckMu  sync.Mutex // serializes branch checks so a head is dispatched once
+	github        githubClient
+	evalProviders EvalProviders
+	evals         evalJobs
+	mux           *http.ServeMux
+	poll          time.Duration
 }
 
 // Config configures a Server. Workspace is the only field most read-only callers
@@ -131,6 +134,9 @@ type Config struct {
 	UIDir string
 	// GitHubAPI is the API root branch watches poll; "" means api.github.com.
 	GitHubAPI string
+	// EvalProviders lets the workspace start evaluations (REQ-ROUTE-13); nil
+	// keeps history and saved reports readable and starting one returns 501.
+	EvalProviders EvalProviders
 }
 
 // New builds a Server per cfg. Config.Assemble may be nil (a read-only server
@@ -155,22 +161,23 @@ func New(cfg Config) *Server {
 		panic(fmt.Sprintf("core/server: embedded schemas failed to compile: %v", err))
 	}
 	s := &Server{
-		log:          eventlog.New(cfg.Workspace),
-		store:        store.New(cfg.Workspace),
-		cache:        cache.New(cfg.Workspace),
-		settings:     settings.New(cfg.Workspace),
-		validator:    validator,
-		workspace:    cfg.Workspace,
-		dir:          dir,
-		templatesDir: cfg.TemplatesDir,
-		uiDir:        cfg.UIDir,
-		assemble:     cfg.Assemble,
-		newID:        cfg.NewID,
-		defaultCache: cfg.DefaultCache,
-		runs:         newRunRegistry(),
-		mux:          http.NewServeMux(),
-		poll:         defaultPoll,
-		github:       newGitHubClient(cfg.GitHubAPI),
+		log:           eventlog.New(cfg.Workspace),
+		store:         store.New(cfg.Workspace),
+		cache:         cache.New(cfg.Workspace),
+		settings:      settings.New(cfg.Workspace),
+		validator:     validator,
+		workspace:     cfg.Workspace,
+		dir:           dir,
+		templatesDir:  cfg.TemplatesDir,
+		uiDir:         cfg.UIDir,
+		assemble:      cfg.Assemble,
+		newID:         cfg.NewID,
+		defaultCache:  cfg.DefaultCache,
+		runs:          newRunRegistry(),
+		mux:           http.NewServeMux(),
+		poll:          defaultPoll,
+		github:        newGitHubClient(cfg.GitHubAPI),
+		evalProviders: cfg.EvalProviders,
 	}
 	// Go 1.22 method+wildcard routing — no router dependency.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -209,6 +216,12 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
 	s.mux.HandleFunc("DELETE /api/watches/{id}", s.handleWatchDelete)
 	s.mux.HandleFunc("POST /api/watches/{id}/check", s.handleWatchCheck)
+	s.mux.HandleFunc("GET /api/evals", s.handleEvalList)
+	s.mux.HandleFunc("POST /api/evals", s.handleEvalStart)
+	s.mux.HandleFunc("GET /api/evals/sources", s.handleEvalSources)
+	s.mux.HandleFunc("GET /api/evals/jobs/{id}", s.handleEvalJob)
+	s.mux.HandleFunc("POST /api/evals/jobs/{id}/cancel", s.handleEvalCancel)
+	s.mux.HandleFunc("GET /api/evals/reports/{id}", s.handleEvalReport)
 	s.mux.HandleFunc("GET /api/workers/{id}", s.handleListWorkerVersions)
 	s.mux.HandleFunc("POST /api/workers", s.handleSaveWorker)
 	s.mux.HandleFunc("GET /api/secrets", s.handleSecretsStatus)
@@ -780,6 +793,12 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	// Saving what a version already holds (say, switching back to an earlier
+	// model) pins that version instead of minting a duplicate.
+	if same, ok := sameWorkerVersion(existing, req.Worker); ok {
+		writeJSON(w, http.StatusOK, saveWorkerResponse{Worker: same})
+		return
+	}
 	req.Worker.Version = nextPatchVersion(existing)
 
 	data, err := serialize.MarshalYAML(req.Worker)
@@ -906,6 +925,29 @@ func scanWorkerVersions(dir, id string) ([]domain.Worker, error) {
 	}
 	sort.Slice(out, func(i, j int) bool { return semverLess(out[i].Version, out[j].Version) })
 	return out, nil
+}
+
+// sameWorkerVersion finds the saved version whose content, version aside,
+// equals w. w goes through the YAML round trip first so an empty map and a
+// missing one compare as the file would store them.
+func sameWorkerVersion(existing []domain.Worker, w domain.Worker) (domain.Worker, bool) {
+	data, err := serialize.MarshalYAML(w)
+	if err != nil || serialize.UnmarshalYAML(data, &w) != nil {
+		return domain.Worker{}, false
+	}
+	w.Version = ""
+	want, err := canonical.Hash(w)
+	if err != nil {
+		return domain.Worker{}, false
+	}
+	for i := len(existing) - 1; i >= 0; i-- {
+		e := existing[i]
+		e.Version = ""
+		if got, err := canonical.Hash(e); err == nil && got == want {
+			return existing[i], true
+		}
+	}
+	return domain.Worker{}, false
 }
 
 // nextPatchVersion returns one patch bump past the highest version in

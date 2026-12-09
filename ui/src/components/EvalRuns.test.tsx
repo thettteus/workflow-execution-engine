@@ -1,0 +1,420 @@
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import * as liveClient from '../liveClient'
+import type { EvalJob, EvalReport } from '../liveClient'
+import { useLive } from '../liveStore'
+import { EvalRuns } from './EvalRuns'
+
+const base = 'http://127.0.0.1:7676'
+
+const report: EvalReport = {
+  id: 'reviewer-20261208T120000-abc123',
+  worker: 'reviewer@1.1.0',
+  createdAt: '2026-12-08T12:00:00Z',
+  agree: ['verdict'],
+  maxCostUsd: 0.1,
+  spentUsd: 0.004,
+  reference: 'openai:gpt-4.1',
+  minPassRate: 0.9,
+  minAgreement: 0.8,
+  cases: 2,
+  partial: false,
+  scores: [
+    {
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      n: 2,
+      passRate: 1,
+      agreement: 0.5,
+      agreementLow: 0.09,
+      agreementHigh: 0.91,
+      meanCostUsd: 0.002,
+      meanLatencyMs: 1500,
+      tokens: 900,
+      casesNeeded: -1,
+    },
+  ],
+  outputs: {
+    r1: {
+      verdict: 'request-changes',
+      score: 40,
+      issues: [
+        {
+          severity: 'major',
+          file: 'auth.go',
+          line: 12,
+          snippet: '+  if token == "" {\n+    return nil\n+  }',
+          message: 'An empty token is accepted.',
+        },
+      ],
+    },
+    c1: { verdict: 'approve', score: 90, issues: [] },
+  },
+  runs: {
+    'pr-review-a': { prUrl: 'https://api.github.com/repos/acme/app/pulls/12' },
+    'pr-review-b': { prUrl: 'https://github.com/acme/app/pull/13' },
+  },
+  rows: [
+    {
+      executionId: 'pr-review-a',
+      node: 'review',
+      reference: 'openai:gpt-4.1',
+      referenceHash: 'r1',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      status: 'passed',
+      referenceValues: ['request-changes'],
+      values: ['approve'],
+      outputHash: 'c1',
+      agree: false,
+      costUsd: 0.002,
+      tokens: 450,
+      latencyMs: 1400,
+    },
+    {
+      executionId: 'pr-review-b',
+      node: 'review',
+      reference: 'openai:gpt-4.1',
+      referenceHash: 'r2',
+      provider: 'openai',
+      model: 'gpt-4o-mini',
+      status: 'passed',
+      referenceValues: ['approve'],
+      values: ['approve'],
+      agree: true,
+      costUsd: 0.002,
+      tokens: 450,
+      latencyMs: 1600,
+    },
+  ],
+  recommendation:
+    'No candidate reaches a 90% pass rate and 80% agreement. Keep the current model.',
+}
+
+const running: EvalJob = {
+  id: 'eval-1',
+  state: 'running',
+  request: {
+    worker: 'reviewer@1.1.0',
+    reference: 'openai:gpt-4.1',
+    candidates: ['openai:gpt-4o-mini'],
+    agree: ['verdict'],
+    maxCostUsd: 0.1,
+  },
+  startedAt: '2026-12-08T12:00:00Z',
+  done: 1,
+  total: 2,
+  spentUsd: 0.002,
+  rows: [],
+}
+
+describe('EvalRuns', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks()
+    useLive.setState({ serverUrl: base })
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([
+      {
+        id: 'local-mlx',
+        label: 'MLX',
+        baseUrl: 'http://127.0.0.1:8080/v1',
+        models: ['qwen'],
+      },
+    ])
+    vi.spyOn(liveClient, 'fetchEvalSources').mockResolvedValue([
+      {
+        worker: 'reviewer@1.1.0',
+        invocations: 3,
+        inputs: 2,
+        references: ['openai:gpt-4.1', 'openai:gpt-4o-mini'],
+        fields: ['issues', 'score', 'verdict'],
+        comparable: ['score', 'verdict'],
+        objective: 'Review a pull request',
+        steps: ['pr-review / review'],
+      },
+    ])
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      providerKeyEnv: { openai: 'MY_OPENAI_KEY' },
+      connections: [
+        // The same server as the local one found running: not listed twice.
+        {
+          id: 'local',
+          label: 'Local model',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'http://127.0.0.1:8080/v1/',
+        },
+      ],
+    })
+  })
+
+  it('starts an evaluation with the chosen step, reference, fields, candidates, and cap', async () => {
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [],
+      reports: [],
+    })
+    const start = vi.spyOn(liveClient, 'startEval').mockResolvedValue(running)
+    vi.spyOn(liveClient, 'fetchEvalJob').mockResolvedValue(running)
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
+
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'New evaluation' }),
+    )
+    // Step 1: the step is named as on the canvas, with what it does.
+    expect(
+      screen.getByRole('radio', {
+        name: /pr-review \/ review\s*Review a pull request/,
+      }),
+    ).toBeChecked()
+    const next = screen.getByRole('button', { name: 'Next' })
+    // Two models answered the recorded runs: the user must choose one, and is told why Next waits.
+    expect(next).toBeDisabled()
+    expect(next).toHaveAccessibleDescription(
+      'Choose whose answers to compare against.',
+    )
+    fireEvent.change(screen.getByLabelText('Compare against the answers of'), {
+      target: { value: 'openai:gpt-4.1' },
+    })
+    fireEvent.click(next)
+
+    // Step 2: models come grouped by where they run, with what each needs.
+    const local = await screen.findByRole('group', {
+      name: 'MLX, on this computer',
+    })
+    expect(within(local).getByText(/Free/)).toBeInTheDocument()
+    const openai = screen.getByRole('group', { name: 'OpenAI' })
+    expect(
+      within(openai).getByText(/Uses the key in MY_OPENAI_KEY/),
+    ).toBeInTheDocument()
+    // The reference is not offered as a candidate.
+    expect(
+      within(openai).queryByRole('checkbox', { name: 'gpt-4.1' }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Next' }),
+    ).toHaveAccessibleDescription('Pick at least one model.')
+    expect(
+      screen.queryByRole('group', { name: 'Local model' }),
+    ).not.toBeInTheDocument()
+    fireEvent.click(within(local).getByRole('checkbox', { name: 'qwen' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    // Step 3: one sentence says what will happen before anything is sent.
+    expect(
+      screen.getByText(/will send the 2 recorded inputs of/),
+    ).toHaveTextContent('(2 calls)')
+    expect(
+      screen.getByText(
+        'Every model you picked is free, so nothing will be spent.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: 'verdict' })).toBeChecked()
+    // A list never matches word for word: it is shown, not offered for comparison.
+    expect(
+      screen.queryByRole('checkbox', { name: 'issues' }),
+    ).not.toBeInTheDocument()
+    expect(screen.getByText(/issues is a list or text/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Start evaluation' }))
+
+    await waitFor(() =>
+      expect(start).toHaveBeenCalledWith(base, {
+        worker: 'reviewer@1.1.0',
+        reference: 'openai:gpt-4.1',
+        candidates: ['local-mlx:qwen'],
+        agree: ['verdict'],
+        executions: undefined,
+        maxCostUsd: 0.1,
+      }),
+    )
+    expect(
+      await screen.findByRole('progressbar', { name: 'Answers received' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Evaluation in progress', {
+        exact: false,
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('cancels a running evaluation', async () => {
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [running],
+      reports: [],
+    })
+    const cancel = vi
+      .spyOn(liveClient, 'cancelEval')
+      .mockResolvedValue(undefined)
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }))
+    expect(cancel).toHaveBeenCalledWith(base, 'eval-1')
+  })
+
+  it('opens a saved report, filters its cases, and links each case to its recorded run', async () => {
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [],
+      reports: [
+        {
+          id: report.id,
+          worker: report.worker,
+          createdAt: report.createdAt,
+          reference: report.reference,
+          candidates: ['openai:gpt-4o-mini'],
+          cases: 2,
+          spentUsd: 0.004,
+          maxCostUsd: 0.1,
+          partial: false,
+          recommendation: report.recommendation,
+          results: [{ candidate: 'openai:gpt-4o-mini', cases: 2, agreed: 1 }],
+        },
+      ],
+    })
+    const fetchReport = vi
+      .spyOn(liveClient, 'fetchEvalReport')
+      .mockResolvedValue(report)
+    const start = vi.spyOn(liveClient, 'startEval')
+    const onOpenSourceRun = vi.fn(async () => true)
+    render(<EvalRuns onOpenSourceRun={onOpenSourceRun} />)
+
+    expect(await screen.findByText('gpt-4o-mini')).toBeInTheDocument()
+    expect(screen.getByText(/same answer in 1 of 2/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'View results' }))
+    await waitFor(() =>
+      expect(fetchReport).toHaveBeenCalledWith(base, report.id),
+    )
+    expect(start).not.toHaveBeenCalled()
+
+    const card = await screen.findByRole('article', {
+      name: 'openai:gpt-4o-mini',
+    })
+    expect(within(card).getByText('50%')).toBeInTheDocument()
+    // Two cases cannot conclude anything, and the screen says so.
+    expect(
+      screen.getByText(/2 cases is too few to conclude anything/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('Not enough evidence to switch.'),
+    ).toBeInTheDocument()
+    // Different answers first: only the case where the verdicts differ, named by its pull request.
+    expect(
+      screen.getByRole('button', { name: 'Different answer (1)' }),
+    ).toHaveAttribute('aria-pressed', 'true')
+    // Both full answers side by side, each issue with the code it points at.
+    const differ = screen.getByRole('article', { name: 'acme/app#12' })
+    expect(within(differ).getByText('request-changes')).toBeInTheDocument()
+    expect(within(differ).getByText('approve')).toBeInTheDocument()
+    expect(within(differ).getByText('Different verdict')).toBeInTheDocument()
+    expect(
+      within(differ).getByText('An empty token is accepted.'),
+    ).toBeInTheDocument()
+    expect(within(differ).getByText(/if token == ""/)).toBeInTheDocument()
+    expect(within(differ).getByText('auth.go')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('link', { name: 'acme/app#13' }),
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Same answer (1)' }))
+    expect(screen.getByRole('link', { name: 'acme/app#13' })).toHaveAttribute(
+      'href',
+      'https://github.com/acme/app/pull/13',
+    )
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open recorded run pr-review-b' }),
+    )
+    expect(onOpenSourceRun).toHaveBeenCalledWith('pr-review-b')
+  })
+
+  it('explains where everything comes from before anything has run, and points to the Editor', async () => {
+    vi.spyOn(liveClient, 'fetchEvalSources').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [],
+      reports: [],
+    })
+    const onOpenEditor = vi.fn()
+    render(
+      <EvalRuns
+        onOpenSourceRun={async () => true}
+        onOpenEditor={onOpenEditor}
+      />,
+    )
+
+    expect(
+      await screen.findByText(/No AI step has run in this workspace yet/),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('The questions: your past runs'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('The models: this computer or a provider'),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'New evaluation' }),
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Go to the Editor and run a workflow',
+      }),
+    )
+    expect(onOpenEditor).toHaveBeenCalled()
+  })
+
+  it('names a model whose every call failed instead of scoring it', async () => {
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [],
+      reports: [
+        {
+          id: report.id,
+          worker: report.worker,
+          createdAt: report.createdAt,
+          reference: report.reference,
+          candidates: [],
+          cases: 1,
+          spentUsd: 0,
+          maxCostUsd: 0.1,
+          partial: false,
+          recommendation: '',
+          results: [],
+        },
+      ],
+    })
+    const failed: EvalReport = {
+      ...report,
+      cases: 1,
+      scores: [
+        {
+          ...report.scores[0],
+          n: 0,
+          passRate: 0,
+          agreement: 0,
+          agreementLow: 0,
+          agreementHigh: 0,
+        },
+      ],
+      rows: [
+        {
+          ...report.rows[0],
+          status: 'error',
+          error: 'openai: OPENAI_API_KEY is not set',
+          values: undefined,
+          outputHash: undefined,
+        },
+      ],
+    }
+    vi.spyOn(liveClient, 'fetchEvalReport').mockResolvedValue(failed)
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View results' }))
+    const card = await screen.findByRole('article', {
+      name: 'openai:gpt-4o-mini',
+    })
+    expect(within(card).getByText('No answers')).toBeInTheDocument()
+    expect(
+      within(card).getByText('openai: OPENAI_API_KEY is not set'),
+    ).toBeInTheDocument()
+    expect(within(card).queryByText(/0 of 0/)).not.toBeInTheDocument()
+  })
+})

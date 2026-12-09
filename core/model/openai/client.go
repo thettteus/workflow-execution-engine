@@ -36,6 +36,7 @@ type Client struct {
 	apiKey  string
 	http    *http.Client
 	timeout time.Duration
+	extra   map[string]any
 }
 
 // Option configures a Client.
@@ -51,6 +52,10 @@ func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey = k } }
 
 // WithHTTPClient supplies a custom *http.Client (timeouts, transport).
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
+
+// WithExtra adds request keys this endpoint needs on every call. A Worker's own
+// params override them.
+func WithExtra(extra map[string]any) Option { return func(c *Client) { c.extra = extra } }
 
 // WithTimeout sets the HTTP client timeout when a custom client is not supplied.
 func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = d } }
@@ -95,6 +100,9 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		"model":    params.Model,
 		"messages": toChatMessages(messages),
 	}
+	for k, v := range c.extra {
+		body[k] = v
+	}
 	// Worker-declared knobs pass through opaquely; they never override the two
 	// keys we own.
 	for k, v := range params.Extra {
@@ -103,6 +111,10 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		}
 		body[k] = v
 	}
+	// GPT-5 models reject the legacy max_tokens parameter. Keep worker
+	// definitions compatible with older models and OpenAI-compatible endpoints
+	// by translating it only for the GPT-5 family at the provider boundary.
+	normalizeCompletionTokenParam(body, params.Model)
 
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -148,6 +160,25 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		InputTokens:  parsed.Usage.PromptTokens,
 		OutputTokens: parsed.Usage.CompletionTokens,
 	}, nil
+}
+
+func normalizeCompletionTokenParam(body map[string]any, modelName string) {
+	if !isGPT5Model(modelName) {
+		return
+	}
+	if _, alreadySet := body["max_completion_tokens"]; alreadySet {
+		delete(body, "max_tokens")
+		return
+	}
+	if maxTokens, ok := body["max_tokens"]; ok {
+		body["max_completion_tokens"] = maxTokens
+		delete(body, "max_tokens")
+	}
+}
+
+func isGPT5Model(modelName string) bool {
+	modelName = strings.ToLower(strings.TrimSpace(modelName))
+	return strings.HasPrefix(modelName, "gpt-5")
 }
 
 func toChatMessages(messages []model.Message) []chatMessage {

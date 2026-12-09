@@ -170,7 +170,7 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 	// bodyJson is a best-effort convenience: when the response is itself a
 	// JSON object or array, expose it a second time, already parsed, so a
 	// downstream tool node can dereference an exact field (e.g.
-	// "${prior-node.bodyJson.sha}") through the engine's existing lookupPath
+	// "${prior-node.bodyJson.sha}") through the engine's existing LookupPath
 	// walker (REQ-TOOL-07) — deterministic field passing between chained API
 	// calls, instead of routing an exact token like a commit sha through a
 	// Worker that could transcribe it wrong. The leading-byte check skips the

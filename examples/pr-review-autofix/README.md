@@ -58,7 +58,7 @@ without ever asking the `git` tool to push. `core/tool/git` deliberately has no 
 comment: "the engine never reaches a remote") — landing the change instead goes entirely through the
 generic `http` tool against GitHub's Git Data API, one POST per step (create blob → create tree → create
 commit → create ref → open PR), exactly the "workflow-defined integration" pattern
-[ROADMAP.md](../../docs/ROADMAP.md)/[EXECUTION-PHASE2.md](../../docs/EXECUTION-PHASE2.md) describe for
+[ROADMAP.md](../../docs/ROADMAP.md)/[PHASE-2-PLAN.md](../../docs/PHASE-2-PLAN.md) describe for
 M2.5's Change Auto-Fix acceptance.
 
 Building this surfaced two real gaps in the `http` tool, both closed alongside this graph

@@ -118,8 +118,8 @@ While an execution is waiting at a mutation checkpoint, the UI shall show the pr
 paths, checkpoint status, and remaining budget, and shall require an explicit Approve or Reject command;
 closing or reconnecting the client shall preserve the pending state and shall never imply approval.
 - **Rationale:** review and proposal can be automated, but repository writes need informed human control
-  until a user deliberately opts into unattended execution.
-- **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see EXECUTION-PHASE2.md Status).
+until a user deliberately opts into unattended execution.
+- **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see PHASE-2-PLAN.md historical status).
   **Verified by:** `ui/src/components/ReviewPanel.test.tsx` (pending checkpoint details and
   decision controls, since M2.19), `ui/src/core/live.test.ts` (paused reducer state),
   `ui/src/liveStore.test.ts` (approval client wiring).
@@ -356,7 +356,7 @@ revision target and rounds remain, and reject with an optional reason.
 - **Rationale:** the M2.5 decision strip was easy to miss and truncated the change it asked about.
 - **Delivered by:** M2.19. **Verified by:** `ui/src/components/ReviewPanel.test.tsx`,
   `ui/src/core/notifications.test.ts`, `ui/src/liveStore.test.ts`, and a browser pass against `wee serve`
-  (request changes, revised proposal, approve; see EXECUTION-PHASE2.md M2.19).
+  (request changes, revised proposal, approve; see PHASE-2-PLAN.md M2.19).
 
 ### REQ-UI-31 — Decision history
 For a live or recorded execution, the UI shall list every approval checkpoint with its node, operation,

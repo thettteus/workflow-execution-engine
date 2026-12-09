@@ -29,6 +29,15 @@ describe('WorkerEditor', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    // The providers' own lists, as the server relays them.
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockImplementation(
+      async (_, id) =>
+        ({
+          openai: ['gpt-4o-mini', 'gpt-4.1'],
+          anthropic: ['claude-sonnet-4-5'],
+          kimi: ['kimi-k2.6'],
+        })[id] ?? [],
+    )
   })
 
   it('loads the version matching the current node ref and shows its fields', async () => {
@@ -118,7 +127,9 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByDisplayValue('review code'), {
       target: { value: 'edited objective' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     await waitFor(() =>
       expect(screen.getByText('saved as v1.0.1')).toBeInTheDocument(),
@@ -162,7 +173,9 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Temperature'), {
       target: { value: '0.7' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -173,6 +186,53 @@ describe('WorkerEditor', () => {
             model: 'claude-sonnet-4-5',
             params: { temperature: 0.7 },
           },
+        }),
+        '',
+      ),
+    )
+  })
+
+  it('auto-saves a changed temperature when leaving the field', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    const saved = {
+      ...demoWorker('1.0.1'),
+      model: {
+        ...demoWorker('1.0.1').model,
+        params: { temperature: 1 },
+      },
+    }
+    const saveWorkerSpy = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockResolvedValue(saved)
+    const persistVersion = vi.fn(
+      async (_previous: string, save: () => Promise<Worker>) => {
+        await save()
+      },
+    )
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+        persistVersion={persistVersion}
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
+    )
+
+    const temperature = screen.getByLabelText('Temperature')
+    fireEvent.change(temperature, { target: { value: '1' } })
+    fireEvent.blur(temperature)
+
+    await waitFor(() =>
+      expect(saveWorkerSpy).toHaveBeenCalledWith(
+        'http://x',
+        expect.objectContaining({
+          model: expect.objectContaining({ params: { temperature: 1 } }),
         }),
         '',
       ),
@@ -216,7 +276,9 @@ describe('WorkerEditor', () => {
     await waitFor(() =>
       expect(screen.queryByText(/cascade has/)).not.toBeInTheDocument(),
     )
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -235,6 +297,17 @@ describe('WorkerEditor', () => {
   })
 
   it('filters model choices by provider and saves Kimi as its own provider', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      connections: [
+        {
+          id: 'kimi',
+          label: 'Kimi / Moonshot',
+          kind: 'model-provider',
+          type: 'openai-compatible',
+          baseUrl: 'https://api.moonshot.ai/v1',
+        },
+      ],
+    })
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0'),
     ])
@@ -261,7 +334,9 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('kimi-k2.6')
     expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
 
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -293,7 +368,9 @@ describe('WorkerEditor', () => {
 
     const schemaBox = screen.getByLabelText('Output schema (JSON)')
     fireEvent.change(schemaBox, { target: { value: '{not valid json' } })
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     expect(
       await screen.findByText('Output schema is not valid JSON.'),
@@ -327,7 +404,9 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Model provider'), {
       target: { value: 'openai' },
     })
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
 
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
@@ -417,10 +496,12 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Model')).toHaveValue(
       'mlx-community/Qwen3-4B-4bit',
     )
-    expect(screen.getByText('1 model on this server.')).toBeInTheDocument()
+    expect(screen.getByText('1 model listed.')).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
 
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
     await waitFor(() =>
       expect(saveWorkerSpy).toHaveBeenCalledWith(
         'http://x',
@@ -451,11 +532,7 @@ describe('WorkerEditor', () => {
       />,
     )
 
-    expect(
-      await screen.findByText(
-        /For a custom server/,
-      ),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/For a custom server/)).toBeInTheDocument()
     expect(screen.queryByRole('option', { name: 'Local model' })).toBe(null)
 
     settingsSpy.mockResolvedValue({
@@ -474,9 +551,7 @@ describe('WorkerEditor', () => {
     expect(
       await screen.findByRole('option', { name: 'Local model' }),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByText(/For a custom server/),
-    ).toBe(null)
+    expect(screen.queryByText(/For a custom server/)).toBe(null)
   })
 
   it('shows an objective snippet next to each version in the picker (M2.3)', async () => {
@@ -501,7 +576,7 @@ describe('WorkerEditor', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the exact version Save will create, next to the version picker (M2.3)', async () => {
+  it('names the exact version Save will create, and only once something changed (M2.3)', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0'),
     ])
@@ -517,7 +592,19 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
+    // Nothing edited yet: no version to promise, and nothing to save.
+    expect(screen.getByText(/No changes to save/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /save as new version/i }),
+    ).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Objective'), {
+      target: { value: 'review code strictly' },
+    })
     expect(screen.getByText('reviewer@1.0.1')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: /save as new version/i }),
+    ).toBeEnabled()
   })
 
   it('shows informational envelope validation issues without blocking save (M2.3)', async () => {
@@ -550,7 +637,9 @@ describe('WorkerEditor', () => {
     ).toBeInTheDocument()
 
     // Save is still allowed — the server is the enforcement gate, not the client.
-    fireEvent.click(screen.getByRole('button', { name: /save as new version/i }))
+    fireEvent.click(
+      screen.getByRole('button', { name: /save as new version/i }),
+    )
     await waitFor(() => expect(saveWorkerSpy).toHaveBeenCalled())
   })
 

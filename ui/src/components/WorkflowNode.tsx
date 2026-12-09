@@ -6,8 +6,9 @@ import { nodeKind, type ModelConfig } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
 import {
+  groupModelFamilies,
   isSmallModel,
-  KNOWN_PROVIDER_OPTIONS,
+  useProviderModels,
   useLocalModels,
   useWorkflowModel,
 } from '../modelSelection'
@@ -217,6 +218,7 @@ function StepModelPicker({
   const server = useLive((s) => s.serverUrl)
   const documentId = useWorkspace((s) => s.activeDocumentId)
   const local = useLocalModels(server, false)
+  const listed = useProviderModels(server, model.provider)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const title = `Model: ${model.provider} · ${model.model}`
@@ -229,8 +231,7 @@ function StepModelPicker({
   const models = Array.from(
     new Set([
       model.model,
-      ...(KNOWN_PROVIDER_OPTIONS.find((o) => o.id === model.provider)?.models ??
-        []),
+      ...listed,
       ...(local.servers.find((s) => s.id === model.provider)?.models ?? []),
     ]),
   )
@@ -260,10 +261,14 @@ function StepModelPicker({
             .finally(() => setSaving(false))
         }}
       >
-        {models.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
+        {groupModelFamilies(models).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </optgroup>
         ))}
         <option value={OTHER_MODEL}>Other provider or model…</option>
       </select>

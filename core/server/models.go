@@ -41,6 +41,16 @@ func (s *Server) handleConnectionModels(w http.ResponseWriter, r *http.Request) 
 			conn = &set.Connections[i]
 		}
 	}
+	if conn == nil && (r.PathValue("id") == "openai" || r.PathValue("id") == "anthropic") {
+		// A built-in provider without a saved connection: ask it with the key wee runs with.
+		models, err := providers.ListHosted(r.Context(), r.PathValue("id"), set.ProviderBaseURLs[r.PathValue("id")])
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"models": models})
+		return
+	}
 	if conn == nil {
 		http.Error(w, "no model connection with that id; save it in Settings first", http.StatusNotFound)
 		return

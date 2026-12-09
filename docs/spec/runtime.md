@@ -60,7 +60,7 @@ an approval checkpoint in the execution record, and continue only after an expli
 execution and checkpoint; rejection shall terminate the path without invoking the tool.
 - **Rationale:** a model may propose a change, but control of repository mutation remains with the human by
   default (PRIN-05). Persistence prevents a server restart or disconnected UI from changing the decision.
-- **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see EXECUTION-PHASE2.md Status).
+- **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see PHASE-2-PLAN.md historical status).
   **Verified by:** `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
   `TestRejectedApprovalFailsWithoutToolCalled`, `TestUnattendedMutationOptInBypassesApproval`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`,

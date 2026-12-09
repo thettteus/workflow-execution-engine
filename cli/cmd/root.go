@@ -58,6 +58,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newCLICmd())
 	root.AddCommand(newInitCmd())
 	root.AddCommand(newRunCmd())
+	root.AddCommand(newEvalCmd())
 	root.AddCommand(newModelsCmd())
 	root.AddCommand(newReplayCmd())
 	root.AddCommand(newInspectCmd())

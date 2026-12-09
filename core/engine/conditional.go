@@ -26,7 +26,7 @@ func evalCondition(cond *domain.Condition, artifactJSON []byte) (bool, error) {
 		return false, fmt.Errorf("condition on %q: upstream artifact is not valid JSON: %w", cond.Path, err)
 	}
 
-	got, found := lookupPath(doc, cond.Path)
+	got, found := LookupPath(doc, cond.Path)
 
 	switch cond.Op {
 	case domain.OpExists:
@@ -45,10 +45,10 @@ func evalCondition(cond *domain.Condition, artifactJSON []byte) (bool, error) {
 	}
 }
 
-// lookupPath walks a dotted path through nested JSON. Object keys index maps;
+// LookupPath walks a dotted path through nested JSON. Object keys index maps;
 // numeric segments index arrays. Returns (value, true) if the whole path
 // resolves, else (nil, false). An empty path returns the document itself.
-func lookupPath(doc any, path string) (any, bool) {
+func LookupPath(doc any, path string) (any, bool) {
 	if path == "" {
 		return doc, true
 	}

@@ -292,6 +292,8 @@ export default function App() {
       <EvaluationWorkspace
         visible={workspaceView === 'evaluations'}
         onOpenSourceRun={openSourceRun}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenEditor={() => setWorkspaceView('workflow')}
       />
       {!runOnly && dockOpen && !timelineMaximized && (
         <ResizeHandle

@@ -60,7 +60,8 @@ func Configured(cfg Config) *model.Registry {
 	}
 	r.Register("openai", openai.New(oo...))
 	for _, server := range LocalServers() {
-		r.Register(server.ID, openai.New(openai.WithBaseURL(server.BaseURL), openai.WithAPIKey(""), openai.WithHTTPClient(localCompletionClient())))
+		r.Register(server.ID, openai.New(openai.WithBaseURL(server.BaseURL), openai.WithAPIKey(""),
+			openai.WithHTTPClient(localCompletionClient()), openai.WithExtra(localExtra)))
 	}
 	for name, c := range cfg.OpenAICompatible {
 		key := ""

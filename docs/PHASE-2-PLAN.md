@@ -1,13 +1,17 @@
 # Execution Plan — Workflow Execution Engine (Phase 2 / Local-First Product)
 
+> **Historical plan.** The current delivery scope is maintained in the private
+> [WEE development roadmap](private/ROADMAP.md). This file preserves the Phase 2
+> requirements, decisions, and verification history; it is not the active task list.
+
 > The **how** layer for Phase 2. Laws: [CONSTITUTION.md](CONSTITUTION.md). Sequencing:
 > [ROADMAP.md](ROADMAP.md). Phase 1 history remains in [EXECUTION.md](EXECUTION.md). Phase 2 starts only
 > after the owner explicitly closes or supersedes the remaining Phase 1 release gates.
 
 ## 0. How to use this document
 
-This is the active playbook for turning WEE from a capable MVP into a local/self-hosted product developers
-want to use weekly.
+This is the historical playbook for turning WEE from a capable MVP into a local/self-hosted product developers
+want to use weekly. Use the private roadmap for current priorities and deadlines.
 
 Rules:
 
@@ -25,10 +29,19 @@ Rules:
    scope decision before implementation.
 7. Update this file as work lands: check tasks, record verification commands, and keep `## Status` current.
 
-## Status
+## Historical status
 
-- **M2.21 is active** (2026-12-05, owner decision): Easy Mode. Prioritize model selection and
-  persistence, run preparation, tabs, four templates, and getting started across UI, CLI, and SDK.
+The milestone notes below record decisions and implementation history. They may mention milestones that were
+active at the time but are no longer the current delivery priority. The active scope is deliberately smaller:
+validate the SDK externally, compare Qwen 1.7B/3B with a frontier model, and prepare a reproducible evidence-led
+demonstration. See [private/ROADMAP.md](private/ROADMAP.md).
+
+- **M2.14 is active again** (2026-12-06, owner decision): Model Routing & Evaluation. Next: the evaluator
+  and `wee eval`, proven with a fake provider and a local model at no cost before any paid call; the proof
+  spends at most US$ 0.50 in total. Branch `m2.14-eval`, stacked on `m2.18-presentation-pass`.
+
+- **M2.21 was proposed** (2026-12-05, owner decision): Easy Mode. Its notes remain below as historical
+  context; it is not part of the current delivery scope.
 
 - **M2.15 is active** (started 2026-12-04, owner decision): Visual Identity & Guided UX. Refine the existing
   workspace around choosing a template, preparing a run, and finding results. Implementation and container
@@ -42,7 +55,7 @@ Rules:
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.18 is active again** (2026-12-06, owner decision): Workflow Library & Guided Product. Done:
+- **M2.18 is paused** (2026-12-06, owner decision, after the Docs view): Workflow Library & Guided Product. Done:
   workflow persistence (REQ-CTRL-08) and most of the presentation pass. The owner added an editor and home
   pass (REQ-UI-37..41): browser tab and selects, step editing on the canvas, the step settings panel, the
   step output viewer, a data-first home, and hiding Evaluations until `wee eval` exists. Then: the workflow
@@ -55,7 +68,7 @@ Rules:
   marked "Planned" (branch watches on Inputs, evaluation runs and saved reports) a real backend. Branch
   watches were pulled forward on 2026-12-05 at the owner's request and are delivered; evaluation jobs and
   choosing a watch from run preparation remain for when M2.14 and M2.15 close.
-- **M2.14 is paused** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
+- **M2.14** (2026-12-04, owner decision): Model Routing & Evaluation, pulled forward
   ahead of M2.7. Scope is written ([routing spec](spec/routing.md), [ADR 0018](adr/0018-model-cascade.md));
   implementation proceeds duration allowance → cascade → evaluation → dataset → CLI → watcher → proof → docs,
   one reviewed commit each. Done: duration allowance (2026-12-03), cascade (2026-12-04). Next: evaluation.
@@ -739,13 +752,31 @@ Tasks (each its own reviewed commit):
       renders the new event. Also (owner decision 2026-12-04): a tier editor in the Worker editor; an
       escalation emits `Retry` and then `ModelEscalated`; a tier's missing credential fails at escalation
       time, while every tier's provider is listed as a required connection up front.
-- [ ] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
+- [x] Evaluation (REQ-ROUTE-04..07): `core/eval` rebuilds recorded inputs by hash, runs candidates with no
       cache and no writes to originals, scores Contract + agreement on named JSON paths (Wilson 95%),
       enforces the spend cap, persists the report under the workspace, and names a recommendation.
+      Done when these tests pass with a fake provider, at no cost:
+  - only successfully finished invocations of the named Worker are evaluated;
+  - each candidate receives the recorded input bytes (same hash);
+  - executions, the node cache, and Worker definitions hash the same before and after, and `wee replay`
+    of an original still reports `integrity: hash chain verified`;
+  - 8 agreements out of 10 report 80% with a 95% Wilson interval of 49%–94%;
+  - at US$ 0.10 per call and a US$ 0.25 cap, dispatch stops after the third call and the report is
+    `partial`, naming how many invocations did not run (the cap is passed by at most one call);
+  - the recommendation names the cheapest candidate that meets the thresholds, or none, and no Worker
+    definition changes.
+      Verified 2026-12-06 by `go test ./core/eval/` (`TestEvaluateRecordedInvocations`,
+      `TestSpendCapStopsDispatch`, `TestRecommendationIsAProposal`, `TestWilson`), `go test -race ./...`,
+      and `go vet ./...`.
 - [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
       unless `--include-content`.
 - [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned
-      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog.
+      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog. `wee eval` lands first, with a
+      CLI test on a fake provider; `TestCLIReferenceCoversEveryCommandAndFlag` keeps its reference page
+      complete.
+      `wee eval` delivered 2026-12-06: `TestEvalFromTheTerminal` (scorecard, kept report, `--json`, exit 2
+      at the cap, exit 3 on bad arguments). On a copy of the local workspace it found 2 distinct inputs
+      for `reviewer@1.1.0` among 6 successful runs, which is why the proof records new reference runs.
 - [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
       reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
       trace IDs; optional split manifest, training observations, and routing metadata only when their
@@ -759,8 +790,47 @@ Tasks (each its own reviewed commit):
       through its compare URL input. No core change.
 - [ ] Reference templates: `pr-review` declares a cascade (cheap tier first) and its README explains
       escalation; `change-risk` runs from a merge watch and is the second evaluation dataset.
-- [ ] Proof: real scorecard over recorded `pr-review-autofix` executions (≤ US$ 3 total), figures recorded
-      here.
+- [ ] Proof (owner decision 2026-12-06): a real scorecard for the `pr-review` Worker, whose `verdict` is a
+      discrete agreement path and whose run costs about a cent on `gpt-4.1`. The recorded
+      `pr-review-autofix` executions mostly re-run one pull request. Total spend at most US$ 0.50, and
+      nothing is spent until the evaluator and `wee eval` pass for free. The whole experiment lives in
+      [`examples/pr-review/proof/`](../examples/pr-review/proof/README.md). The scripts are tracked; a
+      proof's sample, workspace, and report live in its own `PROOF_DIR` and are not (owner decision
+      2026-12-08, replacing the 2026-12-07 plan to commit the workspace). Steps, in order:
+  - [x] Proof kit (owner decision 2026-12-07): `select-prs.sh` picks PRs from `repos.txt` by explicit
+        filters and records every exclusion with its reason in `prs.tsv`; `run-reference.sh` records
+        the reference runs in the proof's own workspace, prints its plan unless `--yes`, resumes, and
+        stops before a run could pass the cap; `check-reference-runs.sh` checks cases, spend, and chains;
+        `render-report.sh` writes `REPORT.md` with the scorecard, disagreements, Contract failures,
+        agreements, breakdowns by repository and by reference verdict, and the owner's
+        `annotations.tsv`. `wee eval --execution` (repeatable) narrows the cases to named runs and keeps
+        the list in the report. Verified 2026-12-07 for free with local models as reference and
+        candidate on 4 selected PRs: plan without `--yes`, resume, spend stop, check PASS, rendered
+        report; `eval.TestExecutionFilter`.
+  - [ ] Dry run (US$ 0): `wee eval` over the recorded `pr-review` executions with a local model as the
+        candidate. Done when the report is in the workspace, not `partial`, with sample size, Contract
+        pass rate, agreement with its interval, and zero cost. Owner: compare one report row with its
+        original execution (`wee inspect`): same input, sensible output.
+  - [ ] Reference runs (at most US$ 0.40): `wee run examples/pr-review/workflow.yaml --model
+        openai:gpt-4.1` on 20 small pull requests from public Go repositories, on a list the owner
+        approves. Done when at least 15 runs finish on 15 distinct pull requests, their summed `costUsd`
+        is at most US$ 0.40, and `wee replay` verifies every chain, all checked by
+        `examples/pr-review/proof/check-reference-runs.sh`, which also leaves out a run whose diff fetch
+        was not HTTP 200. Owner: note the provider balance before and after; the difference matches
+        WEE's recorded cost within 10%.
+  - [x] Reviewer 1.2.0 (owner decision 2026-12-08, before the reference runs): each issue also carries
+        its `file` and a verbatim `snippet` of the flagged diff lines, so a reader of the evaluation sees
+        the code each model pointed at. `max_tokens` 700 → 1200 for the quoted code; the workflow's
+        US$ 0.03 per-run cap is unchanged. The Evaluations results show both full answers per case,
+        compare only single-value fields (`verdict`, `score`), and name a failed call with its error.
+  - [ ] Real evaluation (at most US$ 0.10): `wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --agree
+        verdict --max-cost 0.10` with `gpt-4o-mini` and the local model as candidates. Done when the report is not `partial`, each candidate has at
+        least 15 cases, and it shows agreement with its interval and mean cost per candidate, checked on
+        the report JSON. Owner: read three disagreements and decide which model was wrong.
+  - [ ] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
+        interval says and why agreement is not correctness.
+  - [ ] Walkthrough: five minutes from a clean terminal with the saved report and the local model, with
+        no hosted model call.
 - [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
 
 Acceptance:
@@ -860,13 +930,22 @@ Tasks (each its own reviewed commit):
       with status, recent activity, Open run, Check now, Pause/Resume, Remove, and a create form. Binding a
       watch from run preparation remains open.
       Verified with `go test ./... -race`, `go vet ./...`, `make vocab`, UI tests (266), lint, and build.
-- [ ] Evaluation job API (REQ-ROUTE-13): `POST /api/evals` with a pinned cohort, candidates, and spend
-      cap; `GET /api/evals/{id}` for progress and outcome; cancel; list history. Jobs call `core/eval`.
-      After a restart, completed and partial reports remain available; an interrupted job keeps its
-      accounted spend and observed results and is shown as interrupted unless it can resume without
-      repeating work.
-- [ ] Evaluations UI: start a job, follow progress, cancel, and open a saved report from history in the
-      existing workspace. Opening a report dispatches no model call. Replace the "Planned" note.
+- [x] Evaluation job API (REQ-ROUTE-13), pulled forward into M2.14 on 2026-12-08 by the owner: `POST
+      /api/evals` with candidates, fields, optional executions, and spend cap; `GET /api/evals/sources`
+      lists the AI steps with recorded inputs; `GET /api/evals/jobs/{id}` for progress and outcome;
+      `POST /api/evals/jobs/{id}/cancel`; `GET /api/evals` for history; `GET /api/evals/reports/{id}`
+      reads a saved report without a model call. Jobs call `core/eval`, one at a time, and are saved
+      after every call under `evaluations/jobs/`, so a job a stopped service left running reads as
+      interrupted with its accounted spend and rows. It does not resume.
+      Verified 2026-12-08 by `TestEvalJobFromTheWorkspace` and `TestEvalJobCancelAndInterruption`
+      (`go test -race`), and against `wee serve` with a local MLX model: a job stopped by killing the
+      service read as interrupted with its finished row; a full job saved its report.
+- [x] Evaluations UI (2026-12-08): the Evaluations view starts a job (step, reference, fields,
+      candidates with local-model suggestions, cap, optional runs), follows its progress, cancels it,
+      and opens saved reports from history: scorecard, proposal, and cases filtered by disagreement,
+      Contract failure, or agreement and by candidate, each linked to its recorded run. The labeled
+      report viewer (REQ-UI-25) stays behind Open labeled report. `EvalRuns.test.tsx`; UI tests (312),
+      lint, and build pass. Not yet checked in a browser by the owner.
 - [ ] Proof: an isolated repository watch and a capped evaluation job, each survived across a container
       recreation with the same volumes. Figures recorded here.
 

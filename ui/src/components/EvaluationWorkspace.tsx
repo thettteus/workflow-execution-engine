@@ -20,6 +20,7 @@ import {
   type EvaluationResult,
 } from '../core/evaluationReport'
 import { downloadText } from '../download'
+import { EvalRuns } from './EvalRuns'
 import {
   DatasetEvidence,
   RoutingEvidence,
@@ -51,9 +52,13 @@ const sourceLabels = {
 export function EvaluationWorkspace({
   visible,
   onOpenSourceRun,
+  onOpenSettings,
+  onOpenEditor,
 }: {
   visible: boolean
   onOpenSourceRun: (id: string) => Promise<boolean>
+  onOpenSettings?: () => void
+  onOpenEditor?: () => void
 }) {
   const [loaded, setLoaded] = useState<{
     report: EvaluationReport
@@ -127,13 +132,17 @@ export function EvaluationWorkspace({
             </p>
           )}
         </div>
-        <div className="evaluation-actions action-cluster" role="group" aria-label="Evaluation report actions">
+        <div
+          className="evaluation-actions action-cluster"
+          role="group"
+          aria-label="Evaluation report actions"
+        >
           <button type="button" className="btn" onClick={downloadSchema}>
             Download report schema
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className="btn"
             disabled={busy}
             onClick={() => file.current?.click()}
           >
@@ -141,7 +150,7 @@ export function EvaluationWorkspace({
               ? 'Checking report…'
               : loaded
                 ? 'Replace report'
-                : 'Open report'}
+                : 'Open labeled report'}
           </button>
         </div>
       </header>
@@ -157,44 +166,13 @@ export function EvaluationWorkspace({
           onOpenSourceRun={onOpenSourceRun}
         />
       ) : (
-        <div className="evaluation-empty">
-          <div>
-            <h2>Compare models on the same cases</h2>
-            <p>
-              Open a local evaluation report to see what improved, what
-              regressed, and which recorded examples explain the difference.
-            </p>
-            <p className="token-muted text-xs">
-              WEE reads the report in this browser. Use Report schema to see
-              the JSON format.
-            </p>
-            <p className="token-muted text-xs">
-              <strong>Planned</strong> Run evaluations and reopen saved reports
-              from this workspace.
-            </p>
-          </div>
-          <dl className="evaluation-evidence-index">
-            <div>
-              <dt>Comparison</dt>
-              <dd>Decisions, failures, latency, and observed spend.</dd>
-            </div>
-            <div>
-              <dt>Dataset</dt>
-              <dd>Group splits, label balance, and the frozen test set.</dd>
-            </div>
-            <div>
-              <dt>Training</dt>
-              <dd>Adapter identity, checkpoints, and recorded loss.</dd>
-            </div>
-            <div>
-              <dt>Routing</dt>
-              <dd>
-                Expected local coverage and missed findings at a score
-                threshold.
-              </dd>
-            </div>
-          </dl>
-        </div>
+        visible && (
+          <EvalRuns
+            onOpenSourceRun={onOpenSourceRun}
+            onOpenSettings={onOpenSettings}
+            onOpenEditor={onOpenEditor}
+          />
+        )
       )}
     </main>
   )

@@ -4,7 +4,7 @@
 > IDs): [spec/](spec/README.md). Sequencing: [ROADMAP.md](ROADMAP.md). Tasks below cite the requirement IDs
 > they implement; on detail conflicts between prose documents, the **spec** wins, and this file wins on
 > operational detail (commands, file paths, order). It covers **Phase 1 only** (M1.0 → M1.17). The Phase 2
-> local-first product-hardening playbook lives in [EXECUTION-PHASE2.md](EXECUTION-PHASE2.md).
+> local-first product-hardening history lives in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 
 ## 0. How to use this document (read first)
 
@@ -1744,5 +1744,5 @@ Original release path: all 18 milestones above (M1.0–M1.17) checked off, all a
 recordings exist, `v0.1.0` is tagged and released.
 
 Current transition path: the owner may explicitly close M1.15 as the MVP proof and supersede M1.16/M1.17 in
-favor of [EXECUTION-PHASE2.md](EXECUTION-PHASE2.md). If that happens, record the decision here and in
+favor of [PHASE-2-PLAN.md](PHASE-2-PLAN.md). If that happens, record the decision here and in
 [ROADMAP.md](ROADMAP.md) before starting M2.0. Do not silently run both plans at once.

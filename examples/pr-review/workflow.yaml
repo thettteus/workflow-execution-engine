@@ -3,7 +3,7 @@
 # creates a branch, commits, or opens a PR. The heavier pr-review-autofix example
 # is an explicit second step after a human has inspected this verdict.
 id: pr-review
-version: 1.1.1
+version: 1.2.0
 inputs:
   - name: prUrl
     required: true
@@ -26,7 +26,7 @@ nodes:
           Authorization: "${env:GITHUB_AUTH_HEADER:-}"
 
   - id: review
-    worker: reviewer@1.1.0
+    worker: reviewer@1.2.0
 
 edges:
   - { from: fetch-diff, to: review }

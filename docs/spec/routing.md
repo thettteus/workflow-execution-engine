@@ -57,36 +57,51 @@ from the log alone.
 When asked to evaluate a Worker version against candidate models, the evaluator shall find every recorded,
 successfully finished invocation of that Worker in the workspace, rebuild its exact inputs from the artifact
 store by hash, and run them against each candidate with the Worker otherwise unchanged. It shall not write
-to the original executions, the node cache, or any Worker definition.
+to the original executions, the node cache, or any Worker definition. An input the Worker already saw in
+an earlier invocation is evaluated once, and an invocation whose rebuilt input differs from its recorded
+context hashes is skipped with that reason. When the invocations were answered by more than one model, the
+caller shall name the reference model, and only its invocations are cases; otherwise the evaluator refuses
+and names the models. When the caller names executions, only their invocations are cases, the report
+records that list, and an execution without a finished invocation of the Worker is refused.
 - **Rationale:** this is **not** re-execution (REQ-REPLAY-02 promises a byte-identical graph); swapping the
   model is a different question — "what would have happened?" — and is kept a separate operation so replay's
-  guarantee stays undiluted.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+  guarantee stays undiluted. Re-runs of one pull request would otherwise count as separate samples.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`,
+  `eval.TestReferenceIsChosenNotMixed`, `eval.TestExecutionFilter`.
 
 ### REQ-ROUTE-05 — Scorecard
 The evaluator shall report, per candidate: sample size, Contract pass rate, agreement rate with the recorded
 output on the JSON paths the caller names (with a 95% Wilson interval), mean cost, mean end-to-end latency
 (every attempt and its Contract validation, as cost counts every attempt), and total tokens, plus one row
-per (invocation × candidate). The report shall be persisted in the workspace and each candidate output
-stored content-addressed (REQ-ARTIFACT).
+per (invocation × candidate). An output that fails the Contract counts as a disagreement; a call that
+fails for another reason, such as an unreachable provider, is counted apart and left out of both rates.
+The report shall be persisted in the workspace and each candidate output stored content-addressed
+(REQ-ARTIFACT).
 - **Rationale:** a pass rate on 12 samples is not a pass rate on 1,200; the interval makes the sample size
   impossible to ignore. Agreement with the recorded output treats the production model as the reference:
   the question is whether a cheaper model would have produced what was actually accepted.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestEvaluateRecordedInvocations`, `eval.TestWilson`.
 
 ### REQ-ROUTE-06 — Evaluation spend cap
 The evaluator shall stop dispatching once cumulative spend reaches the caller's cap (default US$ 0.50) and
-mark the report `partial`, naming how many invocations were not run.
+mark the report `partial`, naming how many invocations were not run. A call already started finishes, so
+spend can pass the cap by at most one call. A cancelled evaluation also keeps its report, marked `partial`
+and `cancelled`, with the spend of the calls that finished.
 - **Rationale:** PRIN-05 — an evaluation is N × M model calls; it must never become a silent bill.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestSpendCapStopsDispatch`,
+  `eval.TestCancelKeepsThePartialReport`.
 
 ### REQ-ROUTE-07 — Recommendation is a proposal, never a mutation
-The evaluator shall name the cheapest candidate whose pass rate and agreement meet the caller's thresholds
-(or state that none does), and present it as a proposed Worker change — same Worker, model swapped, next
-version. It shall never apply the change.
+The evaluator shall name the cheapest candidate whose pass rate meets the caller's threshold and whose
+agreement interval's lower bound meets the agreement threshold, and present it as a proposed Worker
+change — same Worker, model swapped, next version. For each candidate it shall report how many cases at
+the observed agreement would bring the lower bound to the threshold, and when no candidate qualifies it
+shall name the closest one. It shall never apply the change.
 - **Rationale:** PRIN-03/versioning — a model change is a definition change; a human versions it, with the
-  scorecard as recorded evidence. This closes the feedback loop without an autonomous one.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+  scorecard as recorded evidence. This closes the feedback loop without an autonomous one. The lower
+  bound keeps a small sample from carrying a proposal: two agreeing cases out of two clear an 80% point
+  estimate but have an interval of 34%–100%.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestRecommendationIsAProposal`.
 
 ## Dataset
 
@@ -106,7 +121,8 @@ Evaluation shall be available as `wee eval` and dataset export as `wee dataset e
 `core/eval`.
 - **Rationale:** the CLI is available to local workflows and CI. The workspace HTTP surface
   (REQ-ROUTE-13) follows after the CLI and uses the same evaluator.
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `wee eval`: `cmd.TestEvalFromTheTerminal`; `wee dataset export`:
+  _pending_.
 
 ### REQ-ROUTE-14 — Evaluation report export for labeled cases
 When a caller supplies a versioned rubric and an independently annotated cohort, the evaluator shall export
@@ -206,7 +222,10 @@ progress and outcome by stable ID, support cancellation, and make completed or p
 after a restart. On interruption it shall preserve accounted spend and observed results, and expose the
 job as interrupted unless it can resume without repeating work. Opening a saved report shall not dispatch
 model calls. An SDK entry point may later call the same evaluator.
-- **Planned for:** M2.16 for the HTTP surface. The SDK entry point remains in the backlog.
+- **Delivered by:** M2.14 for the HTTP surface (pulled forward from M2.16 on 2026-12-08). The SDK entry
+  point remains in the backlog. A job that a stopped service left running is shown as interrupted; it does
+  not resume. **Verified by:** `server.TestEvalJobFromTheWorkspace`,
+  `server.TestEvalJobCancelAndInterruption`.
 - **Acceptance:** open the produced report from the evaluation history after service recreation and verify
   that partial results, the spend cap, and source execution links agree with the recorded job.
 

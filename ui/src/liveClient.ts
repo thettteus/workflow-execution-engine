@@ -446,3 +446,144 @@ export function deleteWatch(baseUrl: string, id: string): Promise<void> {
 export function checkWatch(baseUrl: string, id: string): Promise<BranchWatch> {
   return requestJSON(baseUrl, 'POST', `/api/watches/${encodeURIComponent(id)}/check`)
 }
+
+// ---- Evaluations (REQ-ROUTE-13): the same evaluator as `wee eval`. ----
+
+/** EvalSource is an AI step the workspace can evaluate (core/eval.Source). */
+export interface EvalSource {
+  worker: string
+  invocations: number
+  inputs: number
+  references: string[]
+  fields: string[]
+  /** The fields holding one value, the ones two answers can be equal on. */
+  comparable?: string[]
+  /** The step definition's own description of its job. */
+  objective?: string
+  /** Where it ran, as "workflow / node". */
+  steps?: string[]
+}
+
+export interface EvalRequest {
+  worker: string
+  reference?: string
+  candidates: string[]
+  agree: string[]
+  executions?: string[]
+  maxCostUsd: number
+}
+
+/** EvalRow is one (case, candidate) result (core/eval.Row). */
+export interface EvalRow {
+  executionId: string
+  node: string
+  reference: string
+  referenceHash: string
+  provider: string
+  model: string
+  status: 'passed' | 'contract_violation' | 'error'
+  error?: string
+  outputHash?: string
+  referenceValues?: unknown[]
+  values?: unknown[]
+  agree: boolean
+  costUsd: number
+  tokens: number
+  latencyMs: number
+}
+
+export interface EvalScore {
+  provider: string
+  model: string
+  n: number
+  errors?: number
+  passRate: number
+  agreement: number
+  agreementLow: number
+  agreementHigh: number
+  meanCostUsd: number
+  meanLatencyMs: number
+  tokens: number
+  casesNeeded: number
+}
+
+/** EvalReport is a saved `wee eval` report (core/eval.Report). */
+export interface EvalReport {
+  id: string
+  worker: string
+  createdAt: string
+  agree: string[]
+  maxCostUsd: number
+  spentUsd: number
+  reference: string
+  executions?: string[]
+  minPassRate: number
+  minAgreement: number
+  cases: number
+  partial: boolean
+  cancelled?: boolean
+  notRun?: number
+  skipped?: { executionId: string; node: string; reason: string }[]
+  scores: EvalScore[]
+  rows: EvalRow[]
+  recommendation: string
+  /** The recorded inputs of each case's run, by execution id (added by the server). */
+  runs?: Record<string, Record<string, unknown> | null>
+  /** Each full answer, reference and candidate, by artifact hash (added by the server). */
+  outputs?: Record<string, unknown>
+}
+
+export type EvalJobState = 'running' | 'done' | 'partial' | 'cancelled' | 'interrupted' | 'failed'
+
+export interface EvalJob {
+  id: string
+  state: EvalJobState
+  request: EvalRequest
+  startedAt: string
+  finishedAt?: string
+  done: number
+  total: number
+  spentUsd: number
+  rows: EvalRow[] | null
+  reportId?: string
+  error?: string
+}
+
+export interface EvalReportSummary {
+  id: string
+  worker: string
+  createdAt: string
+  reference: string
+  candidates: string[]
+  results: { candidate: string; cases: number; agreed: number }[]
+  cases: number
+  spentUsd: number
+  maxCostUsd: number
+  partial: boolean
+  cancelled?: boolean
+  recommendation: string
+}
+
+export function fetchEvalSources(baseUrl: string): Promise<EvalSource[]> {
+  return requestJSON(baseUrl, 'GET', '/api/evals/sources')
+}
+
+export function fetchEvalHistory(baseUrl: string): Promise<{ jobs: EvalJob[]; reports: EvalReportSummary[] }> {
+  return requestJSON(baseUrl, 'GET', '/api/evals')
+}
+
+export function startEval(baseUrl: string, req: EvalRequest): Promise<EvalJob> {
+  return requestJSON(baseUrl, 'POST', '/api/evals', req)
+}
+
+export function fetchEvalJob(baseUrl: string, id: string): Promise<EvalJob> {
+  return requestJSON(baseUrl, 'GET', `/api/evals/jobs/${encodeURIComponent(id)}`)
+}
+
+export function cancelEval(baseUrl: string, id: string): Promise<void> {
+  return requestJSON(baseUrl, 'POST', `/api/evals/jobs/${encodeURIComponent(id)}/cancel`)
+}
+
+export function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
+  return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+}

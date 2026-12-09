@@ -40,3 +40,31 @@ func TestDiscoverLocalListsModelsWithoutCredentials(t *testing.T) {
 		t.Fatal("the probe followed a redirect")
 	}
 }
+
+// TestListHostedAsksTheProvider: the built-in providers' models come from their
+// own catalog with their own auth, never a list written into wee.
+func TestListHostedAsksTheProvider(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "oa-key")
+	t.Setenv("ANTHROPIC_API_KEY", "an-key")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/oa/models" && r.Header.Get("Authorization") == "Bearer oa-key":
+			w.Write([]byte(`{"data":[{"id":"gpt-5-mini"},{"id":"text-embedding-3-small"},{"id":"whisper-1"}]}`))
+		case r.URL.Path == "/an/models" && r.Header.Get("X-Api-Key") == "an-key" && r.Header.Get("Anthropic-Version") != "" && r.URL.Query().Get("limit") == "1000":
+			w.Write([]byte(`{"data":[{"id":"claude-haiku-4-5"}]}`))
+		default:
+			http.Error(w, "bad request", http.StatusUnauthorized)
+		}
+	}))
+	defer srv.Close()
+	if got, err := ListHosted(context.Background(), "openai", srv.URL+"/oa"); err != nil || !slices.Equal(got, []string{"gpt-5-mini"}) {
+		t.Errorf("openai = %v, %v; want only the chat model", got, err)
+	}
+	if got, err := ListHosted(context.Background(), "anthropic", srv.URL+"/an/"); err != nil || !slices.Equal(got, []string{"claude-haiku-4-5"}) {
+		t.Errorf("anthropic = %v, %v", got, err)
+	}
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, err := ListHosted(context.Background(), "openai", srv.URL+"/oa"); err == nil {
+		t.Error("openai without a key listed models")
+	}
+}

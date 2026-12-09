@@ -14,7 +14,9 @@ import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
 import {
+  groupModelFamilies,
   KNOWN_PROVIDER_OPTIONS,
+  LISTED_PROVIDERS,
   modelQualityNote,
   type ProviderOption,
   useLocalModels,
@@ -181,13 +183,13 @@ export function WorkerEditor({
         // An OpenAI-compatible server (a local model, a gateway) serves its
         // own models: ask it rather than offering another provider's names.
         for (const option of options) {
-          if (option.hint === undefined) continue
+          if (!option.connected && !LISTED_PROVIDERS.has(option.id)) continue
           fetchConnectionModels(serverUrl, option.id)
             .then((models) =>
               models.length > 0
                 ? {
                     models,
-                    hint: `${models.length} model${models.length === 1 ? '' : 's'} on this server.`,
+                    hint: `${models.length} model${models.length === 1 ? '' : 's'} listed.`,
                   }
                 : {
                     models,
@@ -228,7 +230,11 @@ export function WorkerEditor({
         setVersions(vs)
         setDraft(
           (current) =>
-            current && { ...current, version: pinned.version, model: pinned.model },
+            current && {
+              ...current,
+              version: pinned.version,
+              model: pinned.model,
+            },
         )
         onWorkerLoaded?.(pinned)
       })
@@ -301,7 +307,7 @@ export function WorkerEditor({
         ...savedVersion,
         model: {
           ...savedVersion.model,
-          provider: modelOnly.provider,
+          ...modelOnly,
           model: modelOnly.model.trim(),
         },
       }
@@ -373,8 +379,9 @@ export function WorkerEditor({
       (v) => `${v.id}@${v.version}` === workerRef,
     )?.model
     if (
-      pinned?.provider === next.provider &&
-      pinned?.model === next.model.trim() &&
+      pinned &&
+      JSON.stringify({ ...next, model: next.model.trim() }) ===
+        JSON.stringify({ ...pinned, model: pinned.model.trim() }) &&
       !saveError
     )
       return
@@ -385,6 +392,12 @@ export function WorkerEditor({
   const modelChosen =
     draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
   const versionOptions = versions && versions.length > 0 ? versions : [draft]
+  // Unchanged from the version it was loaded from: saving would make nothing new.
+  const loaded = versions?.find((v) => v.version === draft.version)
+  const edited =
+    !loaded ||
+    JSON.stringify(draft) !== JSON.stringify(loaded) ||
+    schemaText !== JSON.stringify(loaded.contract.outputSchema, null, 2)
 
   return (
     <div className="space-y-2">
@@ -431,6 +444,15 @@ export function WorkerEditor({
                 if (raw === '') delete params.temperature
                 else params.temperature = Number(raw)
                 setDraft({ ...draft, model: { ...draft.model, params } })
+              }}
+              onBlur={(e) => {
+                const raw = e.currentTarget.value
+                const params: Record<string, unknown> = {
+                  ...draft.model.params,
+                }
+                if (raw === '') delete params.temperature
+                else params.temperature = Number(raw)
+                commitModel({ ...draft.model, params })
               }}
               className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
             />
@@ -711,7 +733,7 @@ export function WorkerEditor({
             type="button"
             className="btn"
             onClick={() => void onSave()}
-            disabled={saving || !modelChosen}
+            disabled={saving || !modelChosen || !edited}
           >
             {saving ? 'Saving…' : 'Save as new version'}
           </button>
@@ -722,11 +744,18 @@ export function WorkerEditor({
           )}
         </div>
         <p className="text-[11px] text-neutral-400">
-          Next version{' '}
-          <span className="font-mono">
-            {id}@{nextVersionAfter(versions)}
-          </span>
-          . Choose an older version above to restore it.
+          {edited ? (
+            <>
+              Saving makes{' '}
+              <span className="font-mono">
+                {id}@{nextVersionAfter(versions)}
+              </span>
+              .{' '}
+            </>
+          ) : (
+            'No changes to save. '
+          )}
+          Choose an older version above to restore it.
         </p>
         {saveError && <p className="text-xs text-red-600">{saveError}</p>}
       </fieldset>
@@ -769,19 +798,19 @@ function blankWorker(id: string, version: string): Worker {
 function providerOptionsFromConnections(
   connections: Connection[] | undefined,
 ): ProviderOption[] {
-  const options = [...KNOWN_PROVIDER_OPTIONS]
+  const options = KNOWN_PROVIDER_OPTIONS.map((o) =>
+    LISTED_PROVIDERS.has(o.id)
+      ? { ...o, hint: 'Asking the provider for its models…' }
+      : o,
+  )
   for (const connection of connections ?? []) {
     if (connection.kind !== 'model-provider') continue
-    const known =
-      KNOWN_PROVIDER_OPTIONS.find((o) => o.id === connection.id) ??
-      KNOWN_PROVIDER_OPTIONS.find((o) => o.id === connection.type)
     const next: ProviderOption = {
       id: connection.id,
       label: connection.label,
-      models: known?.models ?? [],
+      models: [],
       connected: true,
-      // Any other server is asked for its list once settings load.
-      hint: known ? undefined : 'Asking the server for its models…',
+      hint: 'Asking the server for its models…',
     }
     const existing = options.findIndex((option) => option.id === next.id)
     if (existing === -1) options.push(next)
@@ -893,10 +922,14 @@ function ModelChoice({
               }}
             >
               <option value="">Choose an available model</option>
-              {current?.models.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
+              {groupModelFamilies(current?.models ?? []).map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.models.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
               <option value={OTHER_MODEL}>Other model ID…</option>
             </select>

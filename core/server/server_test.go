@@ -926,6 +926,27 @@ func TestSaveWorkerCreatesNewVersionFileWithoutTouchingOriginal(t *testing.T) {
 	}
 }
 
+// TestSaveWorkerReusesAnIdenticalVersion: saving what a version already holds,
+// as when a step switches back to an earlier model, pins that version and
+// writes no duplicate file.
+func TestSaveWorkerReusesAnIdenticalVersion(t *testing.T) {
+	s, dir := fastServerWithTemplates(t, "")
+	writeWorkerFile(t, dir, "reviewer.worker.yaml", demoWorker("reviewer", "1.0.0"))
+	changed := demoWorker("reviewer", "1.0.0")
+	changed.Objective = "something else"
+	writeWorkerFile(t, dir, "reviewer@1.0.1.worker.yaml", changed)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	var got saveWorkerResponse
+	if code := call(t, "POST", ts.URL+"/api/workers", saveWorkerRequest{Worker: demoWorker("reviewer", "9.9.9")}, &got); code != http.StatusOK || got.Worker.Version != "1.0.0" {
+		t.Fatalf("save = %d %q, want the existing 1.0.0", code, got.Worker.Version)
+	}
+	if all, _ := scanWorkerVersions(dir, "reviewer"); len(all) != 2 {
+		t.Errorf("versions on disk = %d, want 2 (no duplicate)", len(all))
+	}
+}
+
 func TestSaveWorkerRequiresID(t *testing.T) {
 	s, _ := fastServerWithTemplates(t, "")
 	ts := httptest.NewServer(s.Handler())
