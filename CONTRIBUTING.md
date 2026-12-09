@@ -9,7 +9,7 @@ others easy to decline — this page exists so you know which is which before yo
 
 1. [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — the binding rules. Changes only via a recorded ADR.
 2. [AGENTS.md](AGENTS.md) — the index: what to read, in what order, and where the current state lives.
-3. [docs/EXECUTION-PHASE2.md](docs/EXECUTION-PHASE2.md) — its `## Status` section names the **active
+3. [docs/PHASE-2-PLAN.md](docs/PHASE-2-PLAN.md) — its milestone history names the **previously active
    milestone**. That is the resumable state of the project.
 
 ## Propose before you build

@@ -236,7 +236,7 @@ describe('EvalRuns', () => {
       await screen.findByRole('progressbar', { name: 'Answers received' }),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Running. The results open here when it finishes.', {
+      screen.getByText('Evaluation in progress', {
         exact: false,
       }),
     ).toBeInTheDocument()
@@ -292,7 +292,7 @@ describe('EvalRuns', () => {
     const card = await screen.findByRole('article', {
       name: 'openai:gpt-4o-mini',
     })
-    expect(within(card).getByText('1 of 2')).toBeInTheDocument()
+    expect(within(card).getByText('50%')).toBeInTheDocument()
     // Two cases cannot conclude anything, and the screen says so.
     expect(
       screen.getByText(/2 cases is too few to conclude anything/),

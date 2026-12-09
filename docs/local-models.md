@@ -1,5 +1,10 @@
 # Local models
 
+This guide is the maintained setup reference for local-model experiments. It intentionally uses the model
+identifier returned by `wee models`; model names vary by server and quantization. For the current evaluation,
+record the exact Qwen 1.7B, Qwen 3B, and frontier-model identifiers in the saved report rather than relying on
+friendly labels.
+
 ## Pick a model in Run
 
 Start your local model server and load a model. Open a workflow, click **Run**, and choose a model. The list refreshes as servers become available. The choice is saved for that workflow in the browser and recorded with every run. Select **Use the models set on each AI step** to return to per-step settings.

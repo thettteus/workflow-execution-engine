@@ -9,7 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 Nothing has been released yet — there is no tag, no published binary, and no v1-stable API. Development
 history before this point is tracked at milestone granularity in [docs/ROADMAP.md](docs/ROADMAP.md) and the
-execution plans ([Phase 1](docs/EXECUTION.md), [Phase 2](docs/EXECUTION-PHASE2.md)), which record what each
+execution plans ([Phase 1](docs/EXECUTION.md), [Phase 2](docs/PHASE-2-PLAN.md)), which record what each
 milestone delivered and how it was verified. Versioned entries here begin at the first tag.
 
 ### Added

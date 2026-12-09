@@ -6,6 +6,7 @@ import { nodeKind, type ModelConfig } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
 import {
+  groupModelFamilies,
   isSmallModel,
   useProviderModels,
   useLocalModels,
@@ -260,10 +261,14 @@ function StepModelPicker({
             .finally(() => setSaving(false))
         }}
       >
-        {models.map((m) => (
-          <option key={m} value={m}>
-            {m}
-          </option>
+        {groupModelFamilies(models).map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.models.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </optgroup>
         ))}
         <option value={OTHER_MODEL}>Other provider or model…</option>
       </select>

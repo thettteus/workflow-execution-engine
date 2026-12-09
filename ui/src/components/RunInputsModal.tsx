@@ -11,6 +11,7 @@ import {
 } from '../liveClient'
 import { useLive } from '../liveStore'
 import {
+  groupModelFamilies,
   isSmallModel,
   modelQualityNote,
   refreshLocalModels,
@@ -139,6 +140,14 @@ export function RunInputsModal({
       local: false,
     })),
   ]
+  const modelGroups = groups.flatMap((group) =>
+    groupModelFamilies(group.models).map((family) => ({
+      ...family,
+      id: `${group.id}:${family.label}`,
+      provider: group.id,
+      label: `${group.label} · ${family.label}`,
+    })),
+  )
   const known =
     model &&
     groups.some(
@@ -400,27 +409,18 @@ export function RunInputsModal({
                   {model.model} · {model.provider}
                 </option>
               )}
-              {groups
-                .filter((group) => group.models.length > 0)
-                .map((group) => (
-                  <optgroup
-                    key={group.id}
-                    label={
-                      group.local
-                        ? `${group.label} · On this machine`
-                        : group.label
-                    }
-                  >
-                    {group.models.map((id) => (
-                      <option
-                        key={id}
-                        value={keyFor({ provider: group.id, model: id })}
-                      >
-                        {id}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
+              {modelGroups.map((group) => (
+                <optgroup key={group.id} label={group.label}>
+                  {group.models.map((id) => (
+                    <option
+                      key={id}
+                      value={keyFor({ provider: group.provider, model: id })}
+                    >
+                      {id}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
               <option value={manualModel}>Enter a model ID…</option>
             </select>
             {manual && model && (

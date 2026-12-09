@@ -17,7 +17,7 @@ settings, the cache index, and its derived execution index from disk alone, losi
   its history on every restart.
 - **Delivered by:** M2.2. **Verified by:** `settings.TestSaveLoadRoundTrip`,
   `server.TestSettingsRoundTripSurvivesRestart`, `server.TestReconcileMarksInterruptedRunCancelled`, plus the
-  M2.2 kill/restart walkthrough recorded in EXECUTION-PHASE2.md (executions + settings survive; the
+  M2.2 kill/restart walkthrough recorded in PHASE-2-PLAN.md (executions + settings survive; the
   interrupted run reconciles to cancelled).
 
 ### REQ-CTRL-02 — In-flight registry and orphan reconciliation

@@ -192,6 +192,53 @@ describe('WorkerEditor', () => {
     )
   })
 
+  it('auto-saves a changed temperature when leaving the field', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    const saved = {
+      ...demoWorker('1.0.1'),
+      model: {
+        ...demoWorker('1.0.1').model,
+        params: { temperature: 1 },
+      },
+    }
+    const saveWorkerSpy = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockResolvedValue(saved)
+    const persistVersion = vi.fn(
+      async (_previous: string, save: () => Promise<Worker>) => {
+        await save()
+      },
+    )
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+        persistVersion={persistVersion}
+      />,
+    )
+    await waitFor(() =>
+      expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
+    )
+
+    const temperature = screen.getByLabelText('Temperature')
+    fireEvent.change(temperature, { target: { value: '1' } })
+    fireEvent.blur(temperature)
+
+    await waitFor(() =>
+      expect(saveWorkerSpy).toHaveBeenCalledWith(
+        'http://x',
+        expect.objectContaining({
+          model: expect.objectContaining({ params: { temperature: 1 } }),
+        }),
+        '',
+      ),
+    )
+  })
+
   it('adds and removes cascade tiers and blocks a tier no retry can reach (REQ-ROUTE-01)', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0'),

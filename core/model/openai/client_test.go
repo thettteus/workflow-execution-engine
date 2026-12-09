@@ -216,3 +216,51 @@ func TestExtraKeysAreSentAndWorkerParamsWin(t *testing.T) {
 		t.Errorf("Worker param must win over the connection's, got temperature %v", gotBody["temperature"])
 	}
 }
+
+func TestGPT5UsesMaxCompletionTokens(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{}}`)
+	}))
+	defer srv.Close()
+
+	c := openai.New(openai.WithBaseURL(srv.URL), openai.WithAPIKey(""))
+	if _, err := c.Complete(context.Background(), []model.Message{{Role: model.RoleUser, Content: "x"}}, model.Params{
+		Model: "gpt-5.5",
+		Extra: map[string]any{"max_tokens": 1200},
+	}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if gotBody["max_completion_tokens"] != float64(1200) {
+		t.Errorf("max_completion_tokens = %v, want 1200", gotBody["max_completion_tokens"])
+	}
+	if _, ok := gotBody["max_tokens"]; ok {
+		t.Errorf("legacy max_tokens must not be sent: %v", gotBody)
+	}
+}
+
+func TestGPT5PreservesExplicitMaxCompletionTokens(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &gotBody)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{}}`)
+	}))
+	defer srv.Close()
+
+	c := openai.New(openai.WithBaseURL(srv.URL), openai.WithAPIKey(""))
+	if _, err := c.Complete(context.Background(), []model.Message{{Role: model.RoleUser, Content: "x"}}, model.Params{
+		Model: "gpt-5",
+		Extra: map[string]any{"max_tokens": 1200, "max_completion_tokens": 900},
+	}); err != nil {
+		t.Fatalf("Complete: %v", err)
+	}
+	if gotBody["max_completion_tokens"] != float64(900) {
+		t.Errorf("max_completion_tokens = %v, want 900", gotBody["max_completion_tokens"])
+	}
+	if _, ok := gotBody["max_tokens"]; ok {
+		t.Errorf("legacy max_tokens must not be sent: %v", gotBody)
+	}
+}

@@ -74,7 +74,7 @@
 # (git.go's own comment: "the engine never reaches a remote"). Landing the
 # fix on GitHub instead goes entirely through the generic http tool against
 # GitHub's Git Data API (blob -> tree -> commit -> ref), one POST per step,
-# exactly the "workflow-defined integration" ROADMAP.md/EXECUTION-PHASE2.md
+# exactly the "workflow-defined integration" ROADMAP.md/PHASE-2-PLAN.md
 # describe for M2.5's Change Auto-Fix acceptance. Two http-tool gaps had to
 # close first, both closed alongside this graph (REQ-TOOL-06/07,
 # docs/spec/tools.md): the tool's body was a single opaque string with no way

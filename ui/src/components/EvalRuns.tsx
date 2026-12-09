@@ -33,6 +33,58 @@ function modelName(ref: string): string {
   return model.split('/').pop() || ref
 }
 
+function modelVersionDate(ref: string): string | null {
+  return /-(\d{4}-\d{2}-\d{2})$/.exec(modelName(ref))?.[1] ?? null
+}
+
+function modelShortName(ref: string): string {
+  const name = modelName(ref)
+  return name.replace(/-\d{4}-\d{2}-\d{2}$/, '')
+}
+
+function modelFamily(ref: string): string {
+  const name = modelName(ref)
+  const gpt = /^gpt-(\d+)/i.exec(name)
+  if (gpt) return `GPT-${gpt[1]}`
+  if (/^o\d/i.test(name)) return 'o-series'
+  return 'Other models'
+}
+
+function groupEvaluationModels(models: string[]) {
+  const grouped = new Map<string, string[]>()
+  for (const model of models) {
+    const family = modelFamily(model)
+    grouped.set(family, [...(grouped.get(family) ?? []), model])
+  }
+  return [...grouped.entries()]
+    .sort(([left], [right]) => {
+      const leftNumber = /^GPT-(\d+)$/.exec(left)?.[1]
+      const rightNumber = /^GPT-(\d+)$/.exec(right)?.[1]
+      if (leftNumber && rightNumber)
+        return Number(leftNumber) - Number(rightNumber)
+      if (leftNumber) return -1
+      if (rightNumber) return 1
+      if (left === 'o-series') return -1
+      if (right === 'o-series') return 1
+      return left.localeCompare(right)
+    })
+    .map(
+      ([label, entries]) =>
+        [
+          label,
+          entries.sort((left, right) =>
+            modelShortName(left).localeCompare(
+              modelShortName(right),
+              undefined,
+              {
+                numeric: true,
+              },
+            ),
+          ),
+        ] as const,
+    )
+}
+
 // The reference, under any provider that serves the same model, is not a candidate.
 const modelOf = (ref: string) => ref.slice(ref.indexOf(':') + 1)
 
@@ -157,7 +209,7 @@ export function EvalRuns({
           {error}
         </p>
       )}
-      {running && (
+      {running && view.kind !== 'job' && (
         <RunningBanner
           job={running}
           onCancel={() =>
@@ -203,6 +255,12 @@ export function EvalRuns({
           job={jobs.find((j) => j.id === view.id)}
           onBack={back}
           onOpenSourceRun={onOpenSourceRun}
+          onCancel={() => {
+            if (running)
+              void cancelEval(baseUrl, running.id).catch((e: unknown) =>
+                setError(message(e)),
+              )
+          }}
         />
       )}
     </div>
@@ -219,6 +277,7 @@ function RunningBanner({
   return (
     <section className="eval-running" aria-label="Evaluation in progress">
       <div>
+        <span className="eval-running-kicker">Evaluation in progress</span>
         <strong>
           Trying {job.request.candidates.map(modelName).join(', ')} on{' '}
           {job.request.worker}
@@ -736,19 +795,39 @@ function NewEvaluation({
                     Type one below.
                   </p>
                 ) : (
-                  <div className="eval-checks">
-                    {g.models
-                      .filter((m) => modelOf(m) !== modelOf(reference))
-                      .map((m) => (
-                        <label key={m} title={m}>
-                          <input
-                            type="checkbox"
-                            checked={models.includes(m)}
-                            onChange={() => toggle(m)}
-                          />
-                          {modelName(m)}
-                        </label>
-                      ))}
+                  <div className="eval-model-families">
+                    {groupEvaluationModels(
+                      g.models.filter((m) => modelOf(m) !== modelOf(reference)),
+                    ).map(([family, entries]) => (
+                      <section className="eval-model-family" key={family}>
+                        <div className="eval-model-family-heading">
+                          <strong>{family}</strong>
+                          <span>{entries.length} models</span>
+                        </div>
+                        <div className="eval-model-grid">
+                          {entries.map((m) => {
+                            const date = modelVersionDate(m)
+                            return (
+                              <label
+                                key={m}
+                                className="eval-model-option"
+                                title={m}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={models.includes(m)}
+                                  onChange={() => toggle(m)}
+                                />
+                                <span>
+                                  <strong>{modelShortName(m)}</strong>
+                                  {date && <small>{date}</small>}
+                                </span>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </section>
+                    ))}
                   </div>
                 )}
               </div>
@@ -981,6 +1060,34 @@ function ReportView({
         </p>
       )}
 
+      <section className="eval-report-overview" aria-label="Evaluation summary">
+        <div className="eval-overview-decision">
+          <span className="eval-overview-label">Decision</span>
+          <strong>
+            {proposed
+              ? 'Evidence supports trying a different model'
+              : 'Not enough evidence to switch.'}
+          </strong>
+          <p>{report.recommendation}</p>
+        </div>
+        <dl className="eval-overview-stats">
+          <div>
+            <dt>Cases</dt>
+            <dd>{report.cases}</dd>
+          </div>
+          <div>
+            <dt>Models compared</dt>
+            <dd>{report.scores.length}</dd>
+          </div>
+          <div>
+            <dt>Spent</dt>
+            <dd>{usd(report.spentUsd)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <h3 className="eval-section-title">Candidate comparison</h3>
+
       <div className="eval-cards">
         {report.scores.map((s) => {
           const name = `${s.provider}:${s.model}`
@@ -1014,9 +1121,11 @@ function ReportView({
               ) : (
                 <>
                   <p className="eval-big">
-                    {agreed} of {mine.length}
+                    {pct(mine.length ? agreed / mine.length : 0)}
                   </p>
-                  <p>gave the same {fields}</p>
+                  <p>
+                    {agreed} of {mine.length} cases matched on {fields}
+                  </p>
                   {(failed.length > 0 || invalid > 0) && (
                     <p className="eval-error-text">
                       {[
@@ -1054,15 +1163,10 @@ function ReportView({
         })}
       </div>
 
-      <p className={proposed ? 'eval-verdict eval-verdict-go' : 'eval-verdict'}>
-        <strong>
-          {proposed
-            ? 'The evidence supports a switch.'
-            : 'Not enough evidence to switch.'}
-        </strong>{' '}
-        {report.recommendation} Nothing was changed; you decide. The same answer
-        as {modelName(report.reference)} is not proof of a correct one: read the
-        cases.
+      <p className="eval-verdict">
+        Nothing was changed; you decide. The same answer as{' '}
+        {modelName(report.reference)} is not proof of a correct one: read the
+        evidence below.
       </p>
 
       <Cases
@@ -1072,6 +1176,7 @@ function ReportView({
         runs={report.runs}
         outputs={report.outputs}
         onOpenSourceRun={onOpenSourceRun}
+        title="Evidence by case"
       />
 
       <details className="eval-details">
@@ -1133,10 +1238,12 @@ function JobView({
   job,
   onBack,
   onOpenSourceRun,
+  onCancel,
 }: {
   job?: EvalJob
   onBack: () => void
   onOpenSourceRun: (id: string) => Promise<boolean>
+  onCancel: () => void
 }) {
   return (
     <section aria-label="Evaluation">
@@ -1147,21 +1254,74 @@ function JobView({
         <p className="eval-help">Loading…</p>
       ) : (
         <>
-          <h2 className="eval-page-title">{job.request.worker}</h2>
-          <p className="eval-subtitle">
-            {job.state === 'running'
-              ? 'Running. The results open here when it finishes.'
-              : job.state === 'interrupted'
-                ? 'The service stopped during this evaluation. The answers received and their cost were kept; start a new evaluation to finish.'
+          <div className="eval-job-heading">
+            <div>
+              <span className="eval-overview-label">
+                {job.state === 'running'
+                  ? 'Evaluation in progress'
+                  : 'Evaluation'}
+              </span>
+              <h2 className="eval-page-title">{job.request.worker}</h2>
+              <p className="eval-subtitle">
+                Comparing {job.request.candidates.map(modelName).join(', ')}{' '}
+                against{' '}
+                {modelName(job.request.reference ?? 'the original model')}.
+              </p>
+            </div>
+            {job.state === 'running' && (
+              <button type="button" className="btn" onClick={onCancel}>
+                Stop evaluation
+              </button>
+            )}
+          </div>
+          {job.state === 'running' ? (
+            <section
+              className="eval-job-progress"
+              aria-label="Evaluation progress"
+            >
+              <div className="eval-job-progress-heading">
+                <strong>
+                  {job.done} of {job.total || '…'} answers received
+                </strong>
+                <span>{usd(job.spentUsd)} spent</span>
+              </div>
+              <progress
+                max={job.total || 1}
+                value={job.done}
+                aria-label="Answers received"
+              />
+              {job.rows?.length ? (
+                <p className="eval-help">
+                  Answers are appearing below as each model finishes.
+                </p>
+              ) : (
+                <p className="eval-job-empty" role="status">
+                  The first answers will appear here as soon as a model
+                  responds.
+                </p>
+              )}
+            </section>
+          ) : (
+            <p className="eval-subtitle">
+              {job.state === 'interrupted'
+                ? 'The service stopped during this evaluation. Answers received and their cost were kept; start a new evaluation to finish.'
                 : `It failed: ${job.error ?? 'unknown error'}.`}{' '}
-            {job.done} of {job.total || '?'} answers, {usd(job.spentUsd)} spent.
-          </p>
-          <Cases
-            rows={job.rows ?? []}
-            agree={job.request.agree}
-            reference={job.request.reference ?? 'Original model'}
-            onOpenSourceRun={onOpenSourceRun}
-          />
+              {job.done} of {job.total || '?'} answers, {usd(job.spentUsd)}{' '}
+              spent.
+            </p>
+          )}
+          {(job.state !== 'running' || (job.rows?.length ?? 0) > 0) && (
+            <Cases
+              rows={job.rows ?? []}
+              agree={job.request.agree}
+              reference={job.request.reference ?? 'Original model'}
+              onOpenSourceRun={onOpenSourceRun}
+              initialGroup={job.state === 'running' ? 'all' : undefined}
+              title={
+                job.state === 'running' ? 'Live evidence' : 'Evidence by case'
+              }
+            />
+          )}
         </>
       )}
     </section>
@@ -1269,6 +1429,8 @@ function Cases({
   runs,
   outputs,
   onOpenSourceRun,
+  initialGroup = 'differ',
+  title = 'Case by case',
 }: {
   rows: EvalRow[]
   agree: string[]
@@ -1276,8 +1438,10 @@ function Cases({
   runs?: EvalReport['runs']
   outputs?: EvalReport['outputs']
   onOpenSourceRun: (id: string) => Promise<boolean>
+  initialGroup?: Group
+  title?: string
 }) {
-  const [group, setGroup] = useState<Group>('differ')
+  const [group, setGroup] = useState<Group>(initialGroup)
   const [candidate, setCandidate] = useState('')
   const candidates = useMemo(() => [...new Set(rows.map(candidateOf))], [rows])
   const pick = (r: EvalRow, g: Group) =>
@@ -1290,7 +1454,7 @@ function Cases({
   return (
     <section aria-labelledby="eval-cases-title">
       <h3 id="eval-cases-title" className="eval-section-title">
-        Case by case
+        {title}
       </h3>
       <div className="eval-toolbar">
         <div role="group" aria-label="Show cases" className="eval-tabs">

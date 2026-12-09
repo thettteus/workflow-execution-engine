@@ -111,6 +111,10 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		}
 		body[k] = v
 	}
+	// GPT-5 models reject the legacy max_tokens parameter. Keep worker
+	// definitions compatible with older models and OpenAI-compatible endpoints
+	// by translating it only for the GPT-5 family at the provider boundary.
+	normalizeCompletionTokenParam(body, params.Model)
 
 	raw, err := json.Marshal(body)
 	if err != nil {
@@ -156,6 +160,25 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		InputTokens:  parsed.Usage.PromptTokens,
 		OutputTokens: parsed.Usage.CompletionTokens,
 	}, nil
+}
+
+func normalizeCompletionTokenParam(body map[string]any, modelName string) {
+	if !isGPT5Model(modelName) {
+		return
+	}
+	if _, alreadySet := body["max_completion_tokens"]; alreadySet {
+		delete(body, "max_tokens")
+		return
+	}
+	if maxTokens, ok := body["max_tokens"]; ok {
+		body["max_completion_tokens"] = maxTokens
+		delete(body, "max_tokens")
+	}
+}
+
+func isGPT5Model(modelName string) bool {
+	modelName = strings.ToLower(strings.TrimSpace(modelName))
+	return strings.HasPrefix(modelName, "gpt-5")
 }
 
 func toChatMessages(messages []model.Message) []chatMessage {

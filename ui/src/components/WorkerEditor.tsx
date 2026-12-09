@@ -14,6 +14,7 @@ import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
 import {
+  groupModelFamilies,
   KNOWN_PROVIDER_OPTIONS,
   LISTED_PROVIDERS,
   modelQualityNote,
@@ -306,7 +307,7 @@ export function WorkerEditor({
         ...savedVersion,
         model: {
           ...savedVersion.model,
-          provider: modelOnly.provider,
+          ...modelOnly,
           model: modelOnly.model.trim(),
         },
       }
@@ -378,8 +379,9 @@ export function WorkerEditor({
       (v) => `${v.id}@${v.version}` === workerRef,
     )?.model
     if (
-      pinned?.provider === next.provider &&
-      pinned?.model === next.model.trim() &&
+      pinned &&
+      JSON.stringify({ ...next, model: next.model.trim() }) ===
+        JSON.stringify({ ...pinned, model: pinned.model.trim() }) &&
       !saveError
     )
       return
@@ -442,6 +444,15 @@ export function WorkerEditor({
                 if (raw === '') delete params.temperature
                 else params.temperature = Number(raw)
                 setDraft({ ...draft, model: { ...draft.model, params } })
+              }}
+              onBlur={(e) => {
+                const raw = e.currentTarget.value
+                const params: Record<string, unknown> = {
+                  ...draft.model.params,
+                }
+                if (raw === '') delete params.temperature
+                else params.temperature = Number(raw)
+                commitModel({ ...draft.model, params })
               }}
               className="mt-0.5 w-20 rounded border border-neutral-300 px-1.5 py-1 text-xs"
             />
@@ -911,10 +922,14 @@ function ModelChoice({
               }}
             >
               <option value="">Choose an available model</option>
-              {current?.models.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
+              {groupModelFamilies(current?.models ?? []).map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.models.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
               <option value={OTHER_MODEL}>Other model ID…</option>
             </select>

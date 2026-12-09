@@ -96,6 +96,40 @@ export function modelQualityNote(id: string): string | null {
     : null
 }
 
+export interface ModelFamilyGroup {
+  label: string
+  models: string[]
+}
+
+/** Groups a provider's model ids into the families people scan for first. */
+export function groupModelFamilies(models: string[]): ModelFamilyGroup[] {
+  const grouped = new Map<string, string[]>()
+  for (const model of models) {
+    const match = /^gpt-(\d+)/i.exec(model.trim())
+    const label = match ? `GPT-${match[1]}` : 'Other models'
+    const family = grouped.get(label) ?? []
+    family.push(model)
+    grouped.set(label, family)
+  }
+
+  return [...grouped.entries()]
+    .sort(([left], [right]) => {
+      const leftNumber = /^GPT-(\d+)$/.exec(left)?.[1]
+      const rightNumber = /^GPT-(\d+)$/.exec(right)?.[1]
+      if (leftNumber && rightNumber)
+        return Number(leftNumber) - Number(rightNumber)
+      if (leftNumber) return -1
+      if (rightNumber) return 1
+      return left.localeCompare(right)
+    })
+    .map(([label, family]) => ({
+      label,
+      models: [...family].sort((left, right) =>
+        left.localeCompare(right, undefined, { numeric: true }),
+      ),
+    }))
+}
+
 // Providers wee knows without a saved connection. Their models are never
 // written here: the UI asks the provider through the server (REQ-MODEL-06).
 export interface ProviderOption {

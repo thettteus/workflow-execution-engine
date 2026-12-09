@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "ui/src/index.css"
+        ],
+        "createdAt": "2026-12-08T23:25:03.029Z",
+        "reason": "Codex triage: pre-existing intentional status-callout and documentation blockquote borders; not part of the Evaluation model-grouping change."
+      }
+    ]
+  }
+}

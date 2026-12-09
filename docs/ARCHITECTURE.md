@@ -11,7 +11,7 @@
 Two languages, one boundary — Go below the event stream, TypeScript only in `ui/` (ADR 0002). Nodes marked
 `✅` exist today; `▢` are specified but not yet built, tagged with the milestone that delivers them. Phase 1
 (M1.0–M1.15) is complete; Phase 2 hardening is in progress (see [ROADMAP.md](ROADMAP.md) and
-[EXECUTION-PHASE2.md](EXECUTION-PHASE2.md) for the authoritative milestone-by-milestone status) — this
+[PHASE-2-PLAN.md](PHASE-2-PLAN.md) for the historical milestone-by-milestone record) — this
 diagram includes what Phase 2 has added to the component map so far.
 
 ```mermaid
