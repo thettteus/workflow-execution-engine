@@ -222,6 +222,8 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/evals/jobs/{id}", s.handleEvalJob)
 	s.mux.HandleFunc("POST /api/evals/jobs/{id}/cancel", s.handleEvalCancel)
 	s.mux.HandleFunc("GET /api/evals/reports/{id}", s.handleEvalReport)
+	s.mux.HandleFunc("GET /api/evals/reports/{id}/annotations", s.handleEvalAnnotations)
+	s.mux.HandleFunc("PUT /api/evals/reports/{id}/annotations", s.handleSaveEvalAnnotation)
 	s.mux.HandleFunc("GET /api/workers/{id}", s.handleListWorkerVersions)
 	s.mux.HandleFunc("POST /api/workers", s.handleSaveWorker)
 	s.mux.HandleFunc("GET /api/secrets", s.handleSecretsStatus)

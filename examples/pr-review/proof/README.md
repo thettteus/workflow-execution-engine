@@ -6,11 +6,11 @@ the generated `REPORT.md` can be traced back to a recorded run that `wee replay`
 
 This folder holds only the scripts. A proof's data lives in its own folder, named by `PROOF_DIR`
 (default: this folder, where the data files are ignored by git): you write `repos.txt` and
-`annotations.tsv`, and the scripts write `prs.tsv`, `workspace/`, and `REPORT.md`.
+the workspace annotation store, and the scripts write `prs.tsv`, `workspace/`, and `REPORT.md`.
 
 **What it measures.** Agreement: whether a candidate model returns the same `verdict` as the reference model
 on the exact input the step saw. It does not measure correctness, since both models can be wrong in the same way.
-For that, a person reads the diff and records a verdict in `annotations.tsv`, apart from both models.
+For that, a person reads the diff and records a verdict in Evaluations, apart from both models.
 
 ## Steps
 
@@ -22,7 +22,7 @@ Run from the repository root after `make build`. Only steps 3 and 4 call a paid 
 | 2 | Review `prs.tsv` and approve the list | free | |
 | 3 | `examples/pr-review/proof/run-reference.sh --yes` | ≤ US$ 0.40 | `workspace/executions/`: one recorded `gpt-4.1` run per PR |
 | 4 | `./wee eval reviewer@1.2.0 --workspace examples/pr-review/proof/workspace --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10` | ≤ US$ 0.10 | `workspace/evaluations/<id>.json` |
-| 5 | Read disagreements, write `annotations.tsv` | free | your verdict per case |
+| 5 | Read disagreements and label them in the Evaluations UI, or run `wee eval annotate <report-id>` | free | independent ground truth and a labeled report |
 | 6 | `examples/pr-review/proof/render-report.sh` | free | `REPORT.md` |
 
 Step 4 needs a local MLX server for the local candidate:
@@ -31,10 +31,19 @@ It skips PRs that already have a succeeded run, so it can be resumed.
 
 ## Annotations
 
-`annotations.tsv` holds your own reading of a case, one tab-separated line per execution:
-`execution_id`, your verdict from the diff alone (`approve`, `comment`, or `request-changes`), the context
-(`enough`, or `missing` when the diff alone cannot settle it), and a note. Lines starting with `#` are
-ignored. `render-report.sh` adds these columns to the case tables.
+The canonical annotation store is `workspace/evaluations/annotations/<report-id>.json`. The UI writes it
+when a reviewer selects `Approve (A)`, `Comment (B)`, or `Request changes (C)` and gives a reason. The CLI
+equivalent is:
+
+```bash
+./wee eval annotate <report-id> --workspace examples/pr-review/proof/workspace \
+  --execution <execution-id> --node review --expected approve \
+  --reason "The changed test intentionally asserts a Redis glob pattern."
+```
+
+Each save also refreshes `workspace/evaluations/<report-id>.labeled.json`, which the Evaluations workspace
+can load. The old `annotations.tsv` file is accepted only by the legacy report renderer and is not the
+source of truth.
 
 ## Sample filters
 
@@ -45,7 +54,7 @@ sets a floor, `--any-language` drops the `.go` rule, and `--max-total N` stops a
 repositories in `repos.txt` order. The header of `prs.tsv` records the flags used.
 
 To run the same proof on another sample without touching this one, point every script at another folder with
-`PROOF_DIR`. That folder holds its own `repos.txt` and `annotations.tsv`, and the scripts write `prs.tsv`,
+`PROOF_DIR`. That folder holds its own `repos.txt`, and the scripts write `prs.tsv`,
 `workspace/`, and `REPORT.md` there.
 
 ## Integrity

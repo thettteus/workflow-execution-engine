@@ -112,7 +112,7 @@ escalated, context hashes, tokens, cost, latency, Contract outcome, and agreemen
 content shall be excluded unless explicitly requested.
 - **Rationale:** these rows are the labels a learned router trains on ("did model X clear this input?").
   Hashes-only by default because a Worker's inputs can carry source code or secrets (NFR-SEC).
-- **Delivered by:** M2.14. **Verified by:** _pending_.
+- **Delivered by:** M2.14. **Verified by:** `eval.TestExportDatasetWritesProductionAndCounterfactualRows`, `eval.TestExportDatasetIncludesContentOnlyWhenRequested`; rows conform to `schemas/routing-dataset-row.schema.json` through `validate.KindRoutingDatasetRow`.
 
 ## Surfaces
 
@@ -122,7 +122,7 @@ Evaluation shall be available as `wee eval` and dataset export as `wee dataset e
 - **Rationale:** the CLI is available to local workflows and CI. The workspace HTTP surface
   (REQ-ROUTE-13) follows after the CLI and uses the same evaluator.
 - **Delivered by:** M2.14. **Verified by:** `wee eval`: `cmd.TestEvalFromTheTerminal`; `wee dataset export`:
-  _pending_.
+  `cmd.TestDatasetExportFromTheTerminal`.
 
 ### REQ-ROUTE-14 — Evaluation report export for labeled cases
 When a caller supplies a versioned rubric and an independently annotated cohort, the evaluator shall export
@@ -135,9 +135,14 @@ When supplied, a dataset split manifest, external training observations, and val
 metadata shall be associated by their dataset and model identities. A held-out report shall identify the
 frozen test split and the source of its labels. Optional measurements and evidence without a verified
 association shall be omitted. The portable export shall exclude source content by default.
-- **Planned for:** M2.14. **Acceptance:** load a report produced by the CLI in Evaluations and trace a
-  case back to its recorded input. Test a partial report and real optional evidence from the same dataset
-  and candidate. Verify that a missing annotation never produces a labeled quality claim.
+- **Delivered by:** M2.14. `eval.ExportLabeledReport` writes the v1 Evaluations report shape from an
+  explicitly annotated cohort. `wee eval annotate`, the workspace annotation API/UI, and the SDK helper
+  persist the independent labels and refresh the labeled report without rerunning a model.
+  **Verified by:** `eval.TestExportLabeledReportUsesIndependentAnnotations` and
+  `eval.TestExportLabeledReportRejectsMissingIndependentAnnotation`. Acceptance remains: load a report
+  produced by the CLI in Evaluations and trace a case back to its recorded input. Test a partial report and
+  real optional evidence from the same dataset and candidate. Verify that a missing annotation never
+  produces a labeled quality claim.
 
 ## Watcher
 
@@ -176,11 +181,12 @@ that receives the URL. Behavior:
   second process (REQ-ROUTE-15).
   Exploration exists because a router trained only on what the gate let through learns to agree with the
   gate.
-- **Delivered by:** M2.14. The `merge` kind, ETag polling, the durable claim with restart reconciliation,
-  the daily spend cap, and read-only access shipped on 2026-12-05 (pulled forward): verified by
+- **Delivered by:** M2.14. The `merge` and `pull_request` kinds, ETag polling, durable claims with restart
+  reconciliation, the daily spend cap, configurable draft/bot/docs-only/diff gates, deterministic exploration,
+  read-only access, and the `wee watch` client are implemented. Verified by
   `server.TestBranchWatchStartsOneRunPerNewHeadAcrossRestart`, `server.TestBranchWatchHonorsDailySpendCap`,
-  and `server.TestReconcileSettlesClaimedWatchDispatch`. Pending: the `pull_request` kind, the other rule
-  gates, exploration, and the `wee watch` command.
+  `server.TestReconcileSettlesClaimedWatchDispatch`, `server.TestPullRequestWatchAppliesGatesAndDeduplicatesHead`,
+  and `server.TestPullRequestGatesAndExploration`.
 
 ### REQ-ROUTE-15 — Watcher configuration and status in the workspace
 When a local workspace user saves, pauses, or resumes a branch watch, the watcher shall use the same

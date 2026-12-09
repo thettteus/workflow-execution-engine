@@ -32,7 +32,7 @@ Success does not require automatic improvement. It requires reproducible evidenc
 | Local models | **Implemented and verified** | `core/model/providers/local.go`, `docs/local-models.md`, ADR 0020 | No API charge does not mean zero operational cost |
 | Counterfactual evaluation | **Implemented; proof in progress** | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness; Qwen 1.7B/3B/frontier proof remains |
 | Cascade/routing | **Partially implemented** | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is still a proposal; no automatic promotion or learned router |
-| Dataset export/curation | **Planned, not delivered** | REQ-ROUTE-08 and M2.14 backlog | No versioned, reviewable, reusable dataset exists yet |
+| Dataset export/curation | **Export implemented; curation planned** | `wee dataset export`, `schemas/routing-dataset-row.schema.json`, REQ-ROUTE-08 | No versioned, reviewable, reusable dataset exists yet |
 | LoRA/QLoRA fine-tuning | **Absent** | No training backend in the runtime | Requires a Type C decision on external process, lifecycle, and security |
 | Adapter serving/model registry | **Absent** | Provider registry covers endpoints, not trained adapters | Model connection must not be confused with reproducible adapter identity |
 | Node registry/extensions | **Partial** | `core/tool.Registry`, Worker/Workflow registries, and SDK | No single public node API or safe dynamic plugin system exists |
@@ -79,9 +79,16 @@ These decisions prevent the old roadmap from promising a larger platform than cu
 
 **Progress:** the minimal external consumer was implemented and verified in `examples/sdk-external` with `go test ./...` and `go run .`, using a credential-free fixture provider. The first friction recorded was the need for a consumer-owned `go.sum`; the example documentation covers the flow without changing the runtime.
 
+The first routing dataset export and public row schema are implemented as `wee dataset export`; human review,
+frozen splits, persistent manifests, and provenance UI remain in E1.
+
 **Acceptance:** a third party can repeat the proof without editing the runtime; the report shows cases and disagreements; no recommendation changes a Worker automatically; proof spend stays within the approved cap (currently US$0.50).
 
 **Exclusions:** training, automatic promotion, new watchers, and new forge integrations.
+
+The categorized deterministic-node requirement is preserved for the next catalog/extensibility arc:
+M2.17 proves the first GitHub categories in routing-ready templates; E5 delivers local registration and
+discovery for the proven shapes. It is not silently absorbed into M2.14.
 
 ### E1 — Reviewable dataset and lineage **[NEXT]**
 

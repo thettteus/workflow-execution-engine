@@ -67,6 +67,10 @@ export function EvaluationWorkspace({
   } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [primaryAction, setPrimaryAction] = useState<{
+    label: string
+    onClick: () => void
+  } | null>(null)
   const file = useRef<HTMLInputElement>(null)
 
   async function load(event: ChangeEvent<HTMLInputElement>) {
@@ -117,63 +121,62 @@ export function EvaluationWorkspace({
         onChange={(event) => void load(event)}
         data-testid="evaluation-report-input"
       />
-      <header className="evaluation-header">
-        <div className="min-w-0">
-          <h1>{loaded ? loaded.report.task : 'Model evaluations'}</h1>
-          {loaded && (
-            <p className="evaluation-meta">
-              <span>{sourceLabels[loaded.report.source]}</span>
-              <code title={loaded.fileName}>{loaded.report.experimentId}</code>
-              <span>Rubric {loaded.report.rubricVersion}</span>
-              <span>{loaded.report.cases.length} labeled cases</span>
-              {loaded.report.cacheMode && (
-                <span>Cache {loaded.report.cacheMode}</span>
-              )}
+      <div className="orchestrator-inner evaluation-inner">
+        <header className="orchestrator-heading" aria-labelledby="evaluation-title">
+          <div>
+            <h1 id="evaluation-title">Evaluations</h1>
+            <p>
+              {loaded
+                ? `${loaded.report.cases} labeled cases · ${sourceLabels[loaded.report.source]}`
+                : 'Compare recorded workflow decisions with other models.'}
             </p>
-          )}
-        </div>
-        <div
-          className="evaluation-actions action-cluster"
-          role="group"
-          aria-label="Evaluation report actions"
-        >
-          <button type="button" className="btn" onClick={downloadSchema}>
-            Download report schema
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={busy}
-            onClick={() => file.current?.click()}
-          >
-            {busy
-              ? 'Checking report…'
-              : loaded
-                ? 'Replace report'
-                : 'Open labeled report'}
-          </button>
-        </div>
-      </header>
-      {error && (
-        <p className="evaluation-error" role="alert">
-          {error}
-        </p>
-      )}
-      {loaded ? (
-        <EvaluationReportView
-          key={loaded.version}
-          report={loaded.report}
-          onOpenSourceRun={onOpenSourceRun}
-        />
-      ) : (
-        visible && (
-          <EvalRuns
+            {loaded && (
+              <p className="evaluation-meta">
+                <code title={loaded.fileName}>{loaded.report.experimentId}</code>
+                <span>Rubric {loaded.report.rubricVersion}</span>
+                {loaded.report.cacheMode && <span>Cache {loaded.report.cacheMode}</span>}
+              </p>
+            )}
+          </div>
+          <div className="orchestrator-row-actions" role="group" aria-label="Evaluation actions">
+            {!loaded && primaryAction && (
+              <button type="button" className="btn btn-primary" onClick={primaryAction.onClick}>
+                {primaryAction.label}
+              </button>
+            )}
+            {loaded && (
+              <button type="button" className="btn" onClick={downloadSchema}>
+                Download report schema
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              onClick={() => file.current?.click()}
+            >
+              {busy ? 'Checking report…' : loaded ? 'Replace report' : 'Open labeled report'}
+            </button>
+          </div>
+        </header>
+        {error && <p className="evaluation-error" role="alert">{error}</p>}
+        {loaded ? (
+          <EvaluationReportView
+            key={loaded.version}
+            report={loaded.report}
             onOpenSourceRun={onOpenSourceRun}
-            onOpenSettings={onOpenSettings}
-            onOpenEditor={onOpenEditor}
           />
-        )
-      )}
+        ) : (
+          visible && (
+            <EvalRuns
+              onOpenSourceRun={onOpenSourceRun}
+              onOpenSettings={onOpenSettings}
+              onOpenEditor={onOpenEditor}
+              onRegisterPrimaryAction={setPrimaryAction}
+            />
+          )
+        )}
+      </div>
     </main>
   )
 }

@@ -115,6 +115,9 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 | `--min-agree` | `0.8` | agreement a proposed model must show with 95% confidence (the low end of its interval), from 0 to 1 |
 | `--json` | | print the report as JSON |
 | `--workspace` | `".workflow"` | workspace state directory |
+| `--annotations` | | JSON file of independent `LabeledAnnotation` records; requires `--labeled-report` and `--rubric-version` |
+| `--labeled-report` | | write an Evaluations-compatible labeled report; cases without annotations are excluded |
+| `--rubric-version` | | version of the independent rubric used by `--annotations` |
 | `-h`, `--help` | | help for eval |
 
 **Exit codes:** `0` done, `2` stopped at `--max-cost` with calls not started (the report is marked
@@ -125,6 +128,76 @@ is still kept, marked `partial` and `cancelled`, with what was spent; a call cut
 wee eval reviewer@1.2.0 --candidate openai:gpt-4o-mini --agree verdict
 wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini \
   --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10 --json > report.json
+wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini --agree verdict \
+  --annotations annotations.json --rubric-version issue-triage-v1 --labeled-report evaluations.json
+```
+
+### `wee eval annotate <report-id>`
+
+Records independent ground truth for one saved case and refreshes the labeled
+report without rerunning a model. Use `--expected approve`, `comment`, or
+`request-changes` (also accepted as `A`, `B`, or `C`), plus an auditable
+`--reason`. The case must be one the report evaluated.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--execution` | — | recorded execution id of the case (required) |
+| `--node` | `review` | AI node id of the case |
+| `--expected` | — | ground truth: `approve`, `comment`, `request-changes`, or `A`/`B`/`C` |
+| `--reason` | — | auditable reason for the label (required) |
+| `--source` | `human` | who produced the label: `human`, `fixture`, or `reviewed-teacher` |
+| `--group` | `pr-review` | dataset group the case belongs to |
+| `--cohort` | `test` | dataset cohort the case belongs to |
+| `--rubric-version` | `pr-review-verdict-v1` | version of the rubric the reviewer followed |
+| `--workspace` | `.workflow` | workspace state directory |
+
+```bash
+wee eval annotate eval-20261209T162631-9017db \
+  --workspace examples/pr-review/proof/workspace \
+  --execution pr-review-20261209T162631-9017db --node review \
+  --expected approve --reason "The changed test intentionally asserts a Redis glob pattern."
+```
+
+The annotation file is a JSON array with `executionId`, `node`, `group`, `cohort`, `expected`, `source`,
+and `reason`; `expected` and optional observed labels use `A`, `B`, or `C`. These labels must be independently
+reviewed. The production model's prior decision is never used as a label.
+
+## `wee dataset export <worker@version>`
+
+Exports one JSONL row per successful production invocation and per persisted
+counterfactual evaluation result for the Worker. Hashes and provenance are
+included by default; artifact content is excluded unless `--include-content` is
+explicitly provided.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `-o`, `--output` | stdout | write JSONL to a file instead of stdout |
+| `--workspace` | `".workflow"` | workspace state directory |
+| `--include-content` | | include input and output artifact content; use only for a trusted destination |
+| `-h`, `--help` | | help for dataset export |
+
+```sh
+wee dataset export reviewer@1.2.0 --workspace .workflow -o reviewer.jsonl
+wee dataset export reviewer@1.2.0 --include-content > reviewer-with-content.jsonl
+```
+
+## `wee watch`
+
+Manages the durable GitHub watches owned by `wee serve`. The service performs polling and keeps the
+deduplication ledger; the CLI is a client of that same API.
+
+Subcommands are `wee watch list`, `wee watch create`, `wee watch check`, `wee watch pause`,
+`wee watch resume`, and `wee watch delete`. All commands accept
+`--server` (default `http://127.0.0.1:7676`). `watch create` accepts `--event merge|pull_request`,
+`--repo`, `--branch` for merge watches, `--workflow`, `--input`, `--connection`, and `--daily-budget`.
+Pull-request watches additionally support `--skip-draft`, `--skip-bots`, `--skip-docs-only`,
+`--max-diff-lines`, and `--exploration`.
+
+```sh
+wee watch create --event pull_request --repo acme/app --workflow pr-review --input prUrl \
+  --skip-draft --skip-bots --skip-docs-only --max-diff-lines 600 --exploration 0.05
+wee watch list
+wee watch check acme-app
 ```
 
 ## `wee list`

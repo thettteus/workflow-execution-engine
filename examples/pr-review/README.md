@@ -5,6 +5,11 @@ diff remotely and makes one bounded `gpt-4o-mini` call. No clone or GitHub token
 is required, and this workflow never writes files, creates branches, commits, or
 opens pull requests.
 
+The reviewer is configured cheap-first: if the output violates its Contract,
+WEE retries once on `gpt-4.1` and records `Retry` followed by `ModelEscalated`.
+Transient provider failures retry on the same tier. A successful cheap-tier
+answer does not call the frontier model, so the cascade is a bounded fallback.
+
 Use the normal browser PR URL as `prUrl`:
 
 ```text
@@ -32,3 +37,15 @@ is free and intentionally refreshed.
 `pr-review-autofix` remains the advanced workflow. Treat it as a separate,
 human-selected step after reviewing this result; local writes and Git actions
 should not be the default first-run experience.
+
+## Merge-watch integration
+
+To analyze every new commit merged to a watched branch, create a `change-risk`
+merge watch. Its compare URL is the input expected by that workflow:
+
+```sh
+wee watch create --event merge --repo OWNER/REPO --branch main \
+  --workflow change-risk --input compareUrl
+```
+
+The watcher is read-only toward GitHub and starts at most one run per new head.

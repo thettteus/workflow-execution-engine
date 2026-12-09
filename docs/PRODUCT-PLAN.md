@@ -83,8 +83,8 @@ A Type B/C proposal must state: Decision ID, problem, current architecture, orig
 | Dataset Studio | Absent | No public dataset package | Must reuse logs, snapshots, artifacts, and reports |
 | Training Studio | Absent | No training backend | Requires an approved Go/Python boundary |
 | Model registry/adapter serving | Absent | Provider registry covers endpoints, not adapters | Requires reproducible model/adapter identity |
-| Node registry/extensibility | Partial | `core/tool.Registry`, Worker/Workflow registries, SDK | Do not create a new registry without evidence |
-| Branch watchers | Partially delivered in historical M2.16 | `core/server`, `watch/`, self-hosting docs | Evaluation jobs and continuous use depend on the proof |
+| Node registry/extensibility | Partial | `core/tool.Registry`, Worker/Workflow registries, SDK | Categorized deterministic nodes are planned for M2.17/E5; do not create a new registry without evidence |
+| Branch and pull-request watchers | Implemented and verified | `core/server/watch.go`, `cli/cmd/watch.go`, self-hosting docs | Continuous use still depends on the real model proof |
 | Observability | Implemented in event log/UI | `core/eventlog`, replay, metrics, and UI | Do not create parallel tracing without a measured gap |
 
 ### 2.2 Baseline verification
@@ -185,7 +185,7 @@ First investigate whether the Tool Registry, Worker Registry, Workflow Registry,
 
 Possible categories, only when required by the vertical slice:
 
-- GitHub: Fetch Issue, List Issues;
+- GitHub: Branch Observer, PR Fetcher, Issue Fetcher, List Issues;
 - filesystem;
 - HTTP;
 - terminal;
@@ -207,6 +207,22 @@ Each compatible extension should declare:
 - documentation and tests.
 
 Triggers/observers should not be forced into the same registry as execution nodes: observing a branch is semantically different from fetching an issue during execution.
+
+The first categorized deterministic-node hierarchy is intentionally deferred out of M2.14. M2.17 defines
+the routing-ready templates that exercise the first real categories; E5 then turns the proven shapes into
+the public local registration and discovery API. The initial target shape is:
+
+```text
+GitHub
+├── Branch Observer       (trigger/control-plane surface)
+├── PR Fetcher            (deterministic execution node)
+├── Issue Fetcher         (deterministic execution node)
+└── List Issues           (deterministic execution node)
+```
+
+Branch Observer remains a watcher rather than an execution node unless a real workflow requires it inside
+the graph. This distinction is a requirement: triggers and execution nodes must keep separate permissions,
+lifecycle, retry, and observability semantics.
 
 Extensibility order:
 
@@ -532,8 +548,8 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E0.2 | M2.14 | P0 | Observed DX fixes | E0.1 | SDK/CLI/UI | each friction has reproduction, fix, test, and before/after note | S/M |
 | E0.3 | M2.14 | P0 | Qwen 1.7B/3B/frontier proof | E0.1 | `core/eval`, examples, proof | same input/Contract/context; US$0.50 cap; saved report | M |
 | E0.4 | M2.14 | P0 | Reproducible report | E0.3 | CLI/UI/docs | third party repeats; cases, parameters, metrics, disagreements, and limits visible | S |
-| E1.1 | E1 | P1 | Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | IDs, hashes, provenance, and split are validated and stable | M |
-| E1.2 | E1 | P1 | `wee dataset export` | E1.1 | `core/eval`, CLI | exports JSONL without changing originals; clear invalid-source errors | M |
+| E1.1 | E1 | P1 | Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | JSONL row IDs, hashes, provenance, and split are validated and stable; the row schema is now public, while persistent manifests remain pending the Type C storage decision | M |
+| E1.2 | M2.14 | P1 | [x] `wee dataset export` (routing JSONL) | E0.3 | `core/eval`, CLI | exports JSONL without changing originals; clear invalid-source errors | M |
 | E1.3 | E1 | P1 | Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
 | E1.4 | E1 | P1 | Deduplication and split freeze | E1.2 | dataset package | deterministic duplicates; train/validation/test without leakage; split tests | M |
 | E1.5 | E1 | P1 | Dataset UI/provenance | E1.3 | UI/server | input/output/label/source/model inspectable without default raw JSON | M |

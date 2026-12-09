@@ -282,7 +282,7 @@ describe('EvalRuns', () => {
     render(<EvalRuns onOpenSourceRun={onOpenSourceRun} />)
 
     expect(await screen.findByText('gpt-4o-mini')).toBeInTheDocument()
-    expect(screen.getByText(/same answer in 1 of 2/)).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'View results' }))
     await waitFor(() =>
       expect(fetchReport).toHaveBeenCalledWith(base, report.id),

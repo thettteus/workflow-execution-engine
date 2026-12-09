@@ -412,11 +412,17 @@ export function saveLibraryRunSetup(baseUrl: string, id: string, setup: LibraryR
 
 export interface NewBranchWatch {
   repo: string
-  branch: string
+  event?: 'merge' | 'pull_request'
+  branch?: string
   workflow: string
   input: string
   connection?: string
   dailyBudgetUsd?: number
+  skipDraft?: boolean
+  skipBots?: boolean
+  skipDocsOnly?: boolean
+  maxDiffLines?: number
+  explorationFraction?: number
 }
 
 /** fetchWatches GETs /api/watches: every branch watch with its ledger. */
@@ -515,6 +521,7 @@ export interface EvalReport {
   agree: string[]
   maxCostUsd: number
   spentUsd: number
+  referenceCostUsd?: number
   reference: string
   executions?: string[]
   minPassRate: number
@@ -531,6 +538,22 @@ export interface EvalReport {
   runs?: Record<string, Record<string, unknown> | null>
   /** Each full answer, reference and candidate, by artifact hash (added by the server). */
   outputs?: Record<string, unknown>
+  annotations?: EvalAnnotation[]
+}
+
+/** Independent human evidence for one recorded input. */
+export interface EvalAnnotation {
+  executionId: string
+  node: string
+  caseId?: string
+  group: string
+  cohort: string
+  expected: 'A' | 'B' | 'C'
+  source: 'human' | 'fixture' | 'reviewed-teacher'
+  reason: string
+  finding?: string
+  diffHunk?: string
+  observed?: Record<string, 'A' | 'B' | 'C'>
 }
 
 export type EvalJobState = 'running' | 'done' | 'partial' | 'cancelled' | 'interrupted' | 'failed'
@@ -558,6 +581,8 @@ export interface EvalReportSummary {
   results: { candidate: string; cases: number; agreed: number }[]
   cases: number
   spentUsd: number
+  referenceCostUsd?: number
+  reviewedCases?: number
   maxCostUsd: number
   partial: boolean
   cancelled?: boolean
@@ -586,4 +611,17 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
 
 export function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
   return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+}
+
+export function saveEvalAnnotation(
+  baseUrl: string,
+  reportId: string,
+  annotation: EvalAnnotation,
+): Promise<EvalAnnotation[]> {
+  return requestJSON(
+    baseUrl,
+    'PUT',
+    `/api/evals/reports/${encodeURIComponent(reportId)}/annotations`,
+    annotation,
+  )
 }

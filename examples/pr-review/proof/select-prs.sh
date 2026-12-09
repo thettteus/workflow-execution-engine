@@ -48,7 +48,13 @@ out=$dir/prs.tsv
   grep -vE '^\s*(#|$)' "$dir/repos.txt" | while read -r repo; do
     [ "$max_total" -eq 0 ] || [ "$total" -lt "$max_total" ] || break
     taken=0
-    closed=$(api "repos/$repo/pulls?state=closed&per_page=$scan")
+    # GitHub caps one page at 100. Fetch enough pages to honor --scan instead
+    # of silently examining only the newest page (which can contain mostly
+    # unmerged PRs in a busy repository).
+    pages=$(( (scan + 99) / 100 ))
+    closed=$(for page in $(seq 1 "$pages"); do
+      api "repos/$repo/pulls?state=closed&per_page=100&page=$page"
+    done | jq -s --argjson scan "$scan" 'add | .[0:$scan]')
     while IFS=$'\t' read -r n url merged draft bot sha; do
       [ "$taken" -lt "$per_repo" ] || break
       [ "$max_total" -eq 0 ] || [ "$total" -lt "$max_total" ] || break

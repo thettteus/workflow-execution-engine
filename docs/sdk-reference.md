@@ -1,5 +1,10 @@
 # SDK Reference
 
+`EvaluationAnnotation` and `SaveEvaluationAnnotation` record independent
+ground truth for a saved evaluation and refresh its labeled report without
+calling a model. Expected labels are `A` (approve), `B` (comment), and `C`
+(request-changes).
+
 Build and run a workflow from a Go program. Use `.AIStep` for a model call and `.Tool` for a
 tool step. Each AI step takes a `domain.Worker` definition. An example definition is included with
 [PR Review](../examples/pr-review/reviewer.worker.yaml).

@@ -770,28 +770,37 @@ Tasks (each its own reviewed commit):
       Verified 2026-12-06 by `go test ./core/eval/` (`TestEvaluateRecordedInvocations`,
       `TestSpendCapStopsDispatch`, `TestRecommendationIsAProposal`, `TestWilson`), `go test -race ./...`,
       and `go vet ./...`.
-- [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
-      unless `--include-content`.
-- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned
-      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog. `wee eval` lands first, with a
+- [x] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
+      unless `--include-content`. Delivered 2026-12-09 with production and counterfactual JSONL rows;
+      `eval.TestExportDatasetWritesProductionAndCounterfactualRows` and
+      `eval.TestExportDatasetIncludesContentOnlyWhenRequested`.
+- [x] CLI (REQ-ROUTE-09): `wee eval`, `wee eval annotate`, and `wee dataset export` over `core/eval`. The
+      workspace HTTP surface and SDK annotation entry point use the same core store, with a
       CLI test on a fake provider; `TestCLIReferenceCoversEveryCommandAndFlag` keeps its reference page
-      complete.
+      complete. `wee dataset export` delivered 2026-12-09 and is covered by
+      `cmd.TestDatasetExportFromTheTerminal`.
       `wee eval` delivered 2026-12-06: `TestEvalFromTheTerminal` (scorecard, kept report, `--json`, exit 2
       at the cap, exit 3 on bad arguments). On a copy of the local workspace it found 2 distinct inputs
       for `reviewer@1.1.0` among 6 successful runs, which is why the proof records new reference runs.
-- [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
-      reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
-      trace IDs; optional split manifest, training observations, and routing metadata only when their
-      dataset/model identities match; source content excluded by default. A missing annotation never yields
-      a labeled quality claim, and a production decision is never used as a label.
-- [ ] Watcher (REQ-ROUTE-12). The `merge` kind is delivered in the service (see M2.16, 2026-12-05);
-      still open: the `pull_request` kind, the remaining rule gates, exploration, and `wee watch`.
-      Original scope: `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
-      branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
-      exploration fraction, and starts runs through `POST /api/run`. Merge events feed `change-risk`
-      through its compare URL input. No core change.
-- [ ] Reference templates: `pr-review` declares a cascade (cheap tier first) and its README explains
-      escalation; `change-risk` runs from a merge watch and is the second evaluation dataset.
+- [x] Report export (REQ-ROUTE-14): `eval.ExportLabeledReport` and `wee eval --annotations --rubric-version
+      --labeled-report` write the labeled-cohort report shape the Evaluations workspace reads: candidate
+      identity, expected/observed labels, skipped outcomes, cost, latency, and trace IDs. Cases without
+      independent annotations are excluded; source content is not exported. Verified by
+      `eval.TestExportLabeledReportUsesIndependentAnnotations`,
+      `eval.TestExportLabeledReportRejectsMissingIndependentAnnotation`, and
+      `cmd.TestEvalLabeledReportFlagsRequireAnAnnotationCohort`. The persisted annotation store,
+      `wee eval annotate`, SDK `SaveEvaluationAnnotation`, and UI ground-truth editor now use the same
+      source and refresh the labeled report without rerunning a model. Optional split manifest, training
+      observations, and routing metadata remain open.
+- [x] Watcher (REQ-ROUTE-12). The service now polls GitHub with ETags for `pull_request` and `merge`
+      (watched branch) events, dedupes PRs by `(repo, number, head SHA)` in the durable ledger, applies
+      draft/bot/docs-only/diff gates, the daily spend cap, and deterministic exploration, and starts runs
+      through the same server path as `POST /api/run`. Merge events feed `change-risk` through their
+      compare URL; pull requests carry their HTML URL. `wee watch` is the client for list/create/check/
+      pause/resume/delete. Verified by the watcher server tests and `go test ./... -race`.
+- [x] Reference templates: `pr-review` declares a cheap-first cascade to `gpt-4.1` and its README explains
+      escalation; `change-risk` is documented as the merge-watch target and receives the compare URL input.
+      The real merge-watch run remains part of the external proof.
 - [ ] Proof (owner decision 2026-12-06): a real scorecard for the `pr-review` Worker, whose `verdict` is a
       discrete agreement path and whose run costs about a cent on `gpt-4.1`. The recorded
       `pr-review-autofix` executions mostly re-run one pull request. Total spend at most US$ 0.50, and
@@ -833,7 +842,8 @@ Tasks (each its own reviewed commit):
         interval says and why agreement is not correctness.
   - [ ] Walkthrough: five minutes from a clean terminal with the saved report and the local model, with
         no hosted model call.
-- [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
+- [x] Docs: one-screen README entry path, technical overview links, and the English routing concept page
+      (`docs/concepts/routing.md`) covering cascade, evaluation, dataset, labels, and watchers.
 
 Acceptance:
 
@@ -971,6 +981,10 @@ Acceptance:
 
 Tasks (each its own reviewed commit):
 
+- [ ] Deterministic node categories: preserve the separation between triggers and execution nodes, and
+      define the first GitHub catalog shapes — `Branch Observer`, `PR Fetcher`, `Issue Fetcher`, and
+      `List Issues` — in template and permission metadata. The public local registration/discovery API
+      remains E5 after real SDK use validates the shapes.
 - [ ] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
       label source, or a trigger. Each template README states all three.
 - [ ] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,

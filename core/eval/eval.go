@@ -99,6 +99,10 @@ type Report struct {
 	SpentUSD   float64  `json:"spentUsd"`
 	// Reference is the model whose recorded outputs every case compares with.
 	Reference string `json:"reference"`
+	// ReferenceCostUSD is the spend already incurred by the recorded reference
+	// answers for the cases in this report. It is evidence, not part of the
+	// candidate spend cap.
+	ReferenceCostUSD float64 `json:"referenceCostUsd,omitempty"`
 	// Executions is the execution filter the cases were chosen with, if any.
 	Executions []string `json:"executions,omitempty"`
 	// MinPassRate and MinAgreement are the thresholds the recommendation used.
@@ -275,6 +279,9 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		Skipped: skipped,
 		Rows:    []Row{},
 	}
+	for _, c := range cases {
+		rep.ReferenceCostUSD += c.costUSD
+	}
 
 	// Case by case, every candidate in turn, so a capped report still compares
 	// the candidates on the same cases.
@@ -351,6 +358,7 @@ type invocation struct {
 	inputs        []engine.NodeInput
 	reference     string // provider:model that answered
 	referenceHash string
+	costUSD       float64
 	output        any    // the recorded output, parsed
 	key           string // the admitted input hashes, for spotting repeats
 }
@@ -410,6 +418,7 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 				continue
 			}
 			c.execID, c.key = id, key
+			c.costUSD, _ = number(fin["costUsd"])
 			cases = append(cases, c)
 		}
 	}

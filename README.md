@@ -58,6 +58,14 @@ WEE_WORKSPACE_ROOT="$PWD" ./wee run examples/dependency-audit/workflow.yaml \
 
 [CLI reference](docs/cli-reference.md)
 
+## Compare models safely
+
+The routing path is: record a Worker run, evaluate candidate models on the same
+inputs, review independent labels when available, and make only an explicit
+versioned change. See [model routing and evaluation](docs/concepts/routing.md)
+for cascades, scorecards, dataset export, labeled reports, and read-only
+watchers.
+
 ## Build workflows in Go
 
 Build a workflow with `sdk.New`, add AI and tool steps with `.AIStep` and `.Tool`, then run it from your Go program. Set `sdk.RunOptions.Model` to use one model for the run. In YAML, a `worker:` reference identifies the configuration for an AI step. [Go SDK guide](docs/sdk-reference.md)

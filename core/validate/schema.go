@@ -19,26 +19,28 @@ import (
 type Kind string
 
 const (
-	KindWorkflow      Kind = "workflow"
-	KindWorker        Kind = "worker"
-	KindContract      Kind = "contract"
-	KindContextPolicy Kind = "context-policy"
-	KindArtifact      Kind = "artifact"
-	KindEvent         Kind = "event"
-	KindExecution     Kind = "execution"
-	KindBudget        Kind = "budget"
+	KindWorkflow          Kind = "workflow"
+	KindWorker            Kind = "worker"
+	KindContract          Kind = "contract"
+	KindContextPolicy     Kind = "context-policy"
+	KindArtifact          Kind = "artifact"
+	KindEvent             Kind = "event"
+	KindExecution         Kind = "execution"
+	KindBudget            Kind = "budget"
+	KindRoutingDatasetRow Kind = "routing-dataset-row"
 )
 
 // schemaID maps a Kind to the $id of its schema resource.
 var schemaID = map[Kind]string{
-	KindWorkflow:      "https://wee.dev/schemas/workflow.schema.json",
-	KindWorker:        "https://wee.dev/schemas/worker.schema.json",
-	KindContract:      "https://wee.dev/schemas/contract.schema.json",
-	KindContextPolicy: "https://wee.dev/schemas/context-policy.schema.json",
-	KindArtifact:      "https://wee.dev/schemas/artifact.schema.json",
-	KindEvent:         "https://wee.dev/schemas/event.schema.json",
-	KindExecution:     "https://wee.dev/schemas/execution.schema.json",
-	KindBudget:        "https://wee.dev/schemas/budget.schema.json",
+	KindWorkflow:          "https://wee.dev/schemas/workflow.schema.json",
+	KindWorker:            "https://wee.dev/schemas/worker.schema.json",
+	KindContract:          "https://wee.dev/schemas/contract.schema.json",
+	KindContextPolicy:     "https://wee.dev/schemas/context-policy.schema.json",
+	KindArtifact:          "https://wee.dev/schemas/artifact.schema.json",
+	KindEvent:             "https://wee.dev/schemas/event.schema.json",
+	KindExecution:         "https://wee.dev/schemas/execution.schema.json",
+	KindBudget:            "https://wee.dev/schemas/budget.schema.json",
+	KindRoutingDatasetRow: "https://wee.dev/schemas/routing-dataset-row.schema.json",
 }
 
 // Validator compiles the embedded JSON Schemas once and validates domain

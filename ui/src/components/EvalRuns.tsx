@@ -10,9 +10,11 @@ import {
   fetchEvalSources,
   fetchLocalModels,
   fetchSettings,
+  saveEvalAnnotation,
   startEval,
   type EvalJob,
   type EvalReport,
+  type EvalAnnotation,
   type EvalReportSummary,
   type EvalRequest,
   type EvalRow,
@@ -98,6 +100,14 @@ const answer = (vs?: unknown[]) =>
 
 const candidateOf = (r: EvalRow) => `${r.provider}:${r.model}`
 
+function verdictLabel(value: unknown): 'A' | 'B' | 'C' | undefined {
+  const normalized = String(value ?? '').toLowerCase().replace('_', '-')
+  if (normalized === 'a' || normalized === 'approve') return 'A'
+  if (normalized === 'b' || normalized === 'comment') return 'B'
+  if (normalized === 'c' || normalized === 'request-changes') return 'C'
+  return undefined
+}
+
 /** caseLabel names a case by its run's first text input: a pull request URL as owner/repo#N. */
 function caseLabel(
   inputs?: Record<string, unknown> | null,
@@ -145,10 +155,14 @@ export function EvalRuns({
   onOpenSourceRun,
   onOpenSettings,
   onOpenEditor,
+  onRegisterPrimaryAction,
 }: {
   onOpenSourceRun: (id: string) => Promise<boolean>
   onOpenSettings?: () => void
   onOpenEditor?: () => void
+  onRegisterPrimaryAction?: (
+    action: { label: string; onClick: () => void } | null,
+  ) => void
 }) {
   const baseUrl = useLive((s) => s.serverUrl)
   const [view, setView] = useState<View>({ kind: 'list' })
@@ -199,6 +213,19 @@ export function EvalRuns({
     }, 1000)
     return () => window.clearInterval(timer)
   }, [baseUrl, runningId, reload])
+
+  useEffect(() => {
+    const canStart = (sources ?? []).some((s) => s.fields.length > 0)
+    if (view.kind === 'list' && canStart && !running && onRegisterPrimaryAction) {
+      onRegisterPrimaryAction({
+        label: 'New evaluation',
+        onClick: () => setView({ kind: 'new' }),
+      })
+    } else {
+      onRegisterPrimaryAction?.(null)
+    }
+    return () => onRegisterPrimaryAction?.(null)
+  }, [onRegisterPrimaryAction, running, sources, view.kind])
 
   const back = () => setView({ kind: 'list' })
 
@@ -393,97 +420,63 @@ function ListView({
             </div>
           </dl>
         </section>
-      ) : (
-        <section className="eval-intro" aria-labelledby="eval-intro-title">
-          <div>
-            <h2 id="eval-intro-title">Evaluations</h2>
-            <p>
-              Each one asked other models the inputs your AI steps already
-              answered, and counted how often they gave the same answer.
-            </p>
-          </div>
-          {start}
-        </section>
-      )}
+      ) : null}
       {(reports.length > 0 || unfinished.length > 0) && (
         <section aria-labelledby="eval-past-title">
           <h2 id="eval-past-title" className="eval-section-title">
             Past evaluations
           </h2>
-          <div className="evaluation-table-frame">
-            <table className="evaluation-table">
-              <thead>
-                <tr>
-                  <th scope="col">Date</th>
-                  <th scope="col">Step tested</th>
-                  <th scope="col">Compared with</th>
-                  <th scope="col">Result</th>
-                  <th scope="col">
-                    <span className="eval-sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="eval-history-grid">
                 {unfinished.map((j) => (
-                  <tr key={j.id}>
-                    <td>{when(j.startedAt)}</td>
-                    <td>{j.request.worker}</td>
-                    <td>
-                      {j.request.reference
-                        ? modelName(j.request.reference)
-                        : 'the model that ran'}
-                    </td>
-                    <td>
+                  <article key={j.id} className="eval-history-card">
+                    <div className="eval-history-card-head">
+                      <span className="eval-tag">In progress</span>
+                      <time>{when(j.startedAt)}</time>
+                    </div>
+                    <h3>{j.request.worker}</h3>
+                    <p className="eval-help">
+                      Comparing against {j.request.reference ? modelName(j.request.reference) : 'the original model'}.
+                    </p>
+                    <p className="eval-history-status">
                       {j.state === 'interrupted'
                         ? `Interrupted after ${j.done} of ${j.total || '?'} answers`
                         : `Failed: ${j.error ?? 'unknown error'}`}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => onOpen({ kind: 'job', id: j.id })}
-                      >
-                        View
-                      </button>
-                    </td>
-                  </tr>
+                    </p>
+                    <button type="button" className="btn" onClick={() => onOpen({ kind: 'job', id: j.id })}>
+                      View evaluation
+                    </button>
+                  </article>
                 ))}
                 {reports.map((r) => (
-                  <tr key={r.id}>
-                    <td>{when(r.createdAt)}</td>
-                    <td>{r.worker}</td>
-                    <td title={r.reference}>{modelName(r.reference)}</td>
-                    <td>
-                      <ul className="eval-results">
-                        {(r.results ?? []).map((x) => (
-                          <li key={x.candidate} title={x.candidate}>
-                            <strong>{modelName(x.candidate)}</strong>: same
-                            answer in {x.agreed} of {x.cases}
-                          </li>
-                        ))}
-                      </ul>
-                      {(r.partial || r.cancelled) && (
-                        <span className="eval-tag">
-                          {r.cancelled
-                            ? 'Stopped early'
-                            : 'Hit the spend limit'}
+                  <article key={r.id} className="eval-history-card">
+                    <div className="eval-history-card-head">
+                      <span className={`eval-tag ${r.partial || r.cancelled ? 'eval-tag-warning' : 'eval-tag-success'}`}>
+                        {r.cancelled ? 'Stopped' : r.partial ? 'Partial' : 'Complete'}
+                      </span>
+                      <time>{when(r.createdAt)}</time>
+                    </div>
+                    <h3>{r.worker}</h3>
+                    <p className="eval-help">
+                      Reference <strong>{modelName(r.reference)}</strong> · {r.cases} {r.cases === 1 ? 'case' : 'cases'}
+                    </p>
+                    <div className="eval-history-models">
+                      {(r.results ?? []).map((x) => (
+                        <span key={x.candidate} className="eval-chip eval-chip-different">
+                          <small>{modelName(x.candidate)}</small>
+                          <strong>{x.agreed}/{x.cases}</strong>
                         </span>
-                      )}
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => onOpen({ kind: 'report', id: r.id })}
-                      >
-                        View results
-                      </button>
-                    </td>
-                  </tr>
+                      ))}
+                    </div>
+                    <dl className="eval-mini-stats">
+                      <div><dt>Reference cost</dt><dd>{usd(r.referenceCostUsd ?? 0)}</dd></div>
+                      <div><dt>Evaluation cost</dt><dd>{usd(r.spentUsd)}</dd></div>
+                      <div><dt>Reviewed</dt><dd>{r.reviewedCases ?? 0}/{r.cases}</dd></div>
+                    </dl>
+                    <button type="button" className="btn" onClick={() => onOpen({ kind: 'report', id: r.id })}>
+                      View results
+                    </button>
+                  </article>
                 ))}
-              </tbody>
-            </table>
           </div>
         </section>
       )}
@@ -1017,7 +1010,14 @@ function ReportLoader({
       )}
       {!report && !error && <p className="eval-help">Loading results…</p>}
       {report && (
-        <ReportView report={report} onOpenSourceRun={onOpenSourceRun} />
+        <ReportView
+          report={report}
+          onOpenSourceRun={onOpenSourceRun}
+          onSaveAnnotation={async (annotation) => {
+            const annotations = await saveEvalAnnotation(baseUrl, report.id, annotation)
+            setReport((current) => current ? { ...current, annotations } : current)
+          }}
+        />
       )}
     </section>
   )
@@ -1026,13 +1026,18 @@ function ReportLoader({
 function ReportView({
   report,
   onOpenSourceRun,
+  onSaveAnnotation,
 }: {
   report: EvalReport
   onOpenSourceRun: (id: string) => Promise<boolean>
+  onSaveAnnotation: (annotation: EvalAnnotation) => Promise<void>
 }) {
   const fields = report.agree.join(' and ')
   const proposed = report.recommendation.startsWith('Proposed')
   const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`
+  const reviewedCases = new Set(
+    (report.annotations ?? []).map((a) => `${a.executionId}\x00${a.node}`),
+  ).size
   return (
     <>
       <h2 className="eval-page-title">Results for {report.worker}</h2>
@@ -1083,10 +1088,36 @@ function ReportView({
             <dt>Spent</dt>
             <dd>{usd(report.spentUsd)}</dd>
           </div>
+          <div>
+            <dt>Reference cost</dt>
+            <dd>{usd(report.referenceCostUsd ?? 0)}</dd>
+          </div>
         </dl>
       </section>
 
-      <h3 className="eval-section-title">Candidate comparison</h3>
+      <section className="eval-review-banner" aria-label="Ground truth review">
+        <div>
+          <strong>Review ground truth</strong>
+          <p>
+            Model agreement is not correctness. Read each disagreement and
+            record your independent verdict with a reason.
+          </p>
+        </div>
+        <div className="eval-review-progress">
+          <strong>{reviewedCases} / {report.cases}</strong>
+          <span>cases reviewed</span>
+        </div>
+      </section>
+
+      <div className="eval-section-heading">
+        <div>
+          <h3 className="eval-section-title">Candidate comparison</h3>
+          <p className="eval-help">
+            Candidates are compared with <strong>{modelName(report.reference)}</strong> on <strong>{fields}</strong>.
+            Reference spend is shown separately from evaluation spend.
+          </p>
+        </div>
+      </div>
 
       <div className="eval-cards">
         {report.scores.map((s) => {
@@ -1098,11 +1129,27 @@ function ReportView({
             (r) => r.status === 'contract_violation',
           ).length
           const answered = mine.length - failed.length
+          const reviewed = mine.filter((r) =>
+            report.annotations?.some(
+              (a) => a.executionId === r.executionId && a.node === r.node,
+            ),
+          )
+          const humanCorrect = reviewed.filter((r) => {
+            const annotation = report.annotations?.find(
+              (a) => a.executionId === r.executionId && a.node === r.node,
+            )
+            return annotation && verdictLabel(r.values?.[0]) === annotation.expected
+          }).length
           return (
             <article key={name} className="eval-card" aria-label={name}>
-              <h3 title={name}>
-                {modelName(name)} <small>{providerOf(name)}</small>
-              </h3>
+              <div className="eval-card-heading">
+                <h3 title={name}>
+                  {modelName(name)} <small>{providerOf(name)}</small>
+                </h3>
+                <span className={`eval-chip ${s.agreementLow >= report.minAgreement ? 'eval-chip-agree' : 'eval-chip-different'}`}>
+                  {s.agreementLow >= report.minAgreement ? 'Meets threshold' : 'Needs review'}
+                </span>
+              </div>
               {answered === 0 ? (
                 <>
                   <p className="eval-big eval-bad">No answers</p>
@@ -1155,6 +1202,12 @@ function ReportView({
                         </dd>
                       </div>
                     )}
+                    {reviewed.length > 0 && (
+                      <div>
+                        <dt>Human-reviewed</dt>
+                        <dd>{humanCorrect}/{reviewed.length} correct</dd>
+                      </div>
+                    )}
                   </dl>
                 </>
               )}
@@ -1175,6 +1228,8 @@ function ReportView({
         reference={report.reference}
         runs={report.runs}
         outputs={report.outputs}
+        annotations={report.annotations}
+        onSaveAnnotation={onSaveAnnotation}
         onOpenSourceRun={onOpenSourceRun}
         title="Evidence by case"
       />
@@ -1428,6 +1483,8 @@ function Cases({
   reference,
   runs,
   outputs,
+  annotations = [],
+  onSaveAnnotation,
   onOpenSourceRun,
   initialGroup = 'differ',
   title = 'Case by case',
@@ -1437,6 +1494,8 @@ function Cases({
   reference: string
   runs?: EvalReport['runs']
   outputs?: EvalReport['outputs']
+  annotations?: EvalAnnotation[]
+  onSaveAnnotation?: (annotation: EvalAnnotation) => Promise<void>
   onOpenSourceRun: (id: string) => Promise<boolean>
   initialGroup?: Group
   title?: string
@@ -1493,6 +1552,9 @@ function Cases({
         [...byCase].map(([id, caseRows]) => {
           const label = caseLabel(runs?.[id])
           const ref = caseRows[0]
+          const annotation = annotations.find(
+            (a) => a.executionId === id && a.node === ref.node,
+          )
           return (
             <article
               key={id}
@@ -1516,58 +1578,194 @@ function Cases({
                   recorded run
                 </button>
               </header>
-              <div className="eval-case-columns">
-                <section className="eval-column">
-                  <h4>
-                    {modelName(reference)} <small>reference</small>
-                  </h4>
-                  <Answer
-                    output={outputs?.[ref.referenceHash]}
-                    agree={agree}
-                    fallback={ref.referenceValues}
-                  />
-                </section>
+              <div className="eval-case-snapshot" aria-label="Case summary">
+                <div className="eval-case-chips">
+                  <span className="eval-chip eval-chip-reference">
+                    <small>Reference</small>
+                    <strong>{answer(ref.referenceValues)}</strong>
+                  </span>
                 {caseRows.map((r) => (
-                  <section key={candidateOf(r)} className="eval-column">
-                    <h4 title={candidateOf(r)}>
-                      {modelName(candidateOf(r))}{' '}
-                      <span
-                        className={
-                          r.agree ? 'eval-match eval-match-yes' : 'eval-match'
-                        }
-                      >
-                        {r.status === 'error'
+                  <span
+                    key={candidateOf(r)}
+                    className={`eval-chip ${
+                      r.status !== 'passed'
+                        ? 'eval-chip-error'
+                        : r.agree
+                          ? 'eval-chip-agree'
+                          : 'eval-chip-different'
+                    }`}
+                  >
+                    <small>{modelName(candidateOf(r))}</small>
+                    <strong>
+                      {r.status === 'passed'
+                        ? answer(r.values)
+                        : r.status === 'error'
                           ? 'Call failed'
-                          : r.status === 'contract_violation'
-                            ? 'Invalid output'
-                            : r.agree
-                              ? `Same ${agree.join(' · ')}`
-                              : `Different ${agree.join(' · ')}`}
-                      </span>
-                    </h4>
-                    {r.status === 'passed' ? (
-                      <Answer
-                        output={
-                          r.outputHash ? outputs?.[r.outputHash] : undefined
-                        }
-                        agree={agree}
-                        fallback={r.values}
-                      />
-                    ) : (
-                      <p className="eval-error-text">
-                        {r.error ?? 'No answer.'}
-                      </p>
-                    )}
-                    <p className="eval-help">
-                      {secs(r.latencyMs)} · {usd(r.costUsd)}
-                    </p>
-                  </section>
+                          : 'Invalid output'}
+                    </strong>
+                  </span>
                 ))}
+                </div>
               </div>
+              <details className="eval-case-details">
+                <summary>Details, cost, and full diff</summary>
+                <div className="eval-case-stats" aria-label="Case metrics">
+                  {caseRows.map((r) => (
+                    <div key={candidateOf(r)} className="eval-stat">
+                      <small>{modelName(candidateOf(r))}</small>
+                      <strong>{usd(r.costUsd)}</strong>
+                      <span>{secs(r.latencyMs)}</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="eval-case-columns">
+                  <section className="eval-column">
+                    <h4>
+                      {modelName(reference)} <small>reference</small>
+                    </h4>
+                    <Answer
+                      output={outputs?.[ref.referenceHash]}
+                      agree={agree}
+                      fallback={ref.referenceValues}
+                    />
+                  </section>
+                  {caseRows.map((r) => (
+                    <section key={candidateOf(r)} className="eval-column">
+                      <h4 title={candidateOf(r)}>
+                        {modelName(candidateOf(r))}{' '}
+                        <span
+                          className={
+                            r.agree ? 'eval-match eval-match-yes' : 'eval-match'
+                          }
+                        >
+                          {r.status === 'error'
+                            ? 'Call failed'
+                            : r.status === 'contract_violation'
+                              ? 'Invalid output'
+                              : r.agree
+                                ? `Same ${agree.join(' · ')}`
+                                : `Different ${agree.join(' · ')}`}
+                        </span>
+                      </h4>
+                      {r.status === 'passed' ? (
+                        <Answer
+                          output={
+                            r.outputHash ? outputs?.[r.outputHash] : undefined
+                          }
+                          agree={agree}
+                          fallback={r.values}
+                        />
+                      ) : (
+                        <p className="eval-error-text">
+                          {r.error ?? 'No answer.'}
+                        </p>
+                      )}
+                      <p className="eval-help">
+                        {secs(r.latencyMs)} · {usd(r.costUsd)}
+                      </p>
+                    </section>
+                  ))}
+                </div>
+              </details>
+              {onSaveAnnotation && (
+                <AnnotationEditor
+                  annotation={annotation}
+                  onSave={(expected, reason) =>
+                    onSaveAnnotation({
+                      executionId: id,
+                      node: ref.node,
+                      group: 'pr-review',
+                      cohort: 'test',
+                      expected,
+                      source: 'human',
+                      reason,
+                      observed: Object.fromEntries(
+                        caseRows.flatMap((row) => {
+                          const label = verdictLabel(row.values?.[0])
+                          return label ? [[candidateOf(row), label]] : []
+                        }),
+                      ),
+                    })
+                  }
+                />
+              )}
             </article>
           )
         })
       )}
+    </section>
+  )
+}
+
+function AnnotationEditor({
+  annotation,
+  onSave,
+}: {
+  annotation?: EvalAnnotation
+  onSave: (expected: EvalAnnotation['expected'], reason: string) => Promise<void>
+}) {
+  const [reason, setReason] = useState(annotation?.reason ?? '')
+  const [selected, setSelected] = useState<EvalAnnotation['expected'] | undefined>(
+    annotation?.expected,
+  )
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async () => {
+    if (!selected || !reason.trim()) return
+    setSaving(true)
+    setError(null)
+    try {
+      await onSave(selected, reason.trim())
+    } catch (e) {
+      setError(message(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <section className="eval-annotation" aria-label="Independent ground truth">
+      <strong>Independent ground truth</strong>
+      <span className="eval-help">This does not change the workflow or model outputs.</span>
+      <div className="eval-annotation-actions" role="group" aria-label="Choose ground truth">
+        {(['A', 'B', 'C'] as const).map((label) => (
+          <button
+            key={label}
+            type="button"
+            className={`btn ${selected === label ? 'btn-primary eval-annotation-selected' : ''}`}
+            disabled={saving}
+            aria-pressed={selected === label}
+            onClick={() => {
+              setSelected(label)
+              setError(null)
+            }}
+          >
+            {label === 'A' ? 'Approve (A)' : label === 'B' ? 'Comment (B)' : 'Request changes (C)'}
+          </button>
+        ))}
+      </div>
+      {selected && (
+        <p className="eval-annotation-selection" role="status">
+          Selected: <strong>{selected === 'A' ? 'Approve' : selected === 'B' ? 'Comment' : 'Request changes'}</strong>. Add your reason, then save.
+        </p>
+      )}
+      <textarea
+        className="workspace-input"
+        rows={2}
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        placeholder="Why is this verdict correct?"
+        aria-label="Ground truth reason"
+      />
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={!selected || !reason.trim() || saving}
+        onClick={() => void save()}
+      >
+        {saving ? 'Saving…' : annotation ? 'Save changes' : 'Save ground truth'}
+      </button>
+      {annotation && <small>Saved as {annotation.expected} by {annotation.source}.</small>}
+      {error && <p className="evaluation-error" role="alert">{error}</p>}
     </section>
   )
 }
