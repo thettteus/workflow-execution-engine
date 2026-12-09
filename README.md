@@ -64,6 +64,6 @@ Build a workflow with `sdk.New`, add AI and tool steps with `.AIStep` and `.Tool
 
 ## Documentation
 
-[What is wee](docs/overview.md) · [Self-hosting](docs/self-hosted.md) · [Example run](docs/CASE-STUDY.md) · [How it works](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
+[What is wee](docs/overview.md) · [Roadmap](docs/ROADMAP.md) · [Full product plan](docs/PRODUCT-PLAN.md) · [Evidence matrix](docs/EVIDENCE-MATRIX.md) · [Self-hosting](docs/self-hosted.md) · [Example run](docs/CASE-STUDY.md) · [How it works](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md)
 
 [Apache 2.0](LICENSE)

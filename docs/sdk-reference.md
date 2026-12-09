@@ -113,6 +113,7 @@ zero value silently standing in for "didn't run."
 
 ## Related
 
+- [examples/sdk-external](../examples/sdk-external) — separate-module consumer smoke test with a credential-free fixture provider
 - [concepts/workflow.md](concepts/workflow.md) — the two doors into the same room, YAML and SDK
 - [concepts/worker.md](concepts/worker.md) — what a `domain.Worker` passed to `sdk.Worker(...)` must contain
 - [cli-reference.md](cli-reference.md) — the equivalent `wee run`/`wee inspect` flow for a YAML-authored workflow

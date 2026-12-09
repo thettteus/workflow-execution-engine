@@ -1,7 +1,7 @@
 # Execution Plan — Workflow Execution Engine (Phase 2 / Local-First Product)
 
-> **Historical plan.** The current delivery scope is maintained in the private
-> [WEE development roadmap](private/ROADMAP.md). This file preserves the Phase 2
+> **Historical plan.** The current delivery scope is maintained in the public
+> [WEE development roadmap](ROADMAP.md). This file preserves the Phase 2
 > requirements, decisions, and verification history; it is not the active task list.
 
 > The **how** layer for Phase 2. Laws: [CONSTITUTION.md](CONSTITUTION.md). Sequencing:
@@ -11,7 +11,7 @@
 ## 0. How to use this document
 
 This is the historical playbook for turning WEE from a capable MVP into a local/self-hosted product developers
-want to use weekly. Use the private roadmap for current priorities and deadlines.
+want to use weekly. Use the public roadmap for current priorities and deadlines.
 
 Rules:
 
@@ -34,11 +34,13 @@ Rules:
 The milestone notes below record decisions and implementation history. They may mention milestones that were
 active at the time but are no longer the current delivery priority. The active scope is deliberately smaller:
 validate the SDK externally, compare Qwen 1.7B/3B with a frontier model, and prepare a reproducible evidence-led
-demonstration. See [private/ROADMAP.md](private/ROADMAP.md).
+demonstration. See [ROADMAP.md](ROADMAP.md) and [PRODUCT-PLAN.md](PRODUCT-PLAN.md).
 
 - **M2.14 is active again** (2026-12-06, owner decision): Model Routing & Evaluation. Next: the evaluator
   and `wee eval`, proven with a fake provider and a local model at no cost before any paid call; the proof
-  spends at most US$ 0.50 in total. Branch `m2.14-eval`, stacked on `m2.18-presentation-pass`.
+  spends at most US$ 0.50 in total. Branch `m2.14-eval`, stacked on `m2.18-presentation-pass`. E0.1
+  (the external SDK consumer) was verified on 2026-12-09; the remaining active work is E0.2 DX cleanup
+  and the no-cost evaluator/local-model proof before any paid comparison.
 
 - **M2.21 was proposed** (2026-12-05, owner decision): Easy Mode. Its notes remain below as historical
   context; it is not part of the current delivery scope.
