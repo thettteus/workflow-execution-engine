@@ -49,9 +49,9 @@ func TestListHostedAsksTheProvider(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/oa/models" && r.Header.Get("Authorization") == "Bearer oa-key":
-			w.Write([]byte(`{"data":[{"id":"gpt-5-mini"},{"id":"text-embedding-3-small"},{"id":"whisper-1"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5-mini"},{"id":"text-embedding-3-small"},{"id":"whisper-1"}]}`))
 		case r.URL.Path == "/an/models" && r.Header.Get("X-Api-Key") == "an-key" && r.Header.Get("Anthropic-Version") != "" && r.URL.Query().Get("limit") == "1000":
-			w.Write([]byte(`{"data":[{"id":"claude-haiku-4-5"}]}`))
+			_, _ = w.Write([]byte(`{"data":[{"id":"claude-haiku-4-5"}]}`))
 		default:
 			http.Error(w, "bad request", http.StatusUnauthorized)
 		}

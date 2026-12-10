@@ -185,7 +185,7 @@ func ExportLabeledReport(out io.Writer, report *Report, opts LabeledReportOption
 		results := make([]labeledResult, 0, len(rows))
 		for _, row := range rows {
 			ref := row.Provider + ":" + row.Model
-			status := "error"
+			var status string
 			switch row.Status {
 			case StatusPassed:
 				status = "ok"

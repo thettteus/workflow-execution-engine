@@ -44,7 +44,9 @@ func (m *evalModels) Complete(ctx context.Context, msgs []model.Message, p model
 	}
 	n := 0
 	if g := evalDiff.FindStringSubmatch(prompt.String()); g != nil {
-		fmt.Sscan(g[1], &n)
+		if _, err := fmt.Sscan(g[1], &n); err != nil {
+			return model.Response{}, fmt.Errorf("parse evaluation test input: %w", err)
+		}
 	}
 	verdict := "request-changes"
 	if p.Model == "cand" || n%2 == 0 {

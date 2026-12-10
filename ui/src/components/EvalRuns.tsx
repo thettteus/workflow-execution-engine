@@ -1714,15 +1714,14 @@ function Cases({
   reviewNextNonce?: number
   title?: string
 }) {
-  const [group, setGroup] = useState<Group>(initialGroup)
-  const [candidate, setCandidate] = useState('')
+  const [filter, setFilter] = useState<{ group: Group; candidate: string; review: number }>(
+    { group: initialGroup, candidate: '', review: reviewNextNonce },
+  )
+  const currentFilter = filter.review === reviewNextNonce
+    ? filter
+    : { group: 'needs-review' as const, candidate: '', review: reviewNextNonce }
+  const { group, candidate } = currentFilter
   const [reviewConfirmation, setReviewConfirmation] = useState('')
-  useEffect(() => {
-    if (reviewNextNonce > 0) {
-      setGroup('needs-review')
-      setCandidate('')
-    }
-  }, [reviewNextNonce])
   const candidates = useMemo(() => [...new Set(rows.map(candidateOf))], [rows])
   const reviewed = (r: EvalRow) =>
     annotations.some((a) => a.executionId === r.executionId && a.node === r.node)
@@ -1745,7 +1744,7 @@ function Cases({
               key={g.id}
               type="button"
               aria-pressed={group === g.id}
-              onClick={() => setGroup(g.id)}
+              onClick={() => setFilter({ ...currentFilter, group: g.id })}
             >
               {g.label} ({rows.filter((r) => pick(r, g.id)).length})
             </button>
@@ -1757,7 +1756,7 @@ function Cases({
             <select
               className="workspace-input"
               value={candidate}
-              onChange={(e) => setCandidate(e.target.value)}
+              onChange={(e) => setFilter({ ...currentFilter, candidate: e.target.value })}
             >
               <option value="">All models</option>
               {candidates.map((c) => (
