@@ -44,14 +44,18 @@ If a provider call fails with HTTP 429 or 5xx (or a timeout), then the provider 
 as **transient** so `core/engine/retry.go` owns backoff (honoring integer-seconds and HTTP-date
 `Retry-After` when present); 4xx errors other than 429 are **fatal**. Provider clients shall expose timeout
 controls, reject oversized successful responses instead of decoding partial output, and keep diagnostics
-clear of request headers or secret values.
+clear of request headers or secret values. If a hosted provider's key is missing and its base URL is the
+public API root, the provider shall fail with a **fatal** error naming the environment variable (or, for a
+connection with its own key variable, pointing at that variable), without sending a request.
 - **Rationale:** one retry brain (REQ-RUNTIME-03) — providers never implement their own loops.
 - **Delivered by:** M1.4; hardened by M2.4. **Verified by:** `openai.TestStatusMapping`,
   `anthropic.TestStatusMapping`, `openai.TestRetryAfterHTTPDate`, `anthropic.TestRetryAfterHTTPDate`,
   `openai.TestRateLimitDelayFromErrorMessage`,
   `openai.TestOversizedSuccessResponseIsRejectedAsPartialOutput`,
-  `anthropic.TestOversizedSuccessResponseIsRejectedAsPartialOutput`; the engine maps provider classes in
-  `WorkerExecutor` (`mapProviderError`).
+  `anthropic.TestOversizedSuccessResponseIsRejectedAsPartialOutput`,
+  `openai.TestMissingKeyFailsBeforeAnyRequest`, `anthropic.TestMissingKeyFailsBeforeAnyRequest`,
+  `openai.TestEmptyConnectionKeyDoesNotBlameOpenAIKey`; the engine
+  maps provider classes in `WorkerExecutor` (`mapProviderError`).
 
 ### REQ-MODEL-06 — Local model connections
 The service shall offer a keyless connection preset for local OpenAI-compatible model servers (MLX,

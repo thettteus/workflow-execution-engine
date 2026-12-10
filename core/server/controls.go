@@ -14,7 +14,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/replay"
@@ -183,19 +182,9 @@ func (s *Server) handleReexecute(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, runResponse{ExecutionID: newID})
 }
 
-// Approval is a pending or decided mutation checkpoint for one execution.
-// Revise names the Worker node a change request re-runs (ADR 0019); it is empty
-// when the checkpoint offers only approve and reject.
-type Approval struct {
-	CheckpointID string         `json:"checkpointId"`
-	NodeID       string         `json:"nodeId"`
-	Tool         string         `json:"tool"`
-	Status       string         `json:"status"`
-	Mutation     map[string]any `json:"mutation,omitempty"`
-	Input        any            `json:"input,omitempty"`
-	Revise       string         `json:"revise,omitempty"`
-	RoundsLeft   int            `json:"roundsLeft"`
-}
+// Approval is a pending or decided mutation checkpoint for one execution
+// (engine.Approval, shared with the SDK).
+type Approval = engine.Approval
 
 const (
 	maxFeedbackChars = 4000
@@ -264,8 +253,15 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		http.Error(w, "execution is already running", http.StatusConflict)
 		return
 	}
+	// Assemble before recording: a decision this server cannot resume (an SDK
+	// run has no run params here) must leave the checkpoint pending.
+	asm, _, err := s.assemblyFor(id)
+	if err != nil {
+		s.writeAssemblyError(w, err)
+		return
+	}
 	checkpoint := r.PathValue("checkpoint")
-	approval, appended, err := s.appendApprovalDecision(id, checkpoint, decision, body)
+	approval, appended, err := engine.DecideApproval(s.log, id, checkpoint, decision, body.Reason, body.Feedback)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "unknown or stale approval checkpoint", http.StatusConflict)
@@ -278,11 +274,6 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	if !appended {
 		status = http.StatusOK
 	} else {
-		asm, _, err := s.assemblyFor(id)
-		if err != nil {
-			s.writeAssemblyError(w, err)
-			return
-		}
 		s.launch(id, func(ctx context.Context) (*engine.Result, error) {
 			if decision == domain.ApprovalChangesRequested {
 				return asm.Scheduler.ResumeFrom(ctx, id, approval.Revise)
@@ -293,122 +284,8 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	writeJSON(w, status, approval)
 }
 
-func (s *Server) appendApprovalDecision(execID, checkpoint string, decision domain.EventType, body decisionRequest) (Approval, bool, error) {
-	approvals, err := s.approvals(execID)
-	if err != nil {
-		return Approval{}, false, err
-	}
-	a, ok := approvals[checkpoint]
-	if !ok {
-		return Approval{}, false, os.ErrNotExist
-	}
-	switch a.Status {
-	case "granted":
-		if decision == domain.ApprovalGranted {
-			return a, false, nil
-		}
-		return Approval{}, false, fmt.Errorf("approval checkpoint %s was already granted", checkpoint)
-	case "rejected":
-		if decision == domain.ApprovalRejected {
-			return a, false, nil
-		}
-		return Approval{}, false, fmt.Errorf("approval checkpoint %s was already rejected", checkpoint)
-	case "changes-requested":
-		return Approval{}, false, fmt.Errorf("changes were already requested at checkpoint %s; wait for the revised proposal", checkpoint)
-	}
-	payload := map[string]any{"checkpointId": checkpoint, "tool": a.Tool}
-	switch decision {
-	case domain.ApprovalGranted:
-		a.Status = "granted"
-	case domain.ApprovalRejected:
-		a.Status = "rejected"
-		if body.Reason != "" {
-			payload["reason"] = body.Reason
-		}
-	case domain.ApprovalChangesRequested:
-		if a.Revise == "" {
-			return Approval{}, false, fmt.Errorf("checkpoint %s has no single Worker to revise; approve or reject it", checkpoint)
-		}
-		if a.RoundsLeft <= 0 {
-			return Approval{}, false, fmt.Errorf("%s was already revised %d times in this run; approve or reject it", a.Revise, engine.MaxRevisionRounds)
-		}
-		a.Status = "changes-requested"
-		payload["revise"] = a.Revise
-		payload["round"] = engine.MaxRevisionRounds - a.RoundsLeft + 1
-		payload["feedback"] = body.Feedback
-		payload["feedbackHash"] = canonical.HashBytes([]byte(body.Feedback))
-		a.RoundsLeft--
-	}
-	payload["status"] = a.Status
-	if err := s.log.Append(execID, domain.Event{Type: decision, ExecutionID: execID, NodeID: a.NodeID, Timestamp: time.Now().UTC(), Payload: payload}); err != nil {
-		return Approval{}, false, err
-	}
-	return a, true, nil
-}
-
 func (s *Server) approvals(execID string) (map[string]Approval, error) {
-	events, err := s.log.ReadAll(execID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]Approval{}
-	rounds := map[string]int{}
-	for _, ev := range events {
-		switch ev.Type {
-		case domain.ApprovalRequested:
-			id := payloadString(ev.Payload, "checkpointId")
-			if id == "" {
-				continue
-			}
-			out[id] = Approval{
-				CheckpointID: id,
-				NodeID:       ev.NodeID,
-				Tool:         payloadString(ev.Payload, "tool"),
-				Status:       "pending",
-				Mutation:     payloadMap(ev.Payload, "mutation"),
-				Input:        ev.Payload["input"],
-			}
-		case domain.ApprovalGranted, domain.ApprovalRejected, domain.ApprovalChangesRequested:
-			id := payloadString(ev.Payload, "checkpointId")
-			if id == "" {
-				continue
-			}
-			a := out[id]
-			a.CheckpointID = id
-			a.NodeID = ev.NodeID
-			a.Tool = payloadString(ev.Payload, "tool")
-			switch ev.Type {
-			case domain.ApprovalGranted:
-				a.Status = "granted"
-			case domain.ApprovalRejected:
-				a.Status = "rejected"
-			default:
-				a.Status = "changes-requested"
-				rounds[payloadString(ev.Payload, "revise")]++
-			}
-			out[id] = a
-		}
-	}
-	var snap engine.Snapshot
-	if s.log.ReadSnapshot(execID, &snap) == nil {
-		for id, a := range out {
-			if target, ok := engine.RevisionTarget(&snap.Workflow, a.NodeID); ok {
-				a.Revise, a.RoundsLeft = target, max(0, engine.MaxRevisionRounds-rounds[target])
-				out[id] = a
-			}
-		}
-	}
-	return out, nil
-}
-
-func payloadString(payload map[string]any, key string) string {
-	v, _ := payload[key].(string)
-	return v
-}
-
-func payloadMap(payload map[string]any, key string) map[string]any {
-	v, _ := payload[key].(map[string]any)
-	return v
+	return engine.Approvals(s.log, execID)
 }
 
 // assemblyFor rebuilds the engine for a recorded execution from its persisted

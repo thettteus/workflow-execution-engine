@@ -67,7 +67,12 @@ func main() {
 	tools.Register(terminal.New(".", []string{"go"}, 60*time.Second, domain.ArtifactTestResult))
 	tools.Register(git.New(".", 30*time.Second))
 
-	exec, err := wf.Run(context.Background(), sdk.RunOptions{Tools: tools})
+	exec, err := wf.Run(context.Background(), sdk.RunOptions{
+		Tools: tools,
+		// This demo tests and commits unattended. Without this the run pauses before
+		// `go test` (see "Paused runs and approvals" in docs/sdk-reference.md).
+		AllowMutationsWithoutApproval: true,
+	})
 	if err != nil {
 		log.Fatal(err)
 	}

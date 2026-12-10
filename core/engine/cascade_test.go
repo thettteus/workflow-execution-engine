@@ -44,7 +44,7 @@ func runCascade(t *testing.T, p *tierProvider, maxRetries int, cascade ...string
 	workers := engine.MapWorkerSource{"reviewer@1.0.0": w}
 	s, log := newScheduler(t, engine.NewWorkerExecutor(workers, fakeRegistry(p)))
 	wf := &domain.Workflow{ID: "cas", Version: "1.0.0", Nodes: []domain.Node{{ID: "A", Worker: "reviewer@1.0.0"}}}
-	_, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 1, Budget: domain.Budget{MaxRetriesPerNode: 2}})
+	_, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 1, Budget: domain.Budget{MaxRetriesPerNode: 2}, RetryBackoff: -1})
 	events, _ := log.ReadAll("e1")
 	return err, events
 }

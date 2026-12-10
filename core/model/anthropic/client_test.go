@@ -129,3 +129,23 @@ func TestOversizedSuccessResponseIsRejectedAsPartialOutput(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+type failTransport struct{ t *testing.T }
+
+func (f failTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	f.t.Error("a request was sent without an API key")
+	return nil, errors.New("no network in this test")
+}
+
+// TestMissingKeyFailsBeforeAnyRequest: on the public API root, a missing key is
+// a fatal configuration error named after its environment variable, not a
+// keyless request answered by a 401.
+func TestMissingKeyFailsBeforeAnyRequest(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	c := anthropic.New(anthropic.WithHTTPClient(&http.Client{Transport: failTransport{t}}))
+	_, err := c.Complete(context.Background(), []model.Message{{Role: model.RoleUser, Content: "hi"}}, model.Params{Model: "m"})
+	var fe *model.FatalError
+	if !errors.As(err, &fe) || !strings.Contains(err.Error(), "ANTHROPIC_API_KEY is not set") {
+		t.Fatalf("err = %v, want a FatalError naming ANTHROPIC_API_KEY", err)
+	}
+}

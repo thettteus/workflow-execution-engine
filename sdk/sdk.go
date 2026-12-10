@@ -25,9 +25,14 @@ package sdk
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
+
+// workflowValidator compiles the workflow JSON Schema once per process.
+var workflowValidator = sync.OnceValues(validate.NewValidator)
 
 // Spec is one node in a Parallel fan-out, created by the package-level Worker or
 // Tool constructors.
@@ -65,6 +70,8 @@ func Tool(nodeID string, tc domain.ToolCall) Spec {
 type Builder struct {
 	id, version string
 	budget      domain.Budget
+	budgetSet   bool
+	inputs      []domain.InputDecl
 	nodes       []domain.Node
 	edges       []domain.Edge
 	workers     map[string]domain.Worker // "id@version" → definition, for Run
@@ -83,9 +90,18 @@ func New(id, version string) *Builder {
 	}
 }
 
-// Budget sets the workflow budget (required by the schema).
+// Budget sets the workflow budget. It is required, as in a YAML workflow: a
+// zero field means no limit in that dimension, so Budget(domain.Budget{})
+// runs without limits and without transient retries.
 func (b *Builder) Budget(budget domain.Budget) *Builder {
-	b.budget = budget
+	b.budget, b.budgetSet = budget, true
+	return b
+}
+
+// Input declares a workflow input, the YAML "inputs" entry: steps reference it
+// as "${input:name}" and RunOptions.Inputs supplies its value.
+func (b *Builder) Input(in domain.InputDecl) *Builder {
+	b.inputs = append(b.inputs, in)
 	return b
 }
 
@@ -182,15 +198,21 @@ func (b *Builder) Merge(nodeID string, w domain.Worker, from ...string) *Builder
 	return b
 }
 
-// Build validates the accumulated graph and returns the compiled Workflow. The
-// returned *Workflow both exposes the canonical domain.Workflow (for hashing or
-// serialization) and carries the referenced Workers so it can Run itself.
+// Build validates the accumulated graph the way `wee run` validates a workflow
+// file (schema, then graph: unknown or orphaned nodes, cycles, undeclared
+// inputs, revise targets), checks that every Worker's Contract outputSchema
+// compiles, and returns the compiled Workflow. The returned *Workflow both
+// exposes the canonical domain.Workflow (for hashing or serialization) and
+// carries the referenced Workers so it can Run itself.
 func (b *Builder) Build() (*Workflow, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
 	if len(b.nodes) == 0 {
 		return nil, fmt.Errorf("sdk: workflow %q has no nodes", b.id)
+	}
+	if !b.budgetSet {
+		return nil, fmt.Errorf("sdk: workflow %q has no Budget; call .Budget(domain.Budget{...}) as a YAML workflow's budget does (domain.Budget{} means no limits)", b.id)
 	}
 	// Non-nil empty slices marshal as [] (never null), matching how a YAML file
 	// with `edges: []` loads — a prerequisite for byte-identical content hashes.
@@ -201,13 +223,34 @@ func (b *Builder) Build() (*Workflow, error) {
 	def := domain.Workflow{
 		ID:      b.id,
 		Version: b.version,
+		Inputs:  b.inputs,
 		Nodes:   b.nodes,
 		Edges:   edges,
 		Budget:  b.budget,
 	}
+	v, err := workflowValidator()
+	if err != nil {
+		return nil, fmt.Errorf("sdk: build validator: %w", err)
+	}
+	if err := v.Validate(validate.KindWorkflow, &def, nil); err != nil {
+		return nil, fmt.Errorf("sdk: %w", err)
+	}
+	if err := validate.Graph(&def, nil); err != nil {
+		return nil, fmt.Errorf("sdk: %w", err)
+	}
 	workers := make(map[string]domain.Worker, len(b.workers))
 	for k, v := range b.workers {
 		workers[k] = v
+	}
+	for _, n := range def.Nodes {
+		if n.Worker == "" {
+			continue
+		}
+		// The engine compiles this only after the model call; a schema that can
+		// never compile should cost nothing.
+		if _, err := validate.CompileSchema(workers[n.Worker].Contract.OutputSchema); err != nil {
+			return nil, fmt.Errorf("sdk: worker %s: invalid Contract outputSchema: %w", n.Worker, err)
+		}
 	}
 	return &Workflow{def: def, workers: workers}, nil
 }
