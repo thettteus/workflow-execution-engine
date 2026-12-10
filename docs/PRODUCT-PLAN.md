@@ -1,0 +1,753 @@
+# WEE — Complete Public Product, Architecture, and Execution Plan
+
+**Version:** 1.0  
+**Updated:** 2026-12-09  
+**Status:** decision plan; product implementation starts only inside the active milestone and after required Type C approvals.
+
+This document preserves the substantive content of the WEE evolution brief in a public, operational format. [ROADMAP.md](ROADMAP.md) remains the executive view and public priority order. This file contains the audit, architecture, decisions, backlog, critical path, evidence criteria, and gates needed to execute that direction.
+
+## 1. Mission, vision, and boundaries
+
+### 1.1 Mission
+
+Evolve the Workflow Execution Engine into a local-first platform for building, executing, observing, evaluating, specializing, and optimizing engineering workflows with AI.
+
+The platform should support:
+
+```text
+Build → Execute → Observe → Curate → Label → Evaluate
+      → Train → Validate → Serve → Optimize
+```
+
+The philosophy remains:
+
+> Workflows are software.
+
+Models are replaceable components. The runtime owns execution, control flow, contracts, resources, security, permissions, auditability, and history.
+
+### 1.2 What WEE must not become
+
+- a collection of disconnected AI experiments;
+- a generic agent playground;
+- a collection of hardcoded workflows;
+- a wrapper around a training library;
+- another visual prompt builder;
+- an unnecessarily complex MLOps platform.
+
+Every new capability must contribute to a coherent developer experience and remain useful beyond the reference workflow.
+
+### 1.3 Decision criteria
+
+This plan optimizes for:
+
+- delivery speed;
+- architectural integrity;
+- excellent developer experience;
+- real product usefulness;
+- reproducible experiments;
+- simple maintenance;
+- measured evidence instead of claims;
+- the minimum necessary complexity.
+
+Reversible decisions can be made autonomously. Type C decisions — public SDK, domain models, persistence, plugins, security, runtime, model identity, training, serving, breaking changes, and product philosophy — require explicit approval before being fixed.
+
+The operating mode is production-line: small, verifiable, committable tasks; little repetitive scaffolding; no important architectural decision sacrificed for speed. For every proposal, ask whether it solves the real problem, whether the repository already solves it, whether it is reversible, what coupling it creates, what DX it improves or degrades, and whether the complexity is justified. Challenge a proposed solution when a simpler or safer alternative is better.
+
+Operational decision classes:
+
+- **Type A — reversible:** internal decomposition, test organization, small refactors, and UI component reuse; decide autonomously.
+- **Type B — significant but reversible:** internal abstraction, new product surface, initial training backend, or internal representation; evaluate alternatives, record rationale, and escalate when cost or uncertainty is material.
+- **Type C — strategic/difficult to reverse:** public SDK, domain models, storage, plugins, security, runtime, model identity, training boundary, licensing, breaking changes, and product philosophy; obtain approval before fixing.
+
+A Type B/C proposal must state: Decision ID, problem, current architecture, original proposal, alternatives, trade-offs, recommendation, evidence, consequences, reversibility, and one clear owner question.
+
+## 2. Current-state audit
+
+### 2.1 Verified state
+
+| Capability | Classification | Evidence | Gaps |
+| --- | --- | --- | --- |
+| Domain model, YAML/JSON, schemas, and validation | Implemented and verified | `core/domain`, `core/validate`, `schemas/`, `core/serialize` | New capabilities still need stable REQ/NFR IDs and schemas |
+| Scheduler, parallelism, retry, cancellation, resume, and budget | Implemented and verified | `core/engine`, race-detector tests | Do not introduce autonomous loops or indefinite execution |
+| Workers, Contracts, OpenAI/Anthropic/local providers | Implemented and verified | `core/model`, `core/contract`, ADR 0006 | Local models have operational cost and hardware limits |
+| Filesystem/terminal/git/http tools and confinement | Implemented and verified | `core/tool/*`, threat model | Arbitrary third-party extension execution remains out of scope |
+| Artifacts, event log, hash chain, cache, and replay | Implemented and verified | `core/store`, `core/eventlog`, `core/cache`, `core/replay` | Dataset provenance is not yet a product surface |
+| Go CLI and SDK | Implemented; external DX not fully validated | `cli/cmd`, `sdk`, CLI/SDK docs | External consumption and boilerplate/discoverability needed measurement |
+| Local control plane | Implemented and verified | `core/server`, `core/settings`, M2.2 | No multi-tenancy, billing, or hosted runtime |
+| UI editor, canvas, inspector, timeline, metrics, and run controls | Implemented and test-verified | `ui/src`, M2.15/M2.18/M2.19/M2.20 | Demonstration-flow clarity and proof remain active work |
+| Approval checkpoints and request changes | Implemented and verified | ADR 0016/0019, `core/server`, UI | Approval must not be removed for convenience |
+| Practical templates | Implemented | `examples/*`, `core/registry` | Do not expand the catalog without a use case and evaluation hypothesis |
+| Model selection and local models | Implemented and verified | `core/model/providers/local.go`, ADR 0020, M2.14 proof | The 19-PR proof covers Qwen3 1.7B and 4B against GPT-4.1 |
+| Counterfactual evaluation | Implemented; proof in progress | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness |
+| Cascade/model routing | Partially implemented | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is a proposal; no automatic promotion |
+| Dataset Studio | Absent | No public dataset package | Must reuse logs, snapshots, artifacts, and reports |
+| Training Studio | Absent | No training backend | Requires an approved Go/Python boundary |
+| Model registry/adapter serving | Absent | Provider registry covers endpoints, not adapters | Requires reproducible model/adapter identity |
+| Node registry/extensibility | Partial | `core/tool.Registry`, Worker/Workflow registries, SDK | Categorized deterministic nodes are planned for M2.17/E5; do not create a new registry without evidence |
+| Branch and pull-request watchers | Implemented and verified | `core/server/watch.go`, `cli/cmd/watch.go`, self-hosting docs | Continuous use still depends on the real model proof |
+| Observability | Implemented in event log/UI | `core/eventlog`, replay, metrics, and UI | Do not create parallel tracing without a measured gap |
+
+### 2.2 Baseline verification
+
+- `go test ./...` — passed.
+- `ui/node_modules/.bin/tsc -b --noEmit` — passed.
+- `ui/node_modules/.bin/vitest run` — 44 files, 317 tests passed.
+- The audited branch is `m2.14-eval`.
+- The roadmap does not claim versioned datasets, fine-tuning, adapter serving, or a plugin runtime as implemented.
+
+### 2.3 Required audit scope
+
+Gate 0 must inspect, before implementation: `AGENTS.md`, `README.md`, `VISION.md`, `CONSTITUTION.md`, `ROADMAP.md`, `PHASE-2-PLAN.md`, all specs, ADRs, task documents, relevant source and tests, public APIs, schemas, the Go SDK, CLI, React/TypeScript UI, providers, event/artifact storage, evaluation, routing, and local-model integration. It must also record the current branch, recent commits, recently merged pull requests when available, active feature branches, and uncommitted changes. Classify each capability as implemented and verified; implemented but insufficient; partial; planned; or absent.
+
+## 3. Reference vertical slice: GitHub Issue Triage
+
+The first complete experiment should solve one narrow, real, measurable problem: classify public issues from open-source repositories.
+
+This is also the focus of the near-term technical demonstration of non-frontier models and AI engineering infrastructure. The current briefing targets the PostHog conversation on 2026-12-10 at 14:00 America/Vancouver; the proof must fit that limit without turning a deadline into permission to invent results.
+
+### 3.1 Workflow
+
+1. Fetch a real public GitHub issue.
+2. Extract and normalize its title and description.
+3. Classify it with a Worker.
+4. Validate the structured output with the Contract.
+5. Allow human confirmation or correction.
+6. Produce an auditable classification result.
+
+Initial classes:
+
+- Bug;
+- Feature request;
+- Documentation;
+- Other/uncertain.
+
+The experiment should compare forced classification with confidence/quality-based abstention when justified. Do not force every input into a known class without measuring the cost of error.
+
+### 3.2 Data and methodology
+
+- Use real historical issues from public repositories.
+- Prefer repositories with consistent labels, without treating labels as infallible ground truth.
+- Allow annotation review and correction.
+- Prevent label leakage: exclude labels, future discussion, resolution, later commits, and information unavailable at prediction time.
+- Detect duplicates and related issues.
+- Separate train, validation, and test; evaluate chronological and repository-level splits when possible.
+- Respect licenses, API limits, privacy, and data-use rules.
+- Keep all GitHub operations read-only initially.
+
+The hypothesis is that a small open-weight model specialized with LoRA/QLoRA may perform this bounded task with acceptable quality and lower operational cost than a frontier model. This is a hypothesis, not an assumed result. A failed experiment is valid when it is reproducible and explains its limitations.
+
+## 4. Proposed architecture
+
+### 4.1 Existing components and evolution
+
+```text
+CLI / SDK / UI
+      │
+      ▼
+Local Control Plane (HTTP/WebSocket, settings, jobs, persistence)
+      │
+      ▼
+Workflow Runtime
+  ├─ graph scheduler, retry, cancellation, resume, budget
+  ├─ Worker executor → Provider abstraction
+  ├─ Tool executor   → Tool registry and permissions
+  ├─ Contracts/context policies
+  ├─ cache and replay
+  └─ approval checkpoints
+      │
+      ├─ Event log + hash chain
+      ├─ Content-addressed artifact store
+      ├─ Evaluation reports
+      └─ Dataset manifests and lineage (planned)
+```
+
+The runtime remains the execution authority. Evaluation reuses the Worker, reconstructed inputs, and existing artifacts; it does not create a second executor. Training is an external process controlled by the control plane. Serving is a provider/model-identity boundary, not a scheduler responsibility.
+
+### 4.2 Execution and data lifecycle
+
+```text
+Workflow definition
+  → frozen snapshot + content hashes
+  → execution events/artifacts
+  → recorded Worker invocations
+  → evaluation rows/counterfactual outputs
+  → reviewed dataset version
+  → training observation + adapter artifact
+  → independent evaluation
+  → explicit model proposal/promotion
+```
+
+History is never rewritten. Human corrections, labels, and datasets are new artifacts/versions that reference the original execution.
+
+### 4.3 Nodes and extensibility
+
+First investigate whether the Tool Registry, Worker Registry, Workflow Registry, or SDK already provides a sufficient foundation. Do not create another registry merely for symmetry.
+
+Possible categories, only when required by the vertical slice:
+
+- GitHub: Branch Observer, PR Fetcher, Issue Fetcher, List Issues;
+- filesystem;
+- HTTP;
+- terminal;
+- data transformations;
+- AI;
+- human review;
+- control flow;
+- databases only in explicit future scope.
+
+Each compatible extension should declare:
+
+- stable identity and version;
+- category and description;
+- input, output, and configuration schemas;
+- required connections;
+- permissions and mutation behavior;
+- timeout, cancellation, and error semantics;
+- observability metadata;
+- documentation and tests.
+
+Triggers/observers should not be forced into the same registry as execution nodes: observing a branch is semantically different from fetching an issue during execution.
+
+The first categorized deterministic-node hierarchy is intentionally deferred out of M2.14. M2.17 defines
+the routing-ready templates that exercise the first real categories; E5 then turns the proven shapes into
+the public local registration and discovery API. The initial target shape is:
+
+```text
+GitHub
+├── Branch Observer       (trigger/control-plane surface)
+├── PR Fetcher            (deterministic execution node)
+├── Issue Fetcher         (deterministic execution node)
+└── List Issues           (deterministic execution node)
+```
+
+Branch Observer remains a watcher rather than an execution node unless a real workflow requires it inside
+the graph. This distinction is a requirement: triggers and execution nodes must keep separate permissions,
+lifecycle, retry, and observability semantics.
+
+Extensibility order:
+
+1. Compiled Go APIs registered locally.
+2. External executable integrations if a real case justifies them.
+3. Dynamic plugins only after a Type C decision on security, portability, and lifecycle.
+4. Never assume arbitrary Go code can be safely loaded at runtime.
+
+### 4.4 SDK and parity
+
+The SDK should be idiomatic Go, with autocomplete, discoverable categories, low boilerplate, typed inputs/outputs where practical, composition, predictable defaults, clear errors, explicit permissions, easy testing, and runnable examples.
+
+The conceptual API might resemble:
+
+```go
+nodes.GitHub.FetchIssue(...)
+nodes.GitHub.ListIssues(...)
+nodes.AI.Classify(...)
+nodes.Human.Review(...)
+```
+
+These names are not an accepted decision. First compare packages, namespaces, builders, constructors, and generated bindings.
+
+CLI, UI, and SDK must share one canonical execution model. Do not duplicate schemas, validation, configuration semantics, or business logic. A workflow created through the SDK must be inspectable in the UI and executable by the runtime.
+
+### 4.5 Observability
+
+Evolve the event log, execution inspection, and artifacts; do not create parallel tracing without evidence.
+
+The system should expose:
+
+- workflow and Worker traces;
+- individual model attempts;
+- resolved inputs and context;
+- outputs;
+- model and adapter identity;
+- input/output tokens;
+- cost and latency;
+- Contract validation;
+- retries and escalations;
+- errors and cache behavior;
+- human feedback.
+
+The product must answer with facts, separating them from inferred explanations:
+
+- what happened;
+- why the runtime made a decision;
+- which model produced the result;
+- what information it received;
+- what it cost;
+- whether it passed the criterion;
+- what should improve.
+
+## 5. Dataset Studio
+
+The first version turns real executions into versioned datasets for evaluation and supervised training.
+
+Required capabilities:
+
+- import structured datasets;
+- collect examples from recorded executions;
+- inspect inputs and outputs;
+- correct responses;
+- approve/reject examples;
+- define expected labels;
+- record provenance;
+- detect duplicates;
+- version datasets;
+- freeze splits;
+- export training-compatible JSONL;
+- preserve lineage to the originating execution.
+
+Supervised fine-tuning is the first priority. Preference datasets may have a conceptual representation, but DPO remains out of scope until necessary. Train, validation, and test remain distinct. Do not introduce an external database until logs, artifacts, and local manifests are proven insufficient.
+
+## 6. Evaluation and Experiment Lab
+
+Extend `core/eval`; do not replace it.
+
+The distinction between agreement with a reference and independently measured correctness is mandatory.
+
+An experiment must record:
+
+- hypothesis;
+- frozen dataset/split;
+- Worker and Contract;
+- models, providers, revisions, and quantization;
+- adapter, if any;
+- generation parameters;
+- evaluation criteria;
+- per-example results;
+- failures and inspection cases;
+- history and reproducible report;
+- conclusion and limitations.
+
+Initial Issue Triage metrics:
+
+- accuracy;
+- macro F1;
+- precision and recall by class;
+- confusion matrix;
+- Contract pass rate;
+- latency;
+- tokens;
+- cost;
+- sample size and uncertainty intervals where applicable.
+
+For classification, prefer deterministic comparison against reviewed labels. Model-based judging enters only when the problem cannot be evaluated with deterministic criteria.
+
+Compare on the same holdout:
+
+1. frontier reference model;
+2. original small open-weight model;
+3. small model with a LoRA/QLoRA adapter.
+
+Do not use the holdout to choose hyperparameters. Record model revision, quantization, generation parameters, and adapter identity.
+
+## 7. Training Studio
+
+The future capability is to train locally through the product without requiring the developer to operate a separate training terminal manually.
+
+Initial planned surface:
+
+- discover compatible open-weight models;
+- select a base model;
+- select a versioned dataset;
+- choose LoRA or QLoRA;
+- configure hyperparameters;
+- start training;
+- monitor progress;
+- inspect training/validation loss;
+- cancel;
+- inspect logs and failures;
+- register an adapter;
+- serve the adapter;
+- run post-training evaluation.
+
+### 7.1 Initial backend
+
+Investigate MLX-LM as the first backend, focusing on Apple Silicon M5, 16 GB unified memory, and 512 GB storage. Start with a small model and a bounded experiment. Verify real memory requirements and supported configurations. Do not implement training algorithms from scratch.
+
+### 7.2 Security boundary
+
+Go remains the runtime/control plane. Training should be a controlled local Python/MLX process or service.
+
+Before implementation, decide:
+
+- Docker-to-host and installation;
+- hardware detection;
+- process ownership and lifecycle;
+- cancellation;
+- resource limits;
+- crash recovery;
+- logs and artifacts;
+- security;
+- filesystem access;
+- control-plane communication.
+
+Do not introduce an unrestricted host execution service. The abstraction should allow future training backends without requiring them now.
+
+## 8. Model registry, serving, and identity
+
+The future registry should represent:
+
+- base models;
+- revisions;
+- providers;
+- endpoints;
+- quantization;
+- adapters;
+- compatibility;
+- dataset lineage;
+- training configuration;
+- evaluation results;
+- serving status.
+
+A configuration identity must be precise enough for reproduction and must affect cache identity. Initially, one model configuration may support one adapter. Do not require dynamic composition.
+
+Serving remains separate from workflow orchestration. The runtime does not become an inference implementation.
+
+## 9. Routing and cascade
+
+Audit existing behavior before expanding it:
+
+- does cascade trigger only on Contract violations or also on semantic error?
+- do structurally valid but incorrect responses escape?
+- do run-level overrides disable cascade?
+- does the UI communicate the behavior?
+- are escalation events inspectable?
+
+Distinguish:
+
+- static model selection;
+- Contract-based cascade;
+- provider-availability fallback;
+- evaluation-based recommendation;
+- confidence-based escalation;
+- learned per-invocation routing.
+
+Initial objective: recommend the cheapest configuration that satisfies quality, cost, and latency based on evaluation. The recommendation does not change Workers automatically. Promotion is explicit, versioned, reversible, and auditable.
+
+Do not treat model-declared confidence as a calibrated probability. Learned routing waits until a trustworthy dataset exists.
+
+## 10. UI and UX
+
+Preserve the existing design system and avoid a navigation section for every technical concept.
+
+Investigate a Worker-centered experience potentially bringing together:
+
+- configuration;
+- executions;
+- traces;
+- datasets;
+- evaluations;
+- training;
+- model recommendations.
+
+Complexity must be progressive:
+
+- beginners can run a workflow without understanding every concept;
+- advanced developers can inspect relevant details;
+- the UI explains behavior without misleading simplification.
+
+Do not create a parallel application. Reuse the existing shell, canvas, inspector, reports, and dialogs.
+
+## 11. Inference engineering
+
+Prioritize only what affects the reference experiment:
+
+- context management;
+- token/output limits;
+- exact caching;
+- parallel execution;
+- model loading;
+- cold-start latency;
+- serving resource consumption;
+- quantization;
+- throughput;
+- latency measurement.
+
+Do not add advanced optimization without a measured bottleneck. For local models, distinguish zero API charges from CPU/GPU, memory, storage, and operational cost.
+
+## 12. Decision register
+
+Accepted decisions remain in existing ADRs. The decisions below are proposals or gates; they must not be fixed silently.
+
+| ID | Class | Problem | Alternatives | Recommendation | Status |
+| --- | --- | --- | --- | --- | --- |
+| D-01 | Type C | How should extensions be published? | compiled Go; external executable; dynamic plugin | start with local compiled registration; reassess external execution later | Proposed |
+| D-02 | Type C | One node registry? | unify everything; keep Tool/Worker/Workflow separate; light facade | do not unify execution nodes and triggers without real need | Proposed |
+| D-03 | Type C | Dataset persistence | local JSONL/manifests/artifacts; SQLite; external service | reuse local workspace initially | Recommended; ADR only if storage changes |
+| D-04 | Type C | Training boundary | Go calls local Python; local daemon; Docker-to-host | controlled external process with explicit lifecycle and limits | Pending |
+| D-05 | Type C | Adapter identity | model string; rich registry; composed artifact hash | composed, versioned identity before serving | Pending |
+| D-06 | Type B | Routing metric | agreement; labels; LLM judge; combination | deterministic correctness where possible, agreement separately | Recommended |
+| D-07 | Type B | Confidence | model field; calibration; abstention | do not treat textual confidence as probability; measure abstention | Recommended |
+| D-08 | Type C | Hosted runtime | now; later; never | after local product/quality gates | Accepted as deferred |
+| D-09 | Type B | Observability | existing event log; parallel OpenTelemetry | evolve event log/replay first | Recommended |
+| D-10 | Type C | SDK API | packages; namespaces; builders; generated API | external spike before fixing a new API | Pending |
+| D-11 | Type C | Initial training | MLX-LM; another backend; no training | bounded MLX-LM spike conditioned on dataset | Pending |
+| D-12 | Type C | Promotion | automatic; human proposal; manual without history | versioned proposal with approval and rollback | Recommended |
+
+For every new decision, record: ID, problem, current architecture, proposal, alternatives, complexity/DX/performance/security trade-offs, recommendation, evidence, consequences, reversibility, and one objective owner question.
+
+## 13. Scopes
+
+### Scope A — Minimum demonstrable vertical slice
+
+The shortest path to demonstrating the lifecycle:
+
+- real GitHub issues;
+- minimal reusable GitHub nodes;
+- excellent SDK example;
+- narrow classification Worker;
+- trace inspection;
+- human annotations;
+- versioned dataset;
+- baseline evaluation;
+- one real local adapter-training experiment;
+- adapter-backed inference;
+- before/after evaluation;
+- documented findings.
+
+Prefer a thin, complete implementation over several incomplete surfaces. Reuse existing functionality.
+
+### Scope B — Minimum viable product
+
+After the proof:
+
+- categorized node discovery;
+- custom node registration;
+- contribution documentation;
+- Dataset Studio;
+- Experiment Lab;
+- Training Studio;
+- Model Registry;
+- serving integration;
+- model recommendations;
+- improved observability;
+- consistent SDK, CLI, and UI behavior.
+
+### Scope C — Advanced roadmap
+
+Plan without implementing now:
+
+- DPO;
+- learned routing;
+- advanced confidence calibration;
+- risk-coverage analysis;
+- shadow evaluation/deployment;
+- additional training backends;
+- distributed training;
+- dynamic adapter serving;
+- advanced inference optimization;
+- databases;
+- additional node categories.
+
+## 14. Implementation backlog
+
+Estimates are sizing ranges for planning, not calendar commitments. Each task must end in a logical commit, test, and proportional documentation.
+
+| ID | Milestone | Priority | Deliverable | Dependencies | Components | Acceptance/verification | Size |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| E0.1 | M2.14 | P0 | [x] External SDK consumer | current SDK | `examples/sdk-external`, `sdk`, docs | `go test ./...` and `go run .` in independent module; fixture provider, no credentials | S |
+| E0.2 | M2.14 | P0 | [x] Observed DX fixes | E0.1 | SDK/CLI/UI | external SDK setup documented; annotation saved state, export, and in-app Dataset verified | S/M |
+| E0.3 | M2.14 | P0 | [x] Qwen3 1.7B/4B vs GPT-4.1 proof | E0.1 | `core/eval`, examples, proof | same input/Contract/context; US$0.50 cap; saved report | M |
+| E0.4 | M2.14 | P0 | [x] Reproducible report | E0.3 | CLI/UI/docs | reproducible commands; cases, parameters, metrics, disagreements, and limits visible | S |
+| E1.1 | E1 | P1 | Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | JSONL row IDs, hashes, provenance, and split are validated and stable; the row schema is now public, while persistent manifests remain pending the Type C storage decision | M |
+| E1.2 | M2.14 | P1 | [x] `wee dataset export` (routing JSONL) | E0.3 | `core/eval`, CLI | exports JSONL without changing originals; clear invalid-source errors | M |
+| E1.3 | E1 | P1 | Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
+| E1.4 | E1 | P1 | Deduplication and split freeze | E1.2 | dataset package | deterministic duplicates; train/validation/test without leakage; split tests | M |
+| E1.5 | E1 | P1 | Dataset UI/provenance | E1.3 | UI/server | input/output/label/source/model inspectable without default raw JSON | M |
+| E2.1 | E2 | P1 | Persistent scorecards | E0.4 | eval reports/store | report identifies Worker, dataset, candidate, reference, and version | S/M |
+| E2.2 | E2 | P1 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
+| E2.3 | E2 | P1 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |
+| E2.4 | E2 | P2 | Watch/evaluation jobs | E2.1 | server/watch | only if weekly use justifies it; restart/cap tested | M |
+| E3.1 | E3 | P2 | Training-boundary ADR | E1.4 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
+| E3.2 | E3 | P2 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
+| E3.3 | E3 | P2 | Controlled training job | E3.2 | server/worker/artifacts | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
+| E3.4 | E3 | P2 | Before/after evaluation | E3.3 | eval, dataset | independent holdout; adapter/model revision recorded; honest conclusion | M |
+| E4.1 | E4 | P3 | Model/adapter identity | E3.4 | domain/schema/cache | identity affects pinning, snapshot, and cache key | M |
+| E4.2 | E4 | P3 | Local serving | E4.1 | providers/server/docs | health/lifecycle and adapter execution are reproducible | L |
+| E4.3 | E4 | P3 | Promotion/rollback | E4.2 | registry/UI/events | explicit, versioned, auditable, reversible promotion | M |
+| E5.1 | E5 | P3 | SDK API review | E0.1 | SDK/docs | compare packages/namespaces/builders using real examples | S |
+| E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
+| E5.3 | E5 | P3 | Contribution workflow | E5.2 | CONTRIBUTING/docs | schema, security, testing, docs, and example checklist | S |
+| E5.4 | E5 | P3 | UI discovery | E5.2 | UI/server | only compatible registered nodes appear with honest metadata | M |
+
+Any task adding normative behavior must first update the spec with stable REQ/NFR IDs and connect acceptance to tests.
+
+**E0.1 verified on 2026-12-09:** `go test ./...` and `go run .` passed in `examples/sdk-external`. The consumer uses only public APIs, runs the real runtime, and persists the event log in a temporary workspace. The first E0.2 friction recorded is that an external consumer needs its own `go.sum` even when the WEE module is connected with a local `replace`; this is documentation/tooling, not a new runtime abstraction.
+
+**E0.2–E0.4 closed on 2026-12-09:** the proof exposed stale labeled exports and a manual download/import
+step. The download now renders current annotations and **Open dataset** loads the same evidence directly.
+Server regression tests cover a fresh save and an older export. The Chrome walkthrough verified the
+19-case report, recorded run links, and the stopped evaluation. See the [M2.14 proof](PHASE-2-PLAN.md#m214--model-routing--evaluation).
+
+### 14.1 Delivery contract for every task
+
+Before the commit, each task must record: affected public documentation; verification command; required architectural decision; known risk; and parallelization opportunity. Sizing is an initial range to avoid vague epics — S is approximately 2–4 hours, M is 4–12 hours, L is 1–3 days — and must be recalibrated after the first real implementation. It is not a deadline commitment.
+
+| Milestone | Main risk | Concepts demonstrated |
+| --- | --- | --- |
+| M2.14 / E0 | cost, unavailable models, or agreement confused with correctness | counterfactual evaluation, metrics, reproducibility, model selection |
+| E1 | leakage, inconsistent labels, or prematurely complex storage | curation, labeling, lineage, split discipline |
+| E2 | small-sample recommendation or misleading semantic fallback | routing, thresholds, uncertainty, auditability |
+| E3 | memory/hardware, Python dependencies, and crash recovery | SFT, LoRA, QLoRA, training operations |
+| E4 | incomplete identity and irreproducible adapter | model registry, serving, promotion, cache identity |
+| E5 | overdesigned public API or unsafe plugin | SDK design, extension boundary, permissions |
+
+Parallelization remains conditioned on the dependencies in each row: E0 can prepare the SDK, cases, and UI in parallel; E1 depends on data observed in E0; E3 depends on a frozen dataset and ADR; E4 depends on a real adapter; E5 depends on external use.
+
+## 15. Critical path
+
+### 15.1 First complete experiment
+
+```text
+Current audit
+   ↓
+External SDK + DX fixes
+   ↓
+Issue Triage with public data
+   ↓
+GPT-4.1 reference vs Qwen3 1.7B/4B
+   ↓
+Reproducible report
+   ↓
+Reviewed dataset and frozen split
+   ↓
+Local LoRA/QLoRA (if dataset justifies it)
+   ↓
+Independent before/after evaluation
+   ↓
+Conclusion: improvement, tie, or documented failure
+```
+
+### 15.2 Safe parallelization
+
+These can proceed in parallel:
+
+- external SDK;
+- public-case preparation;
+- evaluation UI inspection;
+- proof documentation;
+- local-model environment investigation.
+
+They must not create competing architectures:
+
+- Dataset depends on the actual evaluation shape.
+- Training depends on a frozen dataset and ADR.
+- Serving depends on a real adapter.
+- Node registry depends on external SDK use.
+- Watchers/jobs depend on evidence of continuous use.
+
+### 15.3 Immediate reuse
+
+Reuse:
+
+- `core/eval` for counterfactual evaluation;
+- event log and snapshots for inputs;
+- artifact store for outputs;
+- existing Workers/Contracts;
+- provider registry and local-model connections;
+- Evaluation Workspace UI;
+- replay and hash chain for auditability;
+- settings/control plane for persistence.
+
+Do not create a competing evaluator, artifact store, provider registry, tracing system, or workflow engine.
+
+### 15.4 Fallback if local training fails
+
+The demonstration remains valid with:
+
+1. GPT-4.1 reference vs Qwen3 1.7B/4B comparison;
+2. reviewed, versioned dataset;
+3. evidence-based routing recommendation;
+4. diagnosis of why training failed — memory, tooling, data quality, latency, or lack of gain.
+
+Do not claim successful specialization. The product still demonstrates evaluation, curation, auditability, and evidence-based decision-making.
+
+## 16. Learning and evidence matrix
+
+The detailed version is [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md). Every concept must have a feature, experiment, evidence, success criterion, limitation, documentation, and explanation the owner can defend.
+
+## 17. Definition of Done for the complete cycle
+
+The expanded MVP succeeds when a new developer can:
+
+1. install WEE;
+2. discover nodes in the UI or SDK;
+3. construct a real GitHub Issue Triage workflow;
+4. execute it against public issues;
+5. inspect the traces;
+6. correct and label outputs;
+7. create a versioned dataset;
+8. establish a baseline;
+9. train a local adapter;
+10. serve the adapter;
+11. evaluate it on unseen examples;
+12. compare quality, cost, and latency;
+13. review a recommendation;
+14. explicitly promote a qualified configuration;
+15. reproduce and document the experiment.
+
+A measurable improvement is not required to claim that the experiment ran. It is required to claim that specialization improved the model.
+
+### 17.1 Technical demonstration objective
+
+The material should demonstrate product thinking, architectural judgment, practical AI engineering knowledge, attention to DX, evidence-based experimentation, trade-offs, and long-term technical direction. The owner should be able to discuss experimental and planned capabilities because the investigation is documented — never because a hypothesis was presented as an implementation.
+
+Possible workstreams are node extensibility/SDK; observability/feedback; datasets; evaluation/experimentation; training/serving; and UI/documentation. They may be parallelized only when they do not create competing registries, providers, evaluators, or architectures.
+
+## 18. Execution gates
+
+### Gate 0 — Repository audit
+
+Inspect the real implementation, APIs, schemas, tests, branches, commits, docs, and uncommitted work. Reconcile state before proposing code.
+
+### Gate 1 — Architecture decisions
+
+Present alternatives, trade-offs, and recommendations. Obtain Type C approval. Create ADRs before fixing storage, public SDK, plugins, training boundary, model identity, or serving.
+
+### Gate 2 — Roadmap/task approval
+
+Approve the roadmap, dependency graph, milestones, backlog, and critical path. Do not start application implementation outside active scope.
+
+### Gate 3 — Incremental implementation
+
+Work by logical unit with tests, docs, commits, and explicit scope. Pause on unresolved decisions, security concerns, destructive operations, or material deviations.
+
+### Gate 4 — Verification and evidence
+
+Run tests, execute real experiments, and record results, failures, costs, limitations, and blockers. Never turn a hypothesis or plan into implemented status.
+
+## 19. Brief completeness map
+
+| Brief section | Preserved here |
+| --- | --- |
+| Role, mission, and principles | Section 1 |
+| Repository audit | Section 2 |
+| Issue Triage, data, and leakage | Section 3 |
+| Node system and extensibility | Section 4.3 and E5 |
+| SDK and DX | Section 4.4, E0/E5 |
+| Observability | Section 4.5 |
+| Dataset Studio | Section 5 and E1 |
+| Evaluation Lab | Section 6 and E0/E2 |
+| Training Studio and MLX | Section 7 and E3 |
+| Model Registry/Serving | Section 8 and E4 |
+| Routing/Cascade | Section 9 and E2 |
+| UI/UX | Section 10 |
+| Inference engineering | Section 11 |
+| Scope A/B/C | Section 13 |
+| Detailed backlog | Section 14 |
+| Critical path/fallback | Section 15 |
+| Evidence matrix | Section 16 and [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md) |
+| Definition of Done | Section 17 |
+| Gates 0–4 | Section 18 |
+
+## 20. Required plan deliverables
+
+This section preserves the original brief's required deliverable split:
+
+- **A — Current-state audit:** Section 2, with actual status, files, tests, milestone, reusable infrastructure, limitations, and proposed evolution.
+- **B — Architecture proposal:** Section 4, with component boundaries, execution/data/evaluation/training/serving lifecycles, SDK, extensibility, security, persistence, versioning, and UI.
+- **C — Decision register:** Section 12, with IDs, classification, problem, alternatives, trade-offs, recommendation, status, and reversibility; accepted decisions remain in ADRs.
+- **D — Roadmap:** [ROADMAP.md](ROADMAP.md) and Sections 13–15, with objective, value, deliverables, dependencies, sizing, acceptance, risks, exclusions, and demonstrated concepts.
+- **E — Implementation backlog:** Section 14, with task ID, milestone, priority, dependencies, components, required decision, acceptance, verification, documentation, sizing, and parallelization.
+- **F — Critical path:** Section 15, with shortest path, reuse, required tasks, parallelization, blockers, deferred scope, minimum demonstration, and fallback.
+- **G — Technical learning/evidence matrix:** [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md), with concept, feature, experiment, evidence, success, limitations, documentation, and owner explanation.
+

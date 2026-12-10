@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,15 +21,18 @@ import (
 )
 
 type evalFlags struct {
-	reference  string
-	executions []string
-	candidates []string
-	agree      []string
-	maxCost    float64
-	minPass    float64
-	minAgree   float64
-	json       bool
-	workspace  string
+	reference     string
+	executions    []string
+	candidates    []string
+	agree         []string
+	maxCost       float64
+	minPass       float64
+	minAgree      float64
+	json          bool
+	workspace     string
+	annotations   string
+	labeledReport string
+	rubricVersion string
 }
 
 // newEvalCmd implements `wee eval <worker@version>` (REQ-ROUTE-09): a thin
@@ -61,10 +65,20 @@ func newEvalCmd() *cobra.Command {
 	fl.Float64Var(&f.minAgree, "min-agree", eval.DefaultMinAgreement, "agreement a proposed model must show with 95% confidence (0-1)")
 	fl.BoolVar(&f.json, "json", false, "print the report as JSON")
 	fl.StringVar(&f.workspace, "workspace", workspaceDir, "workspace state directory")
+	fl.StringVar(&f.annotations, "annotations", "", "JSON file of independent Evaluations annotations")
+	fl.StringVar(&f.labeledReport, "labeled-report", "", "write an Evaluations-compatible labeled report to this path")
+	fl.StringVar(&f.rubricVersion, "rubric-version", "", "version of the independent annotation rubric")
+	cmd.AddCommand(newEvalAnnotateCmd())
 	return cmd
 }
 
 func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
+	if f.labeledReport != "" && (f.annotations == "" || f.rubricVersion == "") {
+		return coded(ExitValidation, errors.New("--labeled-report requires --annotations and --rubric-version"))
+	}
+	if f.labeledReport == "" && (f.annotations != "" || f.rubricVersion != "") {
+		return coded(ExitValidation, errors.New("--annotations and --rubric-version require --labeled-report"))
+	}
 	var cands []domain.ModelConfig
 	for _, c := range f.candidates {
 		m, err := parseModelFlag(c)
@@ -103,6 +117,24 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 		fmt.Fprintln(out, string(b))
 	} else {
 		printReport(cmd, f.workspace, rep)
+	}
+	if f.labeledReport != "" {
+		data, readErr := os.ReadFile(f.annotations)
+		if readErr != nil {
+			return coded(ExitValidation, fmt.Errorf("read --annotations: %w", readErr))
+		}
+		var annotations []eval.LabeledAnnotation
+		if err := json.Unmarshal(data, &annotations); err != nil {
+			return coded(ExitValidation, fmt.Errorf("decode --annotations: %w", err))
+		}
+		var buf bytes.Buffer
+		if err := eval.ExportLabeledReport(&buf, rep, eval.LabeledReportOptions{RubricVersion: f.rubricVersion, Annotations: annotations}); err != nil {
+			return coded(ExitValidation, err)
+		}
+		if err := os.WriteFile(f.labeledReport, buf.Bytes(), 0o644); err != nil {
+			return coded(ExitValidation, fmt.Errorf("write --labeled-report: %w", err))
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "labeled report: %s\n", f.labeledReport)
 	}
 	if rep.Cancelled {
 		return coded(ExitCancelled, fmt.Errorf("cancelled with %d calls not run", rep.NotRun))

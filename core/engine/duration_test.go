@@ -42,9 +42,13 @@ func (p *slowProvider) Complete(ctx context.Context, _ []model.Message, _ model.
 
 func (p *slowProvider) callCount() int { p.mu.Lock(); defer p.mu.Unlock(); return p.calls }
 
-func runOneWorker(t *testing.T, p model.Provider, maxContractRetries int, budget domain.Budget) (*engine.Result, error, []domain.Event) {
+func runOneWorker(t *testing.T, p model.Provider, maxContractRetries int, budget domain.Budget, cascade ...string) (*engine.Result, error, []domain.Event) {
 	t.Helper()
-	workers := engine.MapWorkerSource{"reviewer@1.0.0": scoreWorker(maxContractRetries)}
+	worker := scoreWorker(maxContractRetries)
+	for _, modelID := range cascade {
+		worker.Model.Cascade = append(worker.Model.Cascade, domain.ModelConfig{Model: modelID})
+	}
+	workers := engine.MapWorkerSource{"reviewer@1.0.0": worker}
 	s, log := newScheduler(t, engine.NewWorkerExecutor(workers, fakeRegistry(p)))
 	wf := &domain.Workflow{ID: "dur", Version: "1.0.0", Nodes: []domain.Node{{ID: "A", Worker: "reviewer@1.0.0"}}}
 	res, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 1, Budget: budget})
@@ -58,13 +62,16 @@ func runOneWorker(t *testing.T, p model.Provider, maxContractRetries int, budget
 // giving each retry a fresh one.
 func TestDurationAllowanceSpansContractRetries(t *testing.T) {
 	p := &slowProvider{delay: 40 * time.Millisecond, out: `{"nope":1}`} // always violates the contract
-	res, err, events := runOneWorker(t, p, 10, domain.Budget{MaxDurationMs: 100})
+	res, err, events := runOneWorker(t, p, 10, domain.Budget{MaxDurationMs: 100}, "gpt-4.1", "gpt-4.1-mini")
 
 	if !errors.Is(err, engine.ErrBudgetExceeded) || !res.BudgetExceeded {
 		t.Fatalf("err = %v (budgetExceeded=%v), want ErrBudgetExceeded", err, res.BudgetExceeded)
 	}
 	if got := lastPayload(t, events, domain.BudgetExceeded)["dimension"]; got != "duration" {
 		t.Errorf("BudgetExceeded dimension = %v, want duration", got)
+	}
+	if countType(events, domain.ModelEscalated) == 0 {
+		t.Error("want a tier escalation before the execution duration is exhausted")
 	}
 	if n := p.callCount(); n > 3 {
 		t.Errorf("provider called %d times; a 100ms allowance fits at most 3 starts of 40ms attempts", n)

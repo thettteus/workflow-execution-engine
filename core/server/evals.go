@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -68,18 +69,20 @@ type EvalJob struct {
 
 // EvalReportSummary is one saved report in the evaluation history.
 type EvalReportSummary struct {
-	ID             string              `json:"id"`
-	Worker         string              `json:"worker"`
-	CreatedAt      string              `json:"createdAt"`
-	Reference      string              `json:"reference"`
-	Candidates     []string            `json:"candidates"`
-	Results        []EvalResultSummary `json:"results"`
-	Cases          int                 `json:"cases"`
-	SpentUSD       float64             `json:"spentUsd"`
-	MaxCostUSD     float64             `json:"maxCostUsd"`
-	Partial        bool                `json:"partial"`
-	Cancelled      bool                `json:"cancelled,omitempty"`
-	Recommendation string              `json:"recommendation"`
+	ID               string              `json:"id"`
+	Worker           string              `json:"worker"`
+	CreatedAt        string              `json:"createdAt"`
+	Reference        string              `json:"reference"`
+	Candidates       []string            `json:"candidates"`
+	Results          []EvalResultSummary `json:"results"`
+	Cases            int                 `json:"cases"`
+	SpentUSD         float64             `json:"spentUsd"`
+	ReferenceCostUSD float64             `json:"referenceCostUsd,omitempty"`
+	ReviewedCases    int                 `json:"reviewedCases,omitempty"`
+	MaxCostUSD       float64             `json:"maxCostUsd"`
+	Partial          bool                `json:"partial"`
+	Cancelled        bool                `json:"cancelled,omitempty"`
+	Recommendation   string              `json:"recommendation"`
 }
 
 // EvalResultSummary is one candidate's outcome in a saved report: how many of
@@ -288,7 +291,81 @@ func (s *Server) handleEvalReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	rep["outputs"] = outputs
+	annotations, err := eval.LoadAnnotations(s.workspace, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	rep["annotations"] = annotations
 	writeJSON(w, http.StatusOK, rep)
+}
+
+func (s *Server) handleEvalAnnotations(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !safeID.MatchString(id) {
+		http.Error(w, "unknown report", http.StatusNotFound)
+		return
+	}
+	annotations, err := eval.LoadAnnotations(s.workspace, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, annotations)
+}
+
+func (s *Server) handleEvalLabeledReport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !safeID.MatchString(id) {
+		http.Error(w, "unknown report", http.StatusNotFound)
+		return
+	}
+	filename := id + ".labeled.json"
+	previous, readErr := os.ReadFile(filepath.Join(eval.Dir(s.workspace), filename))
+	rubric := struct {
+		Version string `json:"rubricVersion"`
+	}{}
+	_ = json.Unmarshal(previous, &rubric)
+	if strings.TrimSpace(rubric.Version) == "" {
+		rubric.Version = "pr-review-verdict-v1"
+	}
+	var body bytes.Buffer
+	err := eval.WriteSavedLabeledReport(&body, s.workspace, id, rubric.Version)
+	switch {
+	case errors.Is(err, eval.ErrNoSavedAnnotations) && readErr == nil:
+		// Preserve exports originally created from an explicit annotation cohort.
+		body.Write(previous)
+	case errors.Is(err, eval.ErrNoSavedAnnotations) || errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "labeled report has no independent annotations yet", http.StatusNotFound)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body.Bytes())
+}
+
+func (s *Server) handleSaveEvalAnnotation(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !safeID.MatchString(id) {
+		http.Error(w, "unknown report", http.StatusNotFound)
+		return
+	}
+	var annotation eval.LabeledAnnotation
+	if err := json.NewDecoder(r.Body).Decode(&annotation); err != nil {
+		http.Error(w, "invalid annotation", http.StatusBadRequest)
+		return
+	}
+	annotations, err := eval.SaveAnnotation(s.workspace, id, annotation)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	writeJSON(w, http.StatusOK, annotations)
 }
 
 func evalOptions(req EvalRequest) (eval.Options, error) {
@@ -383,9 +460,10 @@ func (s *Server) loadEvalReports() ([]EvalReportSummary, error) {
 			}
 			results = append(results, EvalResultSummary{Candidate: name, Cases: sc.N, Agreed: agreed})
 		}
+		annotations, _ := eval.LoadAnnotations(s.workspace, rep.ID)
 		out = append(out, EvalReportSummary{ID: rep.ID, Worker: rep.Worker, CreatedAt: rep.CreatedAt, Reference: rep.Reference,
-			Candidates: cands, Results: results, Cases: rep.Cases, SpentUSD: rep.SpentUSD, MaxCostUSD: rep.MaxCostUSD,
-			Partial: rep.Partial, Cancelled: rep.Cancelled, Recommendation: rep.Recommendation})
+			Candidates: cands, Results: results, Cases: rep.Cases, SpentUSD: rep.SpentUSD, ReferenceCostUSD: rep.ReferenceCostUSD, MaxCostUSD: rep.MaxCostUSD,
+			ReviewedCases: len(annotations), Partial: rep.Partial, Cancelled: rep.Cancelled, Recommendation: rep.Recommendation})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].CreatedAt > out[b].CreatedAt })
 	return out, nil

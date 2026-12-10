@@ -90,10 +90,13 @@ export interface ExecutionSummary {
 /** RunTrigger mirrors core/server.RunTrigger. */
 export interface RunTrigger {
   watch: string
+  event?: 'merge' | 'pull_request'
   repo: string
   branch: string
   commit: string
   base: string
+  number?: number
+  url?: string
 }
 
 /** LibraryEntry mirrors core/server.LibraryEntry (REQ-CTRL-08). */
@@ -117,22 +120,30 @@ export interface LibraryRunSetup {
 /** WatchRecord mirrors core/server.WatchRecord. */
 export interface WatchRecord {
   at: string
-  kind: 'baseline' | 'started' | 'skipped' | 'failed'
+  kind: 'baseline' | 'started' | 'exploration' | 'skipped' | 'failed'
   commit?: string
   base?: string
   executionId?: string
   reason?: string
+  key?: string
+  url?: string
 }
 
 /** BranchWatch mirrors core/server's watch view: config, ledger, interval. */
 export interface BranchWatch {
   id: string
   repo: string
+  event?: 'merge' | 'pull_request'
   branch: string
   workflow: string
   input: string
   connection?: string
   dailyBudgetUsd?: number
+  skipDraft?: boolean
+  skipBots?: boolean
+  skipDocsOnly?: boolean
+  maxDiffLines?: number
+  explorationFraction?: number
   paused?: boolean
   createdAt: string
   checkEverySeconds: number

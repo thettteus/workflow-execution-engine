@@ -49,6 +49,10 @@ func TestExamplesAreValid(t *testing.T) {
 	if _, err := validate.CompileSchema(worker.Contract.OutputSchema); err != nil {
 		t.Errorf("reviewer output schema does not compile: %v", err)
 	}
+	if worker.Model.Provider != "openai" || worker.Model.Model != "gpt-4o-mini" || len(worker.Model.Cascade) != 1 ||
+		worker.Model.Cascade[0].Provider != "openai" || worker.Model.Cascade[0].Model != "gpt-4.1" {
+		t.Errorf("pr-review must declare cheap-first gpt-4o-mini -> gpt-4.1 cascade: %+v", worker.Model)
+	}
 
 	ghWorkflow := readWorkflow(t, "github-pr-review/workflow.yaml")
 	if err := v.Validate(validate.KindWorkflow, ghWorkflow, nil); err != nil {

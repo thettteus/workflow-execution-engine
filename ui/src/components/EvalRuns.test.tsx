@@ -282,7 +282,7 @@ describe('EvalRuns', () => {
     render(<EvalRuns onOpenSourceRun={onOpenSourceRun} />)
 
     expect(await screen.findByText('gpt-4o-mini')).toBeInTheDocument()
-    expect(screen.getByText(/same answer in 1 of 2/)).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'View results' }))
     await waitFor(() =>
       expect(fetchReport).toHaveBeenCalledWith(base, report.id),
@@ -306,8 +306,8 @@ describe('EvalRuns', () => {
     ).toHaveAttribute('aria-pressed', 'true')
     // Both full answers side by side, each issue with the code it points at.
     const differ = screen.getByRole('article', { name: 'acme/app#12' })
-    expect(within(differ).getByText('request-changes')).toBeInTheDocument()
-    expect(within(differ).getByText('approve')).toBeInTheDocument()
+    expect(within(differ).getAllByText('request-changes').length).toBeGreaterThan(0)
+    expect(within(differ).getAllByText('approve').length).toBeGreaterThan(0)
     expect(within(differ).getByText('Different verdict')).toBeInTheDocument()
     expect(
       within(differ).getByText('An empty token is accepted.'),
@@ -315,11 +315,11 @@ describe('EvalRuns', () => {
     expect(within(differ).getByText(/if token == ""/)).toBeInTheDocument()
     expect(within(differ).getByText('auth.go')).toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: 'acme/app#13' }),
+      screen.queryByRole('link', { name: /acme\/app#13/ }),
     ).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Same answer (1)' }))
-    expect(screen.getByRole('link', { name: 'acme/app#13' })).toHaveAttribute(
+    fireEvent.click(screen.getByRole('button', { name: 'All (2)' }))
+    expect(screen.getByRole('link', { name: /acme\/app#13/ })).toHaveAttribute(
       'href',
       'https://github.com/acme/app/pull/13',
     )
@@ -327,6 +327,76 @@ describe('EvalRuns', () => {
       screen.getByRole('button', { name: 'Open recorded run pr-review-b' }),
     )
     expect(onOpenSourceRun).toHaveBeenCalledWith('pr-review-b')
+  })
+
+  it('opens a partial report, counts unreviewed disagreements and reports failed actions', async () => {
+    const summary = {
+      id: report.id,
+      worker: report.worker,
+      createdAt: report.createdAt,
+      reference: report.reference,
+      candidates: ['openai:gpt-4o-mini'],
+      cases: 2,
+      spentUsd: 0.004,
+      maxCostUsd: 0.1,
+      partial: false,
+      recommendation: report.recommendation,
+      results: [{ candidate: 'openai:gpt-4o-mini', cases: 2, agreed: 1 }],
+    }
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({ jobs: [], reports: [summary] })
+    // An agreeing case was reviewed; the one disagreement was not.
+    vi.spyOn(liveClient, 'fetchEvalReport').mockResolvedValue({
+      ...report,
+      partial: true,
+      notRun: 2,
+      annotations: [
+        { executionId: 'pr-review-b', node: 'review', group: 'g', cohort: 'c', expected: 'A', source: 'human', reason: 'ok' },
+      ],
+    })
+    vi.spyOn(liveClient, 'fetchEvalLabeledReport').mockRejectedValue(new Error('labeled report has no independent annotations yet'))
+    render(<EvalRuns onOpenSourceRun={vi.fn(async () => true)} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'View results' }))
+
+    const review = await screen.findByRole('button', { name: 'Review next (1)' })
+    expect(screen.getByText(/This evaluation hit its spend limit.*2 answers were not requested/)).toBeInTheDocument()
+    const proof = screen.getByRole('region', { name: 'Proof progress' })
+    expect(within(proof).getByText('0 / 3 disagreements reviewed')).toBeInTheDocument()
+    expect(within(proof).getByText('2 / 15 reference cases recorded')).toBeInTheDocument()
+    expect(within(proof).getByText('Review in progress')).toBeInTheDocument()
+
+    fireEvent.click(review)
+    expect(screen.getByRole('button', { name: 'Needs review (1)' })).toHaveAttribute('aria-pressed', 'true')
+
+    const saveAnnotation = vi.spyOn(liveClient, 'saveEvalAnnotation').mockImplementation(
+      async (_base, _reportId, annotation) => [annotation],
+    )
+    const card = screen.getByRole('article', { name: 'acme/app#12' })
+    fireEvent.click(within(card).getByRole('button', { name: 'Approve (A)' }))
+    fireEvent.change(within(card).getByRole('textbox', { name: 'Ground truth reason' }), {
+      target: { value: 'The full context confirms this verdict.' },
+    })
+    fireEvent.click(within(card).getByRole('button', { name: 'Save ground truth' }))
+    expect(await screen.findByText('Ground truth saved for acme/app#12.')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'acme/app#12' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reviewed (1)' }))
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled()
+    expect(screen.getByText('Ground truth saved.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Ground truth reason' }), {
+      target: { value: 'Edited reason.' },
+    })
+    expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled()
+    expect(saveAnnotation).toHaveBeenCalledTimes(1)
+
+    // jsdom has no clipboard: the ID is shown instead of silently dropped.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy report ID' }))
+    expect(await screen.findByText(`Clipboard unavailable. Report ID: ${report.id}`)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download labeled report' }))
+    expect(
+      await screen.findByText('Could not download the labeled report: labeled report has no independent annotations yet'),
+    ).toBeInTheDocument()
   })
 
   it('explains where everything comes from before anything has run, and points to the Editor', async () => {

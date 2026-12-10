@@ -1,5 +1,10 @@
 # SDK Reference
 
+`EvaluationAnnotation` and `SaveEvaluationAnnotation` record independent
+ground truth for a saved evaluation and refresh its labeled report without
+calling a model. Expected labels are `A` (approve), `B` (comment), and `C`
+(request-changes).
+
 Build and run a workflow from a Go program. Use `.AIStep` for a model call and `.Tool` for a
 tool step. Each AI step takes a `domain.Worker` definition. An example definition is included with
 [PR Review](../examples/pr-review/reviewer.worker.yaml).
@@ -113,6 +118,7 @@ zero value silently standing in for "didn't run."
 
 ## Related
 
+- [examples/sdk-external](../examples/sdk-external) — separate-module consumer smoke test with a credential-free fixture provider
 - [concepts/workflow.md](concepts/workflow.md) — the two doors into the same room, YAML and SDK
 - [concepts/worker.md](concepts/worker.md) — what a `domain.Worker` passed to `sdk.Worker(...)` must contain
 - [cli-reference.md](cli-reference.md) — the equivalent `wee run`/`wee inspect` flow for a YAML-authored workflow

@@ -15,3 +15,13 @@ shared-IP rate limit when configured in Settings. Budget is capped at $0.08 /
 40k tokens / 120 seconds. Re-running against an unchanged `compareUrl` reuses
 both cached artifacts for free; the HTTP fetch itself is not cached and
 always refreshes.
+
+The workflow is the merge-watch target for repository-level change analysis:
+
+```sh
+wee watch create --event merge --repo OWNER/REPO --branch main \
+  --workflow change-risk --input compareUrl
+```
+
+The watcher supplies a compare URL from the last dispatched head to the new
+head. It records the trigger and never writes to GitHub.

@@ -1,7 +1,7 @@
 # Execution Plan — Workflow Execution Engine (Phase 2 / Local-First Product)
 
-> **Historical plan.** The current delivery scope is maintained in the private
-> [WEE development roadmap](private/ROADMAP.md). This file preserves the Phase 2
+> **Historical plan.** The current delivery scope is maintained in the public
+> [WEE development roadmap](ROADMAP.md). This file preserves the Phase 2
 > requirements, decisions, and verification history; it is not the active task list.
 
 > The **how** layer for Phase 2. Laws: [CONSTITUTION.md](CONSTITUTION.md). Sequencing:
@@ -11,7 +11,7 @@
 ## 0. How to use this document
 
 This is the historical playbook for turning WEE from a capable MVP into a local/self-hosted product developers
-want to use weekly. Use the private roadmap for current priorities and deadlines.
+want to use weekly. Use the public roadmap for current priorities and deadlines.
 
 Rules:
 
@@ -32,13 +32,16 @@ Rules:
 ## Historical status
 
 The milestone notes below record decisions and implementation history. They may mention milestones that were
-active at the time but are no longer the current delivery priority. The active scope is deliberately smaller:
-validate the SDK externally, compare Qwen 1.7B/3B with a frontier model, and prepare a reproducible evidence-led
-demonstration. See [private/ROADMAP.md](private/ROADMAP.md).
+active at the time but are no longer the current delivery priority. See [ROADMAP.md](ROADMAP.md) and
+[PRODUCT-PLAN.md](PRODUCT-PLAN.md) for the current sequence.
 
-- **M2.14 is active again** (2026-12-06, owner decision): Model Routing & Evaluation. Next: the evaluator
+- **M2.14 delivered** (2026-12-09, owner decision). The owner accepted the 19-PR proof and confirmed the
+  billing check. E1 is next in the public roadmap.
+
+- **M2.14 was reactivated** (2026-12-06, owner decision): Model Routing & Evaluation. The plan called for the evaluator
   and `wee eval`, proven with a fake provider and a local model at no cost before any paid call; the proof
-  spends at most US$ 0.50 in total. Branch `m2.14-eval`, stacked on `m2.18-presentation-pass`.
+  spends at most US$ 0.50 in total. Branch `m2.14-eval`, stacked on `m2.18-presentation-pass`. E0.1
+  (the external SDK consumer) was verified on 2026-12-09, followed by the local-model proof.
 
 - **M2.21 was proposed** (2026-12-05, owner decision): Easy Mode. Its notes remain below as historical
   context; it is not part of the current delivery scope.
@@ -730,6 +733,10 @@ Acceptance:
 
 ## M2.14 — Model Routing & Evaluation
 
+**Status:** Delivered on 2026-12-09. The owner accepted closure with the recorded comparison and
+confirmed the billing check. Real optional metadata will be verified as the relevant roadmap stages
+produce it.
+
 **Goal:** turn model choice from judgement into evidence. Cheaper-first execution with recorded escalation,
 counterfactual evaluation of candidate models over recorded inputs, and a labeled routing dataset — without
 ever changing a Worker's model behind a human's back. Spec: [routing](spec/routing.md); decision:
@@ -768,29 +775,38 @@ Tasks (each its own reviewed commit):
       Verified 2026-12-06 by `go test ./core/eval/` (`TestEvaluateRecordedInvocations`,
       `TestSpendCapStopsDispatch`, `TestRecommendationIsAProposal`, `TestWilson`), `go test -race ./...`,
       and `go vet ./...`.
-- [ ] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
-      unless `--include-content`.
-- [ ] CLI (REQ-ROUTE-09): `wee eval` and `wee dataset export` over `core/eval`. The HTTP surface is planned
-      for M2.16 (REQ-ROUTE-13); the SDK entry point stays in the backlog. `wee eval` lands first, with a
+- [x] Dataset (REQ-ROUTE-08): `wee dataset export` from event logs + snapshots + eval reports, hashes only
+      unless `--include-content`. Delivered 2026-12-09 with production and counterfactual JSONL rows;
+      `eval.TestExportDatasetWritesProductionAndCounterfactualRows` and
+      `eval.TestExportDatasetIncludesContentOnlyWhenRequested`.
+- [x] CLI (REQ-ROUTE-09): `wee eval`, `wee eval annotate`, and `wee dataset export` over `core/eval`. The
+      workspace HTTP surface and SDK annotation entry point use the same core store, with a
       CLI test on a fake provider; `TestCLIReferenceCoversEveryCommandAndFlag` keeps its reference page
-      complete.
+      complete. `wee dataset export` delivered 2026-12-09 and is covered by
+      `cmd.TestDatasetExportFromTheTerminal`.
       `wee eval` delivered 2026-12-06: `TestEvalFromTheTerminal` (scorecard, kept report, `--json`, exit 2
       at the cap, exit 3 on bad arguments). On a copy of the local workspace it found 2 distinct inputs
       for `reviewer@1.1.0` among 6 successful runs, which is why the proof records new reference runs.
-- [ ] Report export (REQ-ROUTE-14): `wee eval` writes the labeled-cohort report the Evaluations workspace
-      reads (REQ-UI-25): candidate identity, expected/observed labels, skipped outcomes, cost, latency,
-      trace IDs; optional split manifest, training observations, and routing metadata only when their
-      dataset/model identities match; source content excluded by default. A missing annotation never yields
-      a labeled quality claim, and a production decision is never used as a label.
-- [ ] Watcher (REQ-ROUTE-12). The `merge` kind is delivered in the service (see M2.16, 2026-12-05);
-      still open: the `pull_request` kind, the remaining rule gates, exploration, and `wee watch`.
-      Original scope: `wee watch` polls GitHub with ETags for `pull_request` and `merge` (watched
-      branch) events, dedupes by key in `watch/state.json`, applies the rule gate + daily spend cap +
-      exploration fraction, and starts runs through `POST /api/run`. Merge events feed `change-risk`
-      through its compare URL input. No core change.
-- [ ] Reference templates: `pr-review` declares a cascade (cheap tier first) and its README explains
-      escalation; `change-risk` runs from a merge watch and is the second evaluation dataset.
-- [ ] Proof (owner decision 2026-12-06): a real scorecard for the `pr-review` Worker, whose `verdict` is a
+- [x] Report export (REQ-ROUTE-14): `eval.ExportLabeledReport` and `wee eval --annotations --rubric-version
+      --labeled-report` write the labeled-cohort report shape the Evaluations workspace reads: candidate
+      identity, expected/observed labels, skipped outcomes, cost, latency, and trace IDs. Cases without
+      independent annotations are excluded; source content is not exported. Verified by
+      `eval.TestExportLabeledReportUsesIndependentAnnotations`,
+      `eval.TestExportLabeledReportRejectsMissingIndependentAnnotation`, and
+      `cmd.TestEvalLabeledReportFlagsRequireAnAnnotationCohort`. The persisted annotation store,
+      `wee eval annotate`, SDK `SaveEvaluationAnnotation`, and UI ground-truth editor now use the same
+      source and refresh the labeled report without rerunning a model. Optional split manifest, training
+      observations, and routing metadata remain open.
+- [x] Watcher (REQ-ROUTE-12). The service now polls GitHub with ETags for `pull_request` and `merge`
+      (watched branch) events, dedupes PRs by `(repo, number, head SHA)` in the durable ledger, applies
+      draft/bot/docs-only/diff gates, the daily spend cap, and deterministic exploration, and starts runs
+      through the same server path as `POST /api/run`. Merge events feed `change-risk` through their
+      compare URL; pull requests carry their HTML URL. `wee watch` is the client for list/create/check/
+      pause/resume/delete. Verified by the watcher server tests and `go test ./... -race`.
+- [x] Reference templates: `pr-review` declares a cheap-first cascade to `gpt-4.1` and its README explains
+      escalation; `change-risk` is documented as the merge-watch target and receives the compare URL input.
+      The real merge-watch run is recorded below.
+- [x] Proof (owner decision 2026-12-06): a real scorecard for the `pr-review` Worker, whose `verdict` is a
       discrete agreement path and whose run costs about a cent on `gpt-4.1`. The recorded
       `pr-review-autofix` executions mostly re-run one pull request. Total spend at most US$ 0.50, and
       nothing is spent until the evaluator and `wee eval` pass for free. The whole experiment lives in
@@ -802,50 +818,91 @@ Tasks (each its own reviewed commit):
         the reference runs in the proof's own workspace, prints its plan unless `--yes`, resumes, and
         stops before a run could pass the cap; `check-reference-runs.sh` checks cases, spend, and chains;
         `render-report.sh` writes `REPORT.md` with the scorecard, disagreements, Contract failures,
-        agreements, breakdowns by repository and by reference verdict, and the owner's
-        `annotations.tsv`. `wee eval --execution` (repeatable) narrows the cases to named runs and keeps
+        agreements, breakdowns by repository and by reference verdict, and the saved ground-truth
+        annotations. `wee eval --execution` (repeatable) narrows the cases to named runs and keeps
         the list in the report. Verified 2026-12-07 for free with local models as reference and
         candidate on 4 selected PRs: plan without `--yes`, resume, spend stop, check PASS, rendered
         report; `eval.TestExecutionFilter`.
-  - [ ] Dry run (US$ 0): `wee eval` over the recorded `pr-review` executions with a local model as the
+  - [x] Dry run (US$ 0): `wee eval` over the recorded `pr-review` executions with a local model as the
         candidate. Done when the report is in the workspace, not `partial`, with sample size, Contract
         pass rate, agreement with its interval, and zero cost. Owner: compare one report row with its
         original execution (`wee inspect`): same input, sensible output.
-  - [ ] Reference runs (at most US$ 0.40): `wee run examples/pr-review/workflow.yaml --model
-        openai:gpt-4.1` on 20 small pull requests from public Go repositories, on a list the owner
-        approves. Done when at least 15 runs finish on 15 distinct pull requests, their summed `costUsd`
-        is at most US$ 0.40, and `wee replay` verifies every chain, all checked by
-        `examples/pr-review/proof/check-reference-runs.sh`, which also leaves out a run whose diff fetch
-        was not HTTP 200. Owner: note the provider balance before and after; the difference matches
-        WEE's recorded cost within 10%.
+  - [x] Reference runs (at most US$ 0.40): 19 distinct PostHog PRs approved by the owner and run with GPT-4.1.
+        `examples/pr-review/proof/check-reference-runs.sh` verified the successful HTTP 200 fetches, aggregate
+        spend, and all hash chains. The owner confirmed the provider billing check on 2026-12-09.
   - [x] Reviewer 1.2.0 (owner decision 2026-12-08, before the reference runs): each issue also carries
         its `file` and a verbatim `snippet` of the flagged diff lines, so a reader of the evaluation sees
         the code each model pointed at. `max_tokens` 700 → 1200 for the quoted code; the workflow's
         US$ 0.03 per-run cap is unchanged. The Evaluations results show both full answers per case,
         compare only single-value fields (`verdict`, `score`), and name a failed call with its error.
-  - [ ] Real evaluation (at most US$ 0.10): `wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --agree
-        verdict --max-cost 0.10` with `gpt-4o-mini` and the local model as candidates. Done when the report is not `partial`, each candidate has at
-        least 15 cases, and it shows agreement with its interval and mean cost per candidate, checked on
-        the report JSON. Owner: read three disagreements and decide which model was wrong.
-  - [ ] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
+  - [x] Real evaluation (at most US$ 0.10 actual candidate spend): the owner accepted the recorded
+        PostHog scorecard with two local Qwen candidates on 2026-12-09. The report is complete and
+        includes 19 cases per candidate, agreement intervals, mean cost, and independent verdicts.
+  - [x] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
         interval says and why agreement is not correctness.
-  - [ ] Walkthrough: five minutes from a clean terminal with the saved report and the local model, with
-        no hosted model call.
-- [ ] Docs: one-screen README, a plain technical overview of the whole system, concept page for routing.
+  - [x] Walkthrough: opened the saved report and followed its recorded input in Chrome. Ran and
+        cancelled an evaluation with the local Qwen model, then opened its partial report in Chrome.
+        The walkthrough made no hosted model calls.
+- [x] Docs: one-screen README entry path, technical overview links, and the English routing concept page
+      (`docs/concepts/routing.md`) covering cascade, evaluation, dataset, labels, and watchers.
+
+Recorded proof on 2026-12-09 (`reviewer-20261209T162948-b1d853`):
+
+- The owner selected 19 PostHog PRs across languages. The reference checker found 19 successful runs on
+  distinct PRs with fetched diffs, verified all 38 recorded hash chains, and recorded US$0.151114 in
+  reference spend. The OpenAI organization Costs API returned HTTP 403 with the available key.
+  Billing acceptance is based on the owner's confirmation. The provider amount was not supplied.
+- The complete scorecard used `reviewer@1.2.0`, GPT-4.1 as the recorded reference, and Qwen3 1.7B and 4B
+  as local candidates on the `verdict` field. The candidate cap was US$0.20 and actual candidate spend
+  was US$0. Each candidate attempted 19 cases. The owner accepted this configuration in place of the
+  original paid-candidate recipe.
+- Qwen3 1.7B passed the Contract in 9/19 cases and matched the reference in 0/19 (95% Wilson interval
+  0–16.8%), with 29.9 s mean latency and 162,531 tokens. Qwen3 4B passed in 8/19 and matched in 1/19
+  (0.9–24.6%), with 64.1 s mean latency and 175,389 tokens. The lower bounds miss the agreement threshold.
+  The intervals quantify uncertainty in agreement with GPT-4.1. Correctness is assessed against the
+  saved ground truth, which contains 18 approvals and one comment.
+- The PR #150035 spot check linked both candidate rows to the original `approve` artifact
+  (`856a5eb3f092…`) and the recorded review context to the fetched diff (`ddbccc77bd1c…`). Replay
+  verified the original execution. The report and walkthrough can be regenerated from the
+  [proof kit](../examples/pr-review/proof/README.md) without a hosted model call.
+- A local `wee serve` smoke check on a copy of the proof workspace served the built UI, the 19-case
+  report and annotations, the labeled export, and the recorded execution for PR #150035. Evaluation UI
+  tests passed for saved results, source navigation, and the labeled report views.
+- The Chrome walkthrough opened the live 19-case scorecard, followed PR #150035 into its recorded run,
+  and imported the real labeled export. The header and Dataset view showed 19 cases. The local
+  Qwen3 1.7B evaluation `reviewer-20261210T021023-dd81a5` was deliberately cancelled with all three
+  candidate calls unrun and US$0 spend. Chrome opened it under Stopped and displayed the partial-results
+  warning. The recorded cohort has no split manifest, training telemetry, or routing metadata.
+  Those optional views were exercised with fixtures.
+- Targeted Go tests passed for cascade escalation, duration allowance, evaluation integrity and
+  recommendations, and the watcher. The watcher tests cover PR deduplication, skip gates, and branch
+  deduplication across restart with stubbed GitHub responses.
+- Live merge-watch proof `change-risk-20261209T235723-0cba1d` used a historical baseline in an isolated
+  ledger and polled the real GitHub branch. The compare returned HTTP 200, both GPT-4o-mini steps
+  completed for US$0.00345075, and the same head still had one execution after restart. Replay verified
+  the hash chain. The [public comparison](https://github.com/octocat/Hello-World/compare/553c2077f0edc3d5dc5d17262f6aa498e69d6f8e...7fd1a60b01f91b314f59955a4e4d4e80d8edf11d)
+  and local `workspace/watch-proof-live` ledger identify the run. An initial PostHog attempt dispatched
+  correctly and fetched its compare, then failed the extraction Contract with a context that exceeded
+  the token allowance on that call. That attempt cost US$0.00748920. Total recorded proof spend
+  including both attempts was US$0.16205395.
 
 Acceptance:
 
-- [ ] Cascade escalation is visible in the log with both models and the escalation's cost.
-- [ ] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
+- [x] Cascade escalation is visible in the log with both models and the escalation's cost.
+      `TestCascadeEscalatesOnContractViolation` verifies the persisted event payload, and the UI
+      event-list test verifies both model names on the timeline.
+- [x] `wee eval` persists a scorecard, respects its spend cap, and leaves originals verifiable and the cache
       untouched.
-- [ ] A report produced by `wee eval` loads in Evaluations, and a case traces back to its recorded input;
-      a partial report and real optional evidence from the same dataset and candidate both load.
-- [ ] The recommendation applies nothing.
-- [ ] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
+- [x] A report produced by `wee eval` loads in Evaluations, a case traces back to its recorded input,
+      and both the partial report and the real labeled report open in the UI. The owner deferred real
+      split-manifest, routing, and training evidence to E1, E2, and conditional E3 respectively.
+- [x] The recommendation applies nothing.
+- [x] `wee watch` starts exactly one run per new PR head and per new watched-branch head, survives a restart
       without re-running, records every gated skip with its rule, and never writes to GitHub.
-- [ ] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
+- [x] A cascade whose tiers each finish inside their provider timeout but together pass `maxDurationMs`
       halts with `BudgetExceeded` (`dimension: "duration"`), not a provider timeout; an approval pause does
-      not count toward the allowance and a resume does not restart it.
+      not count toward the allowance and a resume does not restart it. Verified by
+      `TestDurationAllowanceSpansContractRetries` with multiple tiers and `TestActiveDurationSkipsPausedTime`.
 - [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---
@@ -969,6 +1026,10 @@ Acceptance:
 
 Tasks (each its own reviewed commit):
 
+- [ ] Deterministic node categories: preserve the separation between triggers and execution nodes, and
+      define the first GitHub catalog shapes — `Branch Observer`, `PR Fetcher`, `Issue Fetcher`, and
+      `List Issues` — in template and permission metadata. The public local registration/discovery API
+      remains E5 after real SDK use validates the shapes.
 - [ ] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
       label source, or a trigger. Each template README states all three.
 - [ ] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,

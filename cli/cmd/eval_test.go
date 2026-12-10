@@ -10,6 +10,26 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
+func TestEvalLabeledReportFlagsRequireAnAnnotationCohort(t *testing.T) {
+	_, err := execCLI(t, "eval", "reviewer@1.0.0", "--labeled-report", "report.json")
+	if err == nil || !strings.Contains(err.Error(), "--annotations and --rubric-version") {
+		t.Fatalf("error = %v, want labeled report flag validation", err)
+	}
+}
+
+func TestAnnotationLabelUsesReviewLanguage(t *testing.T) {
+	for _, test := range []struct {
+		input, want string
+	}{
+		{"approve", "A"}, {"comment", "B"}, {"request-changes", "C"}, {"A", "A"},
+	} {
+		got, err := annotationLabel(test.input)
+		if err != nil || got != test.want {
+			t.Errorf("annotationLabel(%q) = %q, %v; want %q", test.input, got, err, test.want)
+		}
+	}
+}
+
 // TestEvalFromTheTerminal is REQ-ROUTE-09: `wee eval` runs a recorded input on
 // a candidate, prints the scorecard, keeps the report, and exits 2 when the
 // spend cap leaves calls unstarted.

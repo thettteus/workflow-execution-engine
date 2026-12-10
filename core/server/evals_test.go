@@ -185,6 +185,45 @@ func TestEvalJobFromTheWorkspace(t *testing.T) {
 	if fmt.Sprint(withRuns.Outputs[row.ReferenceHash]) == "<nil>" || fmt.Sprint(withRuns.Outputs[row.OutputHash]) != "map[verdict:approve]" {
 		t.Errorf("outputs = %v, want both answers of %s", withRuns.Outputs, row.ExecutionID)
 	}
+	annotation := eval.LabeledAnnotation{
+		ExecutionID: row.ExecutionID, Node: row.Node, Group: "pr-review", Cohort: "test",
+		Expected: "A", Source: "human", Reason: "The recorded diff is correct.",
+		Observed: map[string]string{"openai:cand": "A"},
+	}
+	var annotations []eval.LabeledAnnotation
+	if code := call(t, "PUT", ts.URL+"/api/evals/reports/"+job.ReportID+"/annotations", annotation, &annotations); code != http.StatusOK || len(annotations) != 1 {
+		t.Fatalf("save annotation = %d %+v, want one persisted label", code, annotations)
+	}
+	var labeled map[string]any
+	if code := call(t, "GET", ts.URL+"/api/evals/reports/"+job.ReportID, nil, &labeled); code != http.StatusOK {
+		t.Fatalf("reload labeled report = %d", code)
+	}
+	if got, ok := labeled["annotations"].([]any); !ok || len(got) != 1 {
+		t.Fatalf("report annotations = %#v, want one label", labeled["annotations"])
+	}
+	downloadURL := ts.URL + "/api/evals/reports/" + job.ReportID + "/labeled"
+	var download struct {
+		Cases []struct {
+			Expected string `json:"expected"`
+		} `json:"cases"`
+	}
+	if code := call(t, "GET", downloadURL, nil, &download); code != http.StatusOK ||
+		len(download.Cases) != 1 || download.Cases[0].Expected != "A" {
+		t.Fatalf("download after UI-only save = %d %+v, want the saved A label", code, download)
+	}
+	if err := eval.ExportSavedLabeledReport(ws, job.ReportID, "test-rubric-v1", ""); err != nil {
+		t.Fatal(err)
+	}
+	annotation.Expected = "B"
+	call(t, "PUT", ts.URL+"/api/evals/reports/"+job.ReportID+"/annotations", annotation, nil)
+	if code := call(t, "GET", downloadURL, nil, &download); code != http.StatusOK ||
+		len(download.Cases) != 1 || download.Cases[0].Expected != "B" {
+		t.Fatalf("download with an older export = %d %+v, want the current B label", code, download)
+	}
+	annotation.ExecutionID = "not-in-report"
+	if code := call(t, "PUT", ts.URL+"/api/evals/reports/"+job.ReportID+"/annotations", annotation, nil); code != http.StatusBadRequest {
+		t.Errorf("label for a case outside the report = %d, want 400", code)
+	}
 	if code := call(t, "GET", ts.URL+"/api/evals/reports/..%2Fsettings", nil, nil); code != http.StatusNotFound {
 		t.Errorf("path outside the reports = %d, want 404", code)
 	}

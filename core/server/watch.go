@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,15 +51,21 @@ var (
 type Watch struct {
 	ID       string `json:"id"`
 	Repo     string `json:"repo"`
-	Branch   string `json:"branch"`
+	Event    string `json:"event,omitempty"` // merge (default) or pull_request
+	Branch   string `json:"branch,omitempty"`
 	Workflow string `json:"workflow"` // workflow library entry id
 	Input    string `json:"input"`    // workflow input that receives the compare URL
 	// Connection is an optional change-source connection whose secret env var
 	// holds a read-only GitHub token. The token is read per request, never stored.
-	Connection     string    `json:"connection,omitempty"`
-	DailyBudgetUSD float64   `json:"dailyBudgetUsd,omitempty"`
-	Paused         bool      `json:"paused,omitempty"`
-	CreatedAt      time.Time `json:"createdAt"`
+	Connection          string    `json:"connection,omitempty"`
+	DailyBudgetUSD      float64   `json:"dailyBudgetUsd,omitempty"`
+	SkipDraft           bool      `json:"skipDraft,omitempty"`
+	SkipBots            bool      `json:"skipBots,omitempty"`
+	SkipDocsOnly        bool      `json:"skipDocsOnly,omitempty"`
+	MaxDiffLines        int       `json:"maxDiffLines,omitempty"`
+	ExplorationFraction float64   `json:"explorationFraction,omitempty"`
+	Paused              bool      `json:"paused,omitempty"`
+	CreatedAt           time.Time `json:"createdAt"`
 }
 
 // WatchRecord is one ledger entry: baseline, started, skipped, or failed.
@@ -69,26 +76,36 @@ type WatchRecord struct {
 	Base        string    `json:"base,omitempty"`
 	ExecutionID string    `json:"executionId,omitempty"`
 	Reason      string    `json:"reason,omitempty"`
+	Key         string    `json:"key,omitempty"`
+	URL         string    `json:"url,omitempty"`
+}
+
+type pullRequestState struct {
+	Head string `json:"head"`
 }
 
 // WatchState is a watch's dispatch ledger and last check.
 type WatchState struct {
-	ETag          string        `json:"etag,omitempty"`
-	Head          string        `json:"head,omitempty"`
-	Dispatched    string        `json:"dispatched,omitempty"`
-	LastCheckedAt time.Time     `json:"lastCheckedAt,omitempty"`
-	LastError     string        `json:"lastError,omitempty"`
-	Pending       *WatchRecord  `json:"pending,omitempty"`
-	Records       []WatchRecord `json:"records,omitempty"`
+	ETag          string                      `json:"etag,omitempty"`
+	Head          string                      `json:"head,omitempty"`
+	Dispatched    string                      `json:"dispatched,omitempty"`
+	LastCheckedAt time.Time                   `json:"lastCheckedAt,omitempty"`
+	LastError     string                      `json:"lastError,omitempty"`
+	Pending       *WatchRecord                `json:"pending,omitempty"`
+	PullRequests  map[string]pullRequestState `json:"pullRequests,omitempty"`
+	Records       []WatchRecord               `json:"records,omitempty"`
 }
 
 // RunTrigger is recorded in the params of a run a watch started.
 type RunTrigger struct {
 	Watch  string `json:"watch"`
+	Event  string `json:"event,omitempty"`
 	Repo   string `json:"repo"`
 	Branch string `json:"branch"`
 	Commit string `json:"commit"`
 	Base   string `json:"base"`
+	Number int    `json:"number,omitempty"`
+	URL    string `json:"url,omitempty"`
 }
 
 type watchView struct {
@@ -237,7 +254,7 @@ func (s *Server) checkWatch(id string) (WatchState, error) {
 	token, err := s.watchToken(w)
 	var sha, etag string
 	notModified := false
-	if err == nil {
+	if err == nil && watchEvent(w) == "merge" {
 		sha, etag, notModified, err = s.github.head(w.Repo, w.Branch, st.ETag, token)
 	}
 	if err != nil {
@@ -245,11 +262,29 @@ func (s *Server) checkWatch(id string) (WatchState, error) {
 		return st, s.saveWatchState(id, st)
 	}
 	st.LastError = ""
+	if watchEvent(w) == "pull_request" {
+		prs, pullETag, unchanged, pullErr := s.github.pullRequests(w.Repo, st.ETag, token)
+		if pullErr != nil {
+			st.LastError = pullErr.Error()
+			return st, s.saveWatchState(id, st)
+		}
+		if !unchanged && !s.advancePullRequests(w, &st, prs, now, token) {
+			st.ETag = pullETag
+		}
+		return st, s.saveWatchState(id, st)
+	}
 	if !notModified {
 		st.ETag, st.Head = etag, sha
 	}
 	s.advanceWatch(w, &st, now)
 	return st, s.saveWatchState(id, st)
+}
+
+func watchEvent(w Watch) string {
+	if w.Event == "" {
+		return "merge"
+	}
+	return w.Event
 }
 
 // advanceWatch decides what a known head means for the ledger.
@@ -300,6 +335,139 @@ func (s *Server) advanceWatch(w Watch, st *WatchState, now time.Time) {
 	st.Dispatched = st.Head
 }
 
+// advancePullRequests starts a run for each new PR head, one at a time. It
+// returns true when an open PR was left for a later check (paused, a run
+// active, budget spent, or an error), so the caller must not store the list's
+// ETag: a 304 on the next poll would otherwise hide that PR for good.
+func (s *Server) advancePullRequests(w Watch, st *WatchState, prs []pullRequest, now time.Time, token string) (deferred bool) {
+	if w.Paused {
+		return true
+	}
+	if st.PullRequests == nil {
+		st.PullRequests = map[string]pullRequestState{}
+	}
+	slices.SortFunc(prs, func(a, b pullRequest) int { return a.Number - b.Number })
+	for _, pr := range prs {
+		if pr.Number <= 0 || !commitSHAPattern.MatchString(pr.Head.SHA) {
+			continue
+		}
+		number := strconv.Itoa(pr.Number)
+		if st.PullRequests[number].Head == pr.Head.SHA {
+			continue
+		}
+		if s.watchRunActive(*st) {
+			return true
+		}
+		key := fmt.Sprintf("%s/%d/%s", w.Repo, pr.Number, pr.Head.SHA)
+		reason, gateErr := s.pullRequestGate(w, pr, token)
+		if gateErr != nil {
+			addWatchRecord(st, WatchRecord{At: now, Kind: "failed", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, Reason: gateErr.Error()})
+			deferred = true
+			continue
+		}
+		if reason != "" && !exploreKey(key, w.ExplorationFraction) {
+			st.PullRequests[number] = pullRequestState{Head: pr.Head.SHA}
+			addWatchRecord(st, WatchRecord{At: now, Kind: "skipped", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, Reason: reason})
+			continue
+		}
+		if w.DailyBudgetUSD > 0 {
+			if spent := s.watchSpentToday(*st, now); spent >= w.DailyBudgetUSD {
+				addWatchRecord(st, WatchRecord{At: now, Kind: "skipped", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL,
+					Reason: fmt.Sprintf("daily spend cap reached (US$ %.4f of %.4f)", spent, w.DailyBudgetUSD)})
+				return true
+			}
+		}
+		entry, err := s.readLibraryEntry(w.Workflow)
+		if err != nil {
+			addWatchRecord(st, WatchRecord{At: now, Kind: "failed", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL,
+				Reason: fmt.Sprintf("workflow %q is not in the library", w.Workflow)})
+			return true
+		}
+		trigger := &RunTrigger{Watch: w.ID, Event: "pull_request", Repo: w.Repo, Commit: pr.Head.SHA, Number: pr.Number, URL: pr.HTMLURL}
+		recordKind := "started"
+		st.Pending = &WatchRecord{At: now, Kind: recordKind, Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL}
+		if reason != "" {
+			recordKind = "exploration"
+			st.Pending.Kind = recordKind
+			st.Pending.Reason = "exploration: " + reason
+		}
+		if err := s.saveWatchState(w.ID, *st); err != nil {
+			st.Pending = nil
+			st.LastError = "record dispatch: " + err.Error()
+			return true
+		}
+		execID, _, err := s.startRun(runRequest{Workflow: entry.Path, Inputs: map[string]string{w.Input: pr.HTMLURL}}, trigger)
+		st.Pending = nil
+		if err != nil {
+			addWatchRecord(st, WatchRecord{At: now, Kind: "failed", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, Reason: err.Error()})
+			return true
+		}
+		st.PullRequests[number] = pullRequestState{Head: pr.Head.SHA}
+		addWatchRecord(st, WatchRecord{At: now, Kind: recordKind, Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, ExecutionID: execID, Reason: reason})
+	}
+	return deferred
+}
+
+func (s *Server) pullRequestGate(w Watch, pr pullRequest, token string) (string, error) {
+	if w.SkipDraft && pr.Draft {
+		return "draft pull request", nil
+	}
+	if w.SkipBots && (strings.EqualFold(pr.User.Type, "Bot") || strings.HasSuffix(strings.ToLower(pr.User.Login), "[bot]")) {
+		return "bot author", nil
+	}
+	if w.MaxDiffLines > 0 || w.SkipDocsOnly {
+		files, err := s.github.pullRequestFiles(w.Repo, pr.Number, token)
+		if err != nil {
+			return "", err
+		}
+		// shortcut: only the first page of 100 files is read, so lines is a lower
+		// bound and a 100-file PR never counts as docs-only; page through the
+		// files if big PRs must be gated exactly.
+		lines := 0
+		docsOnly := len(files) > 0 && len(files) < 100
+		for _, f := range files {
+			lines += f.Additions + f.Deletions
+			if !isDocumentationPath(f.Filename) {
+				docsOnly = false
+			}
+		}
+		if w.SkipDocsOnly && docsOnly {
+			return "docs-only change", nil
+		}
+		if w.MaxDiffLines > 0 && lines > w.MaxDiffLines {
+			return fmt.Sprintf("diff over limit (%d > %d lines)", lines, w.MaxDiffLines), nil
+		}
+	}
+	return "", nil
+}
+
+func isDocumentationPath(path string) bool {
+	lower := strings.ToLower(path)
+	if strings.HasPrefix(lower, "docs/") || strings.HasPrefix(lower, "documentation/") || strings.HasPrefix(lower, ".github/") {
+		return true
+	}
+	for _, ext := range []string{".md", ".mdx", ".txt", ".rst", ".adoc"} {
+		if strings.HasSuffix(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func exploreKey(key string, fraction float64) bool {
+	if fraction <= 0 {
+		return false
+	}
+	if fraction >= 1 {
+		return true
+	}
+	var sum uint64
+	for _, b := range []byte(key) {
+		sum = sum*131 + uint64(b)
+	}
+	return float64(sum%1000000)/1000000 < fraction
+}
+
 // addWatchRecord appends r unless it repeats the newest record, keeping the
 // ledger bounded and a persistent skip or failure from flooding it.
 func addWatchRecord(st *WatchState, r WatchRecord) {
@@ -317,7 +485,7 @@ func addWatchRecord(st *WatchState, r WatchRecord) {
 
 func (s *Server) watchRunActive(st WatchState) bool {
 	for i := len(st.Records) - 1; i >= 0; i-- {
-		if r := st.Records[i]; r.Kind == "started" {
+		if r := st.Records[i]; r.Kind == "started" || r.Kind == "exploration" {
 			return s.runs.running(r.ExecutionID)
 		}
 	}
@@ -329,7 +497,7 @@ func (s *Server) watchSpentToday(st WatchState, now time.Time) float64 {
 	total := 0.0
 	for _, r := range st.Records {
 		ry, rm, rd := r.At.UTC().Date()
-		if r.Kind == "started" && ry == y && rm == m && rd == d {
+		if (r.Kind == "started" || r.Kind == "exploration") && ry == y && rm == m && rd == d {
 			total += s.summarize(r.ExecutionID).SpentCostUSD
 		}
 	}
@@ -358,7 +526,14 @@ func (s *Server) reconcileWatches() {
 				rp.Trigger.Watch == id && rp.Trigger.Commit == p.Commit {
 				p.ExecutionID = execID
 				addWatchRecord(&st, p)
-				st.Dispatched = p.Commit
+				if rp.Trigger.Event == "pull_request" && rp.Trigger.Number > 0 {
+					if st.PullRequests == nil {
+						st.PullRequests = map[string]pullRequestState{}
+					}
+					st.PullRequests[strconv.Itoa(rp.Trigger.Number)] = pullRequestState{Head: p.Commit}
+				} else {
+					st.Dispatched = p.Commit
+				}
 				break
 			}
 		}
@@ -371,12 +546,18 @@ func (s *Server) reconcileWatches() {
 }
 
 type watchCreateRequest struct {
-	Repo           string  `json:"repo"`
-	Branch         string  `json:"branch"`
-	Workflow       string  `json:"workflow"`
-	Input          string  `json:"input"`
-	Connection     string  `json:"connection,omitempty"`
-	DailyBudgetUSD float64 `json:"dailyBudgetUsd,omitempty"`
+	Repo                string  `json:"repo"`
+	Event               string  `json:"event,omitempty"`
+	Branch              string  `json:"branch"`
+	Workflow            string  `json:"workflow"`
+	Input               string  `json:"input"`
+	Connection          string  `json:"connection,omitempty"`
+	DailyBudgetUSD      float64 `json:"dailyBudgetUsd,omitempty"`
+	SkipDraft           bool    `json:"skipDraft,omitempty"`
+	SkipBots            bool    `json:"skipBots,omitempty"`
+	SkipDocsOnly        bool    `json:"skipDocsOnly,omitempty"`
+	MaxDiffLines        int     `json:"maxDiffLines,omitempty"`
+	ExplorationFraction float64 `json:"explorationFraction,omitempty"`
 }
 
 func validBranch(b string) bool {
@@ -396,10 +577,16 @@ func (s *Server) validateWatch(req watchCreateRequest) error {
 	switch {
 	case !watchRepoPattern.MatchString(req.Repo):
 		return errors.New("repo must be owner/name")
-	case !validBranch(req.Branch):
+	case req.Event != "" && req.Event != "merge" && req.Event != "pull_request":
+		return errors.New("event must be merge or pull_request")
+	case req.Event != "pull_request" && !validBranch(req.Branch):
 		return errors.New("branch is not a valid branch name")
 	case req.DailyBudgetUSD < 0:
 		return errors.New("dailyBudgetUsd must not be negative")
+	case req.MaxDiffLines < 0:
+		return errors.New("maxDiffLines must not be negative")
+	case req.ExplorationFraction < 0 || req.ExplorationFraction > 1:
+		return errors.New("explorationFraction must be between 0 and 1")
 	}
 	if _, err := s.readLibraryEntry(req.Workflow); err != nil {
 		return fmt.Errorf("workflow %q is not in the library", req.Workflow)
@@ -457,6 +644,9 @@ func (s *Server) handleWatchCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Repo, req.Branch = strings.TrimSpace(req.Repo), strings.TrimSpace(req.Branch)
+	if req.Event == "" {
+		req.Event = "merge"
+	}
 	if err := s.validateWatch(req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -478,8 +668,9 @@ func (s *Server) handleWatchCreate(w http.ResponseWriter, r *http.Request) {
 			id = ""
 		}
 	}
-	wt := Watch{ID: id, Repo: req.Repo, Branch: req.Branch, Workflow: req.Workflow, Input: req.Input,
-		Connection: req.Connection, DailyBudgetUSD: req.DailyBudgetUSD, CreatedAt: time.Now().UTC()}
+	wt := Watch{ID: id, Repo: req.Repo, Event: req.Event, Branch: req.Branch, Workflow: req.Workflow, Input: req.Input,
+		Connection: req.Connection, DailyBudgetUSD: req.DailyBudgetUSD, SkipDraft: req.SkipDraft, SkipBots: req.SkipBots,
+		SkipDocsOnly: req.SkipDocsOnly, MaxDiffLines: req.MaxDiffLines, ExplorationFraction: req.ExplorationFraction, CreatedAt: time.Now().UTC()}
 	watches = append(watches, wt)
 	err = s.saveWatches(watches, states)
 	s.watchMu.Unlock()
@@ -577,6 +768,25 @@ type githubClient struct {
 	http *http.Client
 }
 
+type pullRequest struct {
+	Number  int    `json:"number"`
+	HTMLURL string `json:"html_url"`
+	Draft   bool   `json:"draft"`
+	Head    struct {
+		SHA string `json:"sha"`
+	} `json:"head"`
+	User struct {
+		Login string `json:"login"`
+		Type  string `json:"type"`
+	} `json:"user"`
+}
+
+type pullRequestFile struct {
+	Filename  string `json:"filename"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+}
+
 func newGitHubClient(base string) githubClient {
 	if base == "" {
 		base = "https://api.github.com"
@@ -605,14 +815,10 @@ func (g githubClient) head(repo, branch, etag, token string) (sha, newETag strin
 	if err != nil {
 		return "", "", false, err
 	}
+	setGitHubHeaders(req, token)
 	req.Header.Set("Accept", "application/vnd.github.sha")
-	req.Header.Set("User-Agent", "wee") // vocab-allow: HTTP header name
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := g.http.Do(req)
 	if err != nil {
@@ -629,11 +835,76 @@ func (g githubClient) head(repo, branch, etag, token string) (sha, newETag strin
 			return "", "", false, errors.New("GitHub returned an unexpected commit id")
 		}
 		return sha, resp.Header.Get("ETag"), false, nil
-	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity:
-		return "", "", false, errors.New("branch or repository not found; a private repository needs a connection with a read token")
-	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return "", "", false, fmt.Errorf("GitHub refused the request (%d), usually a rate limit; add a connection with a token", resp.StatusCode)
 	default:
-		return "", "", false, fmt.Errorf("GitHub returned %d", resp.StatusCode)
+		return "", "", false, githubStatusError(resp.StatusCode)
+	}
+}
+
+func (g githubClient) pullRequests(repo, etag, token string) ([]pullRequest, string, bool, error) {
+	req, err := http.NewRequest(http.MethodGet, g.base+"/repos/"+repo+"/pulls?state=open&sort=updated&direction=desc&per_page=100", nil)
+	if err != nil {
+		return nil, "", false, err
+	}
+	setGitHubHeaders(req, token)
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	resp, err := g.http.Do(req)
+	if err != nil {
+		return nil, "", false, fmt.Errorf("GitHub request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified {
+		return nil, etag, true, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", false, githubStatusError(resp.StatusCode)
+	}
+	var prs []pullRequest
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&prs); err != nil {
+		return nil, "", false, fmt.Errorf("decode GitHub pull requests: %w", err)
+	}
+	return prs, resp.Header.Get("ETag"), false, nil
+}
+
+func (g githubClient) pullRequestFiles(repo string, number int, token string) ([]pullRequestFile, error) {
+	path := fmt.Sprintf("%s/repos/%s/pulls/%d/files?per_page=100", g.base, repo, number)
+	req, err := http.NewRequest(http.MethodGet, path, nil)
+	if err != nil {
+		return nil, err
+	}
+	setGitHubHeaders(req, token)
+	resp, err := g.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, githubStatusError(resp.StatusCode)
+	}
+	var files []pullRequestFile
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&files); err != nil {
+		return nil, fmt.Errorf("decode GitHub pull request files: %w", err)
+	}
+	return files, nil
+}
+
+func setGitHubHeaders(req *http.Request, token string) {
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "wee") // vocab-allow: HTTP header name
+	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+}
+
+func githubStatusError(status int) error {
+	switch status {
+	case http.StatusNotFound, http.StatusUnprocessableEntity:
+		return errors.New("repository, branch, or pull request not found; a private repository needs a connection with a read token")
+	case http.StatusForbidden, http.StatusTooManyRequests:
+		return fmt.Errorf("GitHub refused the request (%d), usually a rate limit; add a connection with a token", status)
+	default:
+		return fmt.Errorf("GitHub returned %d", status)
 	}
 }

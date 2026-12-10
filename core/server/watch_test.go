@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,39 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
 )
+
+type fakePullGitHub struct {
+	mu    sync.Mutex
+	prs   []pullRequest
+	files []pullRequestFile
+}
+
+func (f *fakePullGitHub) set(prs []pullRequest) { f.mu.Lock(); f.prs = prs; f.mu.Unlock() }
+
+func (f *fakePullGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Contains(r.URL.Path, "/files") {
+		_ = json.NewEncoder(w).Encode(f.files)
+		return
+	}
+	if r.URL.Path != "/repos/acme/app/pulls" {
+		http.NotFound(w, r)
+		return
+	}
+	// Like GitHub, the ETag changes whenever any PR in the list changes.
+	etag := `"pulls`
+	for _, pr := range f.prs {
+		etag += "-" + pr.Head.SHA
+	}
+	etag += `"`
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	_ = json.NewEncoder(w).Encode(f.prs)
+}
 
 // fakeGitHub serves /repos/{owner}/{repo}/commits/{branch} with ETags.
 type fakeGitHub struct {
@@ -178,5 +212,115 @@ func TestReconcileSettlesClaimedWatchDispatch(t *testing.T) {
 	_, never, _ := s.watchByID("never")
 	if never.Pending != nil || never.Dispatched != sha('a') || len(never.Records) != 0 {
 		t.Fatalf("a dispatch that never started must be released: %+v", never)
+	}
+}
+
+func TestPullRequestWatchAppliesGatesAndDeduplicatesHead(t *testing.T) {
+	gh := &fakePullGitHub{}
+	gh.set([]pullRequest{{Number: 7, HTMLURL: "https://github.com/acme/app/pull/7", Draft: true, Head: struct {
+		SHA string `json:"sha"`
+	}{SHA: sha('a')}}})
+	ghs := httptest.NewServer(gh)
+	defer ghs.Close()
+	ws, dir := t.TempDir(), t.TempDir()
+	_, ts := watchServer(t, ws, dir, ghs.URL)
+	wf := libraryWorkflow("1.0.0")
+	wf.Inputs = []domain.InputDecl{{Name: "prUrl", Required: true}}
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, nil)
+	var view watchView
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Event: "pull_request", Workflow: "demo", Input: "prUrl", SkipDraft: true}, http.StatusCreated, &view)
+	if len(view.State.Records) != 1 || view.State.Records[0].Kind != "skipped" {
+		t.Fatalf("draft PR should be skipped: %+v", view.State.Records)
+	}
+	gh.set([]pullRequest{{Number: 7, HTMLURL: "https://github.com/acme/app/pull/7", Head: struct {
+		SHA string `json:"sha"`
+	}{SHA: sha('b')}}})
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	if len(view.State.Records) != 2 || view.State.Records[1].Kind != "started" {
+		t.Fatalf("eligible PR should start once: %+v", view.State.Records)
+	}
+	waitForState(t, eventlog.New(ws), view.State.Records[1].ExecutionID, string(domain.ExecutionSucceeded))
+	gh.set([]pullRequest{{Number: 7, HTMLURL: "https://github.com/acme/app/pull/7", Head: struct {
+		SHA string `json:"sha"`
+	}{SHA: sha('b')}}})
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	if len(view.State.Records) != 2 {
+		t.Fatalf("same PR head was dispatched twice: %+v", view.State.Records)
+	}
+}
+
+func TestPullRequestGatesAndExploration(t *testing.T) {
+	gh := &fakePullGitHub{files: []pullRequestFile{{Filename: "docs/readme.md", Additions: 2, Deletions: 3}}}
+	ghs := httptest.NewServer(gh)
+	defer ghs.Close()
+	s := New(Config{Workspace: t.TempDir(), GitHubAPI: ghs.URL})
+	pr := pullRequest{Number: 4, Head: struct {
+		SHA string `json:"sha"`
+	}{SHA: sha('d')}}
+	reason, err := s.pullRequestGate(Watch{Repo: "acme/app", SkipDocsOnly: true}, pr, "")
+	if err != nil || reason != "docs-only change" {
+		t.Fatalf("docs gate = %q, %v", reason, err)
+	}
+	if !exploreKey("stable-key", 1) || exploreKey("stable-key", 0) {
+		t.Fatal("exploration fraction bounds are incorrect")
+	}
+	if !isDocumentationPath("docs/readme.md") || isDocumentationPath("src/main.go") {
+		t.Fatal("documentation path classification is incorrect")
+	}
+}
+
+func pr(number int, head byte) pullRequest {
+	p := pullRequest{Number: number, HTMLURL: fmt.Sprintf("https://github.com/acme/app/pull/%d", number)}
+	p.Head.SHA = sha(head)
+	return p
+}
+
+func startedPR(records []WatchRecord, number int) *WatchRecord {
+	for i := range records {
+		if records[i].Kind == "started" && strings.HasSuffix(records[i].URL, fmt.Sprintf("/pull/%d", number)) {
+			return &records[i]
+		}
+	}
+	return nil
+}
+
+// A PR left waiting behind an active run, or behind a pause, must still be
+// dispatched later even though GitHub's PR list (and its ETag) never changes.
+func TestPullRequestWatchDispatchesDeferredPRs(t *testing.T) {
+	gh := &fakePullGitHub{}
+	gh.set([]pullRequest{pr(7, 'a'), pr(8, 'b')})
+	ghs := httptest.NewServer(gh)
+	defer ghs.Close()
+	ws, dir := t.TempDir(), t.TempDir()
+	_, ts := watchServer(t, ws, dir, ghs.URL)
+	wf := libraryWorkflow("1.0.0")
+	wf.Inputs = []domain.InputDecl{{Name: "prUrl", Required: true}}
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, nil)
+	var view watchView
+	libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Event: "pull_request", Workflow: "demo", Input: "prUrl"}, http.StatusCreated, &view)
+	first := startedPR(view.State.Records, 7)
+	if first == nil {
+		t.Fatalf("PR 7 should start: %+v", view.State.Records)
+	}
+	waitForState(t, eventlog.New(ws), first.ExecutionID, string(domain.ExecutionSucceeded))
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	second := startedPR(view.State.Records, 8)
+	if second == nil {
+		t.Fatalf("PR 8 waited behind PR 7 and was never dispatched: %+v", view.State.Records)
+	}
+	waitForState(t, eventlog.New(ws), second.ExecutionID, string(domain.ExecutionSucceeded))
+
+	paused := true
+	libraryCall(t, ts, "PATCH", "/api/watches/"+view.ID, watchUpdateRequest{Paused: &paused}, http.StatusOK, nil)
+	gh.set([]pullRequest{pr(7, 'a'), pr(8, 'b'), pr(9, 'c')})
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	if startedPR(view.State.Records, 9) != nil {
+		t.Fatalf("a paused watch started a run: %+v", view.State.Records)
+	}
+	paused = false
+	libraryCall(t, ts, "PATCH", "/api/watches/"+view.ID, watchUpdateRequest{Paused: &paused}, http.StatusOK, nil)
+	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+	if startedPR(view.State.Records, 9) == nil {
+		t.Fatalf("PR 9 seen while paused was never dispatched after resume: %+v", view.State.Records)
 	}
 }

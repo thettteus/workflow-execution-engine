@@ -36,6 +36,8 @@ function describeRecord(r: WatchRecord): string {
       return `Started watching at ${short(r.commit)}`
     case 'started':
       return `Run started for ${short(r.base)}…${short(r.commit)}`
+    case 'exploration':
+      return `Exploration run started for ${short(r.commit)}`
     case 'skipped':
       return `Skipped ${short(r.commit)}: ${r.reason ?? ''}`
     case 'failed':

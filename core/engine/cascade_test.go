@@ -92,7 +92,8 @@ func TestCascadeEscalatesOnContractViolation(t *testing.T) {
 	if from["model"] != "gpt-4o-mini" || to["model"] != "gpt-4.1" || from["provider"] != "openai" {
 		t.Errorf("ModelEscalated from/to = %v → %v", from, to)
 	}
-	if esc["attemptTokens"] != float64(15) || esc["reason"] != "contract_violation" {
+	cost, _ := esc["attemptCostUsd"].(float64)
+	if cost <= 0 || esc["attemptTokens"] != float64(15) || esc["reason"] != "contract_violation" {
 		t.Errorf("ModelEscalated must carry the rejected attempt's spend and reason: %v", esc)
 	}
 	if got := lastPayload(t, events, domain.WorkerFinished)["model"]; got != "gpt-4.1" {
