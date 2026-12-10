@@ -4,6 +4,34 @@
 
 `wee` runs engineering workflows with local or hosted AI models. Start from a template or build a workflow from AI steps and tools. Set limits on tokens, cost, and duration, then inspect what each step used and produced.
 
+[Run your first workflow](#run-your-first-workflow) · [Roadmap](docs/ROADMAP.md)
+
+## Concepts and features
+
+**✓ Delivered** · **○ Planned**
+
+### Available today
+
+- ✓ **Workflow orchestration** — build and run workflows with AI steps and deterministic tools from the Editor, CLI, or Go SDK.
+- ✓ **Local and hosted models** — select an installed model or connect a hosted provider for the same workflow.
+- ✓ **Guardrails and approvals** — validate outputs against a contract, cap tokens, cost, and duration, and require approval for sensitive steps.
+- ✓ **Observability and replay** — inspect step inputs, outputs, latency, and spend, then verify the recorded event chain.
+- ✓ **Model cascade and read-only watches** — configure escalation between model tiers and trigger workflows from GitHub PR or branch changes.
+- ✓ **Counterfactual evaluation** — compare candidate models on the same recorded inputs with contract pass rates, agreement intervals, latency, and cost.
+- ✓ **Ground truth and dataset export** — save independent verdicts and reasons, trace them to source runs, and export labeled reports or routing examples as JSONL.
+- ✓ **Evidence-based model selection** — review a model recommendation before making an explicit Worker change. [M2.14 proof using 19 PostHog PRs](examples/pr-review/proof/README.md)
+
+### On the roadmap
+
+- ○ **Versioned dataset curation and lineage (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.
+- ○ **Evidence-based routing (E2)** — compare policies using measured quality, coverage, latency, and cost, then propose a versioned routing change.
+- ○ **Local specialization (E3, conditional)** — train a LoRA or QLoRA adapter if the curated dataset supports it, then evaluate on a held-out split.
+- ○ **Adapter identity, serving, and promotion (E4)** — track the exact model and adapter in use and support explicit promotion and rollback.
+- ○ **Categorized deterministic nodes (M2.17 / E5)** — group reusable nodes by integration, starting with GitHub branch observation, PR fetching, and issue fetching.
+- ○ **Local node extensions (E5)** — register and discover custom nodes through the SDK as real workflows justify them.
+
+[Glossary](docs/glossary.md) · [Evidence matrix](docs/EVIDENCE-MATRIX.md) · [Full roadmap](docs/ROADMAP.md)
+
 ## Run your first workflow
 
 From the repository root, start the web app.
