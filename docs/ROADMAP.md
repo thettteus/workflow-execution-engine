@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-08
-**Current state:** M2.14 — Model Routing & Evaluation
+**Updated:** 2026-12-09
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -30,7 +30,7 @@ Success does not require automatic improvement. It requires reproducible evidenc
 | UI editing, execution, inspection, metrics, models, and approvals | **Implemented and test-verified; ongoing visual/live proof** | `ui/src`, M2.15/M2.18/M2.19/M2.20 | Demonstration-flow clarity and proof still need work |
 | Practical templates | **Implemented** | `examples/*`, `core/registry`, four starter catalog | Do not expand the catalog before each template has a clear hypothesis and use case |
 | Local models | **Implemented and verified** | `core/model/providers/local.go`, `docs/local-models.md`, ADR 0020 | No API charge does not mean zero operational cost |
-| Counterfactual evaluation | **Implemented; proof in progress** | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness; Qwen 1.7B/3B/frontier proof remains |
+| Counterfactual evaluation | **Implemented and verified on 19 PRs** | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, [M2.14 proof](PHASE-2-PLAN.md#m214--model-routing--evaluation) | The approved proof used Qwen3 1.7B and 4B against GPT-4.1. Correctness uses separate labels |
 | Cascade/routing | **Partially implemented** | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is still a proposal; no automatic promotion or learned router |
 | Dataset export/curation | **Export implemented; curation planned** | `wee dataset export`, `schemas/routing-dataset-row.schema.json`, REQ-ROUTE-08 | No versioned, reviewable, reusable dataset exists yet |
 | LoRA/QLoRA fine-tuning | **Absent** | No training backend in the runtime | Requires a Type C decision on external process, lifecycle, and security |
@@ -41,8 +41,7 @@ Success does not require automatic improvement. It requires reproducible evidenc
 
 - `go test ./...` — passed.
 - `ui/node_modules/.bin/tsc -b --noEmit` — passed.
-- `ui/node_modules/.bin/vitest run` — 44 files, 317 tests passed.
-- The current branch is `m2.14-eval`; evaluation and the Evaluation Workspace UI are in progress.
+- `ui/node_modules/.bin/vitest run` — 44 files, 318 tests passed for the M2.14 walkthrough and Dataset changes.
 
 ## 3. Discarded, frozen, or downgraded scope
 
@@ -64,23 +63,29 @@ These decisions prevent the old roadmap from promising a larger platform than cu
 
 ## 4. Definitive roadmap
 
-### M2.14 — Evidence-based model selection **[ACTIVE]**
+### M2.14 — Evidence-based model selection **[DELIVERED]**
 
-**Objective:** prove a fair comparison between Qwen 1.7B, Qwen 3B, and a frontier model on a real Worker using the same input, contract, context, and criteria.
+**Objective:** compare two local Qwen sizes with a frontier reference on a real Worker using the same input, contract, context, and criteria.
 
 **Deliverables:**
 
 - consume the SDK in a minimal external project and record the real friction;
 - fix only DX problems found through that use while preserving the canonical API;
-- run the same workflow on Qwen 1.7B, Qwen 3B, and a frontier reference;
+- compare Qwen3 1.7B and 4B with the recorded GPT-4.1 reference, using the owner-approved proof configuration;
 - use the existing evaluator to measure Contract pass rate, agreement, precision/recall when trustworthy labels exist, latency, tokens, and cost;
 - record a reproducible proof with dataset/cases, models, parameters, spend limits, and conclusions;
 - make the report understandable in the CLI and UI, separating measured facts, agreement, and interpretation.
 
 **Progress:** the minimal external consumer was implemented and verified in `examples/sdk-external` with `go test ./...` and `go run .`, using a credential-free fixture provider. The first friction recorded was the need for a consumer-owned `go.sum`; the example documentation covers the flow without changing the runtime.
 
-The first routing dataset export and public row schema are implemented as `wee dataset export`; human review,
-frozen splits, persistent manifests, and provenance UI remain in E1.
+**Closure (2026-12-09):** report `reviewer-20261209T162948-b1d853` covers 19 distinct PostHog PRs with
+19 saved verdicts. Qwen3 1.7B matched the reference in 0/19 cases and Qwen3 4B in 1/19. The report
+recommended retaining the reference. WEE recorded US$0.16205395 for the full proof, including the
+watcher attempts, within the US$0.50 cap. The owner accepted the billing check and the recorded proof.
+The [proof kit](../examples/pr-review/proof/README.md) documents verification and replay.
+
+The routing JSONL export, labeled report, and per-case review are available. Frozen splits and persistent
+manifests continue in E1, routing evidence in E2, and real training observations in conditional E3.
 
 **Acceptance:** a third party can repeat the proof without editing the runtime; the report shows cases and disagreements; no recommendation changes a Worker automatically; proof spend stays within the approved cap (currently US$0.50).
 
@@ -152,7 +157,7 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 | --- | --- | --- | --- |
 | DX-01 | Minimal external project consuming `sdk` | P0 | Compiles in another module and executes/validates a workflow without internal imports |
 | DX-02 | Fix friction found in SDK/CLI/UI | P0 | Each fix has reproduction, test, and before/after note; no speculative redesign |
-| EVAL-01 | Qwen 1.7B/3B/frontier proof | P0 | Reproducible, capped report with limitations |
+| EVAL-01 | Qwen3 1.7B/4B vs GPT-4.1 proof | P0 | Delivered in M2.14 with a reproducible, capped report |
 | EVAL-02 | Compare correctness when labels exist, not only agreement | P0 | Metrics and label source are shown separately |
 | DATA-01 | JSONL export with lineage and hashes | P1 | Export does not modify originals and round-trips into evaluation |
 | DATA-02 | Review, deduplication, and frozen splits | P1 | Human changes create new versions and holdout does not leak |

@@ -41,9 +41,9 @@ equivalent is:
   --reason "The changed test intentionally asserts a Redis glob pattern."
 ```
 
-Each save also refreshes `workspace/evaluations/<report-id>.labeled.json`, which the Evaluations workspace
-can load. The old `annotations.tsv` file is accepted only by the legacy report renderer and is not the
-source of truth.
+**Download labeled report** in Evaluations renders the current annotations. The CLI also writes
+`workspace/evaluations/<report-id>.labeled.json` when it saves a verdict. The report renderer accepts the
+old `annotations.tsv` format when the canonical annotation file is absent.
 
 ## Sample filters
 
@@ -70,6 +70,31 @@ the fetched diff and the answer by content hash, and the files sit in `workspace
 ## Report views
 
 `REPORT.md` shows the scorecard (Contract pass rate, agreement with its 95% Wilson interval, cost,
-latency), then every case in three groups: disagreements first, then Contract failures, then agreements.
+latency, and tokens), then every case in three groups: disagreements first, then Contract failures, then agreements.
 After the groups, it breaks agreement down by repository and by the reference model's verdict. Each case
 links to its pull request and names the execution to open with `wee inspect <id> --node review`.
+The renderer reads the saved annotations for the selected report and includes their source and reasoning.
+
+## Walk through saved evidence
+
+From the repository root, with the UI and CLI built, use the existing proof workspace:
+
+```bash
+examples/pr-review/proof/check-reference-runs.sh
+./wee inspect pr-review-20261209T162631-9017db --workspace examples/pr-review/proof/workspace --node review
+./wee serve --workspace examples/pr-review/proof/workspace --ui-dir ui/dist
+```
+
+Open the URL printed by the server, select **Evaluations**, and open
+`reviewer-20261209T162948-b1d853`. Compare the reference and candidate costs in the summary.
+Select **Open dataset** to see the recorded verdicts and their reasons. Filter by **Comment** to find
+PostHog PR #150105, expand its row, and use **Open recorded run** to trace the case back to its input.
+Use **Back to results** to return to the scorecard. **Download labeled report** is available for
+sharing the same evidence as JSON. This walkthrough reads saved evidence without making model calls.
+
+To regenerate the complete proof after the walkthrough has added a stopped report, select the main
+scorecard explicitly:
+
+```bash
+examples/pr-review/proof/render-report.sh examples/pr-review/proof/workspace/evaluations/reviewer-20261209T162948-b1d853.json
+```

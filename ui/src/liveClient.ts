@@ -385,6 +385,9 @@ async function requestJSON<T>(baseUrl: string, method: string, path: string, bod
   if (!res.ok) {
     throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
   }
+  if (res.headers.get('Content-Type')?.toLowerCase().includes('text/html')) {
+    throw new Error('The server returned the WEE page for an API request. Restart wee serve with the current build and refresh.')
+  }
   return (res.status === 204 ? undefined : await res.json()) as T
 }
 
@@ -611,6 +614,10 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
 
 export function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
   return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+}
+
+export function fetchEvalLabeledReport(baseUrl: string, id: string): Promise<unknown> {
+  return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}/labeled`)
 }
 
 export function saveEvalAnnotation(

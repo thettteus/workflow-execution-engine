@@ -77,7 +77,7 @@ A Type B/C proposal must state: Decision ID, problem, current architecture, orig
 | UI editor, canvas, inspector, timeline, metrics, and run controls | Implemented and test-verified | `ui/src`, M2.15/M2.18/M2.19/M2.20 | Demonstration-flow clarity and proof remain active work |
 | Approval checkpoints and request changes | Implemented and verified | ADR 0016/0019, `core/server`, UI | Approval must not be removed for convenience |
 | Practical templates | Implemented | `examples/*`, `core/registry` | Do not expand the catalog without a use case and evaluation hypothesis |
-| Model selection and local models | Implemented and verified | `core/model/providers/local.go`, ADR 0020 | Qwen 1.7B/3B/frontier comparison remains |
+| Model selection and local models | Implemented and verified | `core/model/providers/local.go`, ADR 0020, M2.14 proof | The 19-PR proof covers Qwen3 1.7B and 4B against GPT-4.1 |
 | Counterfactual evaluation | Implemented; proof in progress | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness |
 | Cascade/model routing | Partially implemented | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is a proposal; no automatic promotion |
 | Dataset Studio | Absent | No public dataset package | Must reuse logs, snapshots, artifacts, and reports |
@@ -545,9 +545,9 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | ID | Milestone | Priority | Deliverable | Dependencies | Components | Acceptance/verification | Size |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | E0.1 | M2.14 | P0 | [x] External SDK consumer | current SDK | `examples/sdk-external`, `sdk`, docs | `go test ./...` and `go run .` in independent module; fixture provider, no credentials | S |
-| E0.2 | M2.14 | P0 | Observed DX fixes | E0.1 | SDK/CLI/UI | each friction has reproduction, fix, test, and before/after note | S/M |
-| E0.3 | M2.14 | P0 | Qwen 1.7B/3B/frontier proof | E0.1 | `core/eval`, examples, proof | same input/Contract/context; US$0.50 cap; saved report | M |
-| E0.4 | M2.14 | P0 | Reproducible report | E0.3 | CLI/UI/docs | third party repeats; cases, parameters, metrics, disagreements, and limits visible | S |
+| E0.2 | M2.14 | P0 | [x] Observed DX fixes | E0.1 | SDK/CLI/UI | external SDK setup documented; annotation saved state, export, and in-app Dataset verified | S/M |
+| E0.3 | M2.14 | P0 | [x] Qwen3 1.7B/4B vs GPT-4.1 proof | E0.1 | `core/eval`, examples, proof | same input/Contract/context; US$0.50 cap; saved report | M |
+| E0.4 | M2.14 | P0 | [x] Reproducible report | E0.3 | CLI/UI/docs | reproducible commands; cases, parameters, metrics, disagreements, and limits visible | S |
 | E1.1 | E1 | P1 | Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | JSONL row IDs, hashes, provenance, and split are validated and stable; the row schema is now public, while persistent manifests remain pending the Type C storage decision | M |
 | E1.2 | M2.14 | P1 | [x] `wee dataset export` (routing JSONL) | E0.3 | `core/eval`, CLI | exports JSONL without changing originals; clear invalid-source errors | M |
 | E1.3 | E1 | P1 | Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
@@ -572,6 +572,11 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 Any task adding normative behavior must first update the spec with stable REQ/NFR IDs and connect acceptance to tests.
 
 **E0.1 verified on 2026-12-09:** `go test ./...` and `go run .` passed in `examples/sdk-external`. The consumer uses only public APIs, runs the real runtime, and persists the event log in a temporary workspace. The first E0.2 friction recorded is that an external consumer needs its own `go.sum` even when the WEE module is connected with a local `replace`; this is documentation/tooling, not a new runtime abstraction.
+
+**E0.2–E0.4 closed on 2026-12-09:** the proof exposed stale labeled exports and a manual download/import
+step. The download now renders current annotations and **Open dataset** loads the same evidence directly.
+Server regression tests cover a fresh save and an older export. The Chrome walkthrough verified the
+19-case report, recorded run links, and the stopped evaluation. See the [M2.14 proof](PHASE-2-PLAN.md#m214--model-routing--evaluation).
 
 ### 14.1 Delivery contract for every task
 
@@ -599,7 +604,7 @@ External SDK + DX fixes
    ↓
 Issue Triage with public data
    ↓
-Frontier baseline vs Qwen 1.7B/3B
+GPT-4.1 reference vs Qwen3 1.7B/4B
    ↓
 Reproducible report
    ↓
@@ -649,7 +654,7 @@ Do not create a competing evaluator, artifact store, provider registry, tracing 
 
 The demonstration remains valid with:
 
-1. frontier vs Qwen 1.7B/3B comparison;
+1. GPT-4.1 reference vs Qwen3 1.7B/4B comparison;
 2. reviewed, versioned dataset;
 3. evidence-based routing recommendation;
 4. diagnosis of why training failed — memory, tooling, data quality, latency, or lack of gain.

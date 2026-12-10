@@ -120,8 +120,9 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={open} />)
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     importReport(report)
+    expect(await screen.findByText('2 labeled cases · Fixture data')).toBeInTheDocument()
     expect(
-      await screen.findByRole('heading', { name: 'Review finding triage' }),
+      await screen.findByRole('heading', { name: 'Evaluations' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: '1 improved' }),
@@ -151,8 +152,17 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('shows reported dataset checks, training loss, and selective coverage', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Review finding triage' })
+    await screen.findByRole('heading', { name: 'Evaluations' })
     fireEvent.click(screen.getByRole('button', { name: 'Dataset' }))
+    expect(screen.getByRole('heading', { name: 'Ground truth' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Approve 1' }))
+    expect(screen.queryByText('case-2')).not.toBeInTheDocument()
+    expect(screen.getByText('1 of 2 cases')).toBeInTheDocument()
+    expect(screen.getByText('The null branch is exercised by the fixture.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search cases' }), {
+      target: { value: 'something absent' },
+    })
+    expect(screen.getByText('No cases match these filters.')).toBeInTheDocument()
     expect(screen.getByText('dataset-v1')).toBeInTheDocument()
     expect(
       screen.getByText('Duplicate inputs').nextElementSibling,
@@ -181,11 +191,11 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('rejects incompatible reports and preserves the currently open report', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Review finding triage' })
+    await screen.findByRole('heading', { name: 'Evaluations' })
     importReport({ ...report, schemaVersion: 2 })
     expect(await screen.findByRole('alert')).toHaveTextContent('/schemaVersion')
     expect(
-      screen.getByRole('heading', { name: 'Review finding triage' }),
+      screen.getByRole('heading', { name: 'Evaluations' }),
     ).toBeInTheDocument()
   })
 

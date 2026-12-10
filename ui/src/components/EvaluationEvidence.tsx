@@ -6,28 +6,143 @@ import {
   percent,
   simulatePolicy,
   timing,
+  type DecisionLabel,
   type EvaluationReport,
 } from '../core/evaluationReport'
 
 const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 })
 
-export function DatasetEvidence({ report }: { report: EvaluationReport }) {
+export type DatasetSources = Record<string, { label: string; href: string }>
+
+const verdictNames = { A: 'Approve', B: 'Comment', C: 'Request changes' } as const
+const annotationNames = {
+  human: 'Human review',
+  'reviewed-teacher': 'Reviewed teacher',
+  fixture: 'Fixture',
+}
+
+export function DatasetEvidence({
+  report,
+  sources,
+  onOpenSourceRun,
+}: {
+  report: EvaluationReport
+  sources?: DatasetSources
+  onOpenSourceRun: (id: string) => Promise<boolean>
+}) {
   const manifest = report.dataset
   const cohorts = [...new Set(report.cases.map((row) => row.cohort))].sort()
+  const [verdict, setVerdict] = useState<DecisionLabel | ''>('')
+  const [query, setQuery] = useState('')
+  const [openingRun, setOpeningRun] = useState<string>()
+  const [missingRun, setMissingRun] = useState<string>()
+  const term = query.trim().toLowerCase()
+  const counts = { A: 0, B: 0, C: 0 }
+  for (const row of report.cases) counts[row.expected] += 1
+  const rows = report.cases.filter((row) => {
+    if (verdict && row.expected !== verdict) return false
+    const source = row.trace && sources?.[row.trace.executionId]
+    return !term || [source?.label, row.id, row.cohort, row.group, row.annotation?.reason]
+      .some((value) => value?.toLowerCase().includes(term))
+  })
+
+  async function openRun(caseId: string, executionId: string) {
+    setOpeningRun(caseId)
+    setMissingRun(undefined)
+    try {
+      if (!await onOpenSourceRun(executionId)) setMissingRun(caseId)
+    } catch {
+      setMissingRun(caseId)
+    } finally {
+      setOpeningRun(undefined)
+    }
+  }
 
   return (
-    <div className="evaluation-content">
-      <section>
-        <div className="evaluation-section-heading">
+    <div className="evaluation-content evaluation-dataset">
+      <section aria-labelledby="evaluation-dataset-cases">
+        <div className="evaluation-section-heading evaluation-dataset-heading">
           <div>
-            <h2>Dataset manifest</h2>
-            <p>
-              Inspect the recorded split and the checks that came with the
-              report.
-            </p>
+            <h2 id="evaluation-dataset-cases">Ground truth</h2>
+            <p>Review the expected verdict and reasoning for each case.</p>
           </div>
+          <label className="evaluation-dataset-search">
+            <span>Search cases</span>
+            <input
+              type="search"
+              className="workspace-input"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="PR, case ID, or reason"
+            />
+          </label>
         </div>
-        {manifest ? (
+        <div className="evaluation-verdict-filters" role="group" aria-label="Filter by verdict">
+          <button type="button" className="btn" aria-pressed={verdict === ''} onClick={() => setVerdict('')}>
+            All <span>{report.cases.length}</span>
+          </button>
+          {decisionLabels.map((label) => (
+            <button key={label} type="button" className="btn" aria-pressed={verdict === label} onClick={() => setVerdict(label)}>
+              {verdictNames[label]} <span>{counts[label]}</span>
+            </button>
+          ))}
+        </div>
+        <p className="evaluation-note evaluation-dataset-count" role="status">
+          {rows.length === report.cases.length ? `${rows.length} cases` : `${rows.length} of ${report.cases.length} cases`}
+        </p>
+        {rows.length ? (
+          <ul className="evaluation-dataset-cases">
+            {rows.map((row) => {
+              const trace = row.trace
+              const source = trace && sources?.[trace.executionId]
+              return (
+                <li key={row.id}>
+                  <details>
+                    <summary>
+                      <span className="evaluation-dataset-case-name">{source?.label ?? row.id}</span>
+                      <span className="evaluation-dataset-case-cohort">{row.cohort}</span>
+                      <span className="evaluation-dataset-verdict" data-verdict={row.expected}>
+                        {verdictNames[row.expected]}
+                      </span>
+                    </summary>
+                    <div className="evaluation-dataset-case-body">
+                      {row.annotation ? (
+                        <>
+                          <p>{row.annotation.reason}</p>
+                          <small>{annotationNames[row.annotation.source]}</small>
+                        </>
+                      ) : (
+                        <p className="evaluation-note">No annotation reason was included.</p>
+                      )}
+                      <div className="evaluation-dataset-case-actions">
+                        {source && <a href={source.href} target="_blank" rel="noreferrer">Open source</a>}
+                        {trace && (
+                          <button
+                            type="button"
+                            className="btn"
+                            disabled={openingRun !== undefined}
+                            onClick={() => void openRun(row.id, trace.executionId)}
+                          >
+                            {openingRun === row.id ? 'Opening run…' : 'Open recorded run'}
+                          </button>
+                        )}
+                      </div>
+                      {missingRun === row.id && (
+                        <p className="evaluation-note" role="status">This run is unavailable in the current workspace.</p>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="evaluation-unavailable">No cases match these filters.</p>
+        )}
+      </section>
+      {manifest && (
+        <details className="evaluation-disclosure">
+          <summary>Dataset manifest</summary>
           <div className="evaluation-ledger">
             <dl className="evaluation-definition">
               <dt>Dataset</dt>
@@ -60,29 +175,20 @@ export function DatasetEvidence({ report }: { report: EvaluationReport }) {
               ))}
             </dl>
           </div>
-        ) : (
-          <p className="evaluation-unavailable">
-            The report has no dataset manifest. Split sizes and leakage checks
-            are unavailable.
-          </p>
-        )}
-      </section>
-      <section>
-        <div className="evaluation-section-heading">
-          <div>
-            <h2>Label support by cohort</h2>
-            <p>Counts come from the labeled cases included in this report.</p>
-          </div>
-        </div>
+        </details>
+      )}
+      <details className="evaluation-disclosure">
+        <summary>Label support by cohort</summary>
+        {!manifest && <p className="evaluation-note">Split metadata was not included in this report.</p>}
         <div className="evaluation-table-frame">
           <table className="evaluation-table">
             <thead>
               <tr>
                 <th scope="col">Cohort</th>
                 <th scope="col">Groups</th>
-                <th scope="col">A</th>
-                <th scope="col">B</th>
-                <th scope="col">C</th>
+                {decisionLabels.map((label) => (
+                  <th scope="col" key={label}>{verdictNames[label]}</th>
+                ))}
                 <th scope="col">Cases</th>
               </tr>
             </thead>
@@ -105,7 +211,7 @@ export function DatasetEvidence({ report }: { report: EvaluationReport }) {
             </tbody>
           </table>
         </div>
-      </section>
+      </details>
     </div>
   )
 }

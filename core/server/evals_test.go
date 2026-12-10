@@ -201,6 +201,25 @@ func TestEvalJobFromTheWorkspace(t *testing.T) {
 	if got, ok := labeled["annotations"].([]any); !ok || len(got) != 1 {
 		t.Fatalf("report annotations = %#v, want one label", labeled["annotations"])
 	}
+	downloadURL := ts.URL + "/api/evals/reports/" + job.ReportID + "/labeled"
+	var download struct {
+		Cases []struct {
+			Expected string `json:"expected"`
+		} `json:"cases"`
+	}
+	if code := call(t, "GET", downloadURL, nil, &download); code != http.StatusOK ||
+		len(download.Cases) != 1 || download.Cases[0].Expected != "A" {
+		t.Fatalf("download after UI-only save = %d %+v, want the saved A label", code, download)
+	}
+	if err := eval.ExportSavedLabeledReport(ws, job.ReportID, "test-rubric-v1", ""); err != nil {
+		t.Fatal(err)
+	}
+	annotation.Expected = "B"
+	call(t, "PUT", ts.URL+"/api/evals/reports/"+job.ReportID+"/annotations", annotation, nil)
+	if code := call(t, "GET", downloadURL, nil, &download); code != http.StatusOK ||
+		len(download.Cases) != 1 || download.Cases[0].Expected != "B" {
+		t.Fatalf("download with an older export = %d %+v, want the current B label", code, download)
+	}
 	annotation.ExecutionID = "not-in-report"
 	if code := call(t, "PUT", ts.URL+"/api/evals/reports/"+job.ReportID+"/annotations", annotation, nil); code != http.StatusBadRequest {
 		t.Errorf("label for a case outside the report = %d, want 400", code)

@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from 'react'
 
 import { downloadText } from '../download'
 import {
   cancelEval,
   fetchEvalHistory,
+  fetchEvalLabeledReport,
   fetchEvalJob,
   fetchEvalReport,
   fetchConnectionModels,
@@ -127,18 +128,49 @@ function caseLabel(
   return null
 }
 
+type CaseSource = { kind: 'PR' | 'Issue' | 'Branch' | 'Commit' | 'URL'; label: string; href: string }
+
+function caseSource(inputs?: Record<string, unknown> | null): CaseSource | null {
+  for (const value of Object.values(inputs ?? {})) {
+    if (typeof value !== 'string' || !/^https?:\/\//.test(value)) continue
+    const pr = value.match(/^https:\/\/(?:api\.)?github\.com\/(?:repos\/)?([^/]+)\/([^/]+)\/pulls?\/(\d+)/)
+    if (pr) return { kind: 'PR', label: `${pr[1]}/${pr[2]}#${pr[3]}`, href: `https://github.com/${pr[1]}/${pr[2]}/pull/${pr[3]}` }
+    const issue = value.match(/^https:\/\/(?:api\.)?github\.com\/(?:repos\/)?([^/]+)\/([^/]+)\/issues\/(\d+)/)
+    if (issue) return { kind: 'Issue', label: `${issue[1]}/${issue[2]}#${issue[3]}`, href: `https://github.com/${issue[1]}/${issue[2]}/issues/${issue[3]}` }
+    const branch = value.match(/^https:\/\/(?:api\.)?github\.com\/(?:repos\/)?([^/]+)\/([^/]+)\/tree\/(.+)$/)
+    if (branch) return { kind: 'Branch', label: `${branch[1]}/${branch[2]}:${branch[3]}`, href: `https://github.com/${branch[1]}/${branch[2]}/tree/${branch[3]}` }
+    const commit = value.match(/^https:\/\/(?:api\.)?github\.com\/(?:repos\/)?([^/]+)\/([^/]+)\/commits?\/([^/]+)/)
+    if (commit) return { kind: 'Commit', label: `${commit[1]}/${commit[2]}@${commit[3].slice(0, 8)}`, href: `https://github.com/${commit[1]}/${commit[2]}/commit/${commit[3]}` }
+    return { kind: 'URL', label: value.length > 56 ? `${value.slice(0, 53)}…` : value, href: value }
+  }
+  return null
+}
+
+async function copyText(value: string): Promise<void> {
+  if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+  await navigator.clipboard.writeText(value)
+}
+
+// Proof checklist targets: enough recorded inputs, and enough human verdicts on disagreements.
+const MIN_REFERENCE_CASES = 15
+const MIN_DISAGREEMENTS_REVIEWED = 3
+
+const needsVerdict = (r: EvalRow) => r.status !== 'passed' || !r.agree
+
 const groups = [
+  { id: 'needs-review', label: 'Needs review' },
   { id: 'differ', label: 'Different answer' },
   { id: 'invalid', label: 'Failed or invalid' },
-  { id: 'same', label: 'Same answer' },
+  { id: 'reviewed', label: 'Reviewed' },
   { id: 'all', label: 'All' },
 ] as const
 type Group = (typeof groups)[number]['id']
 
-function inGroup(r: EvalRow, g: Group): boolean {
+function inGroup(r: EvalRow, g: Group, reviewed: boolean): boolean {
+  if (g === 'needs-review') return !reviewed && needsVerdict(r)
   if (g === 'differ') return r.status === 'passed' && !r.agree
   if (g === 'invalid') return r.status !== 'passed'
-  if (g === 'same') return r.agree
+  if (g === 'reviewed') return reviewed
   return true
 }
 
@@ -155,17 +187,23 @@ export function EvalRuns({
   onOpenSourceRun,
   onOpenSettings,
   onOpenEditor,
+  onOpenDataset,
+  initialReportId,
   onRegisterPrimaryAction,
 }: {
   onOpenSourceRun: (id: string) => Promise<boolean>
   onOpenSettings?: () => void
   onOpenEditor?: () => void
+  onOpenDataset?: OpenDataset
+  initialReportId?: string
   onRegisterPrimaryAction?: (
     action: { label: string; onClick: () => void } | null,
   ) => void
 }) {
   const baseUrl = useLive((s) => s.serverUrl)
-  const [view, setView] = useState<View>({ kind: 'list' })
+  const [view, setView] = useState<View>(
+    initialReportId ? { kind: 'report', id: initialReportId } : { kind: 'list' },
+  )
   const [sources, setSources] = useState<EvalSource[] | null>(null)
   const [jobs, setJobs] = useState<EvalJob[]>([])
   const [reports, setReports] = useState<EvalReportSummary[]>([])
@@ -275,6 +313,7 @@ export function EvalRuns({
           id={view.id}
           onBack={back}
           onOpenSourceRun={onOpenSourceRun}
+          onOpenDataset={onOpenDataset}
         />
       )}
       {view.kind === 'job' && (
@@ -981,14 +1020,22 @@ function NewEvaluation({
   )
 }
 
+type OpenDataset = (
+  id: string,
+  labeled: unknown,
+  sources: Record<string, { label: string; href: string }>,
+) => void
+
 function ReportLoader({
   id,
   onBack,
   onOpenSourceRun,
+  onOpenDataset,
 }: {
   id: string
   onBack: () => void
   onOpenSourceRun: (id: string) => Promise<boolean>
+  onOpenDataset?: OpenDataset
 }) {
   const baseUrl = useLive((s) => s.serverUrl)
   const [report, setReport] = useState<EvalReport | null>(null)
@@ -1012,7 +1059,9 @@ function ReportLoader({
       {report && (
         <ReportView
           report={report}
+          baseUrl={baseUrl}
           onOpenSourceRun={onOpenSourceRun}
+          onOpenDataset={onOpenDataset}
           onSaveAnnotation={async (annotation) => {
             const annotations = await saveEvalAnnotation(baseUrl, report.id, annotation)
             setReport((current) => current ? { ...current, annotations } : current)
@@ -1023,24 +1072,150 @@ function ReportLoader({
   )
 }
 
+function ProofItem({ done, children }: { done: boolean; children: ReactNode }) {
+  return (
+    <li data-done={done}>
+      <span aria-hidden="true">{done ? '✓' : '○'}</span>
+      <span className="eval-sr-only">{done ? 'Done: ' : 'To do: '}</span>
+      <strong>{children}</strong>
+    </li>
+  )
+}
+
 function ReportView({
   report,
+  baseUrl,
   onOpenSourceRun,
   onSaveAnnotation,
+  onOpenDataset,
 }: {
   report: EvalReport
+  baseUrl: string
   onOpenSourceRun: (id: string) => Promise<boolean>
   onSaveAnnotation: (annotation: EvalAnnotation) => Promise<void>
+  onOpenDataset?: OpenDataset
 }) {
   const fields = report.agree.join(' and ')
   const proposed = report.recommendation.startsWith('Proposed')
   const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`
-  const reviewedCases = new Set(
+  const reviewedCaseKeys = new Set(
     (report.annotations ?? []).map((a) => `${a.executionId}\x00${a.node}`),
+  )
+  const disagreementKeys = new Set(
+    report.rows.filter(needsVerdict).map((row) => `${row.executionId}\x00${row.node}`),
+  )
+  // Matches the "Needs review" cards: one per recorded input with an unreviewed disagreement.
+  const reviewTarget = new Set(
+    report.rows
+      .filter((row) => needsVerdict(row) && !reviewedCaseKeys.has(`${row.executionId}\x00${row.node}`))
+      .map((row) => row.executionId),
   ).size
+  const reviewedCases = reviewedCaseKeys.size
+  const reviewedDisagreements = [...disagreementKeys].filter((key) => reviewedCaseKeys.has(key)).length
+  const enoughCases = report.cases >= MIN_REFERENCE_CASES
+  const completed = !report.partial && !report.cancelled
+  const enoughReviewed = reviewedDisagreements >= MIN_DISAGREEMENTS_REVIEWED
+  const [reviewNextNonce, setReviewNextNonce] = useState(0)
+  const [actionStatus, setActionStatus] = useState('')
+  const [downloadingLabeled, setDownloadingLabeled] = useState(false)
+  const [showLabeledLink, setShowLabeledLink] = useState(false)
+  const [openingDataset, setOpeningDataset] = useState(false)
+  const labeledUrl = `${baseUrl.replace(/\/$/, '')}/api/evals/reports/${encodeURIComponent(report.id)}/labeled`
+  const openDataset = async () => {
+    if (!onOpenDataset) return
+    setOpeningDataset(true)
+    setActionStatus('')
+    try {
+      const labeled = await fetchEvalLabeledReport(baseUrl, report.id)
+      const sources = Object.fromEntries(
+        Object.entries(report.runs ?? {}).flatMap(([id, inputs]) => {
+          const source = caseSource(inputs)
+          return source ? [[id, source] as const] : []
+        }),
+      )
+      onOpenDataset(report.id, labeled, sources)
+    } catch (err) {
+      setActionStatus(`Could not open the dataset: ${message(err)}`)
+    } finally {
+      setOpeningDataset(false)
+    }
+  }
+  const downloadLabeled = async () => {
+    setDownloadingLabeled(true)
+    setShowLabeledLink(false)
+    setActionStatus('')
+    try {
+      const labeled = await fetchEvalLabeledReport(baseUrl, report.id)
+      downloadText(JSON.stringify(labeled, null, 2), `${report.id}.labeled.json`, 'application/json')
+      setActionStatus('Labeled report download started.')
+    } catch (err) {
+      setActionStatus(`Could not download the labeled report: ${message(err)}`)
+    } finally {
+      setShowLabeledLink(true)
+      setDownloadingLabeled(false)
+    }
+  }
+  const evidenceMarkdown = `# Evaluation evidence\n\nReport: ${report.id}\nWorker: ${report.worker}\nReference: ${report.reference}\nCases: ${report.cases}\nReference cost: US$ ${(report.referenceCostUsd ?? 0).toFixed(4)}\nCandidate spend: US$ ${report.spentUsd.toFixed(4)}\nReviewed cases: ${reviewedCases}\n\n| Candidate | Contract pass rate | Agreement | 95% interval | Mean cost |\n|---|---:|---:|---:|---:|\n${report.scores.map((score) => `| ${score.provider}:${score.model} | ${pct(score.passRate)} | ${pct(score.agreement)} | ${pct(score.agreementLow)}–${pct(score.agreementHigh)} | ${usd(score.meanCostUsd)} |`).join('\n')}\n\nAgreement is not correctness; independent ground truth is recorded separately.`
   return (
     <>
-      <h2 className="eval-page-title">Results for {report.worker}</h2>
+      <div className="eval-report-heading">
+        <div>
+          <h2 className="eval-page-title">Results for {report.worker}</h2>
+          <p className="eval-help">Report <code>{report.id}</code> · {reviewedCases} reviewed</p>
+        </div>
+        <div className="eval-report-actions" role="group" aria-label="Report actions">
+          {onOpenDataset && reviewedCases > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={openingDataset}
+              onClick={() => void openDataset()}
+            >
+              {openingDataset ? 'Opening dataset…' : 'Open dataset'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void copyText(report.id).then(
+                () => setActionStatus('Report ID copied.'),
+                () => setActionStatus(`Clipboard unavailable. Report ID: ${report.id}`),
+              )
+            }
+          >
+            Copy report ID
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() =>
+              void copyText(evidenceMarkdown).then(
+                () => setActionStatus('Evidence copied as Markdown.'),
+                () => {
+                  downloadText(evidenceMarkdown, `${report.id}-evidence.md`)
+                  setActionStatus('Clipboard unavailable. Evidence downloaded as a Markdown file.')
+                },
+              )
+            }
+          >
+            Copy evidence
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={reviewedCases === 0 || downloadingLabeled}
+            title={reviewedCases === 0 ? 'Record at least one verdict first' : undefined}
+            onClick={() => void downloadLabeled()}
+          >
+            {downloadingLabeled ? 'Preparing download…' : 'Download labeled report'}
+          </button>
+        </div>
+      </div>
+      <p className="eval-help" role="status">
+        {actionStatus}
+        {showLabeledLink && <> <a href={labeledUrl} target="_blank" rel="noreferrer">Open direct download</a></>}
+      </p>
       <p className="eval-subtitle">
         {cases(report.cases)}. Each one is an input{' '}
         <strong title={report.reference}>{modelName(report.reference)}</strong>{' '}
@@ -1106,7 +1281,40 @@ function ReportView({
         <div className="eval-review-progress">
           <strong>{reviewedCases} / {report.cases}</strong>
           <span>cases reviewed</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setReviewNextNonce((nonce) => nonce + 1)
+              const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+              document.getElementById('eval-review-cases')?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth' })
+            }}
+          >
+            Review next ({reviewTarget})
+          </button>
         </div>
+      </section>
+
+      <section className="eval-proof-checklist" aria-label="Proof progress">
+        <div className="eval-proof-heading">
+          <div>
+            <strong>Proof progress</strong>
+            <p>Evidence needed to close this evaluation.</p>
+          </div>
+          <span className={`eval-chip ${enoughReviewed ? 'eval-chip-agree' : 'eval-chip-reference'}`}>
+            {enoughReviewed ? 'Ready for evidence' : 'Review in progress'}
+          </span>
+        </div>
+        <ol>
+          <ProofItem done={enoughCases}>
+            {Math.min(report.cases, MIN_REFERENCE_CASES)} / {MIN_REFERENCE_CASES} reference cases recorded
+          </ProofItem>
+          <ProofItem done={completed}>Evaluation completed within cap</ProofItem>
+          <ProofItem done={enoughReviewed}>
+            {Math.min(reviewedDisagreements, MIN_DISAGREEMENTS_REVIEWED)} / {MIN_DISAGREEMENTS_REVIEWED} disagreements reviewed
+          </ProofItem>
+          <ProofItem done={reviewedCases > 0}>Labeled evidence saved</ProofItem>
+        </ol>
       </section>
 
       <div className="eval-section-heading">
@@ -1223,6 +1431,7 @@ function ReportView({
       </p>
 
       <Cases
+        id="eval-review-cases"
         rows={report.rows}
         agree={report.agree}
         reference={report.reference}
@@ -1231,6 +1440,7 @@ function ReportView({
         annotations={report.annotations}
         onSaveAnnotation={onSaveAnnotation}
         onOpenSourceRun={onOpenSourceRun}
+        reviewNextNonce={reviewNextNonce}
         title="Evidence by case"
       />
 
@@ -1478,6 +1688,7 @@ function Item({ item }: { item: unknown }) {
 }
 
 function Cases({
+  id,
   rows,
   agree,
   reference,
@@ -1487,8 +1698,10 @@ function Cases({
   onSaveAnnotation,
   onOpenSourceRun,
   initialGroup = 'differ',
+  reviewNextNonce = 0,
   title = 'Case by case',
 }: {
+  id?: string
   rows: EvalRow[]
   agree: string[]
   reference: string
@@ -1498,20 +1711,30 @@ function Cases({
   onSaveAnnotation?: (annotation: EvalAnnotation) => Promise<void>
   onOpenSourceRun: (id: string) => Promise<boolean>
   initialGroup?: Group
+  reviewNextNonce?: number
   title?: string
 }) {
   const [group, setGroup] = useState<Group>(initialGroup)
   const [candidate, setCandidate] = useState('')
+  const [reviewConfirmation, setReviewConfirmation] = useState('')
+  useEffect(() => {
+    if (reviewNextNonce > 0) {
+      setGroup('needs-review')
+      setCandidate('')
+    }
+  }, [reviewNextNonce])
   const candidates = useMemo(() => [...new Set(rows.map(candidateOf))], [rows])
+  const reviewed = (r: EvalRow) =>
+    annotations.some((a) => a.executionId === r.executionId && a.node === r.node)
   const pick = (r: EvalRow, g: Group) =>
-    inGroup(r, g) && (!candidate || candidateOf(r) === candidate)
+    inGroup(r, g, reviewed(r)) && (!candidate || candidateOf(r) === candidate)
   const shown = rows.filter((r) => pick(r, group))
   // One card per recorded input, with every model's answer side by side.
   const byCase = new Map<string, EvalRow[]>()
   for (const r of shown)
     byCase.set(r.executionId, [...(byCase.get(r.executionId) ?? []), r])
   return (
-    <section aria-labelledby="eval-cases-title">
+    <section id={id} aria-labelledby="eval-cases-title">
       <h3 id="eval-cases-title" className="eval-section-title">
         {title}
       </h3>
@@ -1546,11 +1769,15 @@ function Cases({
           </label>
         )}
       </div>
+      {group === 'needs-review' && (
+        <p className="eval-annotation-selection" role="status">{reviewConfirmation}</p>
+      )}
       {byCase.size === 0 ? (
         <p className="eval-help">No cases in this group.</p>
       ) : (
         [...byCase].map(([id, caseRows]) => {
           const label = caseLabel(runs?.[id])
+          const source = caseSource(runs?.[id])
           const ref = caseRows[0]
           const annotation = annotations.find(
             (a) => a.executionId === id && a.node === ref.node,
@@ -1562,10 +1789,13 @@ function Cases({
               aria-label={label?.text ?? id}
             >
               <header className="eval-case-head">
-                {label?.href ? (
-                  <a href={label.href} target="_blank" rel="noreferrer">
-                    {label.text}
+                {source ? (
+                  <a className="eval-source-chip" href={source.href} target="_blank" rel="noreferrer">
+                    <span>{source.kind}</span>
+                    <strong>{source.label}</strong>
                   </a>
+                ) : label?.href ? (
+                  <a href={label.href} target="_blank" rel="noreferrer">{label.text}</a>
                 ) : (
                   <strong>{label?.text ?? id}</strong>
                 )}
@@ -1670,8 +1900,8 @@ function Cases({
               {onSaveAnnotation && (
                 <AnnotationEditor
                   annotation={annotation}
-                  onSave={(expected, reason) =>
-                    onSaveAnnotation({
+                  onSave={async (expected, reason) => {
+                    await onSaveAnnotation({
                       executionId: id,
                       node: ref.node,
                       group: 'pr-review',
@@ -1686,7 +1916,10 @@ function Cases({
                         }),
                       ),
                     })
-                  }
+                    if (group === 'needs-review') {
+                      setReviewConfirmation(`Ground truth saved for ${source?.label ?? label?.text ?? id}.`)
+                    }
+                  }}
                 />
               )}
             </article>
@@ -1710,12 +1943,14 @@ function AnnotationEditor({
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const trimmedReason = reason.trim()
+  const isSaved = annotation?.expected === selected && annotation?.reason.trim() === trimmedReason
   const save = async () => {
-    if (!selected || !reason.trim()) return
+    if (!selected || !trimmedReason || isSaved || saving) return
     setSaving(true)
     setError(null)
     try {
-      await onSave(selected, reason.trim())
+      await onSave(selected, trimmedReason)
     } catch (e) {
       setError(message(e))
     } finally {
@@ -1743,28 +1978,30 @@ function AnnotationEditor({
           </button>
         ))}
       </div>
-      {selected && (
-        <p className="eval-annotation-selection" role="status">
-          Selected: <strong>{selected === 'A' ? 'Approve' : selected === 'B' ? 'Comment' : 'Request changes'}</strong>. Add your reason, then save.
-        </p>
-      )}
+      <p className="eval-annotation-selection" role="status">
+        {isSaved ? 'Ground truth saved.' : annotation ? 'Unsaved changes.' : null}
+      </p>
       <textarea
-        className="workspace-input"
-        rows={2}
+        className="workspace-input eval-annotation-reason"
+        rows={4}
         value={reason}
-        onChange={(e) => setReason(e.target.value)}
+        disabled={saving}
+        onChange={(e) => {
+          setReason(e.target.value)
+          setError(null)
+        }}
         placeholder="Why is this verdict correct?"
         aria-label="Ground truth reason"
       />
       <button
         type="button"
         className="btn btn-primary"
-        disabled={!selected || !reason.trim() || saving}
+        disabled={!selected || !trimmedReason || saving || isSaved}
         onClick={() => void save()}
       >
-        {saving ? 'Saving…' : annotation ? 'Save changes' : 'Save ground truth'}
+        {saving ? 'Saving…' : isSaved ? 'Saved' : annotation ? 'Save changes' : 'Save ground truth'}
       </button>
-      {annotation && <small>Saved as {annotation.expected} by {annotation.source}.</small>}
+      {annotation && <small className="eval-help">Saved annotation source: {annotation.source}</small>}
       {error && <p className="evaluation-error" role="alert">{error}</p>}
     </section>
   )

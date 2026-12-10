@@ -43,7 +43,7 @@ describe('App', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Evaluations' }))
     expect(
-      screen.getByRole('heading', { name: 'Model evaluations' }),
+      screen.getByRole('heading', { name: 'Evaluations' }),
     ).toBeInTheDocument()
     expect(
       screen.queryByRole('main', { name: 'Canvas' }),

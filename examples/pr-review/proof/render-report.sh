@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Writes REPORT.md from a kept `wee eval` report, the PR selection, the
-# integrity check, and the optional hand annotations. Calls no model.
+# integrity check, and saved ground-truth annotations. Calls no model.
 #
 #   render-report.sh [REPORT.json] [--workspace DIR] [--prs FILE] [--out FILE] [-- CHECK_ARGS...]
 #
-# Without REPORT.json it uses the newest report in the workspace. Arguments
+# Without REPORT.json it uses the newest scorecard in the workspace. Arguments
 # after -- go to check-reference-runs.sh, such as --reference or --min.
 # PROOF_DIR names the folder holding the proof's data (default: this one).
 set -euo pipefail
@@ -25,7 +25,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 3; }
-[ -n "$report" ] || report=$(command ls "$ws"/evaluations/*.json 2>/dev/null | sort | tail -1)
+if [ -z "$report" ]; then
+  reports=("$ws"/evaluations/*.json)
+  if [ -f "${reports[0]}" ]; then
+    report=$(jq -nr '[inputs | select(type == "object" and has("rows") and has("scores")) | .id as $id
+      | {createdAt, canonical: (input_filename | endswith("/" + $id + ".json")), path: input_filename}]
+      | sort_by(.createdAt, .canonical) | last | .path // empty' "${reports[@]}")
+  fi
+fi
 [ -f "${report:-}" ] || { echo "no eval report under $ws/evaluations: run wee eval first" >&2; exit 3; }
 
 # rel PATH BASE: links in REPORT.md are relative to it; commands, to the repo root.
@@ -53,10 +60,22 @@ selection=$(jq -Rs 'split("\n") as $l
                    | group_by(.) | map({(.[0]): length}) | add // {}),
       urls: ($r | map({(.[2] | ascii_downcase): .[3]}) | add // {}) }' "$prs")
 
-# annotations.tsv: execution_id, my_verdict, context (enough|missing), note.
+# Canonical annotations take precedence over the legacy TSV.
 annotations='{}'
-[ -f "$notes" ] && annotations=$(grep -vE '^\s*(#|$)' "$notes" | jq -Rs 'split("\n") | map(select(. != "") | split("\t")
-  | {(.[0]): {verdict: (.[1] // ""), context: (.[2] // ""), note: (.[3] // "")}}) | add // {}')
+report_id=$(jq -r '.id' "$report")
+saved_notes="$ws/evaluations/annotations/$report_id.json"
+if [ -f "$saved_notes" ]; then
+  annotations=$(jq 'map({
+    ([.executionId, .node] | join("/")): {
+      verdict: ({A: "approve", B: "comment", C: "request-changes"}[.expected] // .expected),
+      provenance: .source,
+      note: .reason
+    }
+  }) | add // {}' "$saved_notes")
+elif [ -f "$notes" ]; then
+  annotations=$(jq -Rs 'split("\n") | map(select(test("^\\s*(#|$)") | not) | split("\t")
+    | {(.[0]): {verdict: (.[1] // ""), provenance: (.[2] // ""), note: (.[3] // "")}}) | add // {}' "$notes")
+fi
 
 set +e
 check=$(WEE=${WEE:-$root/wee} "$here/check-reference-runs.sh" --workspace "$ws" ${check_args[@]+"${check_args[@]}"} 2>&1)

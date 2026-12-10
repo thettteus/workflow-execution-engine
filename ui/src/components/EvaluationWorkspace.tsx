@@ -25,6 +25,7 @@ import {
   DatasetEvidence,
   RoutingEvidence,
   TrainingEvidence,
+  type DatasetSources,
 } from './EvaluationEvidence'
 
 const views = ['Comparison', 'Dataset', 'Training', 'Routing'] as const
@@ -64,7 +65,10 @@ export function EvaluationWorkspace({
     report: EvaluationReport
     fileName: string
     version: number
+    savedReportId?: string
+    sources?: DatasetSources
   } | null>(null)
+  const [resumeReportId, setResumeReportId] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [primaryAction, setPrimaryAction] = useState<{
@@ -107,6 +111,11 @@ export function EvaluationWorkspace({
     )
   }
 
+  function openSavedDataset(id: string, raw: unknown, sources: DatasetSources) {
+    const report = parseEvaluationReport(JSON.stringify(raw))
+    setLoaded({ report, savedReportId: id, sources, fileName: `${id}.labeled.json`, version: 1 })
+  }
+
   return (
     <main
       hidden={!visible}
@@ -127,7 +136,7 @@ export function EvaluationWorkspace({
             <h1 id="evaluation-title">Evaluations</h1>
             <p>
               {loaded
-                ? `${loaded.report.cases} labeled cases · ${sourceLabels[loaded.report.source]}`
+                ? `${loaded.report.cases.length} labeled cases · ${sourceLabels[loaded.report.source]}`
                 : 'Compare recorded workflow decisions with other models.'}
             </p>
             {loaded && (
@@ -139,6 +148,15 @@ export function EvaluationWorkspace({
             )}
           </div>
           <div className="orchestrator-row-actions" role="group" aria-label="Evaluation actions">
+            {loaded && (
+              <button type="button" className="btn" onClick={() => {
+                setResumeReportId(loaded.savedReportId)
+                setLoaded(null)
+                setError('')
+              }}>
+                {loaded.savedReportId ? 'Back to results' : 'Back to evaluations'}
+              </button>
+            )}
             {!loaded && primaryAction && (
               <button type="button" className="btn btn-primary" onClick={primaryAction.onClick}>
                 {primaryAction.label}
@@ -149,14 +167,14 @@ export function EvaluationWorkspace({
                 Download report schema
               </button>
             )}
-            <button
+            {(!loaded || !loaded.savedReportId) && <button
               type="button"
               className="btn"
               disabled={busy}
               onClick={() => file.current?.click()}
             >
               {busy ? 'Checking report…' : loaded ? 'Replace report' : 'Open labeled report'}
-            </button>
+            </button>}
           </div>
         </header>
         {error && <p className="evaluation-error" role="alert">{error}</p>}
@@ -165,6 +183,8 @@ export function EvaluationWorkspace({
             key={loaded.version}
             report={loaded.report}
             onOpenSourceRun={onOpenSourceRun}
+            initialView={loaded.savedReportId ? 'Dataset' : 'Comparison'}
+            sources={loaded.sources}
           />
         ) : (
           visible && (
@@ -173,6 +193,8 @@ export function EvaluationWorkspace({
               onOpenSettings={onOpenSettings}
               onOpenEditor={onOpenEditor}
               onRegisterPrimaryAction={setPrimaryAction}
+              onOpenDataset={openSavedDataset}
+              initialReportId={resumeReportId}
             />
           )
         )}
@@ -184,15 +206,22 @@ export function EvaluationWorkspace({
 function EvaluationReportView({
   report,
   onOpenSourceRun,
+  initialView,
+  sources,
 }: {
   report: EvaluationReport
   onOpenSourceRun: (id: string) => Promise<boolean>
+  initialView: (typeof views)[number]
+  sources?: DatasetSources
 }) {
-  const [view, setView] = useState<(typeof views)[number]>('Comparison')
+  const [view, setView] = useState(initialView)
+  const availableViews = views.filter((item) =>
+    (item !== 'Training' || report.training) && (item !== 'Routing' || report.routing),
+  )
   return (
     <div className="evaluation-report">
       <nav className="evaluation-tabs" aria-label="Report views">
-        {views.map((item) => (
+        {availableViews.map((item) => (
           <button
             key={item}
             type="button"
@@ -207,7 +236,9 @@ function EvaluationReportView({
       {view === 'Comparison' && (
         <Comparison report={report} onOpenSourceRun={onOpenSourceRun} />
       )}
-      {view === 'Dataset' && <DatasetEvidence report={report} />}
+      {view === 'Dataset' && (
+        <DatasetEvidence report={report} sources={sources} onOpenSourceRun={onOpenSourceRun} />
+      )}
       {view === 'Training' && <TrainingEvidence report={report} />}
       {view === 'Routing' && <RoutingEvidence report={report} />}
     </div>
@@ -222,7 +253,8 @@ function Comparison({
   onOpenSourceRun: (id: string) => Promise<boolean>
 }) {
   const [baselineId, setBaseline] = useState(
-    report.models.find((model) => model.kind === 'base')?.id ??
+    report.models.find((model) => model.kind === 'reference')?.id ??
+      report.models.find((model) => model.kind === 'base')?.id ??
       report.models[0].id,
   )
   const [candidateId, setCandidate] = useState(

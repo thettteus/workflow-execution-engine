@@ -222,6 +222,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/evals/jobs/{id}", s.handleEvalJob)
 	s.mux.HandleFunc("POST /api/evals/jobs/{id}/cancel", s.handleEvalCancel)
 	s.mux.HandleFunc("GET /api/evals/reports/{id}", s.handleEvalReport)
+	s.mux.HandleFunc("GET /api/evals/reports/{id}/labeled", s.handleEvalLabeledReport)
 	s.mux.HandleFunc("GET /api/evals/reports/{id}/annotations", s.handleEvalAnnotations)
 	s.mux.HandleFunc("PUT /api/evals/reports/{id}/annotations", s.handleSaveEvalAnnotation)
 	s.mux.HandleFunc("GET /api/workers/{id}", s.handleListWorkerVersions)
@@ -263,7 +264,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleUI(w http.ResponseWriter, r *http.Request) {
-	if s.uiDir == "" {
+	if s.uiDir == "" || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
 		http.NotFound(w, r)
 		return
 	}

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -311,6 +312,41 @@ func (s *Server) handleEvalAnnotations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, annotations)
+}
+
+func (s *Server) handleEvalLabeledReport(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !safeID.MatchString(id) {
+		http.Error(w, "unknown report", http.StatusNotFound)
+		return
+	}
+	filename := id + ".labeled.json"
+	previous, readErr := os.ReadFile(filepath.Join(eval.Dir(s.workspace), filename))
+	rubric := struct {
+		Version string `json:"rubricVersion"`
+	}{}
+	_ = json.Unmarshal(previous, &rubric)
+	if strings.TrimSpace(rubric.Version) == "" {
+		rubric.Version = "pr-review-verdict-v1"
+	}
+	var body bytes.Buffer
+	err := eval.WriteSavedLabeledReport(&body, s.workspace, id, rubric.Version)
+	switch {
+	case errors.Is(err, eval.ErrNoSavedAnnotations) && readErr == nil:
+		// Preserve exports originally created from an explicit annotation cohort.
+		body.Write(previous)
+	case errors.Is(err, eval.ErrNoSavedAnnotations) || errors.Is(err, fs.ErrNotExist):
+		http.Error(w, "labeled report has no independent annotations yet", http.StatusNotFound)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(body.Bytes())
 }
 
 func (s *Server) handleSaveEvalAnnotation(w http.ResponseWriter, r *http.Request) {

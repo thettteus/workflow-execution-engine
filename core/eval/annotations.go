@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 )
+
+// ErrNoSavedAnnotations means a scorecard has no canonical verdicts to export.
+var ErrNoSavedAnnotations = errors.New("eval: at least one independent annotation is required")
 
 // AnnotationFile returns the canonical, workspace-owned annotation store for
 // a saved evaluation. Annotations are independent evidence; they never alter
@@ -94,6 +98,21 @@ func SaveAnnotation(workspace, reportID string, annotation LabeledAnnotation) ([
 // ExportSavedLabeledReport exports an existing report using its persisted
 // independent annotations. It never evaluates a model.
 func ExportSavedLabeledReport(workspace, reportID, rubricVersion, output string) error {
+	var buf bytes.Buffer
+	if err := WriteSavedLabeledReport(&buf, workspace, reportID, rubricVersion); err != nil {
+		return err
+	}
+	if output == "" {
+		output = filepath.Join(Dir(workspace), reportID+".labeled.json")
+	}
+	if err := os.WriteFile(output, buf.Bytes(), 0o644); err != nil {
+		return fmt.Errorf("eval: write labeled report: %w", err)
+	}
+	return nil
+}
+
+// WriteSavedLabeledReport renders the current canonical verdicts into an export.
+func WriteSavedLabeledReport(w io.Writer, workspace, reportID, rubricVersion string) error {
 	if !validReportID(reportID) {
 		return errors.New("eval: invalid report id")
 	}
@@ -105,17 +124,10 @@ func ExportSavedLabeledReport(workspace, reportID, rubricVersion, output string)
 	if err != nil {
 		return err
 	}
-	var buf bytes.Buffer
-	if err := ExportLabeledReport(&buf, report, LabeledReportOptions{RubricVersion: rubricVersion, Annotations: annotations}); err != nil {
-		return err
+	if len(annotations) == 0 {
+		return ErrNoSavedAnnotations
 	}
-	if output == "" {
-		output = filepath.Join(Dir(workspace), reportID+".labeled.json")
-	}
-	if err := os.WriteFile(output, buf.Bytes(), 0o644); err != nil {
-		return fmt.Errorf("eval: write labeled report: %w", err)
-	}
-	return nil
+	return ExportLabeledReport(w, report, LabeledReportOptions{RubricVersion: rubricVersion, Annotations: annotations})
 }
 
 func loadReport(workspace, reportID string) (*Report, error) {

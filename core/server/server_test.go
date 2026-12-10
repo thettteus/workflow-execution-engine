@@ -76,7 +76,15 @@ func TestServesStaticUIWithSPAFallback(t *testing.T) {
 			t.Fatalf("GET %s = %d %q, want index fallback", path, resp.StatusCode, data)
 		}
 	}
-	resp, err := http.Get(ts.URL + "/app.js")
+	resp, err := http.Get(ts.URL + "/api/unknown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown API route returned %d, want 404", resp.StatusCode)
+	}
+	resp, err = http.Get(ts.URL + "/app.js")
 	if err != nil {
 		t.Fatal(err)
 	}
