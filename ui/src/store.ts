@@ -107,7 +107,7 @@ export interface WorkspaceState {
   relayout: () => void
   undo: () => void
   /** addStep adds a fresh AI step, or a tool step for the named tool, and selects it. */
-  addStep: (kind: 'worker' | 'tool', toolName?: string) => void
+  addStep: (kind: 'worker' | 'tool', toolName?: string, input?: Record<string, unknown>) => void
   /** removeNodes deletes steps with their connections as one undoable edit. */
   removeNodes: (ids: string[]) => void
   /** The steps the last delete removed, with the history entry that restores
@@ -448,7 +448,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         ...applyCurrentDocument(next, dirty),
       }
     }),
-  addStep: (kind, toolName = 'terminal') =>
+  addStep: (kind, toolName = 'terminal', input = {}) =>
     set((state) => {
       const taken = new Set(state.nodes.map((n) => n.id))
       const base = kind === 'worker' ? 'worker' : toolName
@@ -458,7 +458,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const node: WFNode =
         kind === 'worker'
           ? { id, worker: `${id}@1.0.0` }
-          : { id, tool: { toolName, input: {} } }
+          : { id, tool: { toolName, input } }
       // A step with no connection fails validation once a workflow has two
       // steps, so a new step follows the selected step, or the last one.
       const from = state.selectedNodeId ?? stepToFollow(state.nodes, state.edges)

@@ -1095,6 +1095,10 @@ Tasks (each its own reviewed commit):
       arrow, inset like the field's text.
 - [x] Step editing on the canvas (REQ-UI-37): an expandable add-step control that connects the new step,
       delete from a step menu with undo, and the AI step's model chosen on the step. Done 2026-12-06.
+- [x] First step from the empty Editor (REQ-UI-37 and REQ-CTRL-08, owner-approved on 2026-12-09):
+      reuse the canvas step picker, save the selected step as a workspace workflow, and offer a
+      read-only filesystem starter that can run without a model. Template browsing remains available.
+      Adding a step saves it, and Run starts execution.
 - [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
       workflow's sandbox (workspace root, allowed commands and hosts, timeout).
 - [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept

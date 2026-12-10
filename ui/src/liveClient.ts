@@ -396,6 +396,10 @@ export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
   return requestJSON(baseUrl, 'GET', '/api/workflows')
 }
 
+export function createLibraryWorkflow(baseUrl: string, name: string, workflow: Workflow): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', '/api/workflows', { name, workflow })
+}
+
 /** fetchLibraryWorkflow GETs /api/workflows/{id}: the entry and its current definition. */
 export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workflow, expectedHash?: string): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow, expectedHash })

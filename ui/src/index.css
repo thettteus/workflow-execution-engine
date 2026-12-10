@@ -1022,16 +1022,6 @@ select:not([multiple]):not([size]) {
   text-wrap: balance;
 }
 
-/* inline-block keeps the highlight inside its own line box; an inline background
-   spans the font's full ascent and covers the line above at line-height 1.04. */
-.welcome-copy mark {
-  display: inline-block;
-  padding: 0.02em 0.08em 0.06em;
-  line-height: 0.92;
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
-}
-
 .welcome-copy p {
   max-width: 47ch;
   margin-top: 20px;
@@ -1069,89 +1059,49 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 
-.workflow-guide {
-  --edge-length: 22px;
+.welcome-step-picker {
   display: grid;
-  gap: var(--edge-length);
-}
-
-.workflow-guide li {
-  position: relative;
-  display: grid;
-  gap: 3px;
-  padding: 13px 16px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  font-size: 13px;
-}
-
-/* One centered edge per step, ending in a small closed arrow like the canvas edges. */
-.workflow-guide-edge {
-  position: absolute;
-  inset: calc(100% + 1px) auto auto 50%;
-  width: 1px;
-  height: var(--edge-length);
-  background: var(--color-border-strong);
-  pointer-events: none;
-}
-
-.workflow-guide-edge::after {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  border-top: 5px solid var(--color-border-strong);
-  border-right: 3.5px solid transparent;
-  border-left: 3.5px solid transparent;
-  content: '';
-}
-
-.workflow-guide strong {
-  display: flex;
-  align-items: center;
+  min-width: 0;
   gap: 8px;
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.welcome-step-picker h2 {
+  font-size: 1.25rem;
   font-weight: 600;
+  margin-bottom: 3px;
 }
 
-/* The step to do next carries the highlighter; done steps step back. */
-.workflow-guide li[data-current='true'] {
-  border-color: var(--color-border-strong);
+.welcome-starter {
+  min-height: 44px;
+  text-align: left;
 }
 
-.workflow-guide-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
+.welcome-step-picker p {
   color: var(--color-text-muted);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
-.workflow-guide li[data-current='true'] .workflow-guide-mark {
-  border-color: transparent;
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
+.welcome-step-picker [role='alert'] {
+  color: var(--color-danger);
 }
 
-.workflow-guide-mark[data-done='true'] {
-  border-color: transparent;
-  color: var(--color-success);
+.welcome-step-picker .step-choices {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
 }
 
-.workflow-guide li > span:not(.workflow-guide-edge) {
-  color: var(--color-text-muted);
-}
-
-.workflow-guide-action {
+.welcome-settings {
   justify-self: start;
   margin-top: 4px;
-  color: var(--color-text);
-  font-size: 12px;
+  min-height: 32px;
+  color: var(--color-text-muted);
+  font-size: 13px;
   text-align: left;
   text-decoration: underline;
   text-decoration-color: var(--color-border-strong);
@@ -1159,7 +1109,7 @@ select:not([multiple]):not([size]) {
   cursor: pointer;
 }
 
-.workflow-guide-action:hover {
+.welcome-settings:hover {
   text-decoration-color: currentColor;
 }
 
@@ -5209,7 +5159,7 @@ html:has(.workspace-dialog[open]) {
   font-family: var(--font-mono, ui-monospace, monospace);
 }
 
-.step-dock-menu button {
+.step-choices button {
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -5220,27 +5170,36 @@ html:has(.workspace-dialog[open]) {
   cursor: pointer;
 }
 
-.step-dock-menu button:hover,
-.step-dock-menu button:focus-visible {
+.step-choices button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.step-choices button:hover:not(:disabled),
+.step-choices button:focus-visible {
   background: var(--color-surface-muted);
 }
 
-.step-dock-menu strong {
+.step-choices strong {
   display: block;
   font-size: 13px;
   font-weight: 600;
 }
 
-.step-dock-menu small {
+.step-choices small {
   display: block;
   color: var(--color-text-muted);
   font-size: 12px;
 }
 
-.step-dock-icon {
-  width: 16px;
+.step-kind {
+  min-width: 32px;
   margin-top: 1px;
+  padding: 1px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
   color: var(--color-text-muted);
+  font-size: 10px;
   text-align: center;
 }
 

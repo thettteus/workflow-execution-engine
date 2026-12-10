@@ -125,7 +125,7 @@ describe('Canvas', () => {
     ).toBeInTheDocument()
   })
 
-  it('marks the next setup step on the start screen from what the server holds', async () => {
+  it('offers a model-free first step before asking for a model connection', async () => {
     useWorkspace.setState({ nodes: [] })
     vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
     vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({
@@ -139,10 +139,9 @@ describe('Canvas', () => {
 
     useLive.setState({ serverUrl: 'http://setup-none' })
     const first = render(<Canvas onOpenSettings={onOpenSettings} />)
-    const connect = (await screen.findByText(/Add an API key/)).closest('li')!
-    expect(connect).toHaveAttribute('aria-current', 'step')
+    expect(screen.getByRole('button', { name: 'List files' })).toBeEnabled()
     fireEvent.click(
-      within(connect).getByRole('button', { name: 'Open Settings' }),
+      await screen.findByRole('button', { name: 'Set up a model' }),
     )
     expect(onOpenSettings).toHaveBeenCalled()
     first.unmount()
@@ -161,11 +160,8 @@ describe('Canvas', () => {
     })
     useLive.setState({ serverUrl: 'http://setup-keyless' })
     render(<Canvas onOpenSettings={onOpenSettings} />)
-    expect(await screen.findByText('Ready: Lab server')).toBeInTheDocument()
-    expect(screen.getByText('Choose a workflow').closest('li')).toHaveAttribute(
-      'aria-current',
-      'step',
-    )
+    expect(await screen.findByRole('button', { name: /^AI step/ })).toBeEnabled()
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Set up a model' })).not.toBeInTheDocument())
   })
 
   it('adds a step from the dock and undoes a delete from its notice', () => {

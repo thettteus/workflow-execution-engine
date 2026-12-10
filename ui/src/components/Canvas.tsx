@@ -8,7 +8,7 @@ import {
   type NodeTypes,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 
 import {
   initialFitView,
@@ -20,6 +20,7 @@ import { useLocalModels } from '../modelSelection'
 import { useProviderKeys } from '../setupStatus'
 import { PREVIEW_HEIGHT, STEP_WIDTH } from '../core/layout'
 import { stepToFollow, useWorkspace } from '../store'
+import { createFirstStepWorkflow } from '../workspacePersistence'
 import { WorkflowNode } from './WorkflowNode'
 
 const nodeTypes: NodeTypes = { workflow: WorkflowNode }
@@ -47,6 +48,9 @@ export function Canvas({
 }) {
   const nodes = useWorkspace((s) => s.nodes)
   const documentId = useWorkspace((s) => s.activeDocumentId)
+  const savedDocument = useWorkspace((s) =>
+    s.documents.some((doc) => doc.id === s.activeDocumentId && Boolean(doc.libraryId)),
+  )
   const arrangement = useWorkspace((s) => s.arrangement)
   const edges = useWorkspace((s) => s.edges)
   const onNodesChange = useWorkspace((s) => s.onNodesChange)
@@ -67,6 +71,7 @@ export function Canvas({
       <div className="relative h-full">
         <Welcome
           isNewTab={Boolean(documentId)}
+          savedDocument={savedDocument}
           onBrowseTemplates={onBrowseTemplates}
           onImportWorkflow={onImportWorkflow}
           onStartTour={onStartTour}
@@ -75,7 +80,6 @@ export function Canvas({
           onOpenSettings={onOpenSettings}
           onWatchBranch={onWatchBranch}
         />
-        {documentId && <StepDock />}
         <RemovedToast />
       </div>
     )
@@ -149,6 +153,7 @@ export function Canvas({
 
 type WelcomeProps = {
   isNewTab: boolean
+  savedDocument: boolean
   onBrowseTemplates?: () => void
   onImportWorkflow?: () => void
   onStartTour?: () => void
@@ -158,10 +163,9 @@ type WelcomeProps = {
   onWatchBranch?: () => void
 }
 
-// Welcome is the empty editor: one primary action, and a checklist that reads
-// the server so the next thing to do is the one marked.
 function Welcome({
   isNewTab,
+  savedDocument,
   onBrowseTemplates,
   onImportWorkflow,
   onStartTour,
@@ -173,33 +177,58 @@ function Welcome({
   const server = useLive((s) => s.serverUrl)
   const keys = useProviderKeys(server)
   const discovery = useLocalModels(server)
-  const ready = [
-    ...Object.values(keys ?? {}).flatMap((k) => (k.set ? [k.label] : [])),
-    ...discovery.servers.flatMap((s) => (s.models.length > 0 ? [s.label] : [])),
-  ]
+  const modelReady = Object.values(keys ?? {}).some((key) => key.set)
+    || discovery.servers.some((item) => item.models.length > 0)
   const checking = !keys && discovery.status === 'searching'
-  const modelReady = ready.length > 0
+  const [pending, setPending] = useState('')
+  const [error, setError] = useState('')
+
+  async function addFirstStep(choice: StepChoice) {
+    if (pending) return
+    setPending(choice.label)
+    setError('')
+    try {
+      const workspace = useWorkspace.getState()
+      if (savedDocument) {
+        if (choice.kind === 'worker') workspace.addStep('worker')
+        else workspace.addStep('tool', choice.tool, choice.input)
+        if (choice === workspaceFiles) workspace.selectNode(null)
+        return
+      }
+      const id = choice.kind === 'worker' ? 'ai-step'
+        : choice === workspaceFiles ? 'list-files' : choice.tool
+      await createFirstStepWorkflow(server, choice.label, choice.kind === 'worker'
+        ? { id, worker: `${id}@1.0.0` }
+        : { id, tool: { toolName: choice.tool, input: choice.input ?? {} } })
+      if (choice !== workspaceFiles && useLive.getState().serverUrl === server) {
+        useWorkspace.getState().selectNode(id)
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Could not create the workflow.')
+    } finally {
+      setPending('')
+    }
+  }
 
   return (
     <div className="canvas-grid welcome-canvas">
       <section className="welcome-layout" aria-labelledby="welcome-title">
         <div className="welcome-copy">
           <h1 id="welcome-title">
-            {isNewTab ? 'Start this ' : 'Run your first '}
-            <mark>workflow</mark>
+            {isNewTab ? 'Start your workflow.' : 'Build workflows you can inspect.'}
           </h1>
           <p>
-            Start with a template for a task like reviewing a change, generating
-            tests, or assessing risk. Follow each step and see what it produces.
+            Combine AI and tools to review changes, generate tests, or automate engineering work.
+            See the inputs, results, and cost of each run.
           </p>
           <div className="welcome-actions">
             {onBrowseTemplates && (
               <button
                 type="button"
-                className="btn btn-primary"
+                className="btn"
                 onClick={onBrowseTemplates}
               >
-                Browse templates <span aria-hidden="true">→</span>
+                Browse templates
               </button>
             )}
             {onImportWorkflow && (
@@ -208,118 +237,71 @@ function Welcome({
               </button>
             )}
           </div>
-          {onStartTour && (
-            <div className="welcome-links">
+          <div className="welcome-links">
+            {onStartTour && (
               <button type="button" onClick={onStartTour}>
                 Take a guided tour
               </button>
-            </div>
-          )}
-        </div>
-        <ol className="workflow-guide" role="list" aria-label="Get started">
-          <GuideStep
-            n={1}
-            title="Connect a model"
-            done={modelReady}
-            current={!modelReady && !checking}
-            edge
-          >
-            <span>
-              {!server
-                ? 'Set the server address in Settings.'
-                : checking
-                  ? 'Checking the server…'
-                  : modelReady
-                    ? `Ready: ${ready.join(', ')}`
-                    : 'Add an API key, or start a local model server such as LM Studio or Ollama.'}
-            </span>
-            {onOpenSettings && !checking && (
-              <button
-                type="button"
-                className="workflow-guide-action"
-                onClick={onOpenSettings}
-              >
-                {modelReady ? 'Change in Settings' : 'Open Settings'}
-              </button>
             )}
-          </GuideStep>
-          <GuideStep n={2} title="Choose a workflow" current={modelReady} edge>
-            <span>Start from a template, or build one step by step.</span>
             {!isNewTab && onNewWorkflow && (
-              <button
-                type="button"
-                className="workflow-guide-action"
-                onClick={onNewWorkflow}
-              >
+              <button type="button" onClick={onNewWorkflow}>
                 New blank workflow
               </button>
             )}
-          </GuideStep>
-          <GuideStep n={3} title="Run it and read the result">
-            <span>
-              Press Run, follow each step on the canvas, then open its outputs
-              and cost.
-            </span>
             {onOpenHistory && (
-              <button
-                type="button"
-                className="workflow-guide-action"
-                onClick={onOpenHistory}
-              >
+              <button type="button" onClick={onOpenHistory}>
                 Run history
               </button>
             )}
             {onWatchBranch && (
-              <button
-                type="button"
-                className="workflow-guide-action"
-                onClick={onWatchBranch}
-              >
-                Or start runs when a GitHub branch gets new commits
+              <button type="button" onClick={onWatchBranch}>
+                Branch watches
               </button>
             )}
-          </GuideStep>
-        </ol>
+          </div>
+        </div>
+        <div className="welcome-step-picker">
+          <h2>Add your first step</h2>
+          <button
+            type="button"
+            className="btn btn-primary welcome-starter"
+            disabled={Boolean(pending)}
+            onClick={() => void addFirstStep(workspaceFiles)}
+          >
+            {workspaceFiles.label}
+          </button>
+          <p>See which files WEE can access. No files are changed and no model is needed.</p>
+          <StepChoices
+            choices={STEP_TYPES.filter((choice) => choice.label !== 'Files')}
+            onChoose={(choice) => void addFirstStep(choice)}
+            disabled={Boolean(pending)}
+          />
+          {pending && <p role="status">Saving workflow…</p>}
+          {error && <p role="alert">{error}</p>}
+          {onOpenSettings && (!server || (!checking && !modelReady)) && (
+            <button type="button" className="welcome-settings" onClick={onOpenSettings}>
+              {server ? 'Set up a model' : 'Connect to the workspace'}
+            </button>
+          )}
+        </div>
       </section>
     </div>
   )
 }
 
-function GuideStep({
-  n,
-  title,
-  done = false,
-  current = false,
-  edge = false,
-  children,
-}: {
-  n: number
-  title: string
-  done?: boolean
-  current?: boolean
-  edge?: boolean
-  children: ReactNode
-}) {
-  return (
-    <li data-current={current} aria-current={current ? 'step' : undefined}>
-      <strong>
-        <span
-          className="workflow-guide-mark"
-          data-done={done}
-          aria-hidden="true"
-        >
-          {done ? '✓' : n}
-        </span>
-        {title}
-        {done && <span className="sr-only"> (done)</span>}
-      </strong>
-      {children}
-      {edge && <span className="workflow-guide-edge" aria-hidden="true" />}
-    </li>
-  )
-}
+type StepChoice = { label: string; hint: string } & (
+  { kind: 'worker' } | { kind: 'tool'; tool: string; input?: Record<string, unknown> }
+)
 
-const STEP_TYPES = [
+const workspaceFiles = {
+  kind: 'tool',
+  tool: 'filesystem',
+  label: 'List files',
+  hint: 'List files without writing to the workspace',
+  input: { op: 'list', path: '.' },
+} satisfies StepChoice
+
+const STEP_TYPES: readonly StepChoice[] = [
   {
     kind: 'worker',
     label: 'AI step',
@@ -344,7 +326,33 @@ const STEP_TYPES = [
     label: 'Git',
     hint: 'Diff, stage, or commit changes',
   },
-] as const
+]
+
+function StepChoices({
+  choices = STEP_TYPES,
+  onChoose,
+  disabled,
+}: {
+  choices?: readonly StepChoice[]
+  onChoose: (type: StepChoice) => void
+  disabled?: boolean
+}) {
+  return (
+    <ul className="step-choices" aria-label="Step types">
+      {choices.map((choice) => (
+        <li key={choice.label}>
+          <button type="button" disabled={disabled} onClick={() => onChoose(choice)}>
+            <span className="step-kind" aria-hidden="true">{choice.kind === 'worker' ? 'AI' : 'Tool'}</span>
+            <span>
+              <strong>{choice.label}</strong>
+              <small>{choice.hint}</small>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 // StepDock is the canvas's add-step control (REQ-UI-37): one button that opens
 // the step types, so adding a step never depends on the command palette.
@@ -386,29 +394,13 @@ function StepDock({ onAdded }: { onAdded?: (id: string) => void }) {
               Connects after <span>{after}</span>
             </p>
           )}
-          <ul aria-label="Step types">
-            {STEP_TYPES.map((type) => (
-              <li key={type.label}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    addStep(type.kind, 'tool' in type ? type.tool : undefined)
-                    setOpen(false)
-                    const added = useWorkspace.getState().selectedNodeId
-                    if (added) onAdded?.(added)
-                  }}
-                >
-                  <span className="step-dock-icon" aria-hidden="true">
-                    {type.kind === 'worker' ? '◆' : '⚙'}
-                  </span>
-                  <span>
-                    <strong>{type.label}</strong>
-                    <small>{type.hint}</small>
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <StepChoices onChoose={(choice) => {
+            if (choice.kind === 'worker') addStep('worker')
+            else addStep('tool', choice.tool, choice.input)
+            setOpen(false)
+            const added = useWorkspace.getState().selectedNodeId
+            if (added) onAdded?.(added)
+          }} />
         </div>
       )}
       <button

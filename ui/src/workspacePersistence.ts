@@ -1,8 +1,9 @@
 import { create } from 'zustand'
 import type { LibraryEntry, LibraryRunSetup } from './core/audit'
 import { fromGraph, metaOf, toGraph } from './core/graph'
-import type { ModelConfig, Worker, Workflow } from './core/model'
+import type { ModelConfig, Node, Worker, Workflow } from './core/model'
 import {
+  createLibraryWorkflow,
   fetchLibraryWorkflow,
   fetchWorkerVersions,
   renameLibraryWorkflow,
@@ -36,6 +37,22 @@ function saveError(id: string, error?: string) {
 
 function definition(doc: WorkspaceDocument) {
   return fromGraph({ nodes: doc.nodes, edges: doc.edges }, doc.meta)
+}
+
+/** Save the first step through the library so it can run without a file export. */
+export async function createFirstStepWorkflow(server: string, name: string, node: Node) {
+  if (!server) throw new Error('Set the workspace server address in Settings first.')
+  const workspace = useWorkspace.getState()
+  const workflow = {
+    ...workspace.workflow(),
+    id: node.id,
+    nodes: [node],
+    edges: [],
+  }
+  const entry = await createLibraryWorkflow(server, name, workflow)
+  if (useLive.getState().serverUrl !== server) return
+  useWorkspace.getState().importText(JSON.stringify(workflow), 'json', entry.path, entry)
+  libraryChanged()
 }
 
 /** Serialize writes per document; a run waits for the same queue. */
