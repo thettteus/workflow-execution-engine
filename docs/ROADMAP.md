@@ -167,6 +167,27 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 | SERVE-01 | Adapter identity and serving | P3 | Cache, execution, and UI distinguish base/model revision/adapter |
 | EXT-01 | Evidence-based extension API | P3 | External use demonstrates need and a Type C decision is recorded |
 
+**DX-02 progress (2026-12-09): SDK hardening.** Each problem below was reproduced with a program built on
+the public SDK and a fixture provider (no keys, no spend); each fix starts from a test that failed for that
+reason.
+
+| Problem (before) | After | Test |
+| --- | --- | --- |
+| `Merge("summary", w, "clasify")` (a typo) built and ran, made 2 model calls, and reported **succeeded** with the step's input missing | `Build()` runs the same schema and graph checks as `wee run` and returns the unknown-node error | `sdk.TestBuildRejectsWhatWeeValidateRejects` |
+| A Worker with an output schema that cannot compile failed only after its paid model call | `Build()` compiles every Worker's `outputSchema` | `sdk.TestBuildRejectsAnInvalidOutputSchema` |
+| The builder could not declare inputs, so `${input:...}` worked only because nothing validated it | `.Input(domain.InputDecl)`, the YAML `inputs` entry | `sdk.TestInputDeclaresAWorkflowInput` |
+| Leaving out `.Budget()` meant no cost, token or time limit and no transient retries; one 429 failed the run | `Build()` requires a Budget; `domain.Budget{}` remains the explicit "no limits" | `sdk.TestBuildRequiresABudget` |
+| A tool step with an unregistered tool failed after the upstream AI step was paid for, with advice about a `wee.yaml` SDK programs do not have | `Run` names the node and tool before anything starts | `sdk.TestRunRejectsAnUnregisteredTool` |
+| 3 transient retries without `Retry-After` happened within 0.4 ms; no caller set a backoff | Transient retries back off from 1 s, doubling up to 30 s (REQ-RUNTIME-03); contract retries stay immediate | `engine.TestTransientRetriesBackOffByDefault`, `engine.TestContractViolationRetriesDoNotBackOff` |
+| `errors.As` could not find the node's `*diagnostic.Diagnostic` in the run error, so callers could only match strings | The node's diagnostic (kind, code, node, likely fix) is reachable through `diagnostic.From(err)` | `engine.TestNodeFailureKeepsItsDiagnostic` |
+| A missing `OPENAI_API_KEY` sent a request with no key and surfaced a truncated 401 body | A fatal error naming the variable, with no request sent (both hosted providers) | `openai.TestMissingKeyFailsBeforeAnyRequest`, `anthropic.TestMissingKeyFailsBeforeAnyRequest` |
+| A run paused before a mutating tool call could not be approved from Go, and `Artifact` reported only `state pending` | `PendingApprovals`, `Approve`, `Reject` on `sdk.Execution`, sharing one decision path with `wee serve`; `Artifact` names the pause; `wee serve` no longer records a decision on a run it cannot resume, which would have left an SDK run stuck | `sdk.TestApproveResumesAPausedRun`, `sdk.TestRejectEndsAPausedRun`, `sdk.TestArtifactOnAPausedRunNamesThePause`, `server.TestDecisionOnARunTheServerCannotResumeRecordsNothing` |
+| `examples/sdk-pr-review` paused at `go test` and exited through `log.Fatalf` | The example opts into unattended mutations and says why | `examples.TestSDKFlagshipUnder100Lines` (87 lines) |
+
+Breaking for SDK callers: a workflow without `.Budget()`, or with a graph `wee validate` rejects, now fails
+at `Build()`. Not changed: no new dependency, no new public type besides the shared `engine.Approval`, and
+YAML-only features (conditional edges, failure policies, defaults) stay YAML-only until a program needs them.
+
 ## 6. Critical path and parallelization
 
 ```text

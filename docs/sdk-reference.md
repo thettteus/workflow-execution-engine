@@ -1,10 +1,5 @@
 # SDK Reference
 
-`EvaluationAnnotation` and `SaveEvaluationAnnotation` record independent
-ground truth for a saved evaluation and refresh its labeled report without
-calling a model. Expected labels are `A` (approve), `B` (comment), and `C`
-(request-changes).
-
 Build and run a workflow from a Go program. Use `.AIStep` for a model call and `.Tool` for a
 tool step. Each AI step takes a `domain.Worker` definition. An example definition is included with
 [PR Review](../examples/pr-review/reviewer.worker.yaml).
@@ -34,14 +29,28 @@ The example runs three review steps in parallel, then passes their outputs to th
 | Method | Effect |
 |---|---|
 | `sdk.New(id, version)` | starts a builder |
-| `.Budget(domain.Budget)` | sets the required Budget field |
+| `.Budget(domain.Budget)` | sets the Budget; required, as in YAML, so `.Build()` fails without it. A zero field means no limit in that dimension: `domain.Budget{}` runs with no limits and no transient retries |
+| `.Input(domain.InputDecl)` | declares a workflow input, the same entry as YAML `inputs`; steps read it as `"${input:name}"` and `RunOptions.Inputs` supplies the value |
 | `.AIStep(nodeID, w)` | adds an AI step after the current steps |
 | `.Worker(nodeID, w)` | the same as `.AIStep`, named after the Worker definition it takes |
 | `.Tool(nodeID, tc)` | adds a tool-backed node depending on the current frontier |
 | `.Parallel(specs...)` | adds several nodes each depending on the current frontier; frontier becomes all of them |
 | `.Merge(nodeID, w, from...)` | adds a worker-backed node fanning in from `from` (or the whole frontier if omitted) |
-| `.Revise(nodeID, workerNodeID)` | names the upstream AI step that runs again when a reviewer requests changes at `nodeID`'s approval checkpoint; graph validation (`wee validate`) checks that it is upstream |
+| `.Revise(nodeID, workerNodeID)` | names the upstream AI step that runs again when a reviewer requests changes at `nodeID`'s approval checkpoint; `.Build()` checks that it is upstream |
 | `.Build()` | validates and returns the compiled `*sdk.Workflow`, or the first error recorded along the way |
+
+`.Build()` runs the same checks `wee run` runs before a workflow file executes: the workflow schema, then
+the graph (unknown or orphaned nodes, cycles, undeclared `${input:...}` references, revise targets). It also
+compiles each Worker's Contract `outputSchema`, which the engine would otherwise compile only after the
+model call. A typo such as `Merge("summary", w, "clasify")` fails here with the same message
+`wee validate` prints:
+
+```text
+sdk: workflow graph is invalid:
+  - /edges/0/from: edge 0 from references unknown node "clasify"
+  - /nodes/0: node "classify" is an orphan (no edges in or out)
+  - /nodes/1: node "summary" is an orphan (no edges in or out)
+```
 
 `(*Workflow).Definition()` returns the built `domain.Workflow`, which hashes and serializes exactly like the
 same workflow written in YAML. `sdk.DescribeWorker(w, description)` returns a copy of a Worker with a
@@ -73,7 +82,7 @@ result, err := exec.Wait()                   // blocks for the final result
 | `Workspace` | `".workflow"` | state directory (executions, artifacts, cache) |
 | `Model` | per-step model | use one model for all AI steps |
 | `Providers` | `providers.Default()` | resolves hosted and discovered local providers |
-| `Tools` | empty registry | sandboxed tool registry for tool-backed nodes — wire built-ins yourself if the workflow has any |
+| `Tools` | empty registry | sandboxed tool registry for tool-backed nodes — wire built-ins yourself if the workflow has any; `Run` returns an error before anything starts if a tool step's tool is missing |
 | `Concurrency` | engine default | max nodes to run in parallel |
 | `Cache` | on | node cache mode |
 | `Inputs` | none | values for the workflow's declared inputs, as `wee run --input name=value` passes them |
@@ -88,6 +97,34 @@ result, err := exec.Wait()                   // blocks for the final result
   ever read the channel.
 - `Execution.Wait() (*engine.Result, error)` — blocks until the run finishes. Independent of `Events()`:
   calling only `Wait()` and never draining the channel is fine.
+
+## Paused runs and approvals
+
+A tool call that changes files, commits, or publishes pauses the run until a person approves it
+(REQ-RUNTIME-07). For example, every terminal call counts as a change, and so do git `add`, `commit`, and
+creating a branch. A paused run
+ends with `State == domain.ExecutionPaused`, and `Wait` returns an error that matches
+`engine.ErrApprovalRequired`. Approve or reject it from Go:
+
+```go
+result, err := exec.Wait()
+if errors.Is(err, engine.ErrApprovalRequired) {
+    pending, err := exec.PendingApprovals()      // which step, which tool, and the change it would make
+    if err != nil { /* ... */ }
+    for _, a := range pending {
+        fmt.Println(a.NodeID, a.Tool, a.Mutation)
+    }
+    exec, err = exec.Approve(ctx, pending[0].CheckpointID)  // or exec.Reject(ctx, id, "reason")
+    if err != nil { /* ... */ }
+    result, err = exec.Wait()                    // the resumed run; finished steps are not run again
+}
+```
+
+`Approve` and `Reject` return the resumed `*Execution`, with the same `ID` and its own `Events()` and
+`Wait()`. If the run reaches another step that changes something, it pauses again and the new `Execution`
+has its own checkpoint to decide. After a rejection, the step never runs and `Wait` returns an error
+matching `engine.ErrApprovalRejected`. To skip approvals for a program that is meant to run unattended,
+set `RunOptions.AllowMutationsWithoutApproval`.
 
 ## Run on a local model
 
@@ -115,6 +152,31 @@ it into `T`. Because the artifact was already validated against the node's Contr
 stored (REQ-CONTRACT-01), `T` only needs to describe the shape you want in Go — the schema enforcement
 already happened. A node that failed, was skipped, or produced no artifact is a returned `error`, not a
 zero value silently standing in for "didn't run."
+
+## Evaluating models on recorded runs
+
+Runs started from the SDK are recorded like any other, so `eval.Run` (package `core/eval`, the engine
+behind `wee eval`) can replay a Worker's recorded inputs against candidate models and score them against
+what was recorded:
+
+```go
+rep, err := eval.Run(ctx, ".workflow", providers.Default(), eval.Options{
+    Worker:     "reviewer@1.2.0",
+    Candidates: []domain.ModelConfig{{Provider: "local-ollama", Model: "qwen3:4b"}},
+    Agree:      []string{"verdict"},      // JSON paths compared with the recorded output
+    MaxCostUSD: 0.50,                     // stops dispatching once spend reaches it
+})
+if err != nil { /* ... */ }
+for _, s := range rep.Scores {
+    fmt.Printf("%s/%s pass=%.0f%% agreement=%.0f%% [%.0f–%.0f]\n", s.Provider, s.Model,
+        100*s.PassRate, 100*s.Agreement, 100*s.AgreementLow, 100*s.AgreementHigh)
+}
+fmt.Println(rep.Recommendation)            // a proposal; no Worker is changed
+```
+
+`EvaluationAnnotation` and `SaveEvaluationAnnotation` record independent ground truth for a saved
+evaluation and refresh its labeled report without calling a model. Expected labels are `A` (approve), `B`
+(comment), and `C` (request-changes).
 
 ## Related
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // RunDetached runs one node outside any execution, for evaluation
@@ -14,9 +15,8 @@ func RunDetached(ctx context.Context, exec NodeExecutor, req NodeRequest, maxTra
 	var res NodeResult
 	var failedCost float64
 	var failedTokens int64
-	// No delay between attempts unless the provider asks for one (Retry-After),
-	// as runs do by default.
-	err := withRetry(ctx, maxTransient, exponentialBackoff(0, 0), func() error {
+	// Same transient backoff a run uses by default (REQ-RUNTIME-03).
+	err := withRetry(ctx, maxTransient, exponentialBackoff(time.Second, 30*time.Second), func() error {
 		r, e := exec.Execute(ctx, req)
 		if e == nil {
 			res = r

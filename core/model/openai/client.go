@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -34,6 +35,7 @@ const maxResponseBytes int64 = 1 << 20
 type Client struct {
 	baseURL string
 	apiKey  string
+	keySet  bool // the key came from WithAPIKey, not OPENAI_API_KEY
 	http    *http.Client
 	timeout time.Duration
 	extra   map[string]any
@@ -48,7 +50,7 @@ func WithBaseURL(u string) Option { return func(c *Client) { c.baseURL = strings
 
 // WithAPIKey sets the bearer key explicitly, overriding OPENAI_API_KEY. An empty
 // key means no Authorization header is sent (keyless local endpoints).
-func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey = k } }
+func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey, c.keySet = k, true } }
 
 // WithHTTPClient supplies a custom *http.Client (timeouts, transport).
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
@@ -96,6 +98,14 @@ type chatResponse struct {
 
 // Complete implements model.Provider.
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
+	// The public API always rejects a keyless call; a custom base URL may be a
+	// keyless local server, so only the default root fails here.
+	if c.apiKey == "" && c.baseURL == defaultBaseURL {
+		if c.keySet {
+			return model.Response{}, &model.FatalError{Err: errors.New("openai: the API key given to this provider is empty; for a connection, set its key variable")}
+		}
+		return model.Response{}, &model.FatalError{Err: errors.New("openai: OPENAI_API_KEY is not set; set it where this program runs")}
+	}
 	body := map[string]any{
 		"model":    params.Model,
 		"messages": toChatMessages(messages),

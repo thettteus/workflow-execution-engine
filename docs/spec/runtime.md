@@ -26,10 +26,13 @@ whose predicate is false is inactive, and a node with no active incoming path is
 ### REQ-RUNTIME-03 — Retry classes with exponential backoff
 If a node execution fails with a **transient** error, then the engine shall retry it with exponential
 backoff up to the node's retry limit; **contract-violation** errors follow the contract feedback path
-(REQ-CONTRACT-02); **fatal** errors (the default class) fail the node immediately without retry.
+(REQ-CONTRACT-02); **fatal** errors (the default class) fail the node immediately without retry. The
+backoff starts at 1 s by default and doubles per transient retry up to 30 s, raised to a provider's
+`Retry-After` when that is longer; contract-violation retries do not wait.
 - **Rationale:** PRIN-05 — the engine decides retries; unclassified errors must not silently burn spend.
-- **Delivered by:** M1.3 (classes + backoff); M1.4 wires contract violations. **Verified by:**
-  `TestRetryOnTransientError`.
+- **Delivered by:** M1.3 (classes + backoff); M1.4 wires contract violations; the backoff became the
+  default for every caller in DX-02. **Verified by:** `TestRetryOnTransientError`,
+  `TestTransientRetriesBackOffByDefault`, `TestContractViolationRetriesDoNotBackOff`.
 
 ### REQ-RUNTIME-04 — Failure policies
 If a node exhausts its retries, then the engine shall apply the node's failure policy: `fail-execution`
@@ -57,14 +60,17 @@ execute only the remainder, appending to the same log.
 ### REQ-RUNTIME-07 — Persistent human approval before mutation
 When a workflow reaches its first mutating tool operation, the runtime shall pause before dispatch, persist
 an approval checkpoint in the execution record, and continue only after an explicit approval tied to that
-execution and checkpoint; rejection shall terminate the path without invoking the tool.
+execution and checkpoint; rejection shall terminate the path without invoking the tool. A decision shall be
+recorded only by a caller that can resume the execution, so a control-plane decision on a run it cannot
+resume (one started from the Go SDK) is refused and the checkpoint stays pending.
 - **Rationale:** a model may propose a change, but control of repository mutation remains with the human by
   default (PRIN-05). Persistence prevents a server restart or disconnected UI from changing the decision.
 - **Delivered by:** M2.5 (Safe Mutations; M1.16 superseded — see PHASE-2-PLAN.md historical status).
   **Verified by:** `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
   `TestRejectedApprovalFailsWithoutToolCalled`, `TestUnattendedMutationOptInBypassesApproval`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`,
-  `TestRejectPendingMutationFailsWithoutToolCalled`, `TestStaleApprovalCheckpointIsConflict`.
+  `TestRejectPendingMutationFailsWithoutToolCalled`, `TestStaleApprovalCheckpointIsConflict`,
+  `TestDecisionOnARunTheServerCannotResumeRecordsNothing`.
 
 ### REQ-RUNTIME-09 — Request changes at an approval checkpoint
 When a reviewer requests changes at an approval checkpoint that has a revision target, the runtime shall
@@ -88,10 +94,11 @@ reviewer asked to change.
 When a runtime failure or retry is reported through existing events (`Retry`, `Failure`,
 `ContractViolation`, `BudgetExceeded`, cache-degraded `CacheMiss`), the payload shall include a structured
 diagnostic with subsystem kind, stable code, node id where applicable, operation, message, and likely fix.
-The original error shall remain unwrap-able for engine callers.
+The original error shall remain unwrap-able for engine callers, including through the error a run returns
+when a node fails.
 - **Rationale:** M2.4's robust-runtime goal — common failures must point to the exact node and likely fix
   without changing the frozen event catalog.
 - **Delivered by:** M2.4. **Verified by:** `diagnostic.TestWrapPreservesCauseAndPayload`,
   `engine.TestRetryOnTransientError`, `engine.TestArtifactLimitFailureNamesNodeAndLikelyFix`,
   `engine.TestCacheHitWithMissingArtifactEmitsDiagnosticMiss`,
-  `tool.TestInvokeRejectsBadInputBeforeExecute`.
+  `tool.TestInvokeRejectsBadInputBeforeExecute`, `engine.TestNodeFailureKeepsItsDiagnostic`.

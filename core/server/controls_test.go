@@ -268,10 +268,37 @@ func TestRejectPendingMutationFailsWithoutToolCalled(t *testing.T) {
 	}
 }
 
-func TestStaleApprovalCheckpointIsConflict(t *testing.T) {
-	s, _, _ := mutationServer(t)
+// TestDecisionOnARunTheServerCannotResumeRecordsNothing: a run started from
+// the Go SDK has no run params here. Approving it must not record a decision
+// the server cannot act on, or the SDK could never resume it either.
+func TestDecisionOnARunTheServerCannotResumeRecordsNothing(t *testing.T) {
+	s, log, _ := mutationServer(t)
 	ts := httptest.NewServer(s.Handler())
 	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"mutate.yaml"}`)
+	waitForState(t, log, "mut-e1", string(domain.ExecutionPaused))
+	if err := os.Remove(filepath.Join(log.Dir("mut-e1"), runParamsFile)); err != nil {
+		t.Fatal(err)
+	}
+	approvals, _ := s.approvals("mut-e1")
+	var checkpoint string
+	for id := range approvals {
+		checkpoint = id
+	}
+	if got := post(t, ts.URL+"/api/executions/mut-e1/approvals/"+checkpoint+"/approve", ``); got != http.StatusNotFound {
+		t.Fatalf("approve status = %d, want 404", got)
+	}
+	if after, _ := s.approvals("mut-e1"); after[checkpoint].Status != "pending" {
+		t.Fatalf("checkpoint status = %q, want it still pending", after[checkpoint].Status)
+	}
+}
+
+func TestStaleApprovalCheckpointIsConflict(t *testing.T) {
+	s, log, _ := mutationServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"mutate.yaml"}`)
+	waitForState(t, log, "mut-e1", string(domain.ExecutionPaused))
 	if got := post(t, ts.URL+"/api/executions/mut-e1/approvals/nope/approve", ``); got != http.StatusConflict {
 		t.Fatalf("stale approve status = %d, want 409", got)
 	}
