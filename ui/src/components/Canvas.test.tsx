@@ -139,7 +139,7 @@ describe('Canvas', () => {
 
     useLive.setState({ serverUrl: 'http://setup-none' })
     const first = render(<Canvas onOpenSettings={onOpenSettings} />)
-    expect(screen.getByRole('button', { name: 'List files' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^Files/ })).toBeEnabled()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Set up a model' }),
     )

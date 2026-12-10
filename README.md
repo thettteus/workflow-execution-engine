@@ -6,6 +6,8 @@
 
 [Run your first workflow](#run-your-first-workflow) · [Roadmap](docs/ROADMAP.md)
 
+![The wee editor home: start a workflow from a template or add a first step](docs/images/wee-home.png)
+
 ## Concepts and features
 
 **✓ Delivered** · **○ Planned**

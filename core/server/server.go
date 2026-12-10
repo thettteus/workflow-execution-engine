@@ -92,6 +92,7 @@ type Server struct {
 	templatesDir  string
 	uiDir         string
 	assemble      Assembler
+	workspaceRoot func(ref string) (string, error)
 	newID         func(workflowID string) string
 	defaultCache  engine.CacheMode
 	runs          *runRegistry
@@ -137,6 +138,9 @@ type Config struct {
 	// EvalProviders lets the workspace start evaluations (REQ-ROUTE-13); nil
 	// keeps history and saved reports readable and starting one returns 501.
 	EvalProviders EvalProviders
+	// WorkspaceRoot resolves the absolute folder a workflow ref's tools work in,
+	// so the editor can show what a relative path like "." means; nil omits it.
+	WorkspaceRoot func(ref string) (string, error)
 }
 
 // New builds a Server per cfg. Config.Assemble may be nil (a read-only server
@@ -178,6 +182,7 @@ func New(cfg Config) *Server {
 		poll:          defaultPoll,
 		github:        newGitHubClient(cfg.GitHubAPI),
 		evalProviders: cfg.EvalProviders,
+		workspaceRoot: cfg.WorkspaceRoot,
 	}
 	// Go 1.22 method+wildcard routing — no router dependency.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)

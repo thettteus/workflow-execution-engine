@@ -49,7 +49,9 @@ export function Canvas({
   const nodes = useWorkspace((s) => s.nodes)
   const documentId = useWorkspace((s) => s.activeDocumentId)
   const savedDocument = useWorkspace((s) =>
-    s.documents.some((doc) => doc.id === s.activeDocumentId && Boolean(doc.libraryId)),
+    s.documents.some(
+      (doc) => doc.id === s.activeDocumentId && Boolean(doc.libraryId),
+    ),
   )
   const arrangement = useWorkspace((s) => s.arrangement)
   const edges = useWorkspace((s) => s.edges)
@@ -177,8 +179,9 @@ function Welcome({
   const server = useLive((s) => s.serverUrl)
   const keys = useProviderKeys(server)
   const discovery = useLocalModels(server)
-  const modelReady = Object.values(keys ?? {}).some((key) => key.set)
-    || discovery.servers.some((item) => item.models.length > 0)
+  const modelReady =
+    Object.values(keys ?? {}).some((key) => key.set) ||
+    discovery.servers.some((item) => item.models.length > 0)
   const checking = !keys && discovery.status === 'searching'
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
@@ -195,16 +198,31 @@ function Welcome({
         if (choice === workspaceFiles) workspace.selectNode(null)
         return
       }
-      const id = choice.kind === 'worker' ? 'ai-step'
-        : choice === workspaceFiles ? 'list-files' : choice.tool
-      await createFirstStepWorkflow(server, choice.label, choice.kind === 'worker'
-        ? { id, worker: `${id}@1.0.0` }
-        : { id, tool: { toolName: choice.tool, input: choice.input ?? {} } })
-      if (choice !== workspaceFiles && useLive.getState().serverUrl === server) {
+      const id =
+        choice.kind === 'worker'
+          ? 'ai-step'
+          : choice === workspaceFiles
+            ? 'list-files'
+            : choice.tool
+      await createFirstStepWorkflow(
+        server,
+        choice.label,
+        choice.kind === 'worker'
+          ? { id, worker: `${id}@1.0.0` }
+          : { id, tool: { toolName: choice.tool, input: choice.input ?? {} } },
+      )
+      if (
+        choice !== workspaceFiles &&
+        useLive.getState().serverUrl === server
+      ) {
         useWorkspace.getState().selectNode(id)
       }
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Could not create the workflow.')
+      setError(
+        problem instanceof Error
+          ? problem.message
+          : 'Could not create the workflow.',
+      )
     } finally {
       setPending('')
     }
@@ -215,17 +233,26 @@ function Welcome({
       <section className="welcome-layout" aria-labelledby="welcome-title">
         <div className="welcome-copy">
           <h1 id="welcome-title">
-            {isNewTab ? 'Start your workflow.' : 'Build workflows you can inspect.'}
+            {isNewTab ? (
+              <>
+                Start your <span className="welcome-highlight">workflow</span>.
+              </>
+            ) : (
+              <>
+                Build <span className="welcome-highlight">workflows</span> you
+                can <span className="welcome-highlight">audit</span>.
+              </>
+            )}
           </h1>
           <p>
-            Combine AI and tools to review changes, generate tests, or automate engineering work.
-            See the inputs, results, and cost of each run.
+            Combine AI and tools to review changes, generate tests, or automate
+            engineering work. See the inputs, results, and cost of each run.
           </p>
           <div className="welcome-actions">
             {onBrowseTemplates && (
               <button
                 type="button"
-                className="btn"
+                className="btn btn-primary"
                 onClick={onBrowseTemplates}
               >
                 Browse templates
@@ -262,24 +289,19 @@ function Welcome({
         </div>
         <div className="welcome-step-picker">
           <h2>Add your first step</h2>
-          <button
-            type="button"
-            className="btn btn-primary welcome-starter"
-            disabled={Boolean(pending)}
-            onClick={() => void addFirstStep(workspaceFiles)}
-          >
-            {workspaceFiles.label}
-          </button>
-          <p>See which files WEE can access. No files are changed and no model is needed.</p>
           <StepChoices
-            choices={STEP_TYPES.filter((choice) => choice.label !== 'Files')}
+            choices={FIRST_STEP_TYPES}
             onChoose={(choice) => void addFirstStep(choice)}
             disabled={Boolean(pending)}
           />
           {pending && <p role="status">Saving workflow…</p>}
           {error && <p role="alert">{error}</p>}
           {onOpenSettings && (!server || (!checking && !modelReady)) && (
-            <button type="button" className="welcome-settings" onClick={onOpenSettings}>
+            <button
+              type="button"
+              className="welcome-settings"
+              onClick={onOpenSettings}
+            >
               {server ? 'Set up a model' : 'Connect to the workspace'}
             </button>
           )}
@@ -290,14 +312,15 @@ function Welcome({
 }
 
 type StepChoice = { label: string; hint: string } & (
-  { kind: 'worker' } | { kind: 'tool'; tool: string; input?: Record<string, unknown> }
+  | { kind: 'worker' }
+  | { kind: 'tool'; tool: string; input?: Record<string, unknown> }
 )
 
 const workspaceFiles = {
   kind: 'tool',
   tool: 'filesystem',
-  label: 'List files',
-  hint: 'List files without writing to the workspace',
+  label: 'Files',
+  hint: 'List files in the workspace. No model required.',
   input: { op: 'list', path: '.' },
 } satisfies StepChoice
 
@@ -328,6 +351,12 @@ const STEP_TYPES: readonly StepChoice[] = [
   },
 ]
 
+const FIRST_STEP_TYPES = STEP_TYPES.map((choice) =>
+  choice.kind === 'tool' && choice.tool === 'filesystem'
+    ? workspaceFiles
+    : choice,
+)
+
 function StepChoices({
   choices = STEP_TYPES,
   onChoose,
@@ -341,8 +370,14 @@ function StepChoices({
     <ul className="step-choices" aria-label="Step types">
       {choices.map((choice) => (
         <li key={choice.label}>
-          <button type="button" disabled={disabled} onClick={() => onChoose(choice)}>
-            <span className="step-kind" aria-hidden="true">{choice.kind === 'worker' ? 'AI' : 'Tool'}</span>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onChoose(choice)}
+          >
+            <span className="step-kind" aria-hidden="true">
+              {choice.kind === 'worker' ? 'AI' : 'Tool'}
+            </span>
             <span>
               <strong>{choice.label}</strong>
               <small>{choice.hint}</small>
@@ -394,13 +429,15 @@ function StepDock({ onAdded }: { onAdded?: (id: string) => void }) {
               Connects after <span>{after}</span>
             </p>
           )}
-          <StepChoices onChoose={(choice) => {
-            if (choice.kind === 'worker') addStep('worker')
-            else addStep('tool', choice.tool, choice.input)
-            setOpen(false)
-            const added = useWorkspace.getState().selectedNodeId
-            if (added) onAdded?.(added)
-          }} />
+          <StepChoices
+            onChoose={(choice) => {
+              if (choice.kind === 'worker') addStep('worker')
+              else addStep('tool', choice.tool, choice.input)
+              setOpen(false)
+              const added = useWorkspace.getState().selectedNodeId
+              if (added) onAdded?.(added)
+            }}
+          />
         </div>
       )}
       <button

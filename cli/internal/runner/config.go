@@ -100,3 +100,13 @@ func expandRequiredEnv(s string) (string, error) {
 func cacheFor(baseDir string) *cache.Cache {
 	return cache.New(baseDir)
 }
+
+// WorkspaceRoot is the absolute folder the tools of the workflow at
+// workflowPath work in, resolved exactly as a run resolves it.
+func WorkspaceRoot(workflowPath string) (string, error) {
+	cfg, err := loadConfig(filepath.Dir(workflowPath))
+	if err != nil {
+		return "", err
+	}
+	return filepath.Abs(cfg.WorkspaceRoot)
+}

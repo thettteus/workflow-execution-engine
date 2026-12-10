@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 
 import type { Audit } from '../core/audit'
 import {
@@ -17,6 +17,7 @@ import {
   type Node as WFNode,
   type Worker,
 } from '../core/model'
+import { fetchLibraryWorkflow } from '../liveClient'
 import { useLive } from '../liveStore'
 import { budget as budgetSchema } from '../schemas'
 import { useWorkspace } from '../store'
@@ -91,6 +92,7 @@ export function Inspector({
           <NodeInspector
             key={`${documentId}:${selected.id}`}
             documentId={libraryId ? documentId : null}
+            libraryId={libraryId}
             node={selected}
             live={live}
             audit={audit}
@@ -292,6 +294,7 @@ function WorkflowStat({
 function NodeInspector({
   node,
   documentId,
+  libraryId,
   live,
   audit,
   dir,
@@ -301,6 +304,7 @@ function NodeInspector({
 }: {
   node: WFNode
   documentId: string | null
+  libraryId?: string
   live: LiveState
   audit: Audit | null
   dir: string
@@ -474,6 +478,8 @@ function NodeInspector({
           kind={kind}
           otherNodeIds={otherNodeIds}
           onNodeChange={onNodeChange}
+          serverUrl={serverUrl}
+          libraryId={libraryId}
         />
       </Collapsible>
 
@@ -626,11 +632,15 @@ function NodeDefinitionEditor({
   kind,
   otherNodeIds,
   onNodeChange,
+  serverUrl,
+  libraryId,
 }: {
   node: WFNode
   kind: 'worker' | 'tool' | 'invalid'
   otherNodeIds: string[]
   onNodeChange: (next: WFNode) => void
+  serverUrl: string
+  libraryId?: string
 }) {
   const [nodeId, setNodeId] = useState(node.id)
   const [toolInputText, setToolInputText] = useState(
@@ -759,6 +769,16 @@ function NodeDefinitionEditor({
               className="mt-0.5 w-full rounded border border-neutral-300 bg-white px-1.5 py-1 font-mono text-xs"
             />
           </label>
+          {node.tool?.toolName === 'filesystem' ? (
+            <FilesystemFields
+              input={node.tool.input ?? {}}
+              serverUrl={serverUrl}
+              libraryId={libraryId}
+              onChange={(input) =>
+                onNodeChange({ ...node, tool: { toolName: 'filesystem', input } })
+              }
+            />
+          ) : (
           <label className="block">
             <span className="text-[11px] text-neutral-500">
               Tool input JSON
@@ -774,9 +794,89 @@ function NodeDefinitionEditor({
               <p className="mt-0.5 text-xs text-red-600">{toolInputError}</p>
             )}
           </label>
+          )}
         </>
       )}
     </div>
+  )
+}
+
+const fieldClass =
+  'mt-0.5 w-full rounded border border-neutral-300 bg-white px-1.5 py-1 text-xs'
+
+// FilesystemFields edits a Files step as a form instead of raw JSON, and names
+// the real folder a relative path resolves against.
+function FilesystemFields({
+  input,
+  serverUrl,
+  libraryId,
+  onChange,
+}: {
+  input: Record<string, unknown>
+  serverUrl: string
+  libraryId?: string
+  onChange: (input: Record<string, unknown>) => void
+}) {
+  const [root, setRoot] = useState<string>()
+  useEffect(() => {
+    if (!serverUrl || !libraryId) return
+    let live = true
+    fetchLibraryWorkflow(serverUrl, libraryId).then(
+      (r) => live && setRoot(r.workspaceRoot),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [serverUrl, libraryId])
+  const op = typeof input.op === 'string' ? input.op : 'list'
+  const path = typeof input.path === 'string' ? input.path : ''
+  const content = typeof input.content === 'string' ? input.content : ''
+  const set = (key: string, value: string) => onChange({ ...input, [key]: value })
+
+  return (
+    <>
+      <label className="block">
+        <span className="text-[11px] text-neutral-500">Operation</span>
+        <select value={op} onChange={(e) => set('op', e.target.value)} className={fieldClass}>
+          <option value="list">List a folder</option>
+          <option value="read">Read a file</option>
+          <option value="write">Write a file</option>
+        </select>
+      </label>
+      <label className="block">
+        <span className="text-[11px] text-neutral-500">Path</span>
+        <input
+          type="text"
+          value={path}
+          placeholder="."
+          onChange={(e) => set('path', e.target.value)}
+          className={`${fieldClass} font-mono`}
+          aria-describedby="filesystem-path-hint"
+        />
+      </label>
+      <p id="filesystem-path-hint" className="text-[11px] text-neutral-500">
+        Relative to the workspace folder
+        {root ? (
+          <>
+            {' '}
+            <code className="break-all">{root}</code>
+          </>
+        ) : null}
+        . Use <code>.</code> for the folder itself, or a subfolder like <code>src</code>.
+      </p>
+      {op === 'write' && (
+        <label className="block">
+          <span className="text-[11px] text-neutral-500">Content</span>
+          <textarea
+            value={content}
+            onChange={(e) => set('content', e.target.value)}
+            rows={5}
+            className={`${fieldClass} font-mono`}
+          />
+        </label>
+      )}
+    </>
   )
 }
 

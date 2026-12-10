@@ -78,7 +78,7 @@ describe('App', () => {
       screen.getByRole('button', { name: 'Editor', pressed: true }),
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('heading', { name: 'Build workflows you can inspect.' }),
+      screen.getByRole('heading', { name: 'Build workflows you can audit.' }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Import workflow' }),
@@ -94,7 +94,7 @@ describe('App', () => {
   it('saves the credential-free first step and runs it only when requested', async () => {
     const entry = {
       id: 'list-files',
-      name: 'List files',
+      name: 'Files',
       path: 'workflows/list-files/workflow.yaml',
       workflowId: 'list-files',
       version: '0.1.0',
@@ -102,19 +102,35 @@ describe('App', () => {
       createdAt: '2026-12-09T00:00:00Z',
       updatedAt: '2026-12-09T00:00:00Z',
     }
-    const create = vi.spyOn(client, 'createLibraryWorkflow').mockResolvedValue(entry)
+    const create = vi
+      .spyOn(client, 'createLibraryWorkflow')
+      .mockResolvedValue(entry)
     const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
     try {
       render(<App />)
-      fireEvent.click(screen.getByRole('button', { name: 'List files' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Files/ }))
       const runButton = await screen.findByRole('button', { name: 'Run' })
-      expect(create).toHaveBeenCalledWith(expect.any(String), entry.name, expect.objectContaining({
-        nodes: [{ id: 'list-files', tool: { toolName: 'filesystem', input: { op: 'list', path: '.' } } }],
-      }))
+      expect(create).toHaveBeenCalledWith(
+        expect.any(String),
+        entry.name,
+        expect.objectContaining({
+          nodes: [
+            {
+              id: 'list-files',
+              tool: {
+                toolName: 'filesystem',
+                input: { op: 'list', path: '.' },
+              },
+            },
+          ],
+        }),
+      )
       expect(run).not.toHaveBeenCalled()
       expect(runButton).toBeEnabled()
       fireEvent.click(runButton)
-      await waitFor(() => expect(run).toHaveBeenCalledWith(entry.path, ['list-files']))
+      await waitFor(() =>
+        expect(run).toHaveBeenCalledWith(entry.path, ['list-files']),
+      )
     } finally {
       run.mockRestore()
       create.mockRestore()
@@ -133,7 +149,7 @@ describe('App', () => {
       await screen.findByRole('button', { name: 'Close Review queue' }),
     )
     expect(
-      screen.getByRole('heading', { name: 'Build workflows you can inspect.' }),
+      screen.getByRole('heading', { name: 'Build workflows you can audit.' }),
     ).toBeInTheDocument()
   })
 

@@ -71,8 +71,9 @@ type LibraryRunSetup struct {
 }
 
 type libraryWorkflowResponse struct {
-	Entry    LibraryEntry    `json:"entry"`
-	Workflow domain.Workflow `json:"workflow"`
+	Entry         LibraryEntry    `json:"entry"`
+	Workflow      domain.Workflow `json:"workflow"`
+	WorkspaceRoot string          `json:"workspaceRoot,omitempty"`
 }
 
 type librarySaveRequest struct {
@@ -276,7 +277,12 @@ func (s *Server) writeLibraryWorkflow(w http.ResponseWriter, e LibraryEntry, pat
 		http.Error(w, "decode workflow: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
-	writeJSON(w, http.StatusOK, libraryWorkflowResponse{Entry: e, Workflow: wf})
+	resp := libraryWorkflowResponse{Entry: e, Workflow: wf}
+	if s.workspaceRoot != nil {
+		// Best effort: an unreadable wee.yaml surfaces when the run starts.
+		resp.WorkspaceRoot, _ = s.workspaceRoot(e.Path)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 // handleLibraryCreate is POST /api/workflows: a new entry from a workflow

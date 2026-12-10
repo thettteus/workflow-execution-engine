@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { Audit } from '../core/audit'
+import type { Audit, LibraryEntry } from '../core/audit'
 import { emptyLive } from '../core/live'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
@@ -175,6 +175,33 @@ describe('Inspector', () => {
     expect(useWorkspace.getState().workflow().nodes[0]).toEqual({
       id: 'analysis',
       tool: { toolName: 'shell', input: { command: 'pwd' } },
+    })
+  })
+
+  it('edits a Files step as a form and names the folder its path resolves against', async () => {
+    const files = {
+      ...workflow,
+      nodes: [{ id: 'files', tool: { toolName: 'filesystem', input: { op: 'list', path: '.' } } }],
+    }
+    useWorkspace.setState({ documents: [], activeDocumentId: null, nodes: [], edges: [], fileName: null })
+    useWorkspace.getState().importText(JSON.stringify(files), 'json', 'workflows/files/workflow.yaml', { id: 'files', name: 'Files' })
+    useWorkspace.getState().selectNode('files')
+    useLive.setState({ serverUrl: 'http://wee.test' })
+    vi.spyOn(liveClient, 'fetchLibraryWorkflow').mockResolvedValue({
+      entry: {} as LibraryEntry,
+      workflow: files,
+      workspaceRoot: '/home/me/repo',
+    })
+    render(<Inspector />)
+
+    expect(await screen.findByText('/home/me/repo')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Tool input JSON')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Path'), { target: { value: 'src' } })
+    fireEvent.change(screen.getByLabelText('Operation'), { target: { value: 'write' } })
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'hi' } })
+    expect(useWorkspace.getState().workflow().nodes[0].tool).toEqual({
+      toolName: 'filesystem',
+      input: { op: 'write', path: 'src', content: 'hi' },
     })
   })
 

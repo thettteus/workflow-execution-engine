@@ -200,3 +200,19 @@ func TestLibraryWorksWithARelativeDir(t *testing.T) {
 		t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
 	}
 }
+
+func TestLibraryGetReportsWorkspaceRoot(t *testing.T) {
+	var gotRef string
+	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(), WorkspaceRoot: func(ref string) (string, error) {
+		gotRef = ref
+		return "/work/here", nil
+	}}).Handler())
+	defer ts.Close()
+	var created LibraryEntry
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Files", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
+	var got libraryWorkflowResponse
+	libraryCall(t, ts, "GET", "/api/workflows/files", nil, http.StatusOK, &got)
+	if got.WorkspaceRoot != "/work/here" || gotRef != created.Path {
+		t.Fatalf("workspaceRoot = %q for ref %q, want /work/here for %q", got.WorkspaceRoot, gotRef, created.Path)
+	}
+}
