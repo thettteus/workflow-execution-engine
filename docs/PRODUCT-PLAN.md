@@ -472,7 +472,7 @@ Accepted decisions remain in existing ADRs. The decisions below are proposals or
 | --- | --- | --- | --- | --- | --- |
 | D-01 | Type C | How should extensions be published? | compiled Go; external executable; dynamic plugin | start with local compiled registration; reassess external execution later | Proposed |
 | D-02 | Type C | One node registry? | unify everything; keep Tool/Worker/Workflow separate; light facade | do not unify execution nodes and triggers without real need | Proposed |
-| D-03 | Type C | Dataset persistence | local JSONL/manifests/artifacts; SQLite; external service | reuse local workspace initially | Recommended; ADR only if storage changes |
+| D-03 | Type C | Dataset persistence | local JSONL/manifests/artifacts; SQLite; external service | reuse local workspace initially | Accepted — [ADR 0023](adr/0023-local-dataset-storage.md) |
 | D-04 | Type C | Training boundary | Go calls local Python; local daemon; Docker-to-host | controlled external process with explicit lifecycle and limits | Pending |
 | D-05 | Type C | Adapter identity | model string; rich registry; composed artifact hash | composed, versioned identity before serving | Pending |
 | D-06 | Type B | Routing metric | agreement; labels; LLM judge; combination | deterministic correctness where possible, agreement separately | Recommended |

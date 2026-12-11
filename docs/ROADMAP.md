@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-09
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is next.
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: step 1 (spec + ADR 0023) under review.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -95,7 +95,7 @@ The categorized deterministic-node requirement is preserved for the next catalog
 M2.17 proves the first GitHub categories in routing-ready templates; E5 delivers local registration and
 discovery for the proven shapes. It is not silently absorbed into M2.14.
 
-### E1 — Reviewable dataset and lineage **[NEXT]**
+### E1 — Reviewable dataset and lineage **[ACTIVE]**
 
 **Objective:** turn executions and evaluated results into examples a person can review, correct, and freeze.
 
@@ -110,6 +110,17 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 
 **Dependencies:** M2.14 and existing local storage.
 **Exclusions:** external databases, preference/DPO data, and generic ingestion without a use case.
+**Delivers:** REQ-DATA-01..10 ([spec](spec/datasets.md)). **Decisions:** D-03 accepted as
+[ADR 0023](adr/0023-local-dataset-storage.md) (local files); split strategy is temporal by group.
+
+**Steps** (each stops for owner review before the next):
+
+- [ ] 1. Spec `REQ-DATA-*` and ADR 0023.
+- [ ] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
+- [ ] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
+- [ ] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
+- [ ] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
+- [ ] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
 
 ### E2 — Evidence-based routing **[LATER]**
 
