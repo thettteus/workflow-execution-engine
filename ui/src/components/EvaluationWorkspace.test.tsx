@@ -152,8 +152,7 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('shows reported dataset checks, training loss, and selective coverage', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Evaluations' })
-    fireEvent.click(screen.getByRole('button', { name: 'Dataset' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dataset' }))
     expect(screen.getByRole('heading', { name: 'Ground truth' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Approve 1' }))
     expect(screen.queryByText('case-2')).not.toBeInTheDocument()
@@ -191,12 +190,10 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('rejects incompatible reports and preserves the currently open report', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Evaluations' })
+    expect(await screen.findByText('2 labeled cases · Fixture data')).toBeInTheDocument()
     importReport({ ...report, schemaVersion: 2 })
     expect(await screen.findByRole('alert')).toHaveTextContent('/schemaVersion')
-    expect(
-      screen.getByRole('heading', { name: 'Evaluations' }),
-    ).toBeInTheDocument()
+    expect(screen.getByText('2 labeled cases · Fixture data')).toBeInTheDocument()
   })
 
   it('keeps missing results in the denominator and sends C to fallback regardless of score', () => {
