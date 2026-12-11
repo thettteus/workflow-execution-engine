@@ -4017,39 +4017,25 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-text);
 }
 
-:root[data-theme='dark'] .bg-white {
-  background-color: var(--color-surface) !important;
-}
-
-:root[data-theme='dark'] .bg-neutral-50,
-:root[data-theme='dark'] .bg-neutral-100 {
-  background-color: var(--color-surface-muted) !important;
-}
-
-:root[data-theme='dark'] .border-neutral-100,
-:root[data-theme='dark'] .border-neutral-200,
-:root[data-theme='dark'] .border-neutral-300 {
-  border-color: var(--color-border) !important;
-}
-
-:root[data-theme='dark'] .text-neutral-950,
-:root[data-theme='dark'] .text-neutral-900,
-:root[data-theme='dark'] .text-neutral-800,
-:root[data-theme='dark'] .text-neutral-700 {
-  color: var(--color-text) !important;
+/* Tailwind's white and neutral utilities read these variables, so in dark mode
+   they follow the semantic tokens: one color system, any utility, no overrides. */
+:root[data-theme='dark'] {
+  --color-white: var(--color-surface);
+  --color-neutral-50: var(--color-surface-muted);
+  --color-neutral-100: var(--color-surface-muted);
+  --color-neutral-200: var(--color-border);
+  --color-neutral-300: var(--color-border);
+  --color-neutral-400: var(--color-text-subtle);
+  --color-neutral-500: var(--color-text-muted);
+  --color-neutral-600: var(--color-text-muted);
+  --color-neutral-700: var(--color-text);
+  --color-neutral-800: var(--color-text);
+  --color-neutral-900: var(--color-text);
+  --color-neutral-950: var(--color-text);
 }
 
 :root[data-theme='light'] .text-neutral-400 {
   color: var(--color-text-subtle);
-}
-
-:root[data-theme='dark'] .text-neutral-600,
-:root[data-theme='dark'] .text-neutral-500 {
-  color: var(--color-text-muted) !important;
-}
-
-:root[data-theme='dark'] .text-neutral-400 {
-  color: var(--color-text-subtle) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
