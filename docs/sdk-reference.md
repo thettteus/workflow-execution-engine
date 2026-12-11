@@ -4,6 +4,19 @@ Build and run a workflow from a Go program. Use `.AIStep` for a model call and `
 tool step. Each AI step takes a `domain.Worker` definition. An example definition is included with
 [PR Review](../examples/pr-review/reviewer.worker.yaml).
 
+## Start with a runnable example
+
+[Issue triage](../examples/sdk-external/README.md) is a complete example in a separate Go module.
+It declares a run input and budget, reads a sample file, validates an AI step's output, and
+pauses before writing the result. It shows typed artifacts, approval and resume, and audit replay.
+The fixture provider runs without credentials.
+
+```sh
+cd examples/sdk-external
+go test ./...
+go run . -approve
+```
+
 ## Building a graph — `sdk.New(...).Build()`
 
 `Builder` tracks a **frontier**: the set of nodes a subsequent step depends on. `Worker`/`Tool` add one node
@@ -180,7 +193,7 @@ evaluation and refresh its labeled report without calling a model. Expected labe
 
 ## Related
 
-- [examples/sdk-external](../examples/sdk-external) — separate-module consumer smoke test with a credential-free fixture provider
+- [examples/sdk-external](../examples/sdk-external) — complete, credential-free SDK example in a separate Go module
 - [concepts/workflow.md](concepts/workflow.md) — the two doors into the same room, YAML and SDK
 - [concepts/worker.md](concepts/worker.md) — what a `domain.Worker` passed to `sdk.Worker(...)` must contain
 - [cli-reference.md](cli-reference.md) — the equivalent `wee run`/`wee inspect` flow for a YAML-authored workflow

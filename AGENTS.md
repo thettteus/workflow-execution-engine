@@ -18,12 +18,13 @@ AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step'
    lifecycle, as diagrams. Non-normative; when it drifts from `core/`, the code wins — fix the diagram.
 4. [docs/spec/README.md](docs/spec/README.md) — the testable **what**: one file per capability, `REQ-*`/
    `NFR-*` IDs, EARS-format requirements. This is the source of truth on behavior; prose docs defer to it.
-5. [docs/ROADMAP.md](docs/ROADMAP.md) — the **when**: Phase 1 MVP and Phase 2 local-first product
-   hardening, with milestones and `Delivers:` lines mapping milestones to requirement IDs where applicable.
-6. [docs/EXECUTION.md](docs/EXECUTION.md) — the **how**: task-by-task playbook for Phase 1 (M1.0–M1.17).
-   **Read its `## Status` section first** — it names the current milestone and is the resumable state of
-   the project. Do not start a milestone whose predecessor isn't checked off and verified.
-7. [docs/PHASE-2-PLAN.md](docs/PHASE-2-PLAN.md) — the Phase 2 product-hardening playbook and implementation history.
+5. [docs/ROADMAP.md](docs/ROADMAP.md) — the **when** and the project's resumable state. **Read its
+   `Current state` line first** — it names what is delivered and what is next. Do not start a milestone
+   whose predecessor isn't checked off and verified. [docs/PRODUCT-PLAN.md](docs/PRODUCT-PLAN.md) holds
+   its full backlog and gates.
+6. [docs/PHASE-2-PLAN.md](docs/PHASE-2-PLAN.md) — the Phase 2 playbook (M2.x) and its verification history.
+7. [docs/EXECUTION.md](docs/EXECUTION.md) — history only: the Phase 1 playbook (M1.0–M1.15). Read it for
+   why an old decision was made, not for what to do next.
 8. [docs/adr/](docs/adr/) — irreversible decisions (language/runtime, serialization, content-addressing,
    contract validation, model-provider integration, event-log hash-chain). A pinned ADR is not
    re-litigated mid-implementation.
@@ -48,6 +49,14 @@ AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step'
   presented, decision is the project owner's, never a unilateral swap.
 - Every requirement carries a stable `REQ-*`/`NFR-*` ID; milestones and acceptance tests cite the IDs they
   deliver/verify.
+
+## UI verification
+
+- Before committing UI changes or reporting them ready, run the full UI check from `ui/`: use the Node
+  and pnpm versions in [UI CI](.github/workflows/ui.yml), then run `pnpm install --frozen-lockfile`,
+  `pnpm lint`, `pnpm typecheck`, and `CI=true pnpm test`. Report any check that could not run.
+- After a push, verify the UI workflow result for the exact commit SHA before calling CI green. Report
+  local results and GitHub Actions results separately.
 
 ## Product language (PRIN-04)
 

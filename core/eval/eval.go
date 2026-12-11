@@ -20,7 +20,6 @@ import (
 	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -631,11 +630,8 @@ func recommend(opts Options, ss []Score) string {
 
 // nextMinor bumps x.y.z to x.(y+1).0; anything else is returned with a suffix.
 func nextMinor(v string) string {
-	parts := strings.Split(v, ".")
-	if len(parts) == 3 {
-		if minor, err := strconv.Atoi(parts[1]); err == nil {
-			return fmt.Sprintf("%s.%d.0", parts[0], minor+1)
-		}
+	if next, ok := registry.NextMinor(v); ok {
+		return next
 	}
 	return v + "-next"
 }

@@ -36,3 +36,29 @@ func TestParseRef(t *testing.T) {
 		}
 	}
 }
+
+func TestVersionLess(t *testing.T) {
+	ordered := []string{
+		"latest", "1.0.0", "1.0.9", "1.0.10", "1.1.0-rc", "1.1.0-rc.2", "1.1.0-rc.10",
+		"1.1.0-rc.final", "1.1.0", "1.1.0+build-1", "2.0.0", "999999999999999999999.0.0",
+	}
+	for i := 1; i < len(ordered); i++ {
+		for j := 0; j < i; j++ {
+			if !registry.VersionLess(ordered[j], ordered[i]) || registry.VersionLess(ordered[i], ordered[j]) {
+				t.Errorf("want %q ordered before %q", ordered[j], ordered[i])
+			}
+		}
+	}
+}
+
+func TestVersionBumps(t *testing.T) {
+	if got, ok := registry.NextPatch("1.0.999999999999999999999-rc.1+build"); !ok || got != "1.0.1000000000000000000000" {
+		t.Errorf("NextPatch = %q, %t; want 1.0.1000000000000000000000", got, ok)
+	}
+	if got, ok := registry.NextMinor("1.1.4-rc.1+build"); !ok || got != "1.2.0" {
+		t.Errorf("NextMinor = %q, %t; want 1.2.0", got, ok)
+	}
+	if _, ok := registry.NextPatch("latest"); ok {
+		t.Error("NextPatch accepted an invalid version")
+	}
+}

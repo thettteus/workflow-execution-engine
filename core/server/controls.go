@@ -406,6 +406,17 @@ func (s *Server) readRunParams(execID string) (runParams, error) {
 // atomicWrite writes data to path via a temp file in the same directory plus a
 // rename, so a crash mid-write never leaves a truncated file (NFR-CTRL-01).
 func atomicWrite(path string, data []byte) error {
+	return publishFile(path, data, os.Rename)
+}
+
+// atomicCreate publishes a complete file only if the destination is absent.
+// The temporary file and destination are in the same directory, so the hard
+// link is atomic and cannot replace an entry created by another process.
+func atomicCreate(path string, data []byte) error {
+	return publishFile(path, data, os.Link)
+}
+
+func publishFile(path string, data []byte, publish func(string, string) error) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".*.tmp")
 	if err != nil {
@@ -420,7 +431,7 @@ func atomicWrite(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("server: close: %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := publish(tmpName, path); err != nil {
 		return fmt.Errorf("server: commit: %w", err)
 	}
 	return nil

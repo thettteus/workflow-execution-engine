@@ -79,19 +79,11 @@ export async function startRun(
   inputs?: Record<string, string>,
   model?: RunModel,
 ): Promise<string> {
-  const res = await fetch(`${baseUrl}/api/run`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      workflow,
-      ...(inputs && Object.keys(inputs).length > 0 ? { inputs } : {}),
-      ...(model ? { model } : {}),
-    }),
+  const data = await requestJSON<RunResponse>(baseUrl, 'POST', '/api/run', {
+    workflow,
+    ...(inputs && Object.keys(inputs).length > 0 ? { inputs } : {}),
+    ...(model ? { model } : {}),
   })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `POST /api/run failed: ${res.status}`)
-  }
-  const data = (await res.json()) as RunResponse
   return data.executionId
 }
 
@@ -109,11 +101,8 @@ export function fetchLocalModels(baseUrl: string): Promise<LocalModelServer[]> {
 /** fetchConnectionModels GETs /api/connections/{id}/models: the model ids a
  *  saved OpenAI-compatible connection's server lists (REQ-MODEL-06). */
 export async function fetchConnectionModels(baseUrl: string, connectionId: string): Promise<string[]> {
-  const res = await fetch(`${baseUrl}/api/connections/${encodeURIComponent(connectionId)}/models`)
-  if (!res.ok) {
-    throw new Error((await res.text()).trim() || `listing models failed: ${res.status}`)
-  }
-  return ((await res.json()) as { models: string[] }).models
+  const path = `/api/connections/${encodeURIComponent(connectionId)}/models`
+  return (await requestJSON<{ models: string[] }>(baseUrl, 'GET', path)).models
 }
 
 /** fetchAudit GETs /api/executions/{id}: the frozen Workflow/Workers plus every
@@ -123,44 +112,28 @@ export async function fetchConnectionModels(baseUrl: string, connectionId: strin
  *  an in-flight execution too (snapshot.json is written before any node runs),
  *  though not-yet-finished nodes carry no artifact content yet. */
 export async function fetchAudit(baseUrl: string, execId: string): Promise<Audit> {
-  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(execId)}`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/executions/${execId} failed: ${res.status}`)
-  }
-  return (await res.json()) as Audit
+  return requestJSON(baseUrl, 'GET', `/api/executions/${encodeURIComponent(execId)}`)
 }
 
 /** fetchExecutions GETs /api/executions: every recorded and in-flight
  *  execution's summary (core/server.ExecutionSummary) — the history table's
  *  (M1.14) source, newest first (the server's own ordering). */
 export async function fetchExecutions(baseUrl: string): Promise<ExecutionSummary[]> {
-  const res = await fetch(`${baseUrl}/api/executions`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/executions failed: ${res.status}`)
-  }
-  return (await res.json()) as ExecutionSummary[]
+  return requestJSON(baseUrl, 'GET', '/api/executions')
 }
 
 /** fetchTemplates GETs /api/templates: every `wee export` bundle the server's
  *  --templates directory holds (M1.14's gallery source). Empty (not an
  *  error) when the server wasn't started with --templates. */
 export async function fetchTemplates(baseUrl: string): Promise<Template[]> {
-  const res = await fetch(`${baseUrl}/api/templates`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/templates failed: ${res.status}`)
-  }
-  return (await res.json()) as Template[]
+  return requestJSON(baseUrl, 'GET', '/api/templates')
 }
 
 /** importTemplate POSTs /api/templates/{name}/import: unpacks the bundle under
  *  the server workspace state dir and returns a workflow path POST /api/run can
  *  resolve, plus the workflow itself. */
 export async function importTemplate(baseUrl: string, name: string): Promise<ImportedTemplate> {
-  const res = await fetch(`${baseUrl}/api/templates/${encodeURIComponent(name)}/import`, { method: 'POST' })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `POST /api/templates/${name}/import failed: ${res.status}`)
-  }
-  return (await res.json()) as ImportedTemplate
+  return requestJSON(baseUrl, 'POST', `/api/templates/${encodeURIComponent(name)}/import`)
 }
 
 /** fetchWorkerVersions GETs /api/workers/{id}: every version of that Worker
@@ -170,12 +143,8 @@ export async function importTemplate(baseUrl: string, name: string): Promise<Imp
  *  open workflow's sibling *.worker.yaml files actually live (a template
  *  import nests them under a subdirectory; a plain file import doesn't). */
 export async function fetchWorkerVersions(baseUrl: string, id: string, dir: string): Promise<Worker[]> {
-  const res = await fetch(`${baseUrl}/api/workers/${encodeURIComponent(id)}?dir=${encodeURIComponent(dir)}`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/workers/${id} failed: ${res.status}`)
-  }
-  const data = (await res.json()) as { versions: Worker[] }
-  return data.versions
+  const path = `/api/workers/${encodeURIComponent(id)}?dir=${encodeURIComponent(dir)}`
+  return (await requestJSON<{ versions: Worker[] }>(baseUrl, 'GET', path)).versions
 }
 
 /** saveWorker POSTs /api/workers: writes the edited Worker as a new version
@@ -183,27 +152,14 @@ export async function fetchWorkerVersions(baseUrl: string, id: string, dir: stri
  *  patch bump itself) and returns the saved copy, version included — the
  *  caller re-points the editing node's `worker` ref at it. */
 export async function saveWorker(baseUrl: string, worker: Worker, dir: string): Promise<Worker> {
-  const res = await fetch(`${baseUrl}/api/workers`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ worker, dir }),
-  })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `POST /api/workers failed: ${res.status}`)
-  }
-  const data = (await res.json()) as { worker: Worker }
-  return data.worker
+  return (await requestJSON<{ worker: Worker }>(baseUrl, 'POST', '/api/workers', { worker, dir })).worker
 }
 
 /** fetchSecretsStatus GETs /api/secrets: which of the named env vars are
  *  currently set on the server process — never the values themselves (M1.14e).
  *  The Settings panel uses this to render "● set" / "○ not set" per field. */
 export async function fetchSecretsStatus(baseUrl: string, names: string[]): Promise<Record<string, boolean>> {
-  const res = await fetch(`${baseUrl}/api/secrets?names=${encodeURIComponent(names.join(','))}`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/secrets failed: ${res.status}`)
-  }
-  return (await res.json()) as Record<string, boolean>
+  return requestJSON(baseUrl, 'GET', `/api/secrets?names=${encodeURIComponent(names.join(','))}`)
 }
 
 /** setSecret POSTs /api/secrets: applies name=value to the server process's
@@ -211,22 +167,12 @@ export async function fetchSecretsStatus(baseUrl: string, names: string[]): Prom
  *  2026-07-20). Takes effect starting with the next run; nothing already
  *  running is affected. */
 export async function setSecret(baseUrl: string, name: string, value: string): Promise<void> {
-  const res = await fetch(`${baseUrl}/api/secrets`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, value }),
-  })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `POST /api/secrets failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'POST', '/api/secrets', { name, value })
 }
 
 /** unsetSecret DELETEs /api/secrets?name=...: clears a previously set env var. */
 export async function unsetSecret(baseUrl: string, name: string): Promise<void> {
-  const res = await fetch(`${baseUrl}/api/secrets?name=${encodeURIComponent(name)}`, { method: 'DELETE' })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `DELETE /api/secrets failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'DELETE', `/api/secrets?name=${encodeURIComponent(name)}`)
 }
 
 // --- Run controls (M2.2, REQ-CTRL-03) ---
@@ -235,36 +181,23 @@ export async function unsetSecret(baseUrl: string, name: string): Promise<void> 
  *  The server cancels the run's context (REQ-RUNTIME-05); the run finalizes as
  *  cancelled and the live stream closes. A 409 means it was not running. */
 export async function cancelExecution(baseUrl: string, id: string): Promise<void> {
-  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(id)}/cancel`, { method: 'POST' })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `cancel ${id} failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'POST', `/api/executions/${encodeURIComponent(id)}/cancel`)
 }
 
 /** retryExecution POSTs /api/executions/{id}/retry: resumes the SAME execution,
  *  reusing completed nodes and re-running the rest. With `from`, that node and
  *  its downstream re-run too (retry-from-node). Returns the same id it acts on. */
 export async function retryExecution(baseUrl: string, id: string, from?: string): Promise<string> {
-  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(id)}/retry`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(from ? { from } : {}),
-  })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `retry ${id} failed: ${res.status}`)
-  }
-  return ((await res.json()) as RunResponse).executionId
+  const path = `/api/executions/${encodeURIComponent(id)}/retry`
+  return (await requestJSON<RunResponse>(baseUrl, 'POST', path, from ? { from } : {})).executionId
 }
 
 /** reexecuteExecution POSTs /api/executions/{id}/reexecute: re-runs the frozen
  *  workflow as a NEW execution (cache reuses unchanged nodes). Returns the new
  *  execution id to watch. */
 export async function reexecuteExecution(baseUrl: string, id: string): Promise<string> {
-  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(id)}/reexecute`, { method: 'POST' })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `reexecute ${id} failed: ${res.status}`)
-  }
-  return ((await res.json()) as RunResponse).executionId
+  const path = `/api/executions/${encodeURIComponent(id)}/reexecute`
+  return (await requestJSON<RunResponse>(baseUrl, 'POST', path)).executionId
 }
 
 export interface CacheClearRequest {
@@ -278,25 +211,11 @@ export interface CacheClearRequest {
  *  or the keys a given execution (optionally one node) recorded. Returns how
  *  many entries were removed. */
 export async function clearCache(baseUrl: string, req: CacheClearRequest): Promise<number> {
-  const res = await fetch(`${baseUrl}/api/cache/clear`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(req),
-  })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `cache clear failed: ${res.status}`)
-  }
-  return ((await res.json()) as { removed: number }).removed
+  return (await requestJSON<{ removed: number }>(baseUrl, 'POST', '/api/cache/clear', req)).removed
 }
 
 export async function approveExecution(baseUrl: string, id: string, checkpoint: string): Promise<void> {
-  const res = await fetch(
-    `${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}/approve`,
-    { method: 'POST' },
-  )
-  if (!res.ok) {
-    throw new Error((await res.text()) || `approve ${checkpoint} failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/approve`)
 }
 
 export async function rejectExecution(
@@ -305,25 +224,13 @@ export async function rejectExecution(
   checkpoint: string,
   reason = '',
 ): Promise<void> {
-  const res = await fetch(
-    `${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}/reject`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(reason ? { reason } : {}) },
-  )
-  if (!res.ok) {
-    throw new Error((await res.text()) || `reject ${checkpoint} failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/reject`, reason ? { reason } : {})
 }
 
 /** requestChanges sends a reviewer's feedback; the server re-runs the Worker
  *  that produced the proposal (ADR 0019). */
 export async function requestChanges(baseUrl: string, id: string, checkpoint: string, feedback: string): Promise<void> {
-  const res = await fetch(
-    `${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}/request-changes`,
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feedback }) },
-  )
-  if (!res.ok) {
-    throw new Error((await res.text()) || `request changes ${checkpoint} failed: ${res.status}`)
-  }
+  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/request-changes`, { feedback })
 }
 
 /** ApprovalInfo is the server's view of one checkpoint: which Worker a change
@@ -337,11 +244,7 @@ export interface ApprovalInfo {
 }
 
 export async function fetchApprovals(baseUrl: string, id: string): Promise<ApprovalInfo[]> {
-  const res = await fetch(`${baseUrl}/api/executions/${encodeURIComponent(id)}/approvals`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `approvals ${id} failed: ${res.status}`)
-  }
-  return (await res.json()) as ApprovalInfo[]
+  return requestJSON(baseUrl, 'GET', `/api/executions/${encodeURIComponent(id)}/approvals`)
 }
 
 /** bundleUrl is the GET download URL for an execution's portable bundle (tar) —
@@ -355,25 +258,13 @@ export function bundleUrl(baseUrl: string, id: string): string {
 /** fetchSettings GETs /api/settings: the durable, non-secret control-plane
  *  config. Never returns a secret value. */
 export async function fetchSettings(baseUrl: string): Promise<Settings> {
-  const res = await fetch(`${baseUrl}/api/settings`)
-  if (!res.ok) {
-    throw new Error((await res.text()) || `GET /api/settings failed: ${res.status}`)
-  }
-  return (await res.json()) as Settings
+  return requestJSON(baseUrl, 'GET', '/api/settings')
 }
 
 /** saveSettings PUTs /api/settings and returns the persisted copy. Any secret
  *  value sent is dropped server-side (the Settings type has no field for one). */
 export async function saveSettings(baseUrl: string, settings: Settings): Promise<Settings> {
-  const res = await fetch(`${baseUrl}/api/settings`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(settings),
-  })
-  if (!res.ok) {
-    throw new Error((await res.text()) || `PUT /api/settings failed: ${res.status}`)
-  }
-  return (await res.json()) as Settings
+  return requestJSON(baseUrl, 'PUT', '/api/settings', settings)
 }
 
 async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
@@ -388,7 +279,13 @@ async function requestJSON<T>(baseUrl: string, method: string, path: string, bod
   if (res.headers.get('Content-Type')?.toLowerCase().includes('text/html')) {
     throw new Error('The server returned the WEE page for an API request. Restart wee serve with the current build and refresh.')
   }
-  return (res.status === 204 ? undefined : await res.json()) as T
+  // An empty body (a 202 or 204 with nothing to say) resolves to undefined.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
+}
+
+function approvalPath(id: string, checkpoint: string): string {
+  return `/api/executions/${encodeURIComponent(id)}/approvals/${encodeURIComponent(checkpoint)}`
 }
 
 /** fetchLibrary GETs /api/workflows: saved workflows, most recently changed first. */
