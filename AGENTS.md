@@ -50,6 +50,14 @@ AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step'
 - Every requirement carries a stable `REQ-*`/`NFR-*` ID; milestones and acceptance tests cite the IDs they
   deliver/verify.
 
+## UI verification
+
+- Before committing UI changes or reporting them ready, run the full UI check from `ui/`: use the Node
+  and pnpm versions in [UI CI](.github/workflows/ui.yml), then run `pnpm install --frozen-lockfile`,
+  `pnpm lint`, `pnpm typecheck`, and `CI=true pnpm test`. Report any check that could not run.
+- After a push, verify the UI workflow result for the exact commit SHA before calling CI green. Report
+  local results and GitHub Actions results separately.
+
 ## Product language (PRIN-04)
 
 Write for the person running or building a workflow. Use familiar terms and explain serialized names
