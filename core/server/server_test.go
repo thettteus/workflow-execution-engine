@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -952,6 +953,70 @@ func TestSaveWorkerReusesAnIdenticalVersion(t *testing.T) {
 	}
 	if all, _ := scanWorkerVersions(dir, "reviewer"); len(all) != 2 {
 		t.Errorf("versions on disk = %d, want 2 (no duplicate)", len(all))
+	}
+}
+
+// TestSaveWorkerAfterAPreReleaseNeverOverwritesAnOlderVersion: a pre-release
+// is valid semver, so the next version is bumped past it and the existing
+// reviewer@1.0.0 file stays byte-identical.
+func TestSaveWorkerAfterAPreReleaseNeverOverwritesAnOlderVersion(t *testing.T) {
+	s, dir := fastServerWithTemplates(t, "")
+	writeWorkerFile(t, dir, "reviewer@1.0.0.worker.yaml", demoWorker("reviewer", "1.0.0"))
+	rc := demoWorker("reviewer", "1.1.0-rc.1")
+	rc.Objective = "release candidate"
+	writeWorkerFile(t, dir, "reviewer@1.1.0-rc.1.worker.yaml", rc)
+	original, err := os.ReadFile(filepath.Join(dir, "reviewer@1.0.0.worker.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	edited := demoWorker("reviewer", "1.0.0")
+	edited.Objective = "a third objective"
+	var got saveWorkerResponse
+	if code := call(t, "POST", ts.URL+"/api/workers", saveWorkerRequest{Worker: edited}, &got); code != http.StatusOK || got.Worker.Version != "1.1.1" {
+		t.Fatalf("save = %d %q, want 1.1.1", code, got.Worker.Version)
+	}
+	after, err := os.ReadFile(filepath.Join(dir, "reviewer@1.0.0.worker.yaml"))
+	if err != nil || string(after) != string(original) {
+		t.Errorf("reviewer@1.0.0 changed on disk, want byte-identical")
+	}
+}
+
+// REQ-VERSION-01: writers sharing a directory cannot overwrite each other's
+// version, even without the same in-process mutex.
+func TestAtomicCreateNeverReplacesAWorkerVersion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "reviewer@1.0.0.worker.yaml")
+	type result struct {
+		content string
+		err     error
+	}
+	results := make(chan result, 2)
+	for _, content := range []string{"first edit", "second edit"} {
+		go func() {
+			results <- result{content, atomicCreate(path, []byte(content))}
+		}()
+	}
+	var winner string
+	var conflicts int
+	for range 2 {
+		got := <-results
+		switch {
+		case got.err == nil:
+			winner = got.content
+		case errors.Is(got.err, os.ErrExist):
+			conflicts++
+		default:
+			t.Fatalf("publish %q: %v", got.content, got.err)
+		}
+	}
+	if conflicts != 1 || winner == "" {
+		t.Fatalf("want one publisher and one conflict, got winner %q and %d conflicts", winner, conflicts)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != winner {
+		t.Fatalf("published file = %q, %v; want %q", data, err, winner)
 	}
 }
 

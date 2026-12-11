@@ -19,6 +19,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -27,7 +28,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -819,7 +819,11 @@ func (s *Server) handleSaveWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fileName := req.Worker.ID + "@" + req.Worker.Version + ".worker.yaml"
-	if err := atomicWrite(filepath.Join(scanDir, fileName), data); err != nil {
+	// Publish without replacing the destination, even across server processes.
+	if err := atomicCreate(filepath.Join(scanDir, fileName), data); errors.Is(err, os.ErrExist) {
+		http.Error(w, fileName+" already exists; reload versions and retry", http.StatusConflict)
+		return
+	} else if err != nil {
 		http.Error(w, "write "+fileName+": "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -931,7 +935,7 @@ func scanWorkerVersions(dir, id string) ([]domain.Worker, error) {
 			out = append(out, wk)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return semverLess(out[i].Version, out[j].Version) })
+	sort.Slice(out, func(i, j int) bool { return registry.VersionLess(out[i].Version, out[j].Version) })
 	return out, nil
 }
 
@@ -958,55 +962,15 @@ func sameWorkerVersion(existing []domain.Worker, w domain.Worker) (domain.Worker
 	return domain.Worker{}, false
 }
 
-// nextPatchVersion returns one patch bump past the highest version in
-// existing, or "1.0.0" if there are none yet. Only MAJOR.MINOR.PATCH is
-// understood (every version in this project is plain semver) — a version
-// string that doesn't parse as three integers is treated as lower than any
-// that does, so a save still succeeds with a sane starting point rather than
-// erroring on an unexpected format.
+// nextPatchVersion bumps the highest valid version, or starts at "1.0.0".
 func nextPatchVersion(existing []domain.Worker) string {
-	if len(existing) == 0 {
-		return "1.0.0"
+	if len(existing) > 0 {
+		latest := existing[len(existing)-1].Version // scanWorkerVersions sorts oldest-first
+		if next, ok := registry.NextPatch(latest); ok {
+			return next
+		}
 	}
-	latest := existing[len(existing)-1].Version // scanWorkerVersions returns oldest-first
-	major, minor, patch, ok := parseSemver(latest)
-	if !ok {
-		return "1.0.0"
-	}
-	return fmt.Sprintf("%d.%d.%d", major, minor, patch+1)
-}
-
-func parseSemver(v string) (major, minor, patch int, ok bool) {
-	parts := strings.SplitN(v, ".", 3)
-	if len(parts) != 3 {
-		return 0, 0, 0, false
-	}
-	var err error
-	if major, err = strconv.Atoi(parts[0]); err != nil {
-		return 0, 0, 0, false
-	}
-	if minor, err = strconv.Atoi(parts[1]); err != nil {
-		return 0, 0, 0, false
-	}
-	if patch, err = strconv.Atoi(parts[2]); err != nil {
-		return 0, 0, 0, false
-	}
-	return major, minor, patch, true
-}
-
-func semverLess(a, b string) bool {
-	aMaj, aMin, aPatch, aOK := parseSemver(a)
-	bMaj, bMin, bPatch, bOK := parseSemver(b)
-	if !aOK || !bOK {
-		return a < b // unparseable — stable, arbitrary fallback, never crashes
-	}
-	if aMaj != bMaj {
-		return aMaj < bMaj
-	}
-	if aMin != bMin {
-		return aMin < bMin
-	}
-	return aPatch < bPatch
+	return "1.0.0"
 }
 
 // listExecutionIDs returns recorded execution ids, newest first — ids are
