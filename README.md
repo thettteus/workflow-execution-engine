@@ -98,7 +98,7 @@ watchers.
 
 ## Build workflows in Go
 
-Build a workflow with `sdk.New`, add AI and tool steps with `.AIStep` and `.Tool`, then run it from your Go program. Set `sdk.RunOptions.Model` to use one model for the run. In YAML, a `worker:` reference identifies the configuration for an AI step. [Go SDK guide](docs/sdk-reference.md)
+Build a workflow with `sdk.New`, add AI and tool steps with `.AIStep` and `.Tool`, then run it from your Go program. In YAML, a `worker:` reference identifies the configuration for an AI step. Start with [the runnable issue-triage example](examples/sdk-external), which covers inputs, typed results, approvals, and replay without API keys. [Go SDK guide](docs/sdk-reference.md)
 
 ## Documentation
 
