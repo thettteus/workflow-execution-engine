@@ -48,7 +48,7 @@ Rules:
 
 > Phase 1 is a historical execution record. **M2.14 — Model Routing & Evaluation** is delivered, and **E1 — Reviewable dataset and lineage** is next. See [ROADMAP.md](ROADMAP.md) and [PHASE-2-PLAN.md](PHASE-2-PLAN.md). Do not start M1.16/M1.17 from this file: they were superseded by the public roadmap.
 
-- **Current milestone:** M1.15 — Product Proof & Practical Workflows. The reliable product path is now
+- **Last Phase 1 milestone (superseded, see the note above):** M1.15 — Product Proof & Practical Workflows. The reliable product path is now
   read-only by default: PR Review, Test Generator, and Change Risk Analysis. Semantic output viewers,
   bounded previews, per-node usage charts, output-first Inspector disclosure, and the reduced workspace
   tab set are implemented and mechanically verified. Real provider runs for the two new templates and a
