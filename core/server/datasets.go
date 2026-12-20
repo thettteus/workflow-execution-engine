@@ -3,7 +3,6 @@ package server
 import (
 	"encoding/json"
 	"net/http"
-	"unicode/utf8"
 
 	"github.com/thettteus/workflow-execution-engine/core/eval"
 	"github.com/thettteus/workflow-execution-engine/core/store"
@@ -13,13 +12,14 @@ import (
 // (REQ-DATA-10). They hold no logic of their own; core/eval validates every
 // request and its errors are returned as 400s, as annotations are.
 
-// datasetExample is an example with its content, so the UI can show it
-// without a second request per artifact.
+// datasetExample is an example with its content (base64, as audit records
+// carry it), so the UI can show it without a request per artifact. Content of
+// an artifact no longer in the store is omitted.
 type datasetExample struct {
 	eval.Example
-	InputContent     []string `json:"inputContent"`
-	OutputContent    string   `json:"outputContent"`
-	CorrectedContent string   `json:"correctedContent,omitempty"`
+	InputContent     [][]byte `json:"inputContent"`
+	OutputContent    []byte   `json:"outputContent,omitempty"`
+	CorrectedContent []byte   `json:"correctedContent,omitempty"`
 }
 
 const datasetBodyLimit = 1 << 20 // a corrected output is the largest body
@@ -52,24 +52,18 @@ func (s *Server) handleDatasetExamples(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := store.New(s.workspace)
-	text := func(hash string) string {
-		b, err := st.Get(hash)
-		switch {
-		case err != nil:
-			return "(artifact unavailable)"
-		case !utf8.Valid(b):
-			return "(binary content)"
-		}
-		return string(b)
+	content := func(hash string) []byte {
+		b, _ := st.Get(hash) // missing content is shown as unavailable, not a failed list
+		return b
 	}
 	out := make([]datasetExample, len(examples))
 	for i, ex := range examples {
-		out[i] = datasetExample{Example: ex, InputContent: make([]string, len(ex.InputHashes)), OutputContent: text(ex.OutputHash)}
+		out[i] = datasetExample{Example: ex, InputContent: make([][]byte, len(ex.InputHashes)), OutputContent: content(ex.OutputHash)}
 		for j, h := range ex.InputHashes {
-			out[i].InputContent[j] = text(h)
+			out[i].InputContent[j] = content(h)
 		}
 		if ex.Review != nil && ex.Review.CorrectedOutputHash != "" {
-			out[i].CorrectedContent = text(ex.Review.CorrectedOutputHash)
+			out[i].CorrectedContent = content(ex.Review.CorrectedOutputHash)
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

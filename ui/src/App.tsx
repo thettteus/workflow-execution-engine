@@ -4,6 +4,7 @@ import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
 import { EvaluationWorkspace } from './components/EvaluationWorkspace'
 import { BranchWatches } from './components/BranchWatches'
+import { DatasetView } from './components/DatasetView'
 import { DocsView } from './components/DocsView'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { Inspector } from './components/Inspector'
@@ -295,6 +296,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenEditor={() => setWorkspaceView('workflow')}
       />
+      <DatasetView visible={workspaceView === 'datasets'} onOpenSourceRun={openSourceRun} />
       {!runOnly && dockOpen && !timelineMaximized && (
         <ResizeHandle
           axis="y"

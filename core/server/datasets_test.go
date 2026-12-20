@@ -36,7 +36,7 @@ func TestDatasetFromTheWorkspace(t *testing.T) {
 		t.Fatalf("examples = %d %+v", code, examples)
 	}
 	first, second := examples[0], examples[1]
-	if first.ExecutionID != "pr-00" || len(first.InputContent) == 0 || !strings.Contains(first.OutputContent, "verdict") {
+	if first.ExecutionID != "pr-00" || len(first.InputContent) == 0 || !strings.Contains(string(first.OutputContent), "verdict") {
 		t.Fatalf("example content = %+v", first)
 	}
 
@@ -55,7 +55,7 @@ func TestDatasetFromTheWorkspace(t *testing.T) {
 		t.Errorf("correction breaking the Contract = %d", code)
 	}
 	call(t, "GET", api+"/reviews/examples", nil, &examples)
-	if examples[0].Review.Decision != "approve" || examples[1].Review.Decision != "correct" || examples[1].CorrectedContent != corrected {
+	if examples[0].Review.Decision != "approve" || examples[1].Review.Decision != "correct" || string(examples[1].CorrectedContent) != corrected {
 		t.Fatalf("reviewed examples = %+v", examples)
 	}
 
