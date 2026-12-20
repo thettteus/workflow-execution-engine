@@ -162,23 +162,50 @@ The annotation file is a JSON array with `executionId`, `node`, `group`, `cohort
 and `reason`; `expected` and optional observed labels use `A`, `B`, or `C`. These labels must be independently
 reviewed. The production model's prior decision is never used as a label.
 
-## `wee dataset export <worker@version>`
+## `wee dataset`
 
-Exports one JSONL row per successful production invocation and per persisted
-counterfactual evaluation result for the Worker. Hashes and provenance are
-included by default; artifact content is excluded unless `--include-content` is
-explicitly provided.
+Builds a reviewed dataset from one Worker's recorded runs, freezes it into immutable versions, and
+exports them. Every subcommand accepts `--workspace` (default `.workflow`). Reviews and versions are
+stored under `<workspace>/datasets/<id>/`; recorded runs are never changed.
+
+| Command | What it does |
+|---|---|
+| `wee dataset create <id> --worker <worker@version>` | creates a dataset; `--group-input <name>` groups runs that share that workflow input value (default: each run is its own group) |
+| `wee dataset examples <id>` | lists each distinct example: id, current review, group, source run/node, model, and duplicate count |
+| `wee dataset review <id> <example-id> approve\|reject\|correct` | appends a decision; `reject` and `correct` need `--reason`, and `correct` needs `--corrected <file>` with the output the Worker should have produced (checked against its Contract) |
+| `wee dataset freeze <id>` | writes the next version from approved and corrected examples; `--validation` and `--test` (0–1) reserve the newest groups, whole groups at a time |
+| `wee dataset versions <id>` | lists frozen versions with split counts, exclusions, and digest |
+
+```sh
+wee dataset create reviews --worker reviewer@1.2.0 --group-input pr
+wee dataset examples reviews
+wee dataset review reviews 3f9a… correct --reason "missed a defect" --corrected fixed.json
+wee dataset freeze reviews --validation 0.1 --test 0.2
+```
+
+### `wee dataset export`
+
+With a Worker ref, exports one JSONL row per successful production invocation and per persisted
+counterfactual evaluation result for the Worker. Hashes and provenance are included by default;
+artifact content is excluded unless `--include-content` is explicitly provided.
+
+With `--dataset <id>@v<N> --split <split>`, exports that frozen version's rows of one split for training:
+dataset id, version, digest, example id, split, Worker, provider and model, source run and node, input
+content, reviewed output content, and review decision. Every artifact is checked against its recorded
+hash; on any failure nothing is written.
 
 | Flag | Default | Meaning |
 |---|---|---|
 | `-o`, `--output` | stdout | write JSONL to a file instead of stdout |
-| `--workspace` | `".workflow"` | workspace state directory |
-| `--include-content` | | include input and output artifact content; use only for a trusted destination |
+| `--include-content` | | Worker export only: include input and output artifact content; use only for a trusted destination |
+| `--dataset` | | frozen version to export, as `<id>@v<N>` (always includes content) |
+| `--split` | | split of `--dataset`: `train`, `validation`, or `test` |
 | `-h`, `--help` | | help for dataset export |
 
 ```sh
 wee dataset export reviewer@1.2.0 --workspace .workflow -o reviewer.jsonl
 wee dataset export reviewer@1.2.0 --include-content > reviewer-with-content.jsonl
+wee dataset export --dataset reviews@v1 --split train -o train.jsonl
 ```
 
 ## `wee watch`

@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–3 delivered and owner-approved; step 4 (CLI and training export) is next.
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–3 delivered and owner-approved. Step 4 (CLI and training export) implemented and verified locally; owner review pending.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -146,7 +146,15 @@ schema validation, and manifest digest checks. The digest follows REQ-DATA-06 ex
 (CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
 **Step 3 closure (2026-12-20):** owner approved, with one change: the version number is also left out
 of the digest, so identical content keeps one identity (the filename check still binds the version).
-REQ-DATA-06 and `TestDatasetManifestIntegrity` were updated. Step 3 is closed; step 4 is next and has not started.
+REQ-DATA-06 and `TestDatasetManifestIntegrity` were updated. Step 3 is closed.
+
+**Step 4 verification (2026-12-20):** `eval.ExportDatasetVersion` writes REQ-DATA-07 rows for one
+split, reading every artifact and checking its hash before writing anything. `wee dataset` gains
+`create`, `examples`, `review`, `freeze`, and `versions`, and `export --dataset <id>@v<N> --split`
+(REQ-DATA-09); a file output is written only after the export succeeds. `wee eval --dataset` evaluates
+a frozen split and moves to step 5 with REQ-DATA-08. `docs/cli-reference.md` documents the commands.
+`go test ./... -race`, build, vet, CI-pinned lint, and `git diff --check` passed. Step 4 remains
+unchecked pending owner review.
 
 ### E2 — Evidence-based routing **[LATER]**
 
