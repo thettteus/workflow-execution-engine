@@ -1,6 +1,7 @@
 package eval_test
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -517,5 +518,68 @@ func TestDatasetExportRefusesNonTextContent(t *testing.T) {
 	err = eval.ExportDatasetVersion(&out, base, "reviews", 1, eval.SplitTrain)
 	if err == nil || !strings.Contains(err.Error(), "not UTF-8") || out.Len() != 0 {
 		t.Fatalf("non-text input: out=%q, err=%v", out.String(), err)
+	}
+}
+
+// REQ-DATA-08: an evaluation on a frozen split runs only that split's cases,
+// names the version it measured on, and refuses data that no longer matches.
+func TestEvaluateFrozenSplit(t *testing.T) {
+	base := t.TempDir()
+	examples := versionExamples(t, base, []string{"a", "b", "c", "d"}, []int{0, 1, 2, 3})
+	approveExamples(t, base, examples[:3])
+	// run-03 recorded "approve"; the reviewer corrected it to what gpt-4.1 answers.
+	r, err := eval.ReviewExample(base, "reviews", examples[3].ID, eval.DecisionCorrect, "odd diff", []byte(`{"verdict":"request-changes"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := eval.FreezeDataset(base, "reviews", eval.SplitRatios{Test: .5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fake{}
+	opts := eval.Options{Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4.1"), Agree: []string{"verdict"},
+		Dataset: &eval.DatasetSplit{ID: "reviews", Version: 1, Split: eval.SplitTest}}
+	rep, err := eval.Run(context.Background(), base, registry(f), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, r := range rep.Rows {
+		ids = append(ids, r.ExecutionID)
+	}
+	if rep.Cases != 2 || strings.Join(ids, ",") != "run-02,run-03" || len(rep.Skipped) != 0 ||
+		*rep.Dataset != (eval.DatasetSplit{ID: "reviews", Version: 1, Digest: m.Digest, Split: eval.SplitTest}) {
+		t.Fatalf("cases = %d, rows = %v, skipped = %v, dataset = %+v", rep.Cases, ids, rep.Skipped, rep.Dataset)
+	}
+	// The correction, not the recorded output, is the reference.
+	last := rep.Rows[1]
+	if !rep.Rows[0].Agree || !last.Agree || last.ReferenceHash != r.CorrectedOutputHash ||
+		fmt.Sprint(last.ReferenceValues) != "[request-changes]" {
+		t.Fatalf("rows = %+v", rep.Rows)
+	}
+	if got := *m.Labeled(); got != (eval.LabeledDataset{ID: "reviews", Digest: m.Digest, Train: 2, Test: 2, TestFrozen: true}) {
+		t.Fatalf("labeled dataset = %+v", got)
+	}
+
+	for name, d := range map[string]eval.DatasetSplit{
+		"unknown split":   {ID: "reviews", Version: 1, Split: "holdout"},
+		"missing version": {ID: "reviews", Version: 2, Split: eval.SplitTest},
+	} {
+		opts.Dataset = &d
+		if _, err := eval.Run(context.Background(), base, registry(f), opts); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	opts.Dataset = &eval.DatasetSplit{ID: "reviews", Version: 1, Split: eval.SplitTest}
+	other := opts
+	other.Worker = "source@1.0.0"
+	if _, err := eval.Run(context.Background(), base, registry(f), other); err == nil || !strings.Contains(err.Error(), "reviewer@1.0.0") {
+		t.Errorf("other Worker: err = %v", err)
+	}
+	if err := os.RemoveAll(filepath.Join(base, "executions", "run-03")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eval.Run(context.Background(), base, registry(f), opts); err == nil || !strings.Contains(err.Error(), "1 of 2") {
+		t.Errorf("missing frozen case: err = %v", err)
 	}
 }

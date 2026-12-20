@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–4 delivered and owner-approved; step 5 (evaluation on a frozen split) is next.
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–4 delivered and owner-approved. Step 5 (evaluation on a frozen split) implemented and verified locally; owner review pending.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -157,7 +157,15 @@ a frozen split and moves to step 5 with REQ-DATA-08. `docs/cli-reference.md` doc
 an output-file cleanup that could delete an untouched existing file, rejected `--split` without
 `--dataset`, and refused non-UTF-8 content that JSON would silently rewrite.
 **Step 4 closure (2026-12-20):** owner approved, including the deferral of `wee eval --dataset` to
-step 5. Step 4 is closed; step 5 is next and has not started.
+step 5. Step 4 is closed.
+
+**Step 5 verification (2026-12-20):** `eval.Options.Dataset` restricts an evaluation to one split of a
+frozen version, and the report records the dataset id, version, digest, and split. A frozen case that
+can no longer be rebuilt, another Worker's version, or an unknown split is refused rather than measured
+on less data. A corrected example is scored against its correction, not the recorded output (owner
+decision). `DatasetVersion.Labeled` fills the labeled report's dataset block (id, digest, split
+counts, test frozen). `wee eval` gains `--dataset <id>@v<N> --split <split>`. Step 5 remains unchecked
+pending owner review.
 
 ### E2 — Evidence-based routing **[LATER]**
 

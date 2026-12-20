@@ -128,12 +128,13 @@ output file.
 
 ### REQ-DATA-08 — Evaluation on a frozen split
 When an evaluation names a dataset version and split, the evaluator shall restrict its cases to that split's
-examples and record the dataset id, version, digest, and split in the report. The labeled report export
+examples and record the dataset id, version, digest, and split in the report. Each case's reference output shall be
+its effective output: the corrected one when a reviewer corrected it. The labeled report export
 (REQ-ROUTE-14) shall then fill its dataset block from the manifest: id, digest, split counts, and the test
 split marked frozen.
 - **Rationale:** a held-out claim is only honest when the data it was measured on is named and was fixed
   before the measurement.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestEvaluateFrozenSplit`, `cmd.TestDatasetReviewFreezeExportFromTheTerminal`.
 
 ## Surfaces
 
@@ -142,7 +143,7 @@ The `wee dataset` command shall offer `create`, `examples`, `review`, `freeze`, 
 `wee dataset export` shall keep its REQ-ROUTE-08 behavior for a Worker ref and write REQ-DATA-07 rows when
 given `--dataset <id>@v<N> --split <split>`. `wee eval` shall accept `--dataset <id>@v<N> --split <split>`.
 Each is a thin caller of `core/eval`.
-- **Delivered by:** E1. **Verified by:** `cmd.TestDatasetReviewFreezeExportFromTheTerminal`, `cmd.TestDatasetExportFromTheTerminal`; `wee eval --dataset` with step 5 (REQ-DATA-08).
+- **Delivered by:** E1. **Verified by:** `cmd.TestDatasetReviewFreezeExportFromTheTerminal`, `cmd.TestDatasetExportFromTheTerminal`.
 
 ### REQ-DATA-10 — Workspace API and Dataset view
 `wee serve` shall expose the dataset operations over its workspace HTTP API. The UI Dataset view shall show

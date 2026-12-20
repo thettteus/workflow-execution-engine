@@ -343,6 +343,23 @@ func ExportDatasetVersion(out io.Writer, workspace, id string, version int, spli
 	return err
 }
 
+// Labeled is the labeled report's dataset block for this version (REQ-DATA-08):
+// its id, digest, and split counts, with the test split frozen by construction.
+func (m DatasetVersion) Labeled() *LabeledDataset {
+	d := &LabeledDataset{ID: m.DatasetID, Digest: m.Digest, TestFrozen: true}
+	for _, r := range m.Rows {
+		switch r.Split {
+		case SplitTrain:
+			d.Train++
+		case SplitValidation:
+			d.Validation++
+		case SplitTest:
+			d.Test++
+		}
+	}
+	return d
+}
+
 func datasetVersionPath(workspace, id string, version int) string {
 	return filepath.Join(datasetDir(workspace, id), "versions", fmt.Sprintf("v%d.json", version))
 }

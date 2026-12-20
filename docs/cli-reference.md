@@ -118,6 +118,8 @@ cache, and the step's definition stay as they were (REQ-ROUTE-04..07).
 | `--annotations` | | JSON file of independent `LabeledAnnotation` records; requires `--labeled-report` and `--rubric-version` |
 | `--labeled-report` | | write an Evaluations-compatible labeled report; cases without annotations are excluded |
 | `--rubric-version` | | version of the independent rubric used by `--annotations` |
+| `--dataset` | | evaluate only one split of a frozen dataset version, as `<id>@v<N>`; the report names the version and digest, and `--labeled-report` fills its dataset block from the manifest |
+| `--split` | | split of `--dataset` to evaluate: `train`, `validation`, or `test` |
 | `-h`, `--help` | | help for eval |
 
 **Exit codes:** `0` done, `2` stopped at `--max-cost` with calls not started (the report is marked
@@ -130,6 +132,7 @@ wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-min
   --candidate local-mlx:mlx-community/Qwen3-4B-4bit --agree verdict --max-cost 0.10 --json > report.json
 wee eval reviewer@1.2.0 --reference openai:gpt-4.1 --candidate openai:gpt-4o-mini --agree verdict \
   --annotations annotations.json --rubric-version issue-triage-v1 --labeled-report evaluations.json
+wee eval reviewer@1.2.0 --candidate openai:gpt-4o-mini --agree verdict --dataset reviews@v1 --split test
 ```
 
 ### `wee eval annotate <report-id>`
