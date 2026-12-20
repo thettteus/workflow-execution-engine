@@ -49,7 +49,7 @@ graph TB
 
     subgraph Clients["Clients — no second source of truth"]
         CLI["cli/ ✅ M1.9 — wee binary (run/replay/inspect/validate/export/cache/init/list/serve)"]
-        SDKPkg["sdk/ ✅ M1.10 — Go authoring SDK, in-process (builder + Run + typed artifacts)"]
+        SDKPkg["sdk/ ✅ M1.10 — Go authoring SDK, in-process (builder + Run + typed artifacts);\nvalidates at Build and decides approvals through the engine ✅ DX-02"]
         UI["ui/ ✅ M1.11 — React + TypeScript visual builder;\nlive event stream ✅ M1.12, inspector/artifacts ✅ M1.13;\nconnections/theme/notifications ✅ M2.9–M2.11"]
     end
 

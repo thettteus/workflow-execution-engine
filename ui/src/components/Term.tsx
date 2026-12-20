@@ -44,13 +44,13 @@ export function Term({ name, children }: { name: keyof typeof EXPLANATIONS; chil
       {children}
       <span
         role="tooltip"
-        className="mt-1 flex items-start gap-1.5 rounded bg-neutral-900 px-2 py-1 text-[11px] font-normal normal-case leading-snug tracking-normal text-white"
+        className="mt-1 flex items-start gap-1.5 rounded bg-[var(--color-text)] px-2 py-1 text-[11px] font-normal normal-case leading-snug tracking-normal text-[var(--color-surface)]"
       >
         <span className="flex-1">{EXPLANATIONS[name]}</span>
         <button
           type="button"
           onClick={dismiss}
-          className="shrink-0 text-neutral-400 hover:text-white"
+          className="shrink-0 text-inherit opacity-70 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-current!"
           aria-label={`Dismiss ${name} explanation`}
         >
           ✕

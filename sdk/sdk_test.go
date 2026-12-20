@@ -1,6 +1,7 @@
 package sdk_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
@@ -29,6 +30,9 @@ func reviewer(id string) domain.Worker {
 // array order (only object keys are sorted), so the orders must agree.
 const yamlEquivalent = `id: pr-review
 version: 1.0.0
+inputs:
+  - name: target
+    default: ./...
 nodes:
   - id: review-security
     worker: review-security@1.0.0
@@ -41,7 +45,7 @@ nodes:
       toolName: terminal
       input:
         command: go
-        args: ["test", "./..."]
+        args: ["test", "${input:target}"]
 edges:
   - { from: review-security, to: fix }
   - { from: review-style, to: fix }
@@ -59,13 +63,14 @@ budget:
 func TestSDKAndYAMLHashIdentical(t *testing.T) {
 	fixer := reviewer("fixer")
 	built, err := sdk.New("pr-review", "1.0.0").
+		Input(domain.InputDecl{Name: "target", Default: "./..."}).
 		Budget(domain.Budget{MaxCostUSD: 0.5, MaxTokens: 20000, MaxDurationMs: 120000, MaxRetriesPerNode: 2}).
 		Parallel(
 			sdk.Worker("review-security", reviewer("review-security")),
 			sdk.Worker("review-style", reviewer("review-style")),
 		).
 		Merge("fix", fixer).
-		Tool("test", domain.ToolCall{ToolName: "terminal", Input: map[string]any{"command": "go", "args": []any{"test", "./..."}}}).
+		Tool("test", domain.ToolCall{ToolName: "terminal", Input: map[string]any{"command": "go", "args": []any{"test", "${input:target}"}}}).
 		Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
@@ -101,8 +106,61 @@ func TestBuildRejectsDuplicateNodeID(t *testing.T) {
 	}
 }
 
+// TestBuildRequiresABudget: a YAML workflow must declare a budget, and so must
+// an SDK one. Forgetting it would otherwise mean no spend limit and no
+// transient retries; Budget(domain.Budget{}) is how to ask for no limits.
+func TestBuildRequiresABudget(t *testing.T) {
+	_, err := sdk.New("wf", "1.0.0").Worker("review", reviewer("reviewer")).Build()
+	if err == nil || !strings.Contains(err.Error(), "has no Budget") {
+		t.Fatalf("Build without Budget: err = %v, want the missing-Budget error", err)
+	}
+	if _, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Worker("review", reviewer("reviewer")).Build(); err != nil {
+		t.Fatalf("Build with an explicit no-limit Budget: %v", err)
+	}
+}
+
+// TestBuildRejectsWhatWeeValidateRejects: Build runs the same schema and graph
+// checks as `wee run`, so a typo in Merge's parents fails here instead of
+// running the step with its input silently missing.
+func TestBuildRejectsWhatWeeValidateRejects(t *testing.T) {
+	_, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).
+		Worker("classify", reviewer("classifier")).
+		Merge("summary", reviewer("summarizer"), "clasify").
+		Build()
+	if err == nil || !strings.Contains(err.Error(), `unknown node "clasify"`) {
+		t.Fatalf("Build err = %v, want the unknown-node graph error", err)
+	}
+}
+
+// TestBuildRejectsAnInvalidOutputSchema: a Contract schema that can never
+// compile fails at Build, before a model call is paid for.
+func TestBuildRejectsAnInvalidOutputSchema(t *testing.T) {
+	bad := reviewer("reviewer")
+	bad.Contract.OutputSchema = map[string]any{"type": "objekt"}
+	_, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Worker("review", bad).Build()
+	if err == nil || !strings.Contains(err.Error(), "reviewer@1.0.0") {
+		t.Fatalf("Build err = %v, want an outputSchema error naming reviewer@1.0.0", err)
+	}
+}
+
+// TestInputDeclaresAWorkflowInput: a step may reference "${input:name}" only
+// when the builder declares it, like the YAML "inputs" list.
+func TestInputDeclaresAWorkflowInput(t *testing.T) {
+	fetch := domain.ToolCall{ToolName: "http", Input: map[string]any{"url": "${input:prUrl}"}}
+	if _, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Tool("fetch", fetch).Build(); err == nil || !strings.Contains(err.Error(), `undeclared workflow input "prUrl"`) {
+		t.Fatalf("Build without Input: err = %v, want the undeclared-input error", err)
+	}
+	wf, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Input(domain.InputDecl{Name: "prUrl", Required: true}).Tool("fetch", fetch).Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if in := wf.Definition().Inputs; len(in) != 1 || in[0].Name != "prUrl" || !in[0].Required {
+		t.Fatalf("Inputs = %+v", in)
+	}
+}
+
 func TestReviseSetsTheNodeRevisionTarget(t *testing.T) {
-	wf, err := sdk.New("wf", "1.0.0").
+	wf, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).
 		Worker("fix", reviewer("wa")).
 		Worker("check", reviewer("wb")).
 		Revise("check", "fix").
@@ -113,7 +171,7 @@ func TestReviseSetsTheNodeRevisionTarget(t *testing.T) {
 	if got := wf.Definition().Nodes[1].Revise; got != "fix" {
 		t.Errorf("Revise = %q, want fix", got)
 	}
-	if _, err := sdk.New("wf", "1.0.0").Worker("fix", reviewer("wa")).Revise("nope", "fix").Build(); err == nil {
+	if _, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Worker("fix", reviewer("wa")).Revise("nope", "fix").Build(); err == nil {
 		t.Error("expected an error for an unknown node")
 	}
 }
@@ -121,7 +179,7 @@ func TestReviseSetsTheNodeRevisionTarget(t *testing.T) {
 // TestParallelMergeGraphShape checks the frontier wiring: Parallel fans out from
 // the frontier, Merge fans back in.
 func TestParallelMergeGraphShape(t *testing.T) {
-	wf, err := sdk.New("wf", "1.0.0").
+	wf, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).
 		Parallel(sdk.Worker("a", reviewer("wa")), sdk.Worker("b", reviewer("wb"))).
 		Merge("m", reviewer("wm")).
 		Build()
@@ -155,7 +213,7 @@ func TestDescribeWorkerPreservesDescriptionInSDKDefinition(t *testing.T) {
 	if w.Description != "Reviews a change for correctness." {
 		t.Fatalf("Description = %q", w.Description)
 	}
-	built, err := sdk.New("wf", "1.0.0").Worker("review", w).Build()
+	built, err := sdk.New("wf", "1.0.0").Budget(domain.Budget{}).Worker("review", w).Build()
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}

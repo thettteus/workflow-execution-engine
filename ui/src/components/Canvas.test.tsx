@@ -220,6 +220,7 @@ describe('Canvas', () => {
 
     // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
     const picker = await screen.findByLabelText('Change model of step a')
+    await within(picker).findByText('gpt-4.1', { selector: 'option' })
     fireEvent.change(picker, { target: { value: 'gpt-4.1' } })
 
     await waitFor(() =>

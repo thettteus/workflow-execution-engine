@@ -127,8 +127,8 @@ func classify(err error) errorClass {
 // delay.
 type backoffFunc func(attempt int) time.Duration
 
-// exponentialBackoff returns base * 2^(attempt-1), capped at max. A zero base
-// yields no delay (used in tests).
+// exponentialBackoff returns base * 2^(attempt-1), capped at max. A zero or
+// negative base yields no delay.
 func exponentialBackoff(base, max time.Duration) backoffFunc {
 	return func(attempt int) time.Duration {
 		if base <= 0 {
@@ -151,8 +151,10 @@ func exponentialBackoff(base, max time.Duration) backoffFunc {
 // each violation's own contract.maxRetries (REQ-CONTRACT-02) — one loop, two
 // counters, so a flaky provider and a stubborn model don't share a budget.
 // onRetry is called before each retry with the running attempt number and the
-// classified error. A transient failure carrying a server Retry-After hint
-// raises the backoff for that attempt (REQ-MODEL-05). Backoff sleeps respect ctx.
+// classified error. Only transient retries back off (REQ-RUNTIME-03): a model
+// fixing its own output gains nothing from waiting. A transient failure carrying
+// a server Retry-After hint raises the backoff for that attempt (REQ-MODEL-05).
+// Backoff sleeps respect ctx.
 func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn func() error, onRetry func(attempt int, err error)) error {
 	transientN, contractN := 0, 0
 	for {
@@ -165,6 +167,7 @@ func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn fu
 		if ctx.Err() != nil {
 			return err
 		}
+		var d time.Duration
 		switch classify(err) {
 		case classFatal:
 			return err
@@ -173,6 +176,7 @@ func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn fu
 				return err
 			}
 			transientN++
+			d = backoff(transientN)
 		case classContractViolation:
 			var cve contractViolationError
 			errors.As(err, &cve)
@@ -185,7 +189,6 @@ func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn fu
 		if onRetry != nil {
 			onRetry(attempt, err)
 		}
-		d := backoff(attempt)
 		if hint, ok := retryAfterOf(err); ok && hint > d {
 			d = hint
 		}

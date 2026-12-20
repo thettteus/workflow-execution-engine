@@ -51,7 +51,7 @@ func runOneWorker(t *testing.T, p model.Provider, maxContractRetries int, budget
 	workers := engine.MapWorkerSource{"reviewer@1.0.0": worker}
 	s, log := newScheduler(t, engine.NewWorkerExecutor(workers, fakeRegistry(p)))
 	wf := &domain.Workflow{ID: "dur", Version: "1.0.0", Nodes: []domain.Node{{ID: "A", Worker: "reviewer@1.0.0"}}}
-	res, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 1, Budget: budget})
+	res, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 1, Budget: budget, RetryBackoff: -1})
 	events, _ := log.ReadAll("e1")
 	return res, err, events
 }

@@ -2,6 +2,7 @@ package sdk_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,7 +115,7 @@ func TestRunUsesModelChoice(t *testing.T) {
 	dir := t.TempDir()
 	original := reviewer("reviewer")
 	original.Model.Params = map[string]any{"temperature": 0.2}
-	wf, err := sdk.New("demo", "1.0.0").AIStep("review", original).Build()
+	wf, err := sdk.New("demo", "1.0.0").Budget(domain.Budget{}).AIStep("review", original).Build()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +140,28 @@ func TestRunUsesModelChoice(t *testing.T) {
 	pinned := snapshot.Workers["reviewer@1.0.0"].Model
 	if pinned.Provider != chosen.Provider || pinned.Model != chosen.ID {
 		t.Fatalf("snapshot pinned %+v", pinned)
+	}
+}
+
+// TestRunRejectsAnUnregisteredTool: a tool step whose tool is missing from
+// RunOptions.Tools fails at Run, before the AI step ahead of it is paid for.
+func TestRunRejectsAnUnregisteredTool(t *testing.T) {
+	wf, err := sdk.New("demo", "1.0.0").Budget(domain.Budget{}).
+		AIStep("review", reviewer("reviewer")).
+		Tool("test", domain.ToolCall{ToolName: "terminal", Input: map[string]any{"command": "go"}}).
+		Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &recordingProvider{}
+	reg := model.NewRegistry()
+	reg.Register("openai", p)
+	_, err = wf.Run(context.Background(), sdk.RunOptions{Workspace: t.TempDir(), Providers: reg})
+	if err == nil || !strings.Contains(err.Error(), `node "test" uses tool "terminal"`) || !strings.Contains(err.Error(), "RunOptions.Tools") {
+		t.Fatalf("Run err = %v, want the unregistered-tool error", err)
+	}
+	if p.params.Model != "" {
+		t.Fatal("the AI step ran before the missing tool was reported")
 	}
 }
 

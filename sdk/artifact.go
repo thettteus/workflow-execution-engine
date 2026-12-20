@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 )
 
@@ -32,6 +33,9 @@ func Artifact[T any](e *Execution, nodeID string) (T, error) {
 		return zero, fmt.Errorf("sdk: no node %q in execution %s", nodeID, e.ID)
 	}
 	if outcome.State != engine.StateSucceeded || outcome.Hash == "" {
+		if res.State == domain.ExecutionPaused {
+			return zero, fmt.Errorf("sdk: node %q has no artifact yet: execution %s is paused for approval; see Execution.PendingApprovals", nodeID, e.ID)
+		}
 		return zero, fmt.Errorf("sdk: node %q did not produce an artifact (state %s)", nodeID, outcome.State)
 	}
 

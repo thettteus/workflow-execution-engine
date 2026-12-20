@@ -35,6 +35,7 @@ type RunOptions struct {
 	Model *ModelChoice
 	// Tools is the sandboxed tool registry for tool-backed nodes. Default empty
 	// (a worker-only workflow needs none); wire the built-ins yourself for tools.
+	// Run fails before anything starts if a tool step's tool is not registered.
 	Tools *tool.Registry
 	// Concurrency caps parallel node execution (0 = engine default).
 	Concurrency int
@@ -76,6 +77,14 @@ func (w *Workflow) Run(ctx context.Context, opts RunOptions) (*Execution, error)
 	tools := opts.Tools
 	if tools == nil {
 		tools = tool.NewRegistry()
+	}
+	for _, n := range w.def.Nodes {
+		if n.Tool == nil {
+			continue
+		}
+		if _, ok := tools.Get(n.Tool.ToolName); !ok {
+			return nil, fmt.Errorf("sdk: node %q uses tool %q, which is not registered; register it in RunOptions.Tools (built-ins: core/tool/filesystem, git, http, terminal)", n.ID, n.Tool.ToolName)
+		}
 	}
 
 	reg := registry.New()
@@ -127,21 +136,8 @@ func (w *Workflow) Run(ctx context.Context, opts RunOptions) (*Execution, error)
 		AllowUnattendedMutations: opts.AllowMutationsWithoutApproval,
 	}
 
-	e := &Execution{
-		ID:     execID,
-		events: make(chan domain.Event, 256),
-		done:   make(chan struct{}),
-		store:  st,
-		def:    w.def,
-	}
-	go func() {
-		res, err := sched.Run(ctx, &w.def, runOpts)
-		e.mu.Lock()
-		e.result, e.runErr = res, err
-		e.mu.Unlock()
-		close(e.done)
-	}()
-	go e.stream(log)
+	e := newExecution(execID, w.def, st, log, sched)
+	e.start(func() (*engine.Result, error) { return sched.Run(ctx, &w.def, runOpts) }, 0)
 	return e, nil
 }
 
@@ -154,10 +150,30 @@ type Execution struct {
 	done   chan struct{}
 	store  *store.Store
 	def    domain.Workflow
+	log    *eventlog.Log
+	sched  *engine.Scheduler
 
-	mu     sync.Mutex
-	result *engine.Result
-	runErr error
+	mu      sync.Mutex
+	result  *engine.Result
+	runErr  error
+	resumed bool // an approval decision already handed this run to a new Execution
+}
+
+func newExecution(id string, def domain.Workflow, st *store.Store, log *eventlog.Log, sched *engine.Scheduler) *Execution {
+	return &Execution{ID: id, events: make(chan domain.Event, 256), done: make(chan struct{}), store: st, def: def, log: log, sched: sched}
+}
+
+// start runs fn in the background and streams the log's events from index
+// skip onward (a resumed run skips what the earlier segment already showed).
+func (e *Execution) start(fn func() (*engine.Result, error), skip int) {
+	go func() {
+		res, err := fn()
+		e.mu.Lock()
+		e.result, e.runErr = res, err
+		e.mu.Unlock()
+		close(e.done)
+	}()
+	go e.stream(skip)
 }
 
 // Events returns the live event stream, closed when the run finishes. It is a
@@ -178,11 +194,10 @@ func (e *Execution) Wait() (*engine.Result, error) {
 // stream polls the event log and forwards new events to the channel until the
 // run finishes, then drains the rest and closes. Sends are non-blocking so a
 // slow or absent consumer never stalls the run or leaks this goroutine.
-func (e *Execution) stream(log *eventlog.Log) {
+func (e *Execution) stream(emitted int) {
 	defer close(e.events)
-	emitted := 0
 	forward := func() {
-		events, err := log.ReadAll(e.ID)
+		events, err := e.log.ReadAll(e.ID)
 		if err != nil {
 			return
 		}

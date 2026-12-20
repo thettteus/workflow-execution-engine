@@ -5,30 +5,40 @@ package main
 
 import (
 	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/tool"
+	"github.com/thettteus/workflow-execution-engine/core/tool/filesystem"
 	"github.com/thettteus/workflow-execution-engine/sdk"
 )
 
+const fixtureIssue = "Export fails when the report has no rows."
+
 type fixtureProvider struct{}
 
-func (fixtureProvider) Complete(context.Context, []model.Message, model.Params) (model.Response, error) {
-	return model.Response{
-		Content:      `{"label":"bug"}`,
-		InputTokens:  5,
-		OutputTokens: 3,
-	}, nil
+func (fixtureProvider) Complete(_ context.Context, messages []model.Message, _ model.Params) (model.Response, error) {
+	for _, message := range messages {
+		if strings.Contains(message.Content, fixtureIssue) {
+			return model.Response{Content: `{"label":"bug"}`, InputTokens: 5, OutputTokens: 3}, nil
+		}
+	}
+	return model.Response{}, &model.FatalError{Err: errors.New("fixture issue did not reach the AI step")}
 }
 
 func classifier() domain.Worker {
 	return domain.Worker{
 		ID:          "issue-classifier",
 		Version:     "0.1.0",
-		Objective:   "Classify a GitHub issue.",
+		Objective:   "Classify the issue in the preceding step's output.",
 		Constraints: []string{"Return exactly one label."},
 		Contract: domain.Contract{
 			Goal:       "Return the issue classification.",
@@ -49,41 +59,85 @@ func classifier() domain.Worker {
 func buildWorkflow() (*sdk.Workflow, error) {
 	return sdk.New("external-issue-triage", "0.1.0").
 		Budget(domain.Budget{MaxCostUSD: 0.01, MaxTokens: 100, MaxDurationMs: 30_000, MaxRetriesPerNode: 1}).
-		Worker("classify", classifier()).
+		Input(domain.InputDecl{Name: "issueFile", Required: true}).
+		Tool("read-issue", domain.ToolCall{ToolName: "filesystem", Input: map[string]any{
+			"op": "read", "path": "${input:issueFile}",
+		}}).
+		AIStep("classify", classifier()).
+		Tool("save-label", domain.ToolCall{ToolName: "filesystem", Input: map[string]any{
+			"op": "write", "path": "triage-label.txt", "content": "${classify.label}",
+		}}).
 		Build()
 }
 
-func run() error {
+func run(ctx context.Context, workspace string, approve bool) error {
 	wf, err := buildWorkflow()
 	if err != nil {
 		return err
 	}
-
-	workspace, err := os.MkdirTemp("", "wee-sdk-external-")
-	if err != nil {
+	if err := os.WriteFile(filepath.Join(workspace, "issue.txt"), []byte(fixtureIssue), 0o600); err != nil {
 		return err
 	}
-	defer os.RemoveAll(workspace)
 
 	providers := model.NewRegistry()
 	providers.Register("fixture", fixtureProvider{})
-	execution, err := wf.Run(context.Background(), sdk.RunOptions{
+	tools := tool.NewRegistry()
+	tools.Register(filesystem.New(workspace))
+	execution, err := wf.Run(ctx, sdk.RunOptions{
 		Workspace: workspace,
 		Providers: providers,
+		Tools:     tools,
+		Inputs:    map[string]string{"issueFile": "issue.txt"},
 	})
 	if err != nil {
 		return err
 	}
-	result, err := execution.Wait()
+	fmt.Printf("workspace: %s\nexecution: %s\n", workspace, execution.ID)
+	for event := range execution.Events() {
+		fmt.Printf("%s %s\n", event.Type, event.NodeID)
+	}
+	if _, err := execution.Wait(); !errors.Is(err, engine.ErrApprovalRequired) {
+		return fmt.Errorf("expected a pause before writing the label, got %v", err)
+	}
+	classification, err := sdk.Artifact[struct {
+		Label string `json:"label"`
+	}](execution, "classify")
 	if err != nil {
 		return err
 	}
-	fmt.Printf("%s: %s (%d tokens)\n", result.State, execution.ID, result.SpentTokens)
+	fmt.Printf("classification: %s\n", classification.Label)
+	approvals, err := execution.PendingApprovals()
+	if err != nil {
+		return err
+	}
+	if len(approvals) != 1 || approvals[0].NodeID != "save-label" {
+		return fmt.Errorf("expected one approval for save-label, got %v", approvals)
+	}
+	checkpoint := approvals[0]
+	fmt.Printf("approval required: %s (%s)\n", checkpoint.NodeID, checkpoint.Tool)
+	if !approve {
+		return nil
+	}
+	resumed, err := execution.Approve(ctx, checkpoint.CheckpointID)
+	if err != nil {
+		return err
+	}
+	result, err := resumed.Wait()
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s: %s\n", result.State, filepath.Join(workspace, "triage-label.txt"))
 	return nil
 }
 
 func main() {
-	if err := run(); err != nil {
+	approve := flag.Bool("approve", false, "approve the label write in this demo's temporary workspace")
+	flag.Parse()
+	workspace, err := os.MkdirTemp("", "wee-sdk-external-")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := run(context.Background(), workspace, *approve); err != nil {
 		log.Fatal(err)
 	}
 }

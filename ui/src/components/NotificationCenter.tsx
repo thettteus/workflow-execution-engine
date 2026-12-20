@@ -148,7 +148,7 @@ export function NotificationCenter({
         >
           <BellIcon />
           {unread > 0 && (
-            <span className="absolute -right-1 -top-1 rounded-full bg-red-600 px-1 text-[10px] font-semibold text-white">
+            <span className="absolute -right-1 -top-1 rounded-full bg-red-600 px-1 text-[10px] font-semibold text-[white]">
               {unread}
             </span>
           )}

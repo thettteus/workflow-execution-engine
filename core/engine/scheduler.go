@@ -82,7 +82,7 @@ type RunOptions struct {
 	ExecutionID     string
 	Concurrency     int           // worker-pool size; 0 → DefaultConcurrency
 	Budget          domain.Budget // 0 in any dimension means "no limit"
-	RetryBackoff    time.Duration // base backoff between retries; 0 → no delay
+	RetryBackoff    time.Duration // base backoff between transient retries; 0 → 1s; negative → no delay
 	RetryBackoffMax time.Duration // cap; 0 → 30s
 	Cache           CacheMode     // "" → CacheOn
 	// DefinitionHashes pins the content hash of each definition this run used
@@ -204,6 +204,9 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 	if opts.Concurrency <= 0 {
 		opts.Concurrency = DefaultConcurrency
 	}
+	if opts.RetryBackoff == 0 {
+		opts.RetryBackoff = time.Second
+	}
 	if opts.RetryBackoffMax <= 0 {
 		opts.RetryBackoffMax = 30 * time.Second
 	}
@@ -278,7 +281,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 	deadline := budget.deadline()
 	backoff := exponentialBackoff(opts.RetryBackoff, opts.RetryBackoffMax)
 	cacheMode := s.normalizeCacheMode(opts.Cache)
-	approvals := s.approvalRecords(execID)
+	approvals, _ := Approvals(s.log, execID) // a fresh execution has no log yet
 
 	// Fail before any node dispatches if a required input has no value and no
 	// default (PRIN-05: before the call, not after) — checked on every run,
@@ -484,7 +487,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 			outcomes[c.id] = failed(StateFailed)
 			settle(c.id, StateFailed)
 			if pol.Mode != domain.FailContinue {
-				halt(fmt.Errorf("%w: %q: %v", ErrNodeFailed, c.id, c.err))
+				halt(fmt.Errorf("%w: %q: %w", ErrNodeFailed, c.id, c.err))
 			}
 			return
 		}

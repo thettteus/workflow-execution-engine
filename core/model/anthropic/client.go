@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -93,6 +94,11 @@ type messagesResponse struct {
 // Complete implements model.Provider. System messages are hoisted into the
 // top-level "system" field (Anthropic separates them from the turn list).
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
+	// The public API always rejects a keyless call; a custom base URL may be a
+	// keyless local server, so only the default root fails here.
+	if c.apiKey == "" && c.baseURL == defaultBaseURL {
+		return model.Response{}, &model.FatalError{Err: errors.New("anthropic: ANTHROPIC_API_KEY is not set; set it where this program runs")}
+	}
 	var system strings.Builder
 	turns := make([]message, 0, len(messages))
 	for _, m := range messages {

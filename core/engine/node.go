@@ -48,7 +48,7 @@ type NodeRequest struct {
 	// ExecutionID and Approvals let tool-backed nodes enforce persistent human
 	// approval checkpoints before mutating operations (REQ-RUNTIME-07).
 	ExecutionID string
-	Approvals   map[string]approvalRecord
+	Approvals   map[string]Approval
 	// AllowUnattendedMutations is the explicit run-level opt-in that bypasses
 	// approval checkpoints for mutating tools.
 	AllowUnattendedMutations bool
@@ -123,7 +123,7 @@ func (s *Scheduler) executeNode(
 	cacheMode CacheMode,
 	wfInputs map[string]string,
 	connectionRefs map[string]ConnectionRef,
-	approvals map[string]approvalRecord,
+	approvals map[string]Approval,
 	allowUnattendedMutations bool,
 ) (NodeResult, error) {
 	s.emit(execID, domain.WorkerStarted, logicalID, nil)

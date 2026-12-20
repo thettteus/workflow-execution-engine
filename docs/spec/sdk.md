@@ -28,7 +28,7 @@ The SDK shall expose execution results with typed access via generics —
 ### REQ-SDK-03 — Flagship in ≤100 lines
 The flagship demo (PR review & auto-fix) expressed via the SDK shall fit in at most 100 lines.
 - **Rationale:** PRIN-06 — the API earns its keep by being small.
-- **Delivered by:** M1.10 (`examples/sdk-pr-review/main.go`, 82 lines). **Verified by:**
+- **Delivered by:** M1.10 (`examples/sdk-pr-review/main.go`, 87 lines). **Verified by:**
   `examples.TestSDKFlagshipUnder100Lines`.
 
 
@@ -36,3 +36,41 @@ The flagship demo (PR review & auto-fix) expressed via the SDK shall fit in at m
 When a caller selects a model for a programmatic run, the SDK shall use and record that model for all AI steps.
 - **Delivered by:** M2.21.
 - **Verified by:** `sdk_test.TestRunUsesModelChoice`.
+
+### REQ-SDK-06 — Build validates like `wee run`
+When `Build()` is called, the SDK shall run the same workflow schema and graph validation `wee run` runs
+before a file executes (unknown or orphaned nodes, cycles, undeclared `${input:...}` references, revise
+targets) and shall reject any Worker whose Contract `outputSchema` does not compile, so these mistakes fail
+before a model call is paid for. The builder shall declare workflow inputs with `.Input(domain.InputDecl)`,
+the same entries as the YAML `inputs` list.
+- **Rationale:** PRIN-03 — the SDK is not a privileged path, so it does not get to skip the checks a YAML
+  author gets; a graph typo must never produce a run marked succeeded.
+- **Delivered by:** DX-02. **Verified by:** `sdk.TestBuildRejectsWhatWeeValidateRejects`,
+  `sdk.TestBuildRejectsAnInvalidOutputSchema`, `sdk.TestInputDeclaresAWorkflowInput`,
+  `sdk.TestSDKAndYAMLHashIdentical` (now with a declared input).
+
+### REQ-SDK-07 — An explicit Budget
+If a workflow is built without calling `.Budget(...)`, then `Build()` shall return an error instead of
+running with a zero Budget. `.Budget(domain.Budget{})` remains the explicit way to run without limits.
+- **Rationale:** the workflow schema requires `budget`, and a zero Budget means no cost, token or duration
+  limit and no transient retries; a forgotten line must not silently turn off both.
+- **Delivered by:** DX-02. **Verified by:** `sdk.TestBuildRequiresABudget`.
+
+### REQ-SDK-08 — Tools are checked before a run starts
+If a tool step names a tool that is not registered in `RunOptions.Tools`, then `Run` shall return an error
+naming the node and the tool before any node executes.
+- **Rationale:** PRIN-05 — a certain failure must not be discovered after upstream AI steps were paid for;
+  tool wiring stays explicit and deny-first (PRIN-10).
+- **Delivered by:** DX-02. **Verified by:** `sdk.TestRunRejectsAnUnregisteredTool`.
+
+### REQ-SDK-09 — Approve or reject a paused run from Go
+When a programmatic run pauses before a mutating tool call (REQ-RUNTIME-07), the SDK shall list its pending
+approval checkpoints and shall let the caller approve or reject one, resuming the same execution without
+re-running finished steps. The decision is recorded in the event log exactly as a decision made through
+the control plane is, through the same engine function.
+- **Rationale:** a paused SDK run must not be a dead end; one decision path keeps the record identical
+  whichever door the decision came through.
+- **Delivered by:** DX-02 (`Execution.PendingApprovals`, `Approve`, `Reject`; `engine.Approvals` and
+  `engine.DecideApproval`, now shared with `core/server`). **Verified by:**
+  `sdk.TestApproveResumesAPausedRun`, `sdk.TestRejectEndsAPausedRun`,
+  `sdk.TestArtifactOnAPausedRunNamesThePause`, and the existing `core/server` approval tests.

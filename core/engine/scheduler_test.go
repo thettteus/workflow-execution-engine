@@ -297,6 +297,42 @@ func TestConditionalEdgeSkipsAndRuns(t *testing.T) {
 	})
 }
 
+// TestNodeFailureKeepsItsDiagnostic: the run error a caller gets back still
+// carries the failed node's structured diagnostic, not only its text.
+func TestNodeFailureKeepsItsDiagnostic(t *testing.T) {
+	stub := newStub()
+	stub.fails["A"] = 1 // a transient failure with no retries left
+	s, _ := newScheduler(t, stub)
+	wf := &domain.Workflow{ID: "diag", Version: "1.0.0", Nodes: []domain.Node{node("A")}}
+	_, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1"})
+	if !errors.Is(err, engine.ErrNodeFailed) {
+		t.Fatalf("err = %v, want ErrNodeFailed", err)
+	}
+	d, ok := diagnostic.From(err)
+	if !ok || d.NodeID != "A" || d.Code != "provider_transient" || d.LikelyFix == "" {
+		t.Fatalf("diagnostic.From(err) = %+v, %v; want node A's provider_transient diagnostic", d, ok)
+	}
+}
+
+// TestTransientRetriesBackOffByDefault is REQ-RUNTIME-03's backoff: with no
+// RetryBackoff set, a transient retry waits (base 1s) instead of hitting a
+// struggling provider again immediately.
+func TestTransientRetriesBackOffByDefault(t *testing.T) {
+	stub := newStub()
+	stub.fails["A"] = 1
+	s, _ := newScheduler(t, stub)
+	wf := &domain.Workflow{ID: "backoff", Version: "1.0.0", Nodes: []domain.Node{node("A")}}
+	res, err := s.Run(context.Background(), wf, engine.RunOptions{
+		ExecutionID: "e1", Budget: domain.Budget{MaxRetriesPerNode: 1},
+	})
+	if err != nil || res.State != domain.ExecutionSucceeded {
+		t.Fatalf("Run: state=%v err=%v", res.State, err)
+	}
+	if start, end := stub.window("A"); end.Sub(start) < 900*time.Millisecond {
+		t.Errorf("retry came %v after the failure, want about 1s of backoff", end.Sub(start))
+	}
+}
+
 func TestRetryOnTransientError(t *testing.T) {
 	stub := newStub()
 	stub.fails["A"] = 2 // fail twice, succeed on the third attempt
@@ -309,7 +345,7 @@ func TestRetryOnTransientError(t *testing.T) {
 	res, err := s.Run(context.Background(), wf, engine.RunOptions{
 		ExecutionID: "e1", Concurrency: 1,
 		Budget:       domain.Budget{MaxRetriesPerNode: 3},
-		RetryBackoff: 0,
+		RetryBackoff: -1, // no delay; TestTransientRetriesBackOffByDefault covers the default
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)

@@ -159,6 +159,10 @@ describe('EvalRuns', () => {
       jobs: [],
       reports: [],
     })
+    vi.spyOn(liveClient, 'fetchConnectionModels').mockImplementation(
+      async (_base, provider) =>
+        provider === 'openai' ? ['gpt-4.1', 'gpt-4o-mini'] : [],
+    )
     const start = vi.spyOn(liveClient, 'startEval').mockResolvedValue(running)
     vi.spyOn(liveClient, 'fetchEvalJob').mockResolvedValue(running)
     render(<EvalRuns onOpenSourceRun={async () => true} />)
@@ -191,6 +195,9 @@ describe('EvalRuns', () => {
     const openai = screen.getByRole('group', { name: 'OpenAI' })
     expect(
       within(openai).getByText(/Uses the key in MY_OPENAI_KEY/),
+    ).toBeInTheDocument()
+    expect(
+      within(openai).getByRole('checkbox', { name: 'gpt-4o-mini' }),
     ).toBeInTheDocument()
     // The reference is not offered as a candidate.
     expect(

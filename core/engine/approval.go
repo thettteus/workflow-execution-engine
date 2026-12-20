@@ -3,10 +3,13 @@ package engine
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strings"
+	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/eventlog"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
@@ -15,27 +18,18 @@ var (
 	ErrApprovalRejected = errors.New("engine: approval rejected")
 )
 
-type approvalStatus string
-
+// Approval.Status values.
 const (
-	approvalPending  approvalStatus = "pending"
-	approvalGranted  approvalStatus = "granted"
-	approvalRejected approvalStatus = "rejected"
+	approvalPending  = "pending"
+	approvalGranted  = "granted"
+	approvalRejected = "rejected"
 	// approvalChangesRequested makes an unchanged proposal ask again (ADR 0019).
-	approvalChangesRequested approvalStatus = "changes-requested"
+	approvalChangesRequested = "changes-requested"
 )
 
 // MaxRevisionRounds is how many change requests one execution accepts per
 // revision target before only approve and reject remain (ADR 0019).
 const MaxRevisionRounds = 3
-
-type approvalRecord struct {
-	CheckpointID string
-	NodeID       string
-	Tool         string
-	Status       approvalStatus
-	Mutation     tool.Mutation
-}
 
 type approvalRequiredError struct {
 	CheckpointID string
@@ -70,47 +64,6 @@ func checkpointID(execID, nodeID, toolName string, mutation tool.Mutation, redac
 		"operation":   mutation.Operation,
 		"input":       string(redactedInput),
 	})
-}
-
-func (s *Scheduler) approvalRecords(execID string) map[string]approvalRecord {
-	events, err := s.log.ReadAll(execID)
-	if err != nil {
-		return nil
-	}
-	out := map[string]approvalRecord{}
-	for _, ev := range events {
-		switch ev.Type {
-		case domain.ApprovalRequested:
-			rec := approvalRecord{
-				CheckpointID: stringPayload(ev.Payload, "checkpointId"),
-				NodeID:       ev.NodeID,
-				Tool:         stringPayload(ev.Payload, "tool"),
-				Status:       approvalPending,
-			}
-			if rec.CheckpointID != "" {
-				out[rec.CheckpointID] = rec
-			}
-		case domain.ApprovalGranted, domain.ApprovalRejected, domain.ApprovalChangesRequested:
-			id := stringPayload(ev.Payload, "checkpointId")
-			if id == "" {
-				continue
-			}
-			rec := out[id]
-			rec.CheckpointID = id
-			rec.NodeID = ev.NodeID
-			rec.Tool = stringPayload(ev.Payload, "tool")
-			switch ev.Type {
-			case domain.ApprovalGranted:
-				rec.Status = approvalGranted
-			case domain.ApprovalRejected:
-				rec.Status = approvalRejected
-			default:
-				rec.Status = approvalChangesRequested
-			}
-			out[id] = rec
-		}
-	}
-	return out
 }
 
 // RevisionTarget names the Worker node that re-runs when a reviewer requests
@@ -197,5 +150,143 @@ func stringPayload(payload map[string]any, key string) string {
 		return ""
 	}
 	v, _ := payload[key].(string)
+	return v
+}
+
+// Approval is a pending or decided mutation checkpoint of one execution, as the
+// control plane and the SDK show it. Revise names the Worker node a change
+// request re-runs (ADR 0019); it is empty when the checkpoint offers only
+// approve and reject.
+type Approval struct {
+	CheckpointID string         `json:"checkpointId"`
+	NodeID       string         `json:"nodeId"`
+	Tool         string         `json:"tool"`
+	Status       string         `json:"status"`
+	Mutation     map[string]any `json:"mutation,omitempty"`
+	Input        any            `json:"input,omitempty"`
+	Revise       string         `json:"revise,omitempty"`
+	RoundsLeft   int            `json:"roundsLeft"`
+}
+
+// DecideApproval records a decision on one approval checkpoint of a paused
+// execution: ApprovalGranted, ApprovalRejected (reason is optional), or
+// ApprovalChangesRequested (feedback is required by the caller). appended is
+// false when the same decision was already recorded, in which case the caller
+// must not resume again. An unknown checkpoint is os.ErrNotExist. Callers
+// serialize decisions on one execution and resume it (Resume, or ResumeFrom
+// the returned Revise target for a change request) after an append.
+func DecideApproval(log *eventlog.Log, execID, checkpoint string, decision domain.EventType, reason, feedback string) (Approval, bool, error) {
+	approvals, err := Approvals(log, execID)
+	if err != nil {
+		return Approval{}, false, err
+	}
+	a, ok := approvals[checkpoint]
+	if !ok {
+		return Approval{}, false, os.ErrNotExist
+	}
+	switch a.Status {
+	case approvalGranted:
+		if decision == domain.ApprovalGranted {
+			return a, false, nil
+		}
+		return Approval{}, false, fmt.Errorf("approval checkpoint %s was already granted", checkpoint)
+	case approvalRejected:
+		if decision == domain.ApprovalRejected {
+			return a, false, nil
+		}
+		return Approval{}, false, fmt.Errorf("approval checkpoint %s was already rejected", checkpoint)
+	case approvalChangesRequested:
+		return Approval{}, false, fmt.Errorf("changes were already requested at checkpoint %s; wait for the revised proposal", checkpoint)
+	}
+	payload := map[string]any{"checkpointId": checkpoint, "tool": a.Tool}
+	switch decision {
+	case domain.ApprovalGranted:
+		a.Status = approvalGranted
+	case domain.ApprovalRejected:
+		a.Status = approvalRejected
+		if reason != "" {
+			payload["reason"] = reason
+		}
+	case domain.ApprovalChangesRequested:
+		if a.Revise == "" {
+			return Approval{}, false, fmt.Errorf("checkpoint %s has no single Worker to revise; approve or reject it", checkpoint)
+		}
+		if a.RoundsLeft <= 0 {
+			return Approval{}, false, fmt.Errorf("%s was already revised %d times in this run; approve or reject it", a.Revise, MaxRevisionRounds)
+		}
+		a.Status = approvalChangesRequested
+		payload["revise"] = a.Revise
+		payload["round"] = MaxRevisionRounds - a.RoundsLeft + 1
+		payload["feedback"] = feedback
+		payload["feedbackHash"] = canonical.HashBytes([]byte(feedback))
+		a.RoundsLeft--
+	}
+	payload["status"] = a.Status
+	if err := log.Append(execID, domain.Event{Type: decision, ExecutionID: execID, NodeID: a.NodeID, Timestamp: time.Now().UTC(), Payload: payload}); err != nil {
+		return Approval{}, false, err
+	}
+	return a, true, nil
+}
+
+// Approvals folds an execution's log into its approval checkpoints, keyed by
+// checkpoint id, with each one's status and, when a reviewer can request
+// changes, the Worker node that would re-run and the rounds left.
+func Approvals(log *eventlog.Log, execID string) (map[string]Approval, error) {
+	events, err := log.ReadAll(execID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]Approval{}
+	rounds := map[string]int{}
+	for _, ev := range events {
+		switch ev.Type {
+		case domain.ApprovalRequested:
+			id := stringPayload(ev.Payload, "checkpointId")
+			if id == "" {
+				continue
+			}
+			out[id] = Approval{
+				CheckpointID: id,
+				NodeID:       ev.NodeID,
+				Tool:         stringPayload(ev.Payload, "tool"),
+				Status:       approvalPending,
+				Mutation:     mapPayload(ev.Payload, "mutation"),
+				Input:        ev.Payload["input"],
+			}
+		case domain.ApprovalGranted, domain.ApprovalRejected, domain.ApprovalChangesRequested:
+			id := stringPayload(ev.Payload, "checkpointId")
+			if id == "" {
+				continue
+			}
+			a := out[id]
+			a.CheckpointID = id
+			a.NodeID = ev.NodeID
+			a.Tool = stringPayload(ev.Payload, "tool")
+			switch ev.Type {
+			case domain.ApprovalGranted:
+				a.Status = approvalGranted
+			case domain.ApprovalRejected:
+				a.Status = approvalRejected
+			default:
+				a.Status = approvalChangesRequested
+				rounds[stringPayload(ev.Payload, "revise")]++
+			}
+			out[id] = a
+		}
+	}
+	var snap Snapshot
+	if log.ReadSnapshot(execID, &snap) == nil {
+		for id, a := range out {
+			if target, ok := RevisionTarget(&snap.Workflow, a.NodeID); ok {
+				a.Revise, a.RoundsLeft = target, max(0, MaxRevisionRounds-rounds[target])
+				out[id] = a
+			}
+		}
+	}
+	return out, nil
+}
+
+func mapPayload(payload map[string]any, key string) map[string]any {
+	v, _ := payload[key].(map[string]any)
 	return v
 }
