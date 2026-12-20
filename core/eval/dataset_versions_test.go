@@ -428,3 +428,94 @@ func TestDatasetVersionAllocation(t *testing.T) {
 		}
 	})
 }
+
+// REQ-DATA-07: rows of one split carry verified content, in manifest order,
+// and a missing or altered artifact fails without writing anything.
+func TestDatasetExportVersion(t *testing.T) {
+	base := t.TempDir()
+	examples := versionExamples(t, base, []string{"a", "b", "c"}, []int{0, 1, 2})
+	approveExamples(t, base, examples[1:])
+	corrected := []byte(`{"verdict":"request-changes"}`)
+	r, err := eval.ReviewExample(base, "reviews", examples[0].ID, eval.DecisionCorrect, "missed a defect", corrected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := eval.FreezeDataset(base, "reviews", eval.SplitRatios{Test: .3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	export := func(split eval.Split) ([]eval.TrainingRow, string, error) {
+		var out strings.Builder
+		err := eval.ExportDatasetVersion(&out, base, "reviews", 1, split)
+		var rows []eval.TrainingRow
+		for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+			if line == "" {
+				continue
+			}
+			var row eval.TrainingRow
+			if err := json.Unmarshal([]byte(line), &row); err != nil {
+				t.Fatal(err)
+			}
+			rows = append(rows, row)
+		}
+		return rows, out.String(), err
+	}
+	train, _, err := export(eval.SplitTrain)
+	if err != nil || len(train) != 2 || train[0].ExampleID != examples[0].ID || train[1].ExampleID != examples[1].ID {
+		t.Fatalf("train rows = %+v, %v", train, err)
+	}
+	first := train[0]
+	if first.DatasetID != "reviews" || first.Version != 1 || first.Digest != m.Digest || first.Split != eval.SplitTrain ||
+		first.Worker != "reviewer@1.0.0" || first.ExecutionID != examples[0].ExecutionID || first.Node != examples[0].Node ||
+		first.OutputContent != string(corrected) || first.ReviewDecision != eval.DecisionCorrect ||
+		!strings.Contains(strings.Join(first.InputContent, "\n"), "change-0") {
+		t.Fatalf("train row = %+v", first)
+	}
+	if test, _, err := export(eval.SplitTest); err != nil || len(test) != 1 || test[0].ExampleID != examples[2].ID ||
+		test[0].OutputContent != `{"verdict":"approve"}` {
+		t.Fatalf("test rows = %+v, %v", test, err)
+	}
+	if rows, _, err := export(eval.SplitValidation); err != nil || len(rows) != 0 {
+		t.Fatalf("empty split = %+v, %v", rows, err)
+	}
+	if _, _, err := export("holdout"); err == nil {
+		t.Fatal("accepted an unknown split")
+	}
+	artifact := filepath.Join(base, "artifacts", r.CorrectedOutputHash)
+	if err := os.WriteFile(artifact, []byte(`{"verdict":"approve"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, err := export(eval.SplitTrain); err == nil || out != "" {
+		t.Fatalf("altered artifact: out=%q, err=%v", out, err)
+	}
+
+	if err := os.Remove(artifact); err != nil {
+		t.Fatal(err)
+	}
+	if _, out, err := export(eval.SplitTrain); err == nil || out != "" {
+		t.Fatalf("missing artifact: out=%q, err=%v", out, err)
+	}
+}
+
+// REQ-DATA-07: an input whose bytes match their hash but are not text is
+// refused, because JSON would silently rewrite it.
+func TestDatasetExportRefusesNonTextContent(t *testing.T) {
+	base := t.TempDir()
+	snap := engine.Snapshot{Workflow: *flow, Workers: workers, Inputs: map[string]string{"subject": "a"}}
+	datasetRun(t, base, "run-binary", time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), snap,
+		map[string]string{"fetch": "\xff\xfe", "review": `{"verdict":"approve"}`})
+	newDataset(t, base, eval.Dataset{ID: "reviews", Worker: "reviewer@1.0.0", GroupInput: "subject"})
+	examples, err := eval.Examples(base, "reviews")
+	if err != nil || len(examples) != 1 {
+		t.Fatalf("examples = %+v, %v", examples, err)
+	}
+	approveExamples(t, base, examples)
+	if _, err := eval.FreezeDataset(base, "reviews", eval.SplitRatios{}); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	err = eval.ExportDatasetVersion(&out, base, "reviews", 1, eval.SplitTrain)
+	if err == nil || !strings.Contains(err.Error(), "not UTF-8") || out.Len() != 0 {
+		t.Fatalf("non-text input: out=%q, err=%v", out.String(), err)
+	}
+}

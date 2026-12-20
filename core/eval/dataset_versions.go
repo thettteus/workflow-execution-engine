@@ -1,9 +1,11 @@
 package eval
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"os"
@@ -13,8 +15,10 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
+	"github.com/thettteus/workflow-execution-engine/core/store"
 	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
 
@@ -266,6 +270,77 @@ func DatasetVersions(workspace, id string) ([]DatasetVersion, error) {
 		out = append(out, m)
 	}
 	return out, nil
+}
+
+// TrainingRow is one REQ-DATA-07 JSONL row: a frozen example with its content.
+// Input content follows the manifest's sorted input hashes.
+type TrainingRow struct {
+	DatasetID      string   `json:"datasetId"`
+	Version        int      `json:"version"`
+	Digest         string   `json:"digest"`
+	ExampleID      string   `json:"exampleId"`
+	Split          Split    `json:"split"`
+	Worker         string   `json:"worker"`
+	Provider       string   `json:"provider"`
+	Model          string   `json:"model"`
+	ExecutionID    string   `json:"executionId"`
+	Node           string   `json:"node"`
+	InputContent   []string `json:"inputContent"`
+	OutputContent  string   `json:"outputContent"`
+	ReviewDecision string   `json:"reviewDecision"`
+}
+
+// ExportDatasetVersion writes one TrainingRow per manifest row in split, in
+// manifest order (REQ-DATA-07). Every artifact is read and hash-checked before
+// anything is written, so a failure leaves out untouched.
+func ExportDatasetVersion(out io.Writer, workspace, id string, version int, split Split) error {
+	if split != SplitTrain && split != SplitValidation && split != SplitTest {
+		return fmt.Errorf("eval: split %q must be train, validation, or test", split)
+	}
+	m, err := LoadDatasetVersion(workspace, id, version)
+	if err != nil {
+		return err
+	}
+	st := store.New(workspace)
+	content := func(hash string) (string, error) {
+		b, err := st.Get(hash)
+		if err != nil {
+			return "", fmt.Errorf("eval: dataset %s@v%d: %w", id, version, err)
+		}
+		if canonical.HashBytes(b) != hash {
+			return "", fmt.Errorf("eval: dataset %s@v%d: artifact %s does not match its hash", id, version, hash)
+		}
+		// JSON would replace invalid bytes, so the row would no longer match the verified artifact.
+		if !utf8.Valid(b) {
+			return "", fmt.Errorf("eval: dataset %s@v%d: artifact %s is not UTF-8 text", id, version, hash)
+		}
+		return string(b), nil
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	for _, r := range m.Rows {
+		if r.Split != split {
+			continue
+		}
+		row := TrainingRow{
+			DatasetID: id, Version: version, Digest: m.Digest, ExampleID: r.ExampleID, Split: split,
+			Worker: m.Worker, Provider: r.Provider, Model: r.Model, ExecutionID: r.ExecutionID, Node: r.Node,
+			InputContent: make([]string, len(r.InputHashes)), ReviewDecision: r.ReviewDecision,
+		}
+		for i, h := range r.InputHashes {
+			if row.InputContent[i], err = content(h); err != nil {
+				return err
+			}
+		}
+		if row.OutputContent, err = content(r.EffectiveOutputHash); err != nil {
+			return err
+		}
+		if err := enc.Encode(row); err != nil {
+			return err
+		}
+	}
+	_, err = out.Write(buf.Bytes())
+	return err
 }
 
 func datasetVersionPath(workspace, id string, version int) string {

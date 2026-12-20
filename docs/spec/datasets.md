@@ -124,7 +124,7 @@ output file.
 - **Rationale:** training needs content, so this export includes it by design. The caller chose a
   reviewed version, unlike REQ-ROUTE-08's hashes-only default. Hash verification ties every training row
   to its recorded source.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetExportVersion`, `eval.TestDatasetExportRefusesNonTextContent`.
 
 ### REQ-DATA-08 — Evaluation on a frozen split
 When an evaluation names a dataset version and split, the evaluator shall restrict its cases to that split's
