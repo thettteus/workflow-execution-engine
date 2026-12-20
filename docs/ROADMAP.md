@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-09
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is next.
+**Updated:** 2026-12-20
+**Current state:** M2.14 and E1 — Reviewable dataset and lineage delivered (E1 owner-approved 2026-12-20).
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -95,7 +95,7 @@ The categorized deterministic-node requirement is preserved for the next catalog
 M2.17 proves the first GitHub categories in routing-ready templates; E5 delivers local registration and
 discovery for the proven shapes. It is not silently absorbed into M2.14.
 
-### E1 — Reviewable dataset and lineage **[NEXT]**
+### E1 — Reviewable dataset and lineage **[DELIVERED]**
 
 **Objective:** turn executions and evaluated results into examples a person can review, correct, and freeze.
 
@@ -110,6 +110,71 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 
 **Dependencies:** M2.14 and existing local storage.
 **Exclusions:** external databases, preference/DPO data, and generic ingestion without a use case.
+**Delivers:** REQ-DATA-01..10 ([spec](spec/datasets.md)). **Decisions:** D-03 accepted as
+[ADR 0023](adr/0023-local-dataset-storage.md) (local files); split strategy is temporal by group.
+
+**Steps** (each stops for owner review before the next):
+
+- [x] 1. Spec `REQ-DATA-*` and ADR 0023.
+- [x] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
+- [x] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
+- [x] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
+- [x] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
+- [x] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
+
+**Step 2 verification (2026-12-19):** the identity and review schemas are registered with the existing
+validator. Eleven dataset tests cover identity validation, repeated inputs, edited definitions,
+description-only changes, timestamp/lexical ties, multiple nodes, Worker-version selection, unfinished
+nodes, grouping and missing-input fallback, missing artifacts, review transitions, pinned Contracts,
+corrupt/incomplete histories, source preservation, and filesystem errors. Invalid stored identities and
+reviews are rejected; unavailable source invocations cause an explicit error instead of silently
+shrinking the dataset. `go build ./...`, `go vet ./...`, `go test ./... -race`,
+`golangci-lint run ./...` (CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
+**Step 2 closure (2026-12-19):** owner approved the changes. A final review, fresh
+`go test ./... -race -count=1`, build, vet, lint, and diff checks passed. Step 2 is closed;
+step 3 is next and has not started.
+
+**Step 3 verification (2026-12-19):** `core/eval` now provides `FreezeDataset`,
+`LoadDatasetVersion`, and `DatasetVersions`, with a registered `dataset-version` schema.
+Five version tests cover whole-group temporal assignment, group-key ties, exact decimal ceiling,
+zero and tiny positive ratios, values just above integer boundaries,
+rejected/unreviewed exclusions, corrected outputs, duplicate provenance, source preservation,
+immutable earlier versions, numeric allocation with gaps, overlapping freezes, invalid storage paths,
+schema validation, and manifest digest checks. The digest follows REQ-DATA-06 exactly: it excludes
+`digest` and `createdAt`; the contradictory rationale was corrected.
+`go test ./... -race`, `go build ./...`, `go vet ./...`, `golangci-lint run ./...`
+(CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
+**Step 3 closure (2026-12-20):** owner approved, with one change: the version number is also left out
+of the digest, so identical content keeps one identity (the filename check still binds the version).
+REQ-DATA-06 and `TestDatasetManifestIntegrity` were updated. Step 3 is closed.
+
+**Step 4 verification (2026-12-20):** `eval.ExportDatasetVersion` writes REQ-DATA-07 rows for one
+split, reading every artifact and checking its hash before writing anything. `wee dataset` gains
+`create`, `examples`, `review`, `freeze`, and `versions`, and `export --dataset <id>@v<N> --split`
+(REQ-DATA-09); a file output is written only after the export succeeds. `wee eval --dataset` evaluates
+a frozen split and moves to step 5 with REQ-DATA-08. `docs/cli-reference.md` documents the commands.
+`go test ./... -race`, build, vet, CI-pinned lint, and `git diff --check` passed. A review then removed
+an output-file cleanup that could delete an untouched existing file, rejected `--split` without
+`--dataset`, and refused non-UTF-8 content that JSON would silently rewrite.
+**Step 4 closure (2026-12-20):** owner approved, including the deferral of `wee eval --dataset` to
+step 5. Step 4 is closed.
+
+**Step 5 verification (2026-12-20):** `eval.Options.Dataset` restricts an evaluation to one split of a
+frozen version, and the report records the dataset id, version, digest, and split. A frozen case that
+can no longer be rebuilt, another Worker's version, or an unknown split is refused rather than measured
+on less data. A corrected example is scored against its correction, not the recorded output (owner
+decision). `DatasetVersion.Labeled` fills the labeled report's dataset block (id, digest, split
+counts, test frozen). `wee eval` gains `--dataset <id>@v<N> --split <split>`.
+**Step 5 closure (2026-12-20):** owner approved. Step 5 is closed.
+
+**Step 6 verification and closure (2026-12-20):** `wee serve` exposes dataset list, create, examples
+(with base64 content, as audit records carry it), review, freeze, and versions under `/api/datasets`.
+The UI Datasets view shows each example's input and output through the run Inspector's artifact viewer
+(readable tree, raw on request), its model, group, duplicates, review, and source run; it approves,
+rejects with a reason, corrects with a reason and an edited output, freezes a version, and opens a
+manifest with links to the source runs. Creating a dataset, evaluating, and exporting stay in the CLI.
+Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
+real workspace and approved it. Step 6 and E1 are closed.
 
 ### E2 — Evidence-based routing **[LATER]**
 

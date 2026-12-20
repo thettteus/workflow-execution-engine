@@ -533,3 +533,99 @@ export function saveEvalAnnotation(
     annotation,
   )
 }
+
+/** Dataset mirrors core/eval.Dataset (REQ-DATA-01). */
+export interface Dataset {
+  id: string
+  worker: string
+  groupInput?: string
+}
+
+export type DatasetDecision = 'approve' | 'reject' | 'correct'
+
+/** DatasetReview mirrors core/eval.Review: one appended human decision. */
+export interface DatasetReview {
+  exampleId: string
+  decision: DatasetDecision
+  reason?: string
+  correctedOutputHash?: string
+  at: string
+}
+
+/** DatasetExample mirrors core/server.datasetExample: an example with its
+ *  content, base64 as NodeRecord carries it; absent when no longer stored. */
+export interface DatasetExample {
+  id: string
+  executionId: string
+  node: string
+  worker: string
+  provider?: string
+  model?: string
+  inputHashes: string[]
+  outputHash: string
+  startedAt: string
+  group: string
+  duplicates?: { executionId: string; node: string }[]
+  review?: DatasetReview
+  inputContent: (string | null)[]
+  outputContent?: string
+  correctedContent?: string
+}
+
+export type DatasetSplit = 'train' | 'validation' | 'test'
+
+/** DatasetVersion mirrors core/eval.DatasetVersion: a frozen manifest. */
+export interface DatasetVersion {
+  datasetId: string
+  version: number
+  worker: string
+  ratios: { validation: number; test: number }
+  createdAt: string
+  rows: {
+    exampleId: string
+    executionId: string
+    node: string
+    group: string
+    split: DatasetSplit
+    provider: string
+    model: string
+    reviewDecision: DatasetDecision
+  }[]
+  duplicates: { exampleId: string; invocations: { executionId: string; node: string }[] }[]
+  excluded: { rejected: number; unreviewed: number }
+  digest: string
+}
+
+export function fetchDatasets(baseUrl: string): Promise<Dataset[]> {
+  return requestJSON(baseUrl, 'GET', '/api/datasets')
+}
+
+export function fetchDatasetExamples(baseUrl: string, id: string): Promise<DatasetExample[]> {
+  return requestJSON(baseUrl, 'GET', `/api/datasets/${encodeURIComponent(id)}/examples`)
+}
+
+export function reviewDatasetExample(
+  baseUrl: string,
+  id: string,
+  exampleId: string,
+  review: { decision: DatasetDecision; reason?: string; corrected?: string },
+): Promise<DatasetReview> {
+  return requestJSON(
+    baseUrl,
+    'POST',
+    `/api/datasets/${encodeURIComponent(id)}/examples/${encodeURIComponent(exampleId)}/review`,
+    review,
+  )
+}
+
+export function fetchDatasetVersions(baseUrl: string, id: string): Promise<DatasetVersion[]> {
+  return requestJSON(baseUrl, 'GET', `/api/datasets/${encodeURIComponent(id)}/versions`)
+}
+
+export function freezeDataset(
+  baseUrl: string,
+  id: string,
+  ratios: { validation: number; test: number },
+): Promise<DatasetVersion> {
+  return requestJSON(baseUrl, 'POST', `/api/datasets/${encodeURIComponent(id)}/versions`, ratios)
+}

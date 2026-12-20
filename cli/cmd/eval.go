@@ -33,6 +33,8 @@ type evalFlags struct {
 	annotations   string
 	labeledReport string
 	rubricVersion string
+	dataset       string
+	split         string
 }
 
 // newEvalCmd implements `wee eval <worker@version>` (REQ-ROUTE-09): a thin
@@ -68,6 +70,8 @@ func newEvalCmd() *cobra.Command {
 	fl.StringVar(&f.annotations, "annotations", "", "JSON file of independent Evaluations annotations")
 	fl.StringVar(&f.labeledReport, "labeled-report", "", "write an Evaluations-compatible labeled report to this path")
 	fl.StringVar(&f.rubricVersion, "rubric-version", "", "version of the independent annotation rubric")
+	fl.StringVar(&f.dataset, "dataset", "", "evaluate only one split of a frozen dataset version, as <id>@v<N>")
+	fl.StringVar(&f.split, "split", "", "split of --dataset to evaluate: train, validation, or test")
 	cmd.AddCommand(newEvalAnnotateCmd())
 	return cmd
 }
@@ -78,6 +82,14 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 	}
 	if f.labeledReport == "" && (f.annotations != "" || f.rubricVersion != "") {
 		return coded(ExitValidation, errors.New("--annotations and --rubric-version require --labeled-report"))
+	}
+	var dataset *eval.DatasetSplit
+	if f.dataset != "" || f.split != "" {
+		id, version, err := parseDatasetVersion(f.dataset)
+		if err != nil {
+			return coded(ExitValidation, err)
+		}
+		dataset = &eval.DatasetSplit{ID: id, Version: version, Split: eval.Split(f.split)}
 	}
 	var cands []domain.ModelConfig
 	for _, c := range f.candidates {
@@ -102,7 +114,7 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 	defer stop()
 	rep, err := eval.Run(ctx, f.workspace, providers.Configured(cfg), eval.Options{
 		Worker: worker, Reference: f.reference, Executions: f.executions, Candidates: cands, Agree: f.agree,
-		MaxCostUSD: f.maxCost, MinPassRate: f.minPass, MinAgreement: f.minAgree,
+		MaxCostUSD: f.maxCost, MinPassRate: f.minPass, MinAgreement: f.minAgree, Dataset: dataset,
 	})
 	if errors.Is(err, eval.ErrMixedReferences) {
 		return coded(ExitValidation, fmt.Errorf("%w; choose one with --reference", err))
@@ -127,8 +139,16 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 		if err := json.Unmarshal(data, &annotations); err != nil {
 			return coded(ExitValidation, fmt.Errorf("decode --annotations: %w", err))
 		}
+		opts := eval.LabeledReportOptions{RubricVersion: f.rubricVersion, Annotations: annotations}
+		if rep.Dataset != nil {
+			m, err := eval.LoadDatasetVersion(f.workspace, rep.Dataset.ID, rep.Dataset.Version)
+			if err != nil {
+				return coded(ExitValidation, err)
+			}
+			opts.Dataset = m.Labeled()
+		}
 		var buf bytes.Buffer
-		if err := eval.ExportLabeledReport(&buf, rep, eval.LabeledReportOptions{RubricVersion: f.rubricVersion, Annotations: annotations}); err != nil {
+		if err := eval.ExportLabeledReport(&buf, rep, opts); err != nil {
 			return coded(ExitValidation, err)
 		}
 		if err := os.WriteFile(f.labeledReport, buf.Bytes(), 0o644); err != nil {
@@ -148,6 +168,9 @@ func runEval(cmd *cobra.Command, worker string, f evalFlags) error {
 func printReport(cmd *cobra.Command, workspace string, rep *eval.Report) {
 	out := cmd.OutOrStdout()
 	fmt.Fprintf(out, "%s: %d cases compared with %s, US$ %.4f spent of US$ %.2f\n", rep.Worker, rep.Cases, rep.Reference, rep.SpentUSD, rep.MaxCostUSD)
+	if d := rep.Dataset; d != nil {
+		fmt.Fprintf(out, "  measured on %s@v%d %s split (digest %s)\n", d.ID, d.Version, d.Split, d.Digest)
+	}
 	if len(rep.Skipped) > 0 {
 		reasons := map[string]int{}
 		for _, s := range rep.Skipped {

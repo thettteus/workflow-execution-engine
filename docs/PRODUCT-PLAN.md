@@ -472,7 +472,7 @@ Accepted decisions remain in existing ADRs. The decisions below are proposals or
 | --- | --- | --- | --- | --- | --- |
 | D-01 | Type C | How should extensions be published? | compiled Go; external executable; dynamic plugin | start with local compiled registration; reassess external execution later | Proposed |
 | D-02 | Type C | One node registry? | unify everything; keep Tool/Worker/Workflow separate; light facade | do not unify execution nodes and triggers without real need | Proposed |
-| D-03 | Type C | Dataset persistence | local JSONL/manifests/artifacts; SQLite; external service | reuse local workspace initially | Recommended; ADR only if storage changes |
+| D-03 | Type C | Dataset persistence | local JSONL/manifests/artifacts; SQLite; external service | reuse local workspace initially | Accepted — [ADR 0023](adr/0023-local-dataset-storage.md) |
 | D-04 | Type C | Training boundary | Go calls local Python; local daemon; Docker-to-host | controlled external process with explicit lifecycle and limits | Pending |
 | D-05 | Type C | Adapter identity | model string; rich registry; composed artifact hash | composed, versioned identity before serving | Pending |
 | D-06 | Type B | Routing metric | agreement; labels; LLM judge; combination | deterministic correctness where possible, agreement separately | Recommended |
@@ -548,11 +548,11 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E0.2 | M2.14 | P0 | [x] Observed DX fixes | E0.1 | SDK/CLI/UI | external SDK setup documented; annotation saved state, export, and in-app Dataset verified | S/M |
 | E0.3 | M2.14 | P0 | [x] Qwen3 1.7B/4B vs GPT-4.1 proof | E0.1 | `core/eval`, examples, proof | same input/Contract/context; US$0.50 cap; saved report | M |
 | E0.4 | M2.14 | P0 | [x] Reproducible report | E0.3 | CLI/UI/docs | reproducible commands; cases, parameters, metrics, disagreements, and limits visible | S |
-| E1.1 | E1 | P1 | Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | JSONL row IDs, hashes, provenance, and split are validated and stable; the row schema is now public, while persistent manifests remain pending the Type C storage decision | M |
+| E1.1 | E1 | P1 | [x] Dataset schema/manifest | E0.3 | `schemas`, `core/store`, spec | JSONL row IDs, hashes, provenance, and split are validated and stable; manifests are stored as local files (ADR 0023) | M |
 | E1.2 | M2.14 | P1 | [x] `wee dataset export` (routing JSONL) | E0.3 | `core/eval`, CLI | exports JSONL without changing originals; clear invalid-source errors | M |
-| E1.3 | E1 | P1 | Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
-| E1.4 | E1 | P1 | Deduplication and split freeze | E1.2 | dataset package | deterministic duplicates; train/validation/test without leakage; split tests | M |
-| E1.5 | E1 | P1 | Dataset UI/provenance | E1.3 | UI/server | input/output/label/source/model inspectable without default raw JSON | M |
+| E1.3 | E1 | P1 | [x] Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
+| E1.4 | E1 | P1 | [x] Deduplication and split freeze | E1.2 | dataset package | deterministic duplicates; train/validation/test without leakage; split tests | M |
+| E1.5 | E1 | P1 | [x] Dataset UI/provenance | E1.3 | UI/server | input/output/label/source/model inspectable without default raw JSON | M |
 | E2.1 | E2 | P1 | Persistent scorecards | E0.4 | eval reports/store | report identifies Worker, dataset, candidate, reference, and version | S/M |
 | E2.2 | E2 | P1 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
 | E2.3 | E2 | P1 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |

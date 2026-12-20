@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
@@ -75,9 +76,20 @@ type Options struct {
 	// the lower end of its interval must reach it, so a small sample cannot
 	// carry a recommendation.
 	MinPassRate, MinAgreement float64
+	// Dataset, when set, keeps only the invocations behind one split of a
+	// frozen dataset version (REQ-DATA-08). Run fills in its Digest.
+	Dataset *DatasetSplit
 	// Progress, when set, is called after each call finishes, from the
 	// goroutine running Run.
 	Progress func(Progress)
+}
+
+// DatasetSplit names the frozen data an evaluation was measured on.
+type DatasetSplit struct {
+	ID      string `json:"id"`
+	Version int    `json:"version"`
+	Digest  string `json:"digest"`
+	Split   Split  `json:"split"`
 }
 
 // Progress reports how far an evaluation got: Done of Total (case, candidate)
@@ -104,6 +116,8 @@ type Report struct {
 	ReferenceCostUSD float64 `json:"referenceCostUsd,omitempty"`
 	// Executions is the execution filter the cases were chosen with, if any.
 	Executions []string `json:"executions,omitempty"`
+	// Dataset names the frozen split the cases came from, when one was given.
+	Dataset *DatasetSplit `json:"dataset,omitempty"`
 	// MinPassRate and MinAgreement are the thresholds the recommendation used.
 	MinPassRate  float64 `json:"minPassRate"`
 	MinAgreement float64 `json:"minAgreement"`
@@ -214,10 +228,67 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		}
 	}
 
+	var frozen map[ExampleRef]string // effective (reviewed) output hash
+	if opts.Dataset != nil {
+		d := *opts.Dataset
+		if d.Split != SplitTrain && d.Split != SplitValidation && d.Split != SplitTest {
+			return nil, fmt.Errorf("eval: split %q must be train, validation, or test", d.Split)
+		}
+		m, err := LoadDatasetVersion(workspace, d.ID, d.Version)
+		if err != nil {
+			return nil, err
+		}
+		if m.Worker != opts.Worker {
+			return nil, fmt.Errorf("eval: dataset %s@v%d holds %s, not %s", d.ID, d.Version, m.Worker, opts.Worker)
+		}
+		d.Digest, frozen = m.Digest, map[ExampleRef]string{}
+		for _, r := range m.Rows {
+			if r.Split == d.Split {
+				frozen[ExampleRef{ExecutionID: r.ExecutionID, Node: r.Node}] = r.EffectiveOutputHash
+			}
+		}
+		opts.Dataset = &d
+	}
+
 	st := store.New(workspace)
 	all, skipped, err := recorded(eventlog.New(workspace), st, workspace, opts.Worker)
 	if err != nil {
 		return nil, err
+	}
+	if frozen != nil {
+		// A frozen case that can no longer be rebuilt is an error: silently
+		// measuring on fewer cases would misstate what the split holds.
+		found := 0
+		all = slices.DeleteFunc(all, func(c invocation) bool {
+			_, keep := frozen[ExampleRef{ExecutionID: c.execID, Node: c.node.ID}]
+			if keep {
+				found++
+			}
+			return !keep
+		})
+		skipped = nil // invocations outside the split are not part of this evaluation
+		if found < len(frozen) {
+			return nil, fmt.Errorf("eval: %d of %d frozen %s cases of %s@v%d are no longer recorded", len(frozen)-found, len(frozen), opts.Dataset.Split, opts.Dataset.ID, opts.Dataset.Version)
+		}
+		// A reviewer's correction replaces the recorded output as the reference,
+		// so candidates are not scored against an answer marked wrong.
+		for i, c := range all {
+			effective := frozen[ExampleRef{ExecutionID: c.execID, Node: c.node.ID}]
+			if effective == c.referenceHash {
+				continue
+			}
+			b, err := st.Get(effective)
+			if err == nil && canonical.HashBytes(b) != effective {
+				err = errors.New("content does not match its hash")
+			}
+			if err == nil {
+				err = json.Unmarshal(b, &all[i].output)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("eval: corrected output of %s/%s: %w", c.execID, c.node.ID, err)
+			}
+			all[i].referenceHash = effective
+		}
 	}
 	if len(opts.Executions) > 0 {
 		want := map[string]bool{}
@@ -273,6 +344,7 @@ func Run(ctx context.Context, workspace string, providers *model.Registry, opts 
 		MaxCostUSD:  opts.MaxCostUSD,
 		Reference:   reference,
 		Executions:  opts.Executions,
+		Dataset:     opts.Dataset,
 		MinPassRate: opts.MinPassRate, MinAgreement: opts.MinAgreement,
 		Cases:   len(cases),
 		Skipped: skipped,
@@ -358,8 +430,10 @@ type invocation struct {
 	reference     string // provider:model that answered
 	referenceHash string
 	costUSD       float64
-	output        any    // the recorded output, parsed
-	key           string // the admitted input hashes, for spotting repeats
+	output        any               // the recorded output, parsed
+	key           string            // the admitted input hashes, for spotting repeats
+	startedAt     time.Time         // the execution's first event
+	runInputs     map[string]string // the run's resolved workflow inputs
 }
 
 // recorded finds every successfully finished invocation of ref in the
@@ -416,7 +490,10 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 				skipped = append(skipped, Skip{ExecutionID: id, Node: n.ID, Reason: reason})
 				continue
 			}
-			c.execID, c.key = id, key
+			c.execID, c.key, c.runInputs = id, key, snap.Inputs
+			if len(events) > 0 {
+				c.startedAt = events[0].Timestamp
+			}
 			c.costUSD, _ = number(fin["costUsd"])
 			cases = append(cases, c)
 		}

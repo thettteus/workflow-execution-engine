@@ -36,7 +36,7 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
 [PRODUCT-PLAN.md](PRODUCT-PLAN.md) for the current sequence.
 
 - **M2.14 delivered** (2026-12-09, owner decision). The owner accepted the 19-PR proof and confirmed the
-  billing check. E1 is next in the public roadmap.
+  billing check. E1 followed and was delivered on 2026-12-20; see the public roadmap.
 
 - **M2.14 was reactivated** (2026-12-06, owner decision): Model Routing & Evaluation. The plan called for the evaluator
   and `wee eval`, proven with a fake provider and a local model at no cost before any paid call; the proof

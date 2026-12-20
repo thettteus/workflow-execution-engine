@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wee.dev/schemas/dataset-review.schema.json",
+  "title": "Dataset Review",
+  "description": "One line of datasets/<id>/reviews.jsonl: a human decision about an example (REQ-DATA-04).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["exampleId", "decision", "at"],
+  "properties": {
+    "exampleId": { "type": "string", "minLength": 1 },
+    "decision": { "enum": ["approve", "reject", "correct"] },
+    "reason": { "type": "string" },
+    "correctedOutputHash": { "type": "string", "minLength": 1 },
+    "at": { "type": "string", "format": "date-time" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "decision": { "const": "correct" } } },
+      "then": {
+        "required": ["reason", "correctedOutputHash"],
+        "properties": { "reason": { "pattern": "\\S" } }
+      },
+      "else": { "not": { "required": ["correctedOutputHash"] } }
+    },
+    {
+      "if": { "properties": { "decision": { "const": "reject" } } },
+      "then": {
+        "required": ["reason"],
+        "properties": { "reason": { "pattern": "\\S" } }
+      }
+    }
+  ]
+}
