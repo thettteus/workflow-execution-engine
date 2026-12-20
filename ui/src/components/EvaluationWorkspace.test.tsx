@@ -152,7 +152,8 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('shows reported dataset checks, training loss, and selective coverage', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Evaluations' })
+    // The heading is always there; wait for the report itself to load.
+    await screen.findByText('2 labeled cases · Fixture data')
     fireEvent.click(screen.getByRole('button', { name: 'Dataset' }))
     expect(screen.getByRole('heading', { name: 'Ground truth' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Approve 1' }))
@@ -191,7 +192,8 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
   it('rejects incompatible reports and preserves the currently open report', async () => {
     render(<EvaluationWorkspace visible onOpenSourceRun={async () => false} />)
     importReport(report)
-    await screen.findByRole('heading', { name: 'Evaluations' })
+    // The heading is always there; wait for the report itself to load.
+    await screen.findByText('2 labeled cases · Fixture data')
     importReport({ ...report, schemaVersion: 2 })
     expect(await screen.findByRole('alert')).toHaveTextContent('/schemaVersion')
     expect(
