@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–3 delivered and owner-approved. Step 4 (CLI and training export) implemented and verified locally; owner review pending.
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–4 delivered and owner-approved; step 5 (evaluation on a frozen split) is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -118,7 +118,7 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 - [x] 1. Spec `REQ-DATA-*` and ADR 0023.
 - [x] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
 - [x] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
-- [ ] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
+- [x] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
 - [ ] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
 - [ ] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
 
@@ -153,8 +153,11 @@ split, reading every artifact and checking its hash before writing anything. `we
 `create`, `examples`, `review`, `freeze`, and `versions`, and `export --dataset <id>@v<N> --split`
 (REQ-DATA-09); a file output is written only after the export succeeds. `wee eval --dataset` evaluates
 a frozen split and moves to step 5 with REQ-DATA-08. `docs/cli-reference.md` documents the commands.
-`go test ./... -race`, build, vet, CI-pinned lint, and `git diff --check` passed. Step 4 remains
-unchecked pending owner review.
+`go test ./... -race`, build, vet, CI-pinned lint, and `git diff --check` passed. A review then removed
+an output-file cleanup that could delete an untouched existing file, rejected `--split` without
+`--dataset`, and refused non-UTF-8 content that JSON would silently rewrite.
+**Step 4 closure (2026-12-20):** owner approved, including the deferral of `wee eval --dataset` to
+step 5. Step 4 is closed; step 5 is next and has not started.
 
 ### E2 — Evidence-based routing **[LATER]**
 
