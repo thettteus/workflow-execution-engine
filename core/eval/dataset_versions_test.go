@@ -257,8 +257,8 @@ func TestDatasetVersionsAreImmutable(t *testing.T) {
 	}
 }
 
-// REQ-DATA-06: only createdAt and digest are excluded from the digest. Edited
-// payloads, version identities, unknown fields, and malformed JSON are refused.
+// REQ-DATA-06: createdAt, version, and digest are excluded from the digest.
+// Edited payloads, identities, unknown fields, and malformed JSON are refused.
 func TestDatasetManifestIntegrity(t *testing.T) {
 	base := t.TempDir()
 	examples := versionExamples(t, base, []string{"a"}, []int{0})
@@ -300,9 +300,9 @@ func TestDatasetManifestIntegrity(t *testing.T) {
 				t.Fatal(err)
 			}
 			m, err := eval.LoadDatasetVersion(base, "reviews", n)
-			if field == "createdAt" {
+			if field == "createdAt" || field == "version" {
 				if err != nil || m.Digest != original.Digest {
-					t.Fatalf("timestamp or JSON formatting changed digest: %+v, %v", m, err)
+					t.Fatalf("%s or JSON formatting changed digest: %+v, %v", field, m, err)
 				}
 			} else if err == nil {
 				t.Fatalf("accepted modified %s", field)
@@ -325,10 +325,10 @@ func TestDatasetManifestIntegrity(t *testing.T) {
 	if _, err := eval.LoadDatasetVersion(base, "../escape", 1); err == nil {
 		t.Fatal("accepted invalid dataset id")
 	}
-	// A later version number is part of the digest even with identical reviews.
+	// Freezing identical reviews again gives a new version with the same identity.
 	next, err := eval.FreezeDataset(base, "reviews", eval.SplitRatios{})
-	if err != nil || next.Digest == original.Digest {
-		t.Fatalf("version number missing from digest: %+v, %v", next, err)
+	if err != nil || next.Version != 2 || next.Digest != original.Digest {
+		t.Fatalf("identical content changed digest: %+v, %v", next, err)
 	}
 	if got, err := store.New(base).Get(original.Rows[0].OriginalOutputHash); err != nil || len(got) == 0 {
 		t.Fatalf("original output lost: %s, %v", got, err)

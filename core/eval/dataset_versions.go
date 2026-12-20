@@ -299,8 +299,8 @@ func datasetVersionNumbers(workspace, id string) ([]int, error) {
 }
 
 // Hash the stored document, preserving number precision and rejecting unknown
-// fields via schema validation at the call sites. Only these two fields are
-// excluded by REQ-DATA-06; the version number remains part of the identity.
+// fields via schema validation at the call sites. REQ-DATA-06 excludes these
+// three fields so identical content keeps one identity; the filename check binds the version.
 func datasetManifestDigest(b []byte) (string, error) {
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -308,5 +308,6 @@ func datasetManifestDigest(b []byte) (string, error) {
 	}
 	delete(doc, "digest")
 	delete(doc, "createdAt")
+	delete(doc, "version")
 	return canonical.Hash(doc)
 }

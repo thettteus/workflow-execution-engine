@@ -99,15 +99,16 @@ number, Worker ref, group input, ratios, creation time, and one row per included
 the example id, execution id, node, group key, split, provider and model, input hashes, original output
 hash, effective output hash (the corrected one when corrected), and review decision. The manifest shall
 also contain the duplicates it collapsed and counts of rejected and unreviewed examples it excluded. Its
-digest shall be the canonical SHA-256 of the manifest with the `digest` and `createdAt` fields omitted.
+digest shall be the canonical SHA-256 of the manifest with the `digest`, `createdAt`, and `version` fields omitted.
 Duplicate provenance shall include collapsed invocations of excluded examples as well as included ones;
 exclusion counts shall count distinct examples, not repeated invocations.
 
 If a manifest's recomputed digest does not match its recorded digest, then the engine shall refuse to
 use it.
 - **Rationale:** PRIN-09. A version is a fixed point that evaluation and training can both cite. The
-  digest is independent of its creation timestamp and JSON object-key order. The version number remains
-  part of the digest, so freezing the same reviews into a later version gives a different identity.
+  digest is independent of its creation timestamp and JSON object-key order. Leaving out the timestamp and
+  version number means freezing the same reviews twice gives the same identity; the engine still checks
+  that a manifest's version matches its filename.
 - **Delivered by:** E1. **Verified by:** `eval.TestDatasetFreezeTemporalGroups`, `eval.TestDatasetVersionsAreImmutable`, `eval.TestDatasetManifestIntegrity`, `eval.TestDatasetVersionAllocation`; manifests conform to `schemas/dataset-version.schema.json`.
 
 ## Reuse

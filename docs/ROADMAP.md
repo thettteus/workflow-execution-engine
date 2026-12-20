@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-19
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1 and 2 delivered and owner-approved. Step 3 (temporal group split and immutable version manifest) implemented and verified locally; owner review pending.
+**Updated:** 2026-12-20
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–3 delivered and owner-approved; step 4 (CLI and training export) is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -117,7 +117,7 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 
 - [x] 1. Spec `REQ-DATA-*` and ADR 0023.
 - [x] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
-- [ ] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
+- [x] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
 - [ ] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
 - [ ] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
 - [ ] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
@@ -141,10 +141,12 @@ zero and tiny positive ratios, values just above integer boundaries,
 rejected/unreviewed exclusions, corrected outputs, duplicate provenance, source preservation,
 immutable earlier versions, numeric allocation with gaps, overlapping freezes, invalid storage paths,
 schema validation, and manifest digest checks. The digest follows REQ-DATA-06 exactly: it excludes
-`digest` and `createdAt` while retaining the version number; the contradictory rationale was corrected.
+`digest` and `createdAt`; the contradictory rationale was corrected.
 `go test ./... -race`, `go build ./...`, `go vet ./...`, `golangci-lint run ./...`
 (CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
-Step 3 remains unchecked pending owner review. Step 4 has not started.
+**Step 3 closure (2026-12-20):** owner approved, with one change: the version number is also left out
+of the digest, so identical content keeps one identity (the filename check still binds the version).
+REQ-DATA-06 and `TestDatasetManifestIntegrity` were updated. Step 3 is closed; step 4 is next and has not started.
 
 ### E2 — Evidence-based routing **[LATER]**
 
