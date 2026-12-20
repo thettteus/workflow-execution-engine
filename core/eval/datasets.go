@@ -354,28 +354,39 @@ func ReviewExample(workspace, id, exampleID, decision, reason string, corrected 
 	return r, nil
 }
 
-// writeOnce creates path with content and fails if it already exists.
+// writeOnce creates path with content and fails (wrapping os.ErrExist) if it
+// already exists. The content is written to a temporary file first and linked
+// into place, so path is never visible half-written, even after a crash.
+// shortcut: needs a filesystem with hard links, which every supported
+// workspace location has; use a lock file if one without them is ever needed.
 func writeOnce(path string, content []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	name := filepath.Base(path)
+	f, err := os.CreateTemp(filepath.Dir(path), ".tmp-"+name+"-")
 	if err != nil {
-		return fmt.Errorf("eval: create %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("eval: create %s: %w", name, err)
+	}
+	tmp := f.Name()
+	defer os.Remove(tmp)
+	if err := f.Chmod(0o644); err != nil {
+		f.Close()
+		return fmt.Errorf("eval: create %s: %w", name, err)
 	}
 	if n, err := f.Write(content); err != nil || n != len(content) {
 		f.Close()
-		os.Remove(path)
 		if err == nil {
 			err = io.ErrShortWrite
 		}
-		return fmt.Errorf("eval: write %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("eval: write %s: %w", name, err)
 	}
 	if err := f.Sync(); err != nil {
 		f.Close()
-		os.Remove(path)
-		return fmt.Errorf("eval: sync %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("eval: sync %s: %w", name, err)
 	}
 	if err := f.Close(); err != nil {
-		os.Remove(path)
-		return fmt.Errorf("eval: write %s: %w", filepath.Base(path), err)
+		return fmt.Errorf("eval: write %s: %w", name, err)
+	}
+	if err := os.Link(tmp, path); err != nil {
+		return fmt.Errorf("eval: create %s: %w", name, err)
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-19
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1 and 2 delivered and owner-approved. Next: step 3 (temporal group split and immutable version manifest).
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1 and 2 delivered and owner-approved. Step 3 (temporal group split and immutable version manifest) implemented and verified locally; owner review pending.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -133,6 +133,18 @@ shrinking the dataset. `go build ./...`, `go vet ./...`, `go test ./... -race`,
 **Step 2 closure (2026-12-19):** owner approved the changes. A final review, fresh
 `go test ./... -race -count=1`, build, vet, lint, and diff checks passed. Step 2 is closed;
 step 3 is next and has not started.
+
+**Step 3 verification (2026-12-19):** `core/eval` now provides `FreezeDataset`,
+`LoadDatasetVersion`, and `DatasetVersions`, with a registered `dataset-version` schema.
+Five version tests cover whole-group temporal assignment, group-key ties, exact decimal ceiling,
+zero and tiny positive ratios, values just above integer boundaries,
+rejected/unreviewed exclusions, corrected outputs, duplicate provenance, source preservation,
+immutable earlier versions, numeric allocation with gaps, overlapping freezes, invalid storage paths,
+schema validation, and manifest digest checks. The digest follows REQ-DATA-06 exactly: it excludes
+`digest` and `createdAt` while retaining the version number; the contradictory rationale was corrected.
+`go test ./... -race`, `go build ./...`, `go vet ./...`, `golangci-lint run ./...`
+(CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
+Step 3 remains unchecked pending owner review. Step 4 has not started.
 
 ### E2 — Evidence-based routing **[LATER]**
 

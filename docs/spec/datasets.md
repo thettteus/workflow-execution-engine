@@ -76,16 +76,21 @@ rewriting the log.
 ### REQ-DATA-05 — Temporal split by group
 When a dataset version is frozen with validation and test ratios, the engine shall include only examples
 whose effective review is approve or correct, and shall assign every group wholly to one split. Groups
-shall be ordered by their earliest execution start time (ties broken by group key). The newest
+shall be ordered by the earliest execution start time among their included examples (ties broken by group key). The newest
 ⌈test ratio × groups⌉ shall form test, the next newest ⌈validation ratio × groups⌉ shall form validation,
 and the remainder shall form train. A zero ratio yields an empty split.
 
 If a split with a positive ratio, or train, would be empty, then the engine shall refuse to freeze and say
 how many approved groups exist.
+Ratios shall be finite and non-negative, with validation plus test less than one. Rows shall be ordered
+by the group order above, then by execution start time, execution id, and node within each group.
+Split counts shall use each ratio's shortest round-trip decimal representation and exact ceiling:
+7% of 100 groups is 7, a positive ratio always reserves at least one group, and a share genuinely above
+an integer rounds up without subtracting a fixed tolerance.
 - **Rationale:** whole-group assignment prevents the same subject from appearing on both sides. Temporal
   order prevents a model trained on later discussions from being tested on earlier ones. Ceiling rounding
   keeps a requested holdout from silently disappearing on small datasets.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetFreezeTemporalGroups`, `eval.TestDatasetFreezeRatios`.
 
 ### REQ-DATA-06 — Immutable version manifest
 Freezing shall write `versions/v<N>.json`, where N is one more than the highest existing version, and
@@ -95,12 +100,15 @@ the example id, execution id, node, group key, split, provider and model, input 
 hash, effective output hash (the corrected one when corrected), and review decision. The manifest shall
 also contain the duplicates it collapsed and counts of rejected and unreviewed examples it excluded. Its
 digest shall be the canonical SHA-256 of the manifest with the `digest` and `createdAt` fields omitted.
+Duplicate provenance shall include collapsed invocations of excluded examples as well as included ones;
+exclusion counts shall count distinct examples, not repeated invocations.
 
 If a manifest's recomputed digest does not match its recorded digest, then the engine shall refuse to
 use it.
-- **Rationale:** PRIN-09. A version is a fixed point that evaluation and training can both cite. Leaving
-  the timestamp out of the digest means freezing the same reviews twice gives the same identity.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Rationale:** PRIN-09. A version is a fixed point that evaluation and training can both cite. The
+  digest is independent of its creation timestamp and JSON object-key order. The version number remains
+  part of the digest, so freezing the same reviews into a later version gives a different identity.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetFreezeTemporalGroups`, `eval.TestDatasetVersionsAreImmutable`, `eval.TestDatasetManifestIntegrity`, `eval.TestDatasetVersionAllocation`; manifests conform to `schemas/dataset-version.schema.json`.
 
 ## Reuse
 
