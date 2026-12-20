@@ -28,6 +28,8 @@ const (
 	KindExecution         Kind = "execution"
 	KindBudget            Kind = "budget"
 	KindRoutingDatasetRow Kind = "routing-dataset-row"
+	KindDataset           Kind = "dataset"
+	KindDatasetReview     Kind = "dataset-review"
 )
 
 // schemaID maps a Kind to the $id of its schema resource.
@@ -41,6 +43,8 @@ var schemaID = map[Kind]string{
 	KindExecution:         "https://wee.dev/schemas/execution.schema.json",
 	KindBudget:            "https://wee.dev/schemas/budget.schema.json",
 	KindRoutingDatasetRow: "https://wee.dev/schemas/routing-dataset-row.schema.json",
+	KindDataset:           "https://wee.dev/schemas/dataset.schema.json",
+	KindDatasetReview:     "https://wee.dev/schemas/dataset-review.schema.json",
 }
 
 // Validator compiles the embedded JSON Schemas once and validates domain

@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-09
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: step 1 (spec + ADR 0023) under review.
+**Updated:** 2026-12-19
+**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1 and 2 delivered and owner-approved. Next: step 3 (temporal group split and immutable version manifest).
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -115,12 +115,24 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 
 **Steps** (each stops for owner review before the next):
 
-- [ ] 1. Spec `REQ-DATA-*` and ADR 0023.
-- [ ] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
+- [x] 1. Spec `REQ-DATA-*` and ADR 0023.
+- [x] 2. Dataset identity, candidate examples, deduplication, and review log (REQ-DATA-01..04), with schemas.
 - [ ] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
 - [ ] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
 - [ ] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
 - [ ] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
+
+**Step 2 verification (2026-12-19):** the identity and review schemas are registered with the existing
+validator. Eleven dataset tests cover identity validation, repeated inputs, edited definitions,
+description-only changes, timestamp/lexical ties, multiple nodes, Worker-version selection, unfinished
+nodes, grouping and missing-input fallback, missing artifacts, review transitions, pinned Contracts,
+corrupt/incomplete histories, source preservation, and filesystem errors. Invalid stored identities and
+reviews are rejected; unavailable source invocations cause an explicit error instead of silently
+shrinking the dataset. `go build ./...`, `go vet ./...`, `go test ./... -race`,
+`golangci-lint run ./...` (CI-pinned v1.64.8 with Go 1.23.4), and `git diff --check` passed.
+**Step 2 closure (2026-12-19):** owner approved the changes. A final review, fresh
+`go test ./... -race -count=1`, build, vet, lint, and diff checks passed. Step 2 is closed;
+step 3 is next and has not started.
 
 ### E2 — Evidence-based routing **[LATER]**
 

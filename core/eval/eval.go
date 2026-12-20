@@ -359,8 +359,10 @@ type invocation struct {
 	reference     string // provider:model that answered
 	referenceHash string
 	costUSD       float64
-	output        any    // the recorded output, parsed
-	key           string // the admitted input hashes, for spotting repeats
+	output        any               // the recorded output, parsed
+	key           string            // the admitted input hashes, for spotting repeats
+	startedAt     time.Time         // the execution's first event
+	runInputs     map[string]string // the run's resolved workflow inputs
 }
 
 // recorded finds every successfully finished invocation of ref in the
@@ -417,7 +419,10 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 				skipped = append(skipped, Skip{ExecutionID: id, Node: n.ID, Reason: reason})
 				continue
 			}
-			c.execID, c.key = id, key
+			c.execID, c.key, c.runInputs = id, key, snap.Inputs
+			if len(events) > 0 {
+				c.startedAt = events[0].Timestamp
+			}
 			c.costUSD, _ = number(fin["costUsd"])
 			cases = append(cases, c)
 		}

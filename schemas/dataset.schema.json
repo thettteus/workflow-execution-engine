@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wee.dev/schemas/dataset.schema.json",
+  "title": "Dataset",
+  "description": "A reviewed dataset's identity, stored as datasets/<id>/dataset.json (REQ-DATA-01, ADR 0023).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "worker"],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+    "worker": { "type": "string", "pattern": "^[^@]+@[^@]+$" },
+    "groupInput": { "type": "string", "minLength": 1 }
+  }
+}

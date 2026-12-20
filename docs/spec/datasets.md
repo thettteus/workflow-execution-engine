@@ -25,7 +25,7 @@ A dataset shall have a slug id (`[a-z0-9][a-z0-9-]*`) and be bound to exactly on
 execution, event log, artifact, evaluation report, or definition.
 - **Rationale:** PRIN-01. The record of what happened stays the source of truth. A dataset only
   references it.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetIdentity`, `eval.TestDatasetRejectsInvalidStoredIdentity`, `eval.TestDatasetFilesystemErrors`; `dataset.json` conforms to `schemas/dataset.schema.json`.
 
 ## Examples
 
@@ -34,12 +34,16 @@ When a dataset's examples are listed, the engine shall derive one candidate per 
 invocation of the dataset's Worker in the workspace. Each candidate shall carry: example id, execution id,
 node, Worker ref, provider and model, input artifact hashes, output artifact hash, execution start time
 (the first event's timestamp), and group key. The example id shall be the canonical SHA-256 of the Worker
-ref and the sorted input artifact hashes. The group key shall be the run's value for the dataset's group
-input, or the execution id when no group input is set or the run lacks it.
+ref, the run's pinned Worker definition (without its description), and the sorted input artifact hashes.
+Input artifact hashes refer to upstream inputs, independently of which subset the context policy admits.
+The group key shall be the run's value for the dataset's group input, or the execution id when no group
+input is set or its value is absent or empty. If a finished invocation's source artifacts cannot be
+reconstructed, listing examples shall fail with its execution id, node, and reason rather than silently
+omitting it.
 - **Rationale:** content addressing (ADR 0004) makes an example's identity independent of which run
   produced it. The group key lets examples about the same subject, such as one change reviewed in several
   runs, be kept together.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetExamplesDeduplicateRepeatedInputs`, `eval.TestDatasetExamplesGroupByWorkflowInput`, `eval.TestDatasetExamplesSeparateEditedDefinitions`, `eval.TestDatasetExamplesSelectionAndTies`, `eval.TestDatasetExamplesReportMissingSource`.
 
 ### REQ-DATA-03 — Deterministic deduplication
 Candidates sharing an example id shall collapse into one example, represented by the candidate from the
@@ -47,22 +51,25 @@ earliest execution (ties broken by lexical execution id). The others shall be re
 that example and never appear as separate examples.
 - **Rationale:** a repeated input counted twice inflates the training signal and can put the same input in
   train and test.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestDatasetExamplesDeduplicateRepeatedInputs`, `eval.TestDatasetExamplesSelectionAndTies`.
 
 ## Review
 
 ### REQ-DATA-04 — Human review without rewriting history
-A reviewer shall be able to approve, reject, or correct an example, with a reason. A correction supplies a
-replacement output, which shall be validated against the Contract of the dataset's pinned Worker and
+A reviewer shall be able to approve, reject, or correct an example. Rejecting or correcting requires a
+non-blank reason. A correction supplies a replacement output, which shall be validated against the
+Contract of the dataset's pinned Worker and
 stored as a new artifact. Each review shall be appended to the dataset's review log with the example id,
 decision, reason, corrected-output hash when correcting, and timestamp. The latest review of an example
 shall be its effective review, and earlier reviews shall remain readable.
 
 If a correction fails the Contract, or the example id is not a current example of the dataset, then the
 engine shall reject the review and append nothing.
+An invalid or incomplete persisted review log shall cause reads and further reviews to fail without
+rewriting the log.
 - **Rationale:** PRIN-01 and PRIN-09. A corrected label is new evidence beside the original output,
   never an edit of it. Requiring the Contract keeps corrections usable by the same Worker.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `eval.TestReviewAppendsWithoutRewriting`, `eval.TestDatasetCorrectionUsesPinnedContract`, `eval.TestDatasetReviewRejectsCorruptHistory`, `eval.TestDatasetFilesystemErrors`; review lines conform to `schemas/dataset-review.schema.json`.
 
 ## Versions
 
