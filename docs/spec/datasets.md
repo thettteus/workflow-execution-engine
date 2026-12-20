@@ -151,4 +151,4 @@ each example's input, output, model, source run, duplicates, and effective revie
 without raw JSON by default. It shall let the user approve, reject, or correct an example, freeze a
 version, and open a version's manifest with links back to the source runs.
 - **Rationale:** PRIN-04. Review is a human task and needs a human-readable surface.
-- **Delivered by:** E1. **Verified by:** _pending_.
+- **Delivered by:** E1. **Verified by:** `server.TestDatasetFromTheWorkspace`, `ui/src/components/DatasetView.test.tsx`.

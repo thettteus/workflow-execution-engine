@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 delivered. E1 — Reviewable dataset and lineage is active: steps 1–5 delivered and owner-approved; step 6 (workspace API and Dataset view) is next.
+**Current state:** M2.14 and E1 — Reviewable dataset and lineage delivered (E1 owner-approved 2026-12-20).
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
@@ -95,7 +95,7 @@ The categorized deterministic-node requirement is preserved for the next catalog
 M2.17 proves the first GitHub categories in routing-ready templates; E5 delivers local registration and
 discovery for the proven shapes. It is not silently absorbed into M2.14.
 
-### E1 — Reviewable dataset and lineage **[ACTIVE]**
+### E1 — Reviewable dataset and lineage **[DELIVERED]**
 
 **Objective:** turn executions and evaluated results into examples a person can review, correct, and freeze.
 
@@ -120,7 +120,7 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 - [x] 3. Temporal group split and immutable version manifest (REQ-DATA-05, 06).
 - [x] 4. CLI commands and training JSONL export from a version (REQ-DATA-07, 09).
 - [x] 5. Evaluation on a frozen split, and the labeled report dataset block (REQ-DATA-08).
-- [ ] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
+- [x] 6. Workspace API and UI Dataset view with review and provenance (REQ-DATA-10).
 
 **Step 2 verification (2026-12-19):** the identity and review schemas are registered with the existing
 validator. Eleven dataset tests cover identity validation, repeated inputs, edited definitions,
@@ -165,7 +165,16 @@ can no longer be rebuilt, another Worker's version, or an unknown split is refus
 on less data. A corrected example is scored against its correction, not the recorded output (owner
 decision). `DatasetVersion.Labeled` fills the labeled report's dataset block (id, digest, split
 counts, test frozen). `wee eval` gains `--dataset <id>@v<N> --split <split>`.
-**Step 5 closure (2026-12-20):** owner approved. Step 5 is closed; step 6 is next and has not started.
+**Step 5 closure (2026-12-20):** owner approved. Step 5 is closed.
+
+**Step 6 verification and closure (2026-12-20):** `wee serve` exposes dataset list, create, examples
+(with base64 content, as audit records carry it), review, freeze, and versions under `/api/datasets`.
+The UI Datasets view shows each example's input and output through the run Inspector's artifact viewer
+(readable tree, raw on request), its model, group, duplicates, review, and source run; it approves,
+rejects with a reason, corrects with a reason and an edited output, freezes a version, and opens a
+manifest with links to the source runs. Creating a dataset, evaluating, and exporting stay in the CLI.
+Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
+real workspace and approved it. Step 6 and E1 are closed.
 
 ### E2 — Evidence-based routing **[LATER]**
 
