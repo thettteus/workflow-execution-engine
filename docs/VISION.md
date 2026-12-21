@@ -259,7 +259,7 @@ work into workflows that are observable, composable, versioned, cost-controlled,
 
 ### Self-authoring workflow
 
-The [AI Workflow Builder](spec/authoring.md) is planned for A1. Using WEE internally to draft workflows remains an option. A user should be able to open a guided Workspace,
+The [AI Workflow Builder](spec/authoring.md) shipped in A1: describe a workflow from the SDK, the CLI, or the Editor and review the draft before saving it. Running an internal authoring Workflow remains an option. A user should be able to open a guided Workspace,
 describe the process they want to execute, and have WEE run an internal authoring Workflow that proposes the
 first draft: Workflow graph, Worker names and objectives, Tool nodes, Context Policies, Contracts, model
 provider/model choices, budgets, and the minimal connections the graph needs.

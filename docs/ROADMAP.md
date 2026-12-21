@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-21
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) approved; step 5 (surfaces and acceptance) is in owner review.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -10,13 +10,13 @@
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Workflows are software.** Models propose definitions during planned authoring and perform bounded
+**Workflows are software.** Models propose definitions during authoring and perform bounded
 AI steps during execution. The runtime retains control of validation, orchestration, security,
 permissions, cost, caching, versions and audit history.
 
 **Product priority**
 
-E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
 
 **After E5** — E6 compare workflows → E7 bounded fan-out → E8 context compaction →
 E9 isolated patches → E10 supervised repair → E11 offline optimization research.
@@ -268,7 +268,7 @@ the walkthrough when someone is available: record elapsed time, version, command
 ship fixes in a patch release. A missing provider's fix still names Settings, which does not help an
 SDK user. DX1 is closed; A1 is next.
 
-### A1 — AI Workflow Builder **[ACTIVE]**
+### A1 — AI Workflow Builder **[DELIVERED]**
 
 **Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
 diff → explicit save across SDK, CLI and Editor. Test cancellation, stale edits and zero implicit runs
@@ -340,6 +340,9 @@ workflow on the first attempt (US$0.011), saved it, then revised it to add a lab
 changed, as `issue-classifier@0.1.1`, with `0.1.0`, the nodes, budget, tools and models unchanged. An
 accepted SDK bundle hashes like the hand-built workflow it revised. Found along the way, not fixed: with a
 relative `wee serve --workspace`, every library save fails to resolve its path.
+
+**A1 closure (2026-12-21):** the owner approved step 5, and A1 is closed. REQ-AUTHOR-01..05 are
+verified by the tests named in [spec/authoring.md](spec/authoring.md).
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 

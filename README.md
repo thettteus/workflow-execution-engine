@@ -28,12 +28,12 @@ Today you can use local or hosted models. Start from a template or build a workf
 - ✓ **Counterfactual evaluation** — compare candidate models on the same recorded inputs with contract pass rates, agreement intervals, latency, and cost.
 - ✓ **Ground truth and dataset export** — save independent verdicts and reasons, trace them to source runs, and export labeled reports or routing examples as JSONL.
 - ✓ **Evidence-based model selection** — review a model recommendation before making an explicit Worker change. [M2.14 proof using 19 PostHog PRs](examples/pr-review/proof/README.md)
+- ✓ **[Go SDK](docs/sdk-reference.md) (DX1)** — depend on the published module, `v0.1.0`, and run the same workflow from Go, the CLI, or the Editor.
+- ✓ **[AI Workflow Builder](docs/cli-reference.md#wee-draft-description) (A1)** — describe a workflow with a hosted or local model, review the checked draft and its changes, then save it. Drafting never runs it or grants access.
 - ✓ **[Versioned datasets and lineage](docs/cli-reference.md#wee-dataset) (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.
 
 ### On the roadmap
 
-- ○ **Go SDK and releases (DX1)** — install a published version and complete a first run in under five minutes.
-- ○ **AI Workflow Builder (A1)** — describe a workflow and review proposed changes before applying them. Running it and granting access remain separate decisions.
 - ○ **GitHub Issue Triage (M2.17)** — classify real issues and measure results against independent labels.
 - ○ **QLoRA experiment and serving (E3, E4)** — compare a small quantized model with and without an adapter on unseen issues. If viable, serve it with explicit promotion and rollback.
 - ○ **Official account connections and API (A2)** — support provider-authorized access where available and document the shared API.
