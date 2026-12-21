@@ -65,6 +65,7 @@ func newRootCmd() *cobra.Command {
 	root.AddCommand(newReplayCmd())
 	root.AddCommand(newInspectCmd())
 	root.AddCommand(newExportCmd())
+	root.AddCommand(newDraftCmd())
 	root.AddCommand(newCacheCmd())
 	root.AddCommand(newBackupCmd())
 	root.AddCommand(newListCmd())

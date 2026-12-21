@@ -17,6 +17,8 @@ const minTokensPerAIStep = 1000
 
 var nodeRefRe = regexp.MustCompile(`^\$\{([^:{}.]+)\.([^.{}]+)[^{}]*\}$`)
 
+var safeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
 var validator = sync.OnceValues(validate.NewValidator)
 
 // Check runs the checks of a manual workflow plus the authoring checks of
@@ -40,6 +42,10 @@ func Check(b Bundle, tools []Tool) []string {
 	outputs := map[string]map[string]any{} // worker ref → outputSchema properties
 	for _, w := range b.Workers {
 		ref := w.ID + "@" + w.Version
+		if !safeID.MatchString(w.ID) {
+			add("worker %s: id must be letters, digits, '-' or '_', because it names the Worker file", ref)
+			continue
+		}
 		if err := v.Validate(validate.KindWorker, &w, nil); err != nil {
 			add("worker %s: %v", ref, err)
 			continue
