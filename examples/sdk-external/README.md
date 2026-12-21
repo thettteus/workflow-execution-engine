@@ -54,5 +54,7 @@ The `replace` directive in `go.mod` points at the checked-out WEE module so the
 example and its tests use the same SDK revision as this checkout. To use a
 published version instead, follow the
 [quickstart](../../docs/sdk-reference.md#start-with-a-runnable-example).
+`./verify-published.sh v0.1.0` runs that quickstart from an empty directory
+and fails if the run does not finish with the expected classification.
 
 [Complete Go example](main.go) · [SDK reference](../../docs/sdk-reference.md)

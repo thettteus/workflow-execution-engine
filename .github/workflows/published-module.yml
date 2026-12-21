@@ -1,0 +1,36 @@
+name: published-module
+
+# REQ-SDK-10: install a pushed tag the way the SDK quickstart does, from an
+# empty module with no checkout, replace directive, go.work, or credentials.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version or commit to verify, e.g. v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: examples/sdk-external/verify-published.sh
+          sparse-checkout-cone-mode: false
+
+      # The oldest Go the release notes promise.
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+
+      - name: Verify the published module
+        env:
+          GOTOOLCHAIN: local
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: sh examples/sdk-external/verify-published.sh "$VERSION"
