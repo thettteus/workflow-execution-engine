@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 5 closed and `v0.1.0` published; step 6 (timed external first run) is next.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. Next is A1.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -16,7 +16,7 @@ permissions, cost, caching, versions and audit history.
 
 **Product priority**
 
-E1 (delivered) → DX1 → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
 
 Measure the first successful external Go run, repeat use and independent reproductions of the
 Issue Triage experiment. The [vision](VISION.md) describes the open-source adoption goal.
@@ -185,7 +185,7 @@ manifest with links to the source runs. Creating a dataset, evaluating, and expo
 Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
 real workspace and approved it. Step 6 and E1 are closed.
 
-### DX1 — SDK, Developer Experience & Release Readiness **[ACTIVE]**
+### DX1 — SDK, Developer Experience & Release Readiness **[DELIVERED]**
 
 **Delivers:** [REQ-SDK-10..12](spec/sdk.md). Build on the existing external fixture and DX-02 fixes.
 Verify a published version with `go get` outside the checkout, without a local replacement. Time a
@@ -203,7 +203,7 @@ release notes and contribution steps. Preserve existing public APIs.
   `CHANGELOG.md` and `CONTRIBUTING.md`.
 - [x] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
   checkout, no `replace`, no `go.work`, no credentials. The same check runs in CI against the tag.
-- [ ] 6. Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
+- [ ] 6. (deferred) Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
   and friction. Fix only what was observed, in a patch release.
 
 **Step 2 verification (2026-12-20):** the SDK guide starts from an empty module with
@@ -253,8 +253,15 @@ The full UI check (Node 20, pnpm 10) passed: lint, typecheck, 45 files and 325 t
 `v0.1.0` tag on `727f8ee`. The Go proxy serves `v0.1.0` from that commit. `verify-published.sh v0.1.0`
 passed with Go 1.26.5 and Go 1.23.4, and the `published-module` workflow passed on the tag with Go 1.23.
 REQ-SDK-10 is verified. Step 5 is closed.
+**Step 6 (deferred) and DX1 closure (2026-12-20):** no external developer is available yet, so the
+owner closed DX1 without the timed walkthrough. The only evidence for REQ-SDK-11 is the scripted run
+of the guide's commands from an empty directory: 15 s with a cold module cache and 1–2 s with a warm
+one. It measures install and run time, not whether a newcomer finds and understands the guide. Run
+the walkthrough when someone is available: record elapsed time, version, commands, and friction, and
+ship fixes in a patch release. A missing provider's fix still names Settings, which does not help an
+SDK user. DX1 is closed; A1 is next.
 
-### A1 — AI Workflow Builder **[PLANNED]**
+### A1 — AI Workflow Builder **[NEXT]**
 
 **Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
 diff → explicit save across SDK, CLI and Editor. Test cancellation, stale edits and zero implicit runs

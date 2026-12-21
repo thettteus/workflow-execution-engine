@@ -84,9 +84,9 @@ When following the quickstart in a clean external Go module, a developer shall b
 ### REQ-SDK-11 — First successful run
 When using the guide with a supported Go toolchain installed, a first-time external developer shall reach a successful workflow and read its typed output in under five minutes from the first installation command. Record elapsed time, version, commands and observed friction.
 - **Rationale:** A timed independent walkthrough tests discoverability.
-- **Delivered by:** DX1. **Verified by:** _pending_.
+- **Delivered by:** DX1. **Verified by:** partially, by `examples/sdk-external/verify-published.sh` (scripted, not a person). The external walkthrough is pending.
 
 ### REQ-SDK-12 — Usable examples and diagnostics
 The SDK guide shall include a minimal idiomatic example using public builders, explicit limits and typed results, a failing example with a clear fix, and equivalent CLI and Editor instructions. Release verification shall check the canonical graph and result across supported surfaces.
 - **Rationale:** Keep boilerplate low and detect differences before shipping.
-- **Delivered by:** DX1. **Verified by:** _pending_.
+- **Delivered by:** DX1. **Verified by:** `TestSDKAndCLIRunTheSameWorkflow`, `TestMissingToolFailsBeforeTheRunStarts`, `TestExportWritesTheSameDefinitions`. The Editor's import is not covered.
