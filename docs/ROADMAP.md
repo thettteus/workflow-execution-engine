@@ -1,6 +1,6 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 **Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
@@ -17,6 +17,13 @@ permissions, cost, caching, versions and audit history.
 **Product priority**
 
 E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+
+**After E5** — E6 compare workflows → E7 bounded fan-out → E8 context compaction →
+E9 isolated patches → E10 supervised repair → E11 offline optimization research.
+
+The longer-term question is whether changing how work is divided improves the result. For example,
+does a second reviewer catch enough additional bugs to justify the time and cost of another pass?
+Start with the same tasks and independent acceptance checks for both workflows.
 
 Measure the first successful external Go run, repeat use and independent reproductions of the
 Issue Triage experiment. The [vision](VISION.md) describes the open-source adoption goal.
@@ -384,6 +391,47 @@ schema errors, denied permissions and resource limits. Reuse runtime services.
 **Future deliverables:** idiomatic public API; locally compiled/registered nodes; schemas and permissions; isolated tests; contribution documentation; UI discovery where semantics are compatible.
 
 **Architecture rule:** Tool Registry, Worker Registry, Workflow Registry, and event triggers are not merged for symmetry alone. A node API is created only after demonstrated need and an approved Type C decision.
+
+### E6 — Compare complete workflows **[FUTURE]**
+
+**Delivers:** [REQ-EXP-01..02](spec/workflow-experiments.md). After E5, compare two frozen
+workflows on the same independently reviewed tasks. Start with one reviewer versus multiple
+reviewers. Version the intended behavior and checks separately. Inspect each gain and regression
+alongside end-to-end cost, latency and reliability. Verify a known regression survives aggregation
+even when overall scores tie. Keep production unchanged.
+
+### E7 — Bounded fan-out **[FUTURE]**
+
+**Delivers:** [REQ-EXP-03](spec/workflow-experiments.md). After E6, let the engine apply a
+predeclared step to a variable number of items. Verify ordered results, limits, cancellation
+and restart against a sequential baseline. No recursive spawning or model-granted permissions.
+
+### E8 — Context compaction **[FUTURE]**
+
+**Delivers:** [REQ-EXP-04](spec/workflow-experiments.md). After E7, compare a permitted full
+input, selected artifacts and a summary. Account for repeated work and lost constraints as well
+as tokens saved. Keep original artifacts available under their existing access rules.
+
+### E9 — Isolated patch evaluation **[FUTURE]**
+
+**Delivers:** [REQ-EXP-05](spec/workflow-experiments.md). After E8, evaluate patch candidates in
+disposable Git worktrees and test their combined result. Verify the original checkout survives
+cancellation and an individually successful pair can fail integration. No automatic merge or push.
+
+### E10 — Supervised repair **[FUTURE]**
+
+**Delivers:** [REQ-EXP-06](spec/workflow-experiments.md). After E9, reproduce a failure, propose a
+bounded repair and rerun independent checks. Verify rejection, exhaustion and inconclusive results.
+Preserve human approval for writes. Exclude autonomous production remediation.
+
+### E11 — Offline workflow optimization **[RESEARCH ONLY]**
+
+**Delivers:** [REQ-EXP-07](spec/workflow-experiments.md). After E10, test whether a trace-informed
+change to a workflow improves held-out outcomes after accounting for proposal cost. Publish negative
+results too. A proposal cannot modify the runtime, evaluator, permissions or budgets, or promote itself.
+
+The [backlog](PRODUCT-PLAN.md#14-implementation-backlog) and [evidence matrix](EVIDENCE-MATRIX.md#workflow-experiments)
+define verification for this sequence. These milestones do not gate the earlier Issue Triage trial.
 
 ## 5. Feature and fix register
 

@@ -1,8 +1,8 @@
 # WEE — Complete Public Product, Architecture, and Execution Plan
 
-**Version:** 1.1
+**Version:** 1.2
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 
 **Status:** decision plan; product implementation starts only inside the active milestone and after required Type C approvals.
 
@@ -17,6 +17,9 @@ This document preserves the substantive content of the WEE evolution brief in a 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
 **Priority:** E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+
+**After E5** — E6 → E7 → E8 → E9 → E10 → E11 (research). The [comparison protocol](#155-comparing-workflows)
+covers complete workflow variants. The current A1 scope and the first training trial remain unchanged.
 
 The platform should support:
 
@@ -636,6 +639,13 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
 | E5.3 | E5 | P3 | Contribution workflow | E5.2 | CONTRIBUTING/docs | schema, security, testing, docs, and example checklist | S |
 | E5.4 | E5 | P3 | UI discovery | E5.2 | UI/server | only compatible registered nodes appear with honest metadata | M |
+| E6.1 | E6 | P3 | REQ-EXP-01 | E5 | eval, dataset | version intent and independent checks, invalidate comparisons on changed checks | M |
+| E6.2 | E6 | P3 | REQ-EXP-02 | E6.1 | eval, reports | compare paired cases, reconcile totals, link runs and expose failures | L |
+| E7.1 | E7 | P3 | REQ-EXP-03 | E6 | scheduler, events | cap work per list and run, test cancellation and restart | L |
+| E8.1 | E8 | P3 | REQ-EXP-04 | E7 | context policy, artifacts | verify provenance, permissions and measured compaction cost | L |
+| E9.1 | E9 | P3 | REQ-EXP-05 | E8 | Git tool, sandbox | test individual and combined changes, cancellation and cleanup | L |
+| E10.1 | E10 | P3 | REQ-EXP-06 | E9 | approvals, evaluation | demonstrate a reproduced failure, a correction and an inconclusive retry | L |
+| E11.1 | E11 | P3 | REQ-EXP-07 | E10 | offline experiment | report a paired holdout and proposal cost without applying the change | M |
 
 Priority bands apply to open work. Follow §1.1 within a band. E3.1–4 verify REQ-OPT-03..04,
 E4.1–3 verify REQ-OPT-05, E2.1–3 verify REQ-OPT-06..07 and E5.1–4 verify REQ-OPT-08.
@@ -732,6 +742,36 @@ The demonstration remains valid with:
 4. diagnosis of why training failed — memory, tooling, data quality, latency, or lack of gain.
 
 Do not claim successful specialization. The product still demonstrates evaluation, curation, auditability, and evidence-based decision-making.
+
+### 15.5 Comparing workflows
+
+**First question.** Does adding an independent reviewer catch regressions that one reviewer
+misses, within the same spend and latency limits? E6 can use fixed graphs before E7 exists.
+
+1. Freeze a set of historical diffs, base revisions and independently reviewed expected outcomes.
+   Include safe changes that resemble known failures. Keep issue families together across splits.
+   Record what must hold, what must never happen and how each case will be judged.
+2. Use the same primary reviewer and context in both versions. In the candidate, add a second
+   reviewer with its own instructions and a declared rule for combining findings. Keep the second
+   reviewer blind to the first answer. Record both definitions and the decision rule.
+3. Set limits, repeat count, cache policy and success criteria before comparing. Randomize execution
+   order, keep candidates isolated and include the cost of every branch, retry and aggregation step.
+   Measure wall time from dispatch to final result. Parallel step durations can overlap.
+4. Inspect fixes and regressions per case. Compare false positives, missed defects, completion,
+   elapsed time, tokens and spend. Include incomplete cases and uncertainty. Count repeated trials
+   of the same task together when estimating uncertainty. Keep a separate representative sample
+   for estimates of operating cost if the test set deliberately overrepresents defects.
+5. Select on validation only. Lock candidates before the final holdout. A change to the checks
+   starts a new comparison. Reuse the existing evaluator, scheduler, artifacts and audit records.
+   A run with a different graph gets a new identity and cannot be presented as replay.
+
+**Decision gates.** The [draft requirements](spec/workflow-experiments.md) define outcomes.
+Before implementation, resolve runtime, serialization and permission changes under the existing
+Type C process. Preserve a frozen graph for E7 by treating item executions as instances of the
+declared step. For E9, worktrees share Git metadata. Use disposable repositories isolated from the
+user's repository, enforce the tool sandbox and document cleanup and failure paths in the threat
+model. E10 and E11 cannot alter their own acceptance criteria or authorize writes. Any experiment
+in recursive self-improvement would need a separate scope decision.
 
 ## 16. Learning and evidence matrix
 

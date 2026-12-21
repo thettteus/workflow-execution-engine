@@ -1,6 +1,6 @@
 # WEE — Public Learning and Evidence Matrix
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 
 **Companion to:** [PRODUCT-PLAN.md](PRODUCT-PLAN.md)
 
@@ -84,3 +84,17 @@ their sample counts. Never substitute generated confidence text. Compare candida
 coverage where possible and include a majority-class baseline derived from training data.
 Label threshold selection results as validation estimates. A held-out error above budget or
 insufficient evidence to bound it leaves automation unproven.
+
+## Workflow experiments
+
+Use the [paired comparison protocol](PRODUCT-PLAN.md#155-comparing-workflows) and
+[REQ-EXP-01..07](spec/workflow-experiments.md). These are future acceptance checks.
+
+| Milestone | Comparison | Evidence to retain |
+| --- | --- | --- |
+| E6 | One reviewer vs two on identical cases | Change one correct and one incorrect verdict in opposite directions. Both changes must be visible at equal aggregate accuracy. Reject mismatched versions of the checks. |
+| E7 | Sequential vs bounded parallel processing | Trace empty, oversized and interrupted lists. Verify per-item identity, stable output order, maximum concurrency and total spend across restart. |
+| E8 | Original permitted input vs selected artifacts vs summary | Include a decisive constraint and a previously rejected approach. Record omissions, repeated calls, summary cost and total tokens per successful case. Test denied inputs and summary failure. |
+| E9 | Two separate patches vs their combination | Exercise concurrent row processing and shared scratch-buffer reuse in separate branches. Run the same Go race test on the base, each branch and the merge. Retain revisions, diagnostics and cleanup evidence. |
+| E10 | Original failure vs proposed correction | Reproduce with the same fixture, retest after removing the fix and record approvals, attempts and cost. Verify that a flaky pass alone cannot certify repair. |
+| E11 | Existing workflow vs a proposed revision | Use development traces to propose one change, such as omitting a planning step. Compare on fresh cases, include proposal cost and verify the active version stays unchanged. |

@@ -62,6 +62,7 @@ context — at most `contract.maxRetries` times, emitting a `Retry` event per at
 | [accounts.md](accounts.md) | `REQ-ACCOUNT` | A2 official account eligibility, credential lifecycle and API |
 | [mcp.md](mcp.md) | `REQ-MCP` | A3 server and client permissions and execution |
 | [optimization.md](optimization.md) | `REQ-OPT` | Issue Triage, offline decision models, QLoRA, serving, routing and custom nodes |
+| [workflow-experiments.md](workflow-experiments.md) | `REQ-EXP` | Whole-workflow comparisons, bounded fan-out, compaction, isolated patches, repair and optimization |
 | [runtime.md](runtime.md) | `REQ-RUNTIME` | Scheduler, parallelism, conditional edges, retries, failure policies, cancellation, resume |
 | [control-plane.md](control-plane.md) | `REQ-CTRL` | Durable `wee serve`: restart survival, run controls, settings persistence, progress/liveness |
 | [connections.md](connections.md) | `REQ-CONN` | Named non-secret reference bundles: provider + source connections, add/edit/remove, secret lifecycle, forge boundary |
