@@ -16,7 +16,7 @@ This document preserves the substantive content of the WEE evolution brief in a 
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Priority:** E1 (delivered) → DX1 → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+**Priority:** E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
 
 The platform should support:
 
