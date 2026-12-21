@@ -2,7 +2,13 @@
 
 [![Go CI](https://github.com/thettteus/workflow-execution-engine/actions/workflows/go.yml/badge.svg?branch=main)](https://github.com/thettteus/workflow-execution-engine/actions/workflows/go.yml) [![UI CI](https://github.com/thettteus/workflow-execution-engine/actions/workflows/ui.yml/badge.svg?branch=main)](https://github.com/thettteus/workflow-execution-engine/actions/workflows/ui.yml)
 
-`wee` runs engineering workflows with local or hosted AI models. Start from a template or build a workflow from AI steps and tools. Set limits on tokens, cost, and duration, then inspect what each step used and produced.
+**Describe it. Run it. Improve it.**
+
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
+
+**Workflows are software.** Version the graph, inspect the trace and test a change against reviewed examples.
+
+Today you can use local or hosted models. Start from a template or build a workflow from AI steps and tools. Set limits on tokens, cost, and duration, then inspect what each step used and produced.
 
 [Run your first workflow](#run-your-first-workflow) · [Roadmap](docs/ROADMAP.md)
 
@@ -22,15 +28,17 @@
 - ✓ **Counterfactual evaluation** — compare candidate models on the same recorded inputs with contract pass rates, agreement intervals, latency, and cost.
 - ✓ **Ground truth and dataset export** — save independent verdicts and reasons, trace them to source runs, and export labeled reports or routing examples as JSONL.
 - ✓ **Evidence-based model selection** — review a model recommendation before making an explicit Worker change. [M2.14 proof using 19 PostHog PRs](examples/pr-review/proof/README.md)
+- ✓ **[Versioned datasets and lineage](docs/cli-reference.md#wee-dataset) (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.
 
 ### On the roadmap
 
-- ○ **Versioned dataset curation and lineage (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.
-- ○ **Evidence-based routing (E2)** — compare policies using measured quality, coverage, latency, and cost, then propose a versioned routing change.
-- ○ **Local specialization (E3, conditional)** — train a LoRA or QLoRA adapter if the curated dataset supports it, then evaluate on a held-out split.
-- ○ **Adapter identity, serving, and promotion (E4)** — track the exact model and adapter in use and support explicit promotion and rollback.
-- ○ **Categorized deterministic nodes (M2.17 / E5)** — group reusable nodes by integration, starting with GitHub branch observation, PR fetching, and issue fetching.
-- ○ **Local node extensions (E5)** — register and discover custom nodes through the SDK as real workflows justify them.
+- ○ **Go SDK and releases (DX1)** — install a published version and complete a first run in under five minutes.
+- ○ **AI Workflow Builder (A1)** — describe a workflow and review proposed changes before applying them. Running it and granting access remain separate decisions.
+- ○ **GitHub Issue Triage (M2.17)** — classify real issues and measure results against independent labels.
+- ○ **QLoRA experiment and serving (E3, E4)** — compare a small quantized model with and without an adapter on unseen issues. If viable, serve it with explicit promotion and rollback.
+- ○ **Official account connections and API (A2)** — support provider-authorized access where available and document the shared API.
+- ○ **Model Context Protocol (A3)** — expose WEE as a server and use explicitly configured tools as a client.
+- ○ **Evidence-based routing and custom nodes (E2, E5)** — test fallback policies and support local extensions justified by real workflows.
 
 [Glossary](docs/glossary.md) · [Evidence matrix](docs/EVIDENCE-MATRIX.md) · [Full roadmap](docs/ROADMAP.md)
 

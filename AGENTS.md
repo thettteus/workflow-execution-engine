@@ -6,7 +6,11 @@ the doc it points to.
 
 ## What this project is
 
-A **workflow execution engine** for running and auditing engineering processes. Workflows combine
+**Describe it. Run it. Improve it.**
+
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
+
+Models can execute AI steps today. Planned AI authoring proposes reviewable definitions without granting permissions or starting runs. Workflows combine
 AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step's versioned definition.
 
 ## Read in this order
@@ -63,10 +67,13 @@ AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step'
 Write for the person running or building a workflow. Use familiar terms and explain serialized names
 where readers encounter them. Keep existing YAML keys and public APIs compatible.
 
-## Non-goals — see CONSTITUTION.md for the full list
+## Phase 1 non-goals — see CONSTITUTION.md for the full list
 
 Chat interface · RAG · vector DBs · multi-tenancy/billing/marketplace · fine-tuning · autonomous
 long-running loops · knowledge bases.
+
+Later priorities include a bounded QLoRA experiment. Follow the approved milestone order in ROADMAP.
+A proposed reorder needs an owner decision before work starts.
 
 ## Repo layout
 

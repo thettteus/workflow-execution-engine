@@ -1,7 +1,9 @@
 # WEE — Complete Public Product, Architecture, and Execution Plan
 
-**Version:** 1.0  
-**Updated:** 2026-12-09  
+**Version:** 1.1
+
+**Updated:** 2026-12-20
+
 **Status:** decision plan; product implementation starts only inside the active milestone and after required Type C approvals.
 
 This document preserves the substantive content of the WEE evolution brief in a public, operational format. [ROADMAP.md](ROADMAP.md) remains the executive view and public priority order. This file contains the audit, architecture, decisions, backlog, critical path, evidence criteria, and gates needed to execute that direction.
@@ -10,12 +12,16 @@ This document preserves the substantive content of the WEE evolution brief in a 
 
 ### 1.1 Mission
 
-Evolve the Workflow Execution Engine into a local-first platform for building, executing, observing, evaluating, specializing, and optimizing engineering workflows with AI.
+**Describe it. Run it. Improve it.**
+
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
+
+**Priority:** E1 (delivered) → DX1 → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
 
 The platform should support:
 
 ```text
-Build → Execute → Observe → Curate → Label → Evaluate
+Describe → Review → Build → Execute → Observe → Curate → Label → Evaluate
       → Train → Validate → Serve → Optimize
 ```
 
@@ -23,7 +29,7 @@ The philosophy remains:
 
 > Workflows are software.
 
-Models are replaceable components. The runtime owns execution, control flow, contracts, resources, security, permissions, auditability, and history.
+Authoring models propose edits. Execution models perform bounded Worker calls. Both are replaceable. The runtime owns execution, control flow, contracts, resources, security, permissions, auditability, and history.
 
 ### 1.2 What WEE must not become
 
@@ -71,29 +77,33 @@ A Type B/C proposal must state: Decision ID, problem, current architecture, orig
 | Scheduler, parallelism, retry, cancellation, resume, and budget | Implemented and verified | `core/engine`, race-detector tests | Do not introduce autonomous loops or indefinite execution |
 | Workers, Contracts, OpenAI/Anthropic/local providers | Implemented and verified | `core/model`, `core/contract`, ADR 0006 | Local models have operational cost and hardware limits |
 | Filesystem/terminal/git/http tools and confinement | Implemented and verified | `core/tool/*`, threat model | Arbitrary third-party extension execution remains out of scope |
-| Artifacts, event log, hash chain, cache, and replay | Implemented and verified | `core/store`, `core/eventlog`, `core/cache`, `core/replay` | Dataset provenance is not yet a product surface |
+| Artifacts, event log, hash chain, cache, and replay | Implemented and verified | `core/store`, `core/eventlog`, `core/cache`, `core/replay` | E1 links reviewed examples to original runs |
 | Go CLI and SDK | Implemented; external DX not fully validated | `cli/cmd`, `sdk`, CLI/SDK docs | External consumption and boilerplate/discoverability needed measurement |
 | Local control plane | Implemented and verified | `core/server`, `core/settings`, M2.2 | No multi-tenancy, billing, or hosted runtime |
 | UI editor, canvas, inspector, timeline, metrics, and run controls | Implemented and test-verified | `ui/src`, M2.15/M2.18/M2.19/M2.20 | Demonstration-flow clarity and proof remain active work |
 | Approval checkpoints and request changes | Implemented and verified | ADR 0016/0019, `core/server`, UI | Approval must not be removed for convenience |
 | Practical templates | Implemented | `examples/*`, `core/registry` | Do not expand the catalog without a use case and evaluation hypothesis |
 | Model selection and local models | Implemented and verified | `core/model/providers/local.go`, ADR 0020, M2.14 proof | The 19-PR proof covers Qwen3 1.7B and 4B against GPT-4.1 |
-| Counterfactual evaluation | Implemented; proof in progress | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness |
+| Counterfactual evaluation | Implemented with M2.14 PR proof | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, `ui/src/components/EvalRuns.tsx` | Agreement with a reference is not correctness |
 | Cascade/model routing | Partially implemented | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is a proposal; no automatic promotion |
-| Dataset Studio | Absent | No public dataset package | Must reuse logs, snapshots, artifacts, and reports |
+| Reviewed datasets | Delivered (E1) | `core/eval`, CLI, server and Datasets view | Review and freeze in UI, frozen evaluation and export via CLI |
 | Training Studio | Absent | No training backend | Requires an approved Go/Python boundary |
 | Model registry/adapter serving | Absent | Provider registry covers endpoints, not adapters | Requires reproducible model/adapter identity |
 | Node registry/extensibility | Partial | `core/tool.Registry`, Worker/Workflow registries, SDK | Categorized deterministic nodes are planned for M2.17/E5; do not create a new registry without evidence |
 | Branch and pull-request watchers | Implemented and verified | `core/server/watch.go`, `cli/cmd/watch.go`, self-hosting docs | Continuous use still depends on the real model proof |
 | Observability | Implemented in event log/UI | `core/eventlog`, replay, metrics, and UI | Do not create parallel tracing without a measured gap |
 
-### 2.2 Baseline verification
+The SDK example uses a local module replacement. The Editor supports manual authoring. Natural-language
+drafts, official account sign-in and MCP remain planned. The local HTTP API and custom compatible
+model connections already exist. See [architecture](ARCHITECTURE.md#planned-boundaries).
+
+### 2.2 Baseline verification (historical M2.14 snapshot)
 
 - `go test ./...` — passed.
 - `ui/node_modules/.bin/tsc -b --noEmit` — passed.
 - `ui/node_modules/.bin/vitest run` — 44 files, 317 tests passed.
-- The audited branch is `m2.14-eval`.
-- The roadmap does not claim versioned datasets, fine-tuning, adapter serving, or a plugin runtime as implemented.
+- The audited branch was `m2.14-eval`.
+- At that point versioned datasets, training, adapter serving and a plugin runtime were absent. E1 subsequently closed on 2026-12-20. See [verification history](ROADMAP.md#e1--reviewable-dataset-and-lineage-delivered).
 
 ### 2.3 Required audit scope
 
@@ -103,7 +113,7 @@ Gate 0 must inspect, before implementation: `AGENTS.md`, `README.md`, `VISION.md
 
 The first complete experiment should solve one narrow, real, measurable problem: classify public issues from open-source repositories.
 
-This is also the focus of the near-term technical demonstration of non-frontier models and AI engineering infrastructure. The current briefing targets the PostHog conversation on 2026-12-10 at 14:00 America/Vancouver; the proof must fit that limit without turning a deadline into permission to invent results.
+This is also the focus of the near-term technical demonstration of non-frontier models and AI engineering infrastructure. The original briefing targeted the PostHog conversation on 2026-12-10 at 14:00 America/Vancouver; that historical deadline no longer governs delivery.
 
 ### 3.1 Workflow
 
@@ -141,13 +151,13 @@ The hypothesis is that a small open-weight model specialized with LoRA/QLoRA may
 ### 4.1 Existing components and evolution
 
 ```text
-CLI / SDK / UI
+Editor
       │
       ▼
 Local Control Plane (HTTP/WebSocket, settings, jobs, persistence)
       │
       ▼
-Workflow Runtime
+Workflow Runtime ← CLI / SDK (in process)
   ├─ graph scheduler, retry, cancellation, resume, budget
   ├─ Worker executor → Provider abstraction
   ├─ Tool executor   → Tool registry and permissions
@@ -158,10 +168,10 @@ Workflow Runtime
       ├─ Event log + hash chain
       ├─ Content-addressed artifact store
       ├─ Evaluation reports
-      └─ Dataset manifests and lineage (planned)
+      └─ Dataset manifests and lineage (E1)
 ```
 
-The runtime remains the execution authority. Evaluation reuses the Worker, reconstructed inputs, and existing artifacts; it does not create a second executor. Training is an external process controlled by the control plane. Serving is a provider/model-identity boundary, not a scheduler responsibility.
+The runtime remains the execution authority. Evaluation reuses the Worker, reconstructed inputs, and existing artifacts; it does not create a second executor. D-04 proposes a controlled external training process. Serving is a provider/model-identity boundary, not a scheduler responsibility.
 
 ### 4.2 Execution and data lifecycle
 
@@ -246,7 +256,21 @@ nodes.Human.Review(...)
 
 These names are not an accepted decision. First compare packages, namespaces, builders, constructors, and generated bindings.
 
-CLI, UI, and SDK must share one canonical execution model. Do not duplicate schemas, validation, configuration semantics, or business logic. A workflow created through the SDK must be inspectable in the UI and executable by the runtime.
+CLI, Editor, SDK, API and MCP must share one canonical execution model. Do not duplicate schemas, validation, configuration semantics, or business logic. A workflow created through the SDK must be inspectable in the UI and executable by the runtime.
+
+### 4.4.1 Release and integration checks
+
+Use the [existing fixture](../examples/sdk-external/README.md) as a regression case. For DX1,
+publish a versioned Go module and run the documented example from a clean directory with no
+workspace override. Capture time to first typed result, setup failures, supported Go version and
+the exact install command. Verify the guide with an external developer. Include a compatibility
+note, a small reproducible demo and instructions for reporting a problem or contributing a test.
+
+| Planned capability | Acceptance evidence |
+| --- | --- |
+| [A1 Builder](spec/authoring.md) | Compare a hand-written graph with an accepted draft. Revise one Worker and show that unrelated nodes, permissions and model choices remain unchanged. |
+| [A2 accounts and API](spec/accounts.md) | Document supported methods per provider and test denied access. Run the same authorized example through the API and compare outputs, approvals and trace fields with local execution. |
+| [A3 MCP](spec/mcp.md) | Demonstrate discovery and authorized execution from a client, then use a configured external tool from WEE. Verify a read-only client cannot start a run. |
 
 ### 4.5 Observability
 
@@ -280,9 +304,8 @@ The product must answer with facts, separating them from inferred explanations:
 
 The first version turns real executions into versioned datasets for evaluation and supervised training.
 
-Required capabilities:
+E1 delivered the recorded-run path below. General structured imports remain deferred.
 
-- import structured datasets;
 - collect examples from recorded executions;
 - inspect inputs and outputs;
 - correct responses;
@@ -341,6 +364,8 @@ Do not use the holdout to choose hyperparameters. Record model revision, quantiz
 
 ## 7. Training Studio
 
+This is optional future scope. E3 only needs the [bounded experiment](#151-first-complete-experiment).
+
 The future capability is to train locally through the product without requiring the developer to operate a separate training terminal manually.
 
 Initial planned surface:
@@ -384,7 +409,8 @@ Do not introduce an unrestricted host execution service. The abstraction should 
 
 ## 8. Model registry, serving, and identity
 
-The future registry should represent:
+E4 needs a pinned identity and a working serving connection. Defer a separate registry until repeated
+experiments demonstrate a need. The following fields describe potential future registry entries:
 
 - base models;
 - revisions;
@@ -482,6 +508,10 @@ Accepted decisions remain in existing ADRs. The decisions below are proposals or
 | D-10 | Type C | SDK API | packages; namespaces; builders; generated API | external spike before fixing a new API | Pending |
 | D-11 | Type C | Initial training | MLX-LM; another backend; no training | bounded MLX-LM spike conditioned on dataset | Pending |
 | D-12 | Type C | Promotion | automatic; human proposal; manual without history | versioned proposal with approval and rollback | Recommended |
+| D-13 | Type C | Authoring review | full bundle or incremental patch | compare canonical diffs and reject stale versions before saving | Pending |
+| D-14 | Type C | Official account access | provider-approved flow or keep existing connections only | verify eligibility, scopes, token storage and revocation per provider | Pending |
+| D-15 | Type C | API compatibility | document existing routes or version a supported subset | prove parity and define authorization before exposing new operations | Pending |
+| D-16 | Type C | MCP trust boundary | local transport or authorized remote transport | assess caller identity, tool isolation, schema drift and resource limits before selecting a transport | Pending |
 
 For every new decision, record: ID, problem, current architecture, proposal, alternatives, complexity/DX/performance/security trade-offs, recommendation, evidence, consequences, reversibility, and one objective owner question.
 
@@ -506,9 +536,9 @@ The shortest path to demonstrating the lifecycle:
 
 Prefer a thin, complete implementation over several incomplete surfaces. Reuse existing functionality.
 
-### Scope B — Minimum viable product
+### Scope B — Possible follow-up surfaces
 
-After the proof:
+Evaluate these additions against observed use after the proof. DX1 already covers basic contribution guidance.
 
 - categorized node discovery;
 - custom node registration;
@@ -553,21 +583,31 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E1.3 | E1 | P1 | [x] Human review/versioning | E1.1 | server/UI, artifacts | approve/reject/correct creates a version linked to execution | M |
 | E1.4 | E1 | P1 | [x] Deduplication and split freeze | E1.2 | dataset package | deterministic duplicates; train/validation/test without leakage; split tests | M |
 | E1.5 | E1 | P1 | [x] Dataset UI/provenance | E1.3 | UI/server | input/output/label/source/model inspectable without default raw JSON | M |
-| E2.1 | E2 | P1 | Persistent scorecards | E0.4 | eval reports/store | report identifies Worker, dataset, candidate, reference, and version | S/M |
-| E2.2 | E2 | P1 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
-| E2.3 | E2 | P1 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |
+| DX1.1 | DX1 | P0 | REQ-SDK-10..12 | E0.1 | SDK, guides, releases | timed clean module install, typed output, diagnostics, parity and release checklist | M |
+| A1.1 | A1 | P0 | REQ-AUTHOR-01..05 | D-13, existing providers | Editor, validation, SDK | review valid and invalid drafts, verify no execution or grants | M |
+| M2.17.1 | M2.17 | P0 | REQ-OPT-01..02 | E1 | GitHub, Worker, eval | reproduce labeled baseline with leakage checks | M |
+| M2.17.2 | M2.17 | P0 | REQ-ROUTE-16..17 | REQ-ROUTE-12 | watchers, catalog | restart dedupe and template label checks | M |
+| E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
+| E3.2 | E3 | P0 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
+| E3.3 | E3 | P0 | One controlled trial | E3.2, reviewed triage baseline | bounded local process | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
+| E3.4 | E3 | P0 | Before/after evaluation | E3.3 | eval, dataset | independent holdout; adapter/model revision recorded; honest conclusion | M |
+| E4.1 | E4 | P1 | Model/adapter identity | E3.4 | domain/schema/cache | identity affects pinning, snapshot, and cache key | M |
+| E4.2 | E4 | P1 | Local serving | E4.1 | providers/server/docs | health/lifecycle and adapter execution are reproducible | L |
+| E4.3 | E4 | P1 | Promotion/rollback | E4.2 | registry/UI/events | explicit, versioned, auditable, reversible promotion | M |
+| A2.1 | A2 | P1 | REQ-ACCOUNT-01..04 | D-14/15 | providers, server, docs | eligible and denied paths, credential lifecycle and API parity | M |
+| A3.1 | A3 | P1 | REQ-MCP-01..05 | D-16, shared runtime | server and tool interfaces | two-role round trip, denied execution and bounded tools | M |
+| E2.1 | E2 | P2 | Persistent scorecards | E0.4 | eval reports/store | report identifies Worker, dataset, candidate, reference, and version | S/M |
+| E2.2 | E2 | P2 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
+| E2.3 | E2 | P2 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |
 | E2.4 | E2 | P2 | Watch/evaluation jobs | E2.1 | server/watch | only if weekly use justifies it; restart/cap tested | M |
-| E3.1 | E3 | P2 | Training-boundary ADR | E1.4 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
-| E3.2 | E3 | P2 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
-| E3.3 | E3 | P2 | Controlled training job | E3.2 | server/worker/artifacts | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
-| E3.4 | E3 | P2 | Before/after evaluation | E3.3 | eval, dataset | independent holdout; adapter/model revision recorded; honest conclusion | M |
-| E4.1 | E4 | P3 | Model/adapter identity | E3.4 | domain/schema/cache | identity affects pinning, snapshot, and cache key | M |
-| E4.2 | E4 | P3 | Local serving | E4.1 | providers/server/docs | health/lifecycle and adapter execution are reproducible | L |
-| E4.3 | E4 | P3 | Promotion/rollback | E4.2 | registry/UI/events | explicit, versioned, auditable, reversible promotion | M |
 | E5.1 | E5 | P3 | SDK API review | E0.1 | SDK/docs | compare packages/namespaces/builders using real examples | S |
 | E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
 | E5.3 | E5 | P3 | Contribution workflow | E5.2 | CONTRIBUTING/docs | schema, security, testing, docs, and example checklist | S |
 | E5.4 | E5 | P3 | UI discovery | E5.2 | UI/server | only compatible registered nodes appear with honest metadata | M |
+
+Priority bands apply to open work. Follow §1.1 within a band. E3.1–4 verify REQ-OPT-03..04,
+E4.1–3 verify REQ-OPT-05, E2.1–3 verify REQ-OPT-06..07 and E5.1–4 verify REQ-OPT-08.
+E2.4 remains conditional on usage and requires a scoped spec before implementation.
 
 Any task adding normative behavior must first update the spec with stable REQ/NFR IDs and connect acceptance to tests.
 
@@ -597,29 +637,29 @@ Parallelization remains conditioned on the dependencies in each row: E0 can prep
 
 ### 15.1 First complete experiment
 
-```text
-Current audit
-   ↓
-External SDK + DX fixes
-   ↓
-Issue Triage with public data
-   ↓
-GPT-4.1 reference vs Qwen3 1.7B/4B
-   ↓
-Reproducible report
-   ↓
-Reviewed dataset and frozen split
-   ↓
-Local LoRA/QLoRA (if dataset justifies it)
-   ↓
-Independent before/after evaluation
-   ↓
-Conclusion: improvement, tie, or documented failure
-```
+1. Run one read-only Issue Triage Worker on real issues using existing tools. Record opening text,
+   source identifiers and collection order. Keep labels and later events out of the prompt.
+2. Review against independent human decisions. Use E1 to correct, deduplicate and freeze a version.
+   Inspect related issues across groups. Check actual issue dates separately because E1 groups
+   recorded executions. Stop if coverage, rights, class support or split independence are inadequate.
+3. Measure the untuned small quantized model on validation. Record the quality floor, latency and
+   memory ceilings, spend cap and decision rule before training. Keep the test set sealed.
+4. After D-04 and D-11 approval, export only train rows for fitting. Run a bounded QLoRA trial
+   with MLX-LM or document why another backend is required. Use validation for model selection.
+   Record backend version, model revision, quantization, seed, commands, parameters, logs and hashes.
+5. Lock both configurations and evaluate base and adapter on identical independent test inputs.
+   Report [classification metrics](EVIDENCE-MATRIX.md#minimum-issue-triage-metrics), uncertainty,
+   latency, cost per case, training time, peak memory and disk usage. Publish reproducible findings
+   even for ties, regressions or resource failures. Never tune against the reported test set.
+6. Only if viable, proceed to E4 serving, explicit promotion and tested rollback under D-05/12.
+
+If A1 delays a feasible trial, bring the narrow reference workflow and E3 forward through an
+owner-approved roadmap change. The experiment needs neither OAuth nor MCP, learned routing,
+extensions, a complex registry, Training Studio, distributed training or DPO.
 
 ### 15.2 Safe parallelization
 
-These can proceed in parallel:
+Within the approved milestone, independent checks can proceed in parallel:
 
 - external SDK;
 - public-case preparation;
@@ -678,9 +718,9 @@ The expanded MVP succeeds when a new developer can:
 7. create a versioned dataset;
 8. establish a baseline;
 9. train a local adapter;
-10. serve the adapter;
-11. evaluate it on unseen examples;
-12. compare quality, cost, and latency;
+10. evaluate it on unseen examples;
+11. compare quality, cost, latency and resources;
+12. serve the adapter if viable;
 13. review a recommendation;
 14. explicitly promote a qualified configuration;
 15. reproduce and document the experiment.
@@ -701,7 +741,7 @@ Inspect the real implementation, APIs, schemas, tests, branches, commits, docs, 
 
 ### Gate 1 — Architecture decisions
 
-Present alternatives, trade-offs, and recommendations. Obtain Type C approval. Create ADRs before fixing storage, public SDK, plugins, training boundary, model identity, or serving.
+Present alternatives, trade-offs, and recommendations. Obtain Type C approval. Create ADRs before fixing storage, public SDK, plugins, training boundary, model identity, serving, authoring changes, account access, API compatibility or MCP trust boundaries.
 
 ### Gate 2 — Roadmap/task approval
 
@@ -723,11 +763,11 @@ Run tests, execute real experiments, and record results, failures, costs, limita
 | Repository audit | Section 2 |
 | Issue Triage, data, and leakage | Section 3 |
 | Node system and extensibility | Section 4.3 and E5 |
-| SDK and DX | Section 4.4, E0/E5 |
+| SDK and DX | Section 4.4, E0/DX1/E5 |
 | Observability | Section 4.5 |
 | Dataset Studio | Section 5 and E1 |
 | Evaluation Lab | Section 6 and E0/E2 |
-| Training Studio and MLX | Section 7 and E3 |
+| MLX trial and optional Training Studio | E3 and Section 7 |
 | Model Registry/Serving | Section 8 and E4 |
 | Routing/Cascade | Section 9 and E2 |
 | UI/UX | Section 10 |

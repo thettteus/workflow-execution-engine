@@ -1,6 +1,10 @@
 # What is wee
 
-wee runs engineering workflows with local or hosted AI models and keeps a record of every run. A workflow
+**Describe it. Run it. Improve it.**
+
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
+
+Today, wee runs engineering workflows with local or hosted AI models and keeps a record of every run. A workflow
 chains AI steps and tools: for example, fetch a pull request, review it with a model, and write up the
 findings. You set limits on cost, tokens, and time, and you can read what each step used and produced
 after the run.
@@ -13,7 +17,7 @@ after the run.
   files, or uses git. Tools work inside the workspace root and reach only the commands and hosts the
   workflow allows.
 - **Inputs**: values a run asks for, such as a pull request URL.
-- **Limits**: the most a run may spend in cost, tokens, and time. A run stops before it goes over.
+- **Limits**: the most a run may spend in cost, tokens, and time. The runtime checks budgets between calls. Actual usage can exceed an estimate.
 
 ## What happens when it runs
 
@@ -34,3 +38,13 @@ see whether the result changes. A step that changes files or publishes to GitHub
   [Go SDK reference](sdk-reference.md).
 
 All three use the same workflow files and the same run records.
+
+## Improve a workflow
+
+Compare models on recorded inputs, then check their answers against independent labels. Agreement
+alone cannot establish correctness. [Review examples and freeze a dataset](cli-reference.md#wee-dataset)
+to keep the same test cases across comparisons. Exporting training data is available today.
+
+The [planned Builder](spec/authoring.md) will let you describe a process and inspect a proposed graph
+or diff. Choose a model for drafting independently of the models that execute AI steps. Only an
+explicit run uses the accepted workflow. See the [roadmap](ROADMAP.md) for training and integrations.

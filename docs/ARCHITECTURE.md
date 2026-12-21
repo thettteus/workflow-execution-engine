@@ -10,7 +10,7 @@
 
 Two languages, one boundary — Go below the event stream, TypeScript only in `ui/` (ADR 0002). Nodes marked
 `✅` exist today; `▢` are specified but not yet built, tagged with the milestone that delivers them. Phase 1
-(M1.0–M1.15) is complete; Phase 2 hardening is in progress (see [ROADMAP.md](ROADMAP.md) and
+(M1.0–M1.15) is complete; M2.14 and E1 are delivered (see [ROADMAP.md](ROADMAP.md) and
 [PHASE-2-PLAN.md](PHASE-2-PLAN.md) for the historical milestone-by-milestone record) — this
 diagram includes what Phase 2 has added to the component map so far.
 
@@ -44,6 +44,7 @@ graph TB
         Store["store ✅ — content-addressed artifact store"]
         EventLog["eventlog ✅ — append-only JSONL, hash-chained (ADR 0007)"]
         Settings["settings ✅ M2.2/M2.9 — durable non-secret settings\n+ Connections (model providers, change sources)"]
+        Eval["eval ✅ — comparisons, labels, reviewed datasets and frozen splits"]
         Server["server ✅ M1.12 — HTTP + WebSocket (ADR 0010, coder/websocket);\ntails the log, lists/audits executions, starts/cancels/resumes runs ✅ M2.2;\ngates mutating tool calls behind an approval checkpoint ✅ M2.5 (ADR 0016)"]
     end
 
@@ -80,6 +81,12 @@ graph TB
     Store --> Replay
     Replay --> Cache
 
+    CLI --> Eval
+    Server --> Eval
+    Eval --> Store
+    Eval --> EventLog
+    SDKPkg --> Engine
+    Server --> Engine
     CLI --> Engine
     CLI --> Replay
     CLI --> Server
@@ -88,6 +95,18 @@ graph TB
     Server --> Settings
     Server -->|"WebSocket (ADR 0010)"| UI
 ```
+
+## Planned boundaries
+
+| Entry point | Shared behavior | Decision still open |
+| --- | --- | --- |
+| [A1 authoring](spec/authoring.md) | Description → proposed YAML/JSON and Worker definitions → validation and diff → explicit save. Execution requires a separate request. | Draft application and version conflicts (D-13) |
+| [A2 connections and API](spec/accounts.md) | Use existing provider bindings, non-secret settings and local control plane. Document supported operations and errors. | Authorized account flows, token handling and API compatibility (D-14/15) |
+| [A3 MCP](spec/mcp.md) | Server requests use the same controls as local clients. Client tools cross the existing tool permission boundary. | Transport, trust and resource isolation (D-16) |
+| E3/E4 specialization | Frozen E1 export → bounded external experiment → independent evaluation → optional serving through a provider. | Training lifecycle, adapter identity and promotion (D-04/05/11/12) |
+
+See the [decision register](PRODUCT-PLAN.md#12-decision-register). Local HTTP and WebSocket routes
+already serve the Editor. The CLI and Go SDK can run in process. No new scheduler is required.
 
 ## Execution lifecycle (single node)
 

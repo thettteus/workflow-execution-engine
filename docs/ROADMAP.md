@@ -1,25 +1,29 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 — Reviewable dataset and lineage delivered (E1 owner-approved 2026-12-20).
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. Next is DX1.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
-
-This roadmap replaces the previous two-phase plan as the priority source. It incorporates the repository audit and the decision to focus the product first on a small, reproducible, honest demonstration with non-frontier models. The order may change based on evidence, but no planned item should be presented as delivered.
 
 ## 1. Product and success criterion
 
-WEE is a local-first platform for executing, observing, evaluating, and improving engineering workflows with interchangeable models. The unit of value remains the auditable workflow: the runtime controls execution, contracts, budgets, caching, tools, permissions, and history; the model is a replaceable component.
+**Describe it. Run it. Improve it.**
 
-The next result that matters is demonstrating, with real data and controlled cost, when a smaller model is good enough for a specific Worker. The product path is:
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-```text
-Executed workflow → comparable evaluation → reviewed examples → versioned dataset
-        → optional specialization → re-evaluation → explicit, auditable promotion
-```
+**Workflows are software.** Models propose definitions during planned authoring and perform bounded
+AI steps during execution. The runtime retains control of validation, orchestration, security,
+permissions, cost, caching, versions and audit history.
 
-Success does not require automatic improvement. It requires reproducible evidence, explicit limitations, and no quality claim without an independent test.
+**Product priority**
+
+E1 (delivered) → DX1 → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+
+Measure the first successful external Go run, repeat use and independent reproductions of the
+Issue Triage experiment. The [vision](VISION.md) describes the open-source adoption goal.
 
 ## 2. Current-state audit
+
+Source review on `main` at `6d1d574`. Verification claims refer to recorded milestone results.
 
 | Area | Actual state | Repository evidence | Relevant limitation |
 | --- | --- | --- | --- |
@@ -32,12 +36,15 @@ Success does not require automatic improvement. It requires reproducible evidenc
 | Local models | **Implemented and verified** | `core/model/providers/local.go`, `docs/local-models.md`, ADR 0020 | No API charge does not mean zero operational cost |
 | Counterfactual evaluation | **Implemented and verified on 19 PRs** | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, [M2.14 proof](PHASE-2-PLAN.md#m214--model-routing--evaluation) | The approved proof used Qwen3 1.7B and 4B against GPT-4.1. Correctness uses separate labels |
 | Cascade/routing | **Partially implemented** | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is still a proposal; no automatic promotion or learned router |
-| Dataset export/curation | **Export implemented; curation planned** | `wee dataset export`, `schemas/routing-dataset-row.schema.json`, REQ-ROUTE-08 | No versioned, reviewable, reusable dataset exists yet |
+| Dataset export/curation | **Delivered (E1)** | `core/eval/dataset_versions.go`, `cli/cmd/dataset.go`, `/api/datasets`, `DatasetView` | Frozen export and evaluation are available via CLI. Training remains planned |
 | LoRA/QLoRA fine-tuning | **Absent** | No training backend in the runtime | Requires a Type C decision on external process, lifecycle, and security |
 | Adapter serving/model registry | **Absent** | Provider registry covers endpoints, not trained adapters | Model connection must not be confused with reproducible adapter identity |
 | Node registry/extensions | **Partial** | `core/tool.Registry`, Worker/Workflow registries, and SDK | No single public node API or safe dynamic plugin system exists |
+| AI authoring | **Planned** | Manual Editor, Go builder and YAML/JSON exist | No natural-language draft or diff service |
+| Connections and API | **Partial** | `core/model/providers`, `core/server/server.go` | Keys, compatible endpoints and local routes exist. Official account flows and supported external API contract remain planned |
+| MCP | **Planned** | Existing HTTP service and tool registry | Neither MCP role implemented |
 
-### Audit verification
+### Historical audit verification (M2.14)
 
 - `go test ./...` — passed.
 - `ui/node_modules/.bin/tsc -b --noEmit` — passed.
@@ -49,7 +56,7 @@ These decisions prevent the old roadmap from promising a larger platform than cu
 
 ### Immediately superseded
 
-- **M1.16 — Human-Controlled Mutations** and **M1.17 — Release Readiness** are no longer future Phase 1 gates. Safe approval already exists as M2.5, with request-changes in M2.19; public release is not prioritized before product proof.
+- **M1.16 — Human-Controlled Mutations** and **M1.17 — Release Readiness** are no longer future Phase 1 gates. Safe approval already exists as M2.5, with request-changes in M2.19; DX1 now covers incremental release readiness.
 - **The Phase 1 MVP + Phase 2 Local-First split** is no longer the primary narrative. M1 remains technical history; execution is now evidence-driven.
 
 ### Outside the current horizon
@@ -64,6 +71,8 @@ These decisions prevent the old roadmap from promising a larger platform than cu
 ## 4. Definitive roadmap
 
 ### M2.14 — Evidence-based model selection **[DELIVERED]**
+
+**Delivers:** [REQ-ROUTE-01..09, 12, 13 (HTTP) and 14](spec/routing.md).
 
 **Objective:** compare two local Qwen sizes with a frontier reference on a real Worker using the same input, contract, context, and criteria.
 
@@ -85,7 +94,7 @@ watcher attempts, within the US$0.50 cap. The owner accepted the billing check a
 The [proof kit](../examples/pr-review/proof/README.md) documents verification and replay.
 
 The routing JSONL export, labeled report, and per-case review are available. Frozen splits and persistent
-manifests continue in E1, routing evidence in E2, and real training observations in conditional E3.
+manifests shipped in E1, routing evidence in E2, and real training observations in conditional E3.
 
 **Acceptance:** a third party can repeat the proof without editing the runtime; the report shows cases and disagreements; no recommendation changes a Worker automatically; proof spend stays within the approved cap (currently US$0.50).
 
@@ -106,7 +115,7 @@ discovery for the proven shapes. It is not silently absorbed into M2.14.
 - explicit train/validation/test selection without label or future-discussion leakage;
 - human approve/reject/correct review without changing historical executions;
 - deterministic deduplication and an immutable split manifest;
-- UI provenance and reuse of the same dataset for evaluation and training.
+- UI provenance and reuse of the same dataset for evaluation and training export.
 
 **Dependencies:** M2.14 and existing local storage.
 **Exclusions:** external databases, preference/DPO data, and generic ingestion without a use case.
@@ -176,7 +185,64 @@ manifest with links to the source runs. Creating a dataset, evaluating, and expo
 Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
 real workspace and approved it. Step 6 and E1 are closed.
 
-### E2 — Evidence-based routing **[LATER]**
+### DX1 — SDK, Developer Experience & Release Readiness **[NEXT]**
+
+**Delivers:** [REQ-SDK-10..12](spec/sdk.md). Build on the existing external fixture and DX-02 fixes.
+Verify a published version with `go get` outside the checkout, without a local replacement. Time a
+new developer through typed output in under five minutes. Ship tested examples, troubleshooting,
+release notes and contribution steps. Preserve existing public APIs.
+
+### A1 — AI Workflow Builder **[PLANNED]**
+
+**Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
+diff → explicit save across SDK, CLI and Editor. Test cancellation, stale edits and zero implicit runs
+or grants. Use existing connections with separate authoring and execution choices.
+
+### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
+
+**Delivers:** [REQ-OPT-01..02](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
+Verify read-only classification, independent review, a frozen E1 dataset and a reproducible baseline.
+Retain issue and CI failure watch tests and routing-ready catalog checks. Manual issue input suffices
+for the experiment. The existing Go fixture uses sample data.
+
+### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
+
+**Delivers:** REQ-OPT-03..04. Use the [experiment protocol](PRODUCT-PLAN.md#151-first-complete-experiment).
+Prioritize a quantized base and one adapter. A LoRA-only fallback must be identified separately.
+
+**Objective:** run one small, reproducible LoRA/QLoRA experiment bounded by available hardware, only if E1 produces enough data.
+
+**Before implementation:** approve an ADR for the boundary between the Go control plane and a local Python/MLX-LM process, including installation, hardware detection, cancellation, resource limits, crash recovery, persistence, and workspace access.
+
+**Minimum deliverables:** base model and frozen dataset selection; LoRA/QLoRA configuration; controlled external training process; logs/loss; cancellation; versioned adapter; independent before/after evaluation.
+
+**Acceptance:** the result can be repeated or can fail informatively; improvement is claimed only when the independent holdout beats the baseline. Training failure is a valid result, not a reason to fabricate success.
+
+### E4 — Model Identity, Serving & Promotion **[FUTURE]**
+
+**Delivers:** REQ-OPT-05. Verify a served run, cache separation and rollback with a viable adapter.
+
+**Objective:** make a trained model/adapter usable without mixing serving with workflow orchestration.
+
+**Future deliverables:** precise identity for base model, revision, quantization, adapter, parameters, and dataset; local serving connection; health/lifecycle; post-training execution; comparison; versioned and reversible promotion; cache invalidation by complete identity.
+
+**Exclusions:** dynamic adapter composition, distributed serving, and a remote registry before two experiments justify those abstractions.
+
+### A2 — Official Provider Account Connections & API **[PLANNED]**
+
+**Delivers:** [REQ-ACCOUNT-01..04](spec/accounts.md). Verify the documented API against local behavior.
+Test provider eligibility, revocation and safe refusal. Ship account access only where authorized.
+A ChatGPT or Claude subscription alone establishes no API entitlement.
+
+### A3 — MCP Interoperability **[PLANNED]**
+
+**Delivers:** [REQ-MCP-01..05](spec/mcp.md). Verify server discovery, draft review, validation,
+authorized execution and inspection. Exercise client discovery and explicit tool binding, including
+schema errors, denied permissions and resource limits. Reuse runtime services.
+
+### E2 — Evidence-Based Routing **[LATER]**
+
+**Delivers:** REQ-OPT-06..07. Verify policy comparisons, capped fallback and rollback against frozen cases.
 
 **Objective:** recommend the cheapest model that meets quality and latency criteria without replacing production configuration automatically.
 
@@ -190,33 +256,17 @@ real workspace and approved it. Step 6 and E1 are closed.
 
 **Rule:** structural cascade, semantic correctness, and availability are different signals; no model-provided confidence field is treated as a calibrated probability.
 
-### E3 — Conditional local specialization **[CONDITIONAL]**
+### E5 — Extensibility & Custom Nodes **[FUTURE, usage-conditioned]**
 
-**Objective:** run one small, reproducible LoRA/QLoRA experiment bounded by available hardware, only if E1 produces enough data.
-
-**Before implementation:** approve an ADR for the boundary between the Go control plane and a local Python/MLX-LM process, including installation, hardware detection, cancellation, resource limits, crash recovery, persistence, and workspace access.
-
-**Minimum deliverables:** base model and frozen dataset selection; LoRA/QLoRA configuration; controlled external training process; logs/loss; cancellation; versioned adapter; independent before/after evaluation.
-
-**Acceptance:** the result can be repeated or can fail informatively; improvement is claimed only when the independent holdout beats the baseline. Training failure is a valid result, not a reason to fabricate success.
-
-### E4 — Identity, serving, and explicit promotion **[FUTURE]**
-
-**Objective:** make a trained model/adapter usable without mixing serving with workflow orchestration.
-
-**Future deliverables:** precise identity for base model, revision, quantization, adapter, parameters, and dataset; local serving connection; health/lifecycle; post-training execution; comparison; versioned and reversible promotion; cache invalidation by complete identity.
-
-**Exclusions:** dynamic adapter composition, distributed serving, and a remote registry before two experiments justify those abstractions.
-
-### E5 — Extensibility and SDK **[FUTURE, usage-conditioned]**
-
-**Objective:** consolidate the SDK and the extensions that external use proves necessary.
+**Delivers:** REQ-OPT-08. Verify registration, discovery and permission denial using a real local extension.
 
 **Future deliverables:** idiomatic public API; locally compiled/registered nodes; schemas and permissions; isolated tests; contribution documentation; UI discovery where semantics are compatible.
 
 **Architecture rule:** Tool Registry, Worker Registry, Workflow Registry, and event triggers are not merged for symmetry alone. A node API is created only after demonstrated need and an approved Type C decision.
 
-## 5. Prioritized feature and fix backlog
+## 5. Feature and fix register
+
+The original priorities below record the earlier proof plan. Use §4 and the [active backlog](PRODUCT-PLAN.md#14-implementation-backlog) for scheduling.
 
 | ID | Item | Priority | Done when |
 | --- | --- | --- | --- |
@@ -253,15 +303,15 @@ Breaking for SDK callers: a workflow without `.Budget()`, or with a graph `wee v
 at `Build()`. Not changed: no new dependency, no new public type besides the shared `engine.Approval`, and
 YAML-only features (conditional edges, failure policies, defaults) stay YAML-only until a program needs them.
 
-## 6. Critical path and parallelization
+## 6. Experiment prerequisites
 
-```text
-External SDK ─┐
-              ├─> M2.14 proof ─> reviewable dataset ─> evidence-based routing
-UX/DX fixes ──┘                                      └─> local training ─> serving/promotion
-```
+The order above expresses product priorities. Follow the sequential process in the
+[Constitution](CONSTITUTION.md). If Builder work would delay a ready QLoRA trial, recommend that
+the owner move the narrow triage proof and E3 forward and record the revised sequence first.
 
-These can proceed in parallel without creating competing architectures: proof execution, public-case preparation, and SDK review. Dataset depends on the real evaluation shape. Training depends on a frozen dataset and ADR approval. Serving depends on a real adapter and will not be implemented as a placeholder.
+The technical path is a measurable Worker, reviewed E1 data, frozen splits, a baseline, approved
+training boundary and feasible resource limits, then an independent comparison. A1, account login,
+MCP, advanced routing, node extensions and a training UI are unnecessary for that trial.
 
 ## 7. Decision principles
 
@@ -278,6 +328,6 @@ These can proceed in parallel without creating competing architectures: proof ex
 - [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full brief: audit, architecture, decision register, scopes A/B/C, backlog, critical path, fallback, Definition of Done, and Gates 0–4.
 - [EVIDENCE-MATRIX.md](EVIDENCE-MATRIX.md) details the AI engineering hypotheses and evidence.
 - [spec/](spec/README.md) remains the source of testable requirements; new behavior receives a stable `REQ-*/NFR-*` before implementation.
-- [PHASE-2-PLAN.md](PHASE-2-PLAN.md) stores the detailed M1/M2 history and verification commands; E1–E5 are the new evidence arc and do not reuse those IDs.
+- [PHASE-2-PLAN.md](PHASE-2-PLAN.md) stores the detailed M1/M2 history and verification commands; E1–E5 retain their original IDs.
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes the built system; when it diverges from code, code wins and the diagram must be corrected.
 - The former private roadmap is represented publicly by this document; `docs/private/` is reserved for briefing and evidence that is not yet product documentation.

@@ -1,6 +1,7 @@
 # WEE — Public Learning and Evidence Matrix
 
-**Updated:** 2026-12-08  
+**Updated:** 2026-12-20
+
 **Companion to:** [PRODUCT-PLAN.md](PRODUCT-PLAN.md)
 
 This matrix prevents AI engineering concepts from becoming slogans. Each row requires a demonstrable feature, an experiment, verifiable evidence, a success criterion, a limitation, and an explanation the owner can defend. “Planned” does not mean implemented.
@@ -43,16 +44,10 @@ Every demonstration must declare:
 
 ## Recommended experiment order
 
-1. Run the baseline workflow with existing data.
-2. Run Qwen 1.7B and 3B on the same cases.
-3. Inspect disagreements and distinguish candidate error from reference error.
-4. Correct/label examples without changing the original execution.
-5. Freeze the dataset and holdout.
-6. Only then decide whether LoRA/QLoRA is justified.
-7. Evaluate the adapter on an independent holdout.
-8. Compare quality, cost, and latency.
-9. Record the conclusion, including a negative result.
-10. Perform recommendation/promotion only as an explicit, auditable action.
+Follow the [Issue Triage protocol](PRODUCT-PLAN.md#151-first-complete-experiment). The delivered
+M2.14 comparison used Qwen3 1.7B and 4B against GPT-4.1 on 19 PRs. It provides no issue labels.
+For E3, compare the same quantized base with and without the adapter. Record training time,
+peak memory, storage and inference costs separately. Self-reported confidence is uncalibrated.
 
 ## Minimum Issue Triage metrics
 

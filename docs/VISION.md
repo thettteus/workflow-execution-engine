@@ -4,23 +4,33 @@ Repo: `workflow-execution-engine` · Binary: `wee`
 
 > Non-normative. This document says **why** the project exists and where it's going. The laws live in
 > [CONSTITUTION.md](CONSTITUTION.md); the testable **what** lives in [spec/](spec/); the **when** in
-> [ROADMAP.md](ROADMAP.md); the **how** in [EXECUTION.md](EXECUTION.md).
+> [ROADMAP.md](ROADMAP.md); the **how** in [PRODUCT-PLAN.md](PRODUCT-PLAN.md).
 
 ## Premise
 
-The goal is **not** to build another AI agent framework.
+**Describe it. Run it. Improve it.**
 
-The goal is a platform that transforms human engineering processes into executable, auditable, observable
-workflows. Today, engineering knowledge lives in documents, Slack conversations, and people's heads. This
-project turns those processes into software.
+WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-> **Workflows are software.**
+**Workflows are software.** A pull request review has inputs, dependencies, contracts and a history.
+A developer should be able to change one step, inspect the diff and measure whether the change helped.
 
-They have: source code, versioning, execution, replay, artifacts, observability, metrics, auditability.
+- **Authoring (A1, planned)** turns a description into a proposed workflow or an incremental edit.
+  The developer reviews it before applying it. Generation grants no access and starts no workflow.
+- **Execution (available)** lets a model perform a bounded AI step. The runtime owns orchestration,
+  validation, security, permissions, budgets, cost tracking, cache, versioning and audit records.
+  The process is reproducible even when model answers vary.
 
-LLMs are an implementation detail, not the product.
+## Open-source adoption
 
----
+The ambition is to grow from 1 to 1,000 GitHub stars by earning repeat use. Start with a Go SDK
+that an external developer can install and run in under five minutes. Ship small releases with
+runnable examples, clear errors, migration notes and a documented path for a first contribution.
+Track first-run times, independent reproductions, returning users and external contributions through
+voluntary reports. Feature counts and stars alone cannot establish usefulness.
+
+The next reference demonstration is GitHub Issue Triage. Publish the baseline, reviewed dataset
+lineage and a reproducible QLoRA comparison, including failures and resource limits.
 
 ## Positioning
 
@@ -69,8 +79,7 @@ In the places engineering work already happens — never in a chat window:
   the result lands wherever that integration chooses. (There is no built-in webhook receiver yet.)
 - **The terminal** — `wee run` locally, like git or terraform.
 - **Cron / hooks** — the system scheduler or a git hook invokes `wee run` for scheduled research digests or
-  pre-push review gates. (There is no built-in scheduler or trigger store yet; runs live in the process that
-  started them.)
+  pre-push review gates. The local service also supports read-only branch and pull request watches.
 - **The editor's neighbor** — the UI is a client of the same event stream the CLI prints.
 
 ---
@@ -86,7 +95,7 @@ WEE is built for the people who own engineering processes and answer for their c
 - **Product Owners / Product Managers** run research → PRD → review workflows that produce auditable,
   contracted artifacts — not a chat transcript.
 - **CTOs / engineering leaders** get what they actually buy on: reproducible process, bounded and attributed
-  spend, a tamper-evident record, and nothing leaving their environment. The savings have receipts.
+  spend, a tamper-evident record, and explicit control over what goes to hosted providers. The savings have receipts.
 
 The through-line: everyone is **programming their organization's processes**, not prompting a model. For any
 of them to adopt it, the product has to be good enough to notice on sight — which is the experience bar below.
@@ -137,8 +146,8 @@ a run is never silently forgotten.
 > Diagrams (component map, execution lifecycle) live in [ARCHITECTURE.md](ARCHITECTURE.md); this section
 > stays prose-only.
 
-The **Core is the product**; the interface is one possible client. CLI-first, API-first, SDK-first — the
-entire platform is usable without any UI.
+The CLI and Go SDK run workflows directly. The Editor uses the local service. Shared operations
+should behave consistently across clients.
 
 - **Core, CLI, SDK: Go.** Single static binary, goroutine-native scheduler, git/terraform-grade
   distribution.
@@ -147,7 +156,7 @@ entire platform is usable without any UI.
   OpenAI default; any OpenAI-compatible endpoint (Ollama, vLLM) works via a base-URL override — self-hosted
   models are first-class (spec: [model-providers](spec/model-providers.md)).
 - **Interface: React + TypeScript**, a pure client over the engine's event stream (`wee serve`).
-- **Hosted runtime (commercial): the same Go binary** in distroless containers.
+- **Deferred hosting proposal: the same Go binary** in distroless containers.
 
 Two languages, one boundary: Go below the event stream, TypeScript above it.
 
@@ -158,6 +167,8 @@ versioning, tools, CLI, SDK, metrics, security, UI.
 ---
 
 ## Distribution & Business Model
+
+The commercial tiers below are historical proposals. Team and managed hosting remain frozen.
 
 The Core is open source. Forever. BYO API key.
 
@@ -204,7 +215,7 @@ Sequencing: **adoption first, revenue later.** The commercial layer must never d
 
 ## Flagship Demo
 
-One demo must sell the entire project in under 3 minutes, on a real repository, with a verifiable result.
+The original demonstration goal was to sell the entire project in under 3 minutes, on a real repository, with a verifiable result.
 
 ### Change Review & Auto-Fix
 
@@ -248,7 +259,7 @@ work into workflows that are observable, composable, versioned, cost-controlled,
 
 ### Self-authoring workflow
 
-WEE should eventually dogfood itself for workflow creation. A user should be able to open a guided Workspace,
+The [AI Workflow Builder](spec/authoring.md) is planned for A1. Using WEE internally to draft workflows remains an option. A user should be able to open a guided Workspace,
 describe the process they want to execute, and have WEE run an internal authoring Workflow that proposes the
 first draft: Workflow graph, Worker names and objectives, Tool nodes, Context Policies, Contracts, model
 provider/model choices, budgets, and the minimal connections the graph needs.
