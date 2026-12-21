@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 3 approved; step 4 (release notes) is in owner review.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 4 approved; step 5 (publish v0.1.0) is prepared and waits for the owner.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -240,6 +240,15 @@ one-time cache miss for Workers built in Go. `CONTRIBUTING.md` points at the roa
 instead of the Phase 2 plan, runs the example module's tests among the gates, and explains how to
 report a problem (version, toolchain, commands, execution ID, no keys, security through
 `SECURITY.md`) and how to contribute a failing test.
+**Step 4 closure (2026-12-20):** owner approved. Step 4 is closed.
+
+**Step 5 preparation (2026-12-20):** `examples/sdk-external/verify-published.sh <version>` runs the
+quickstart from an empty directory with `GOWORK=off`, no API keys, and no `replace`, and checks the
+classification, the finished run, and the resolved version. The `published-module` workflow runs it
+on every pushed `v*` tag with Go 1.23, the oldest version the release notes promise. Before any tag,
+the script passed against the public `main` commit `b65d68c` through the Go proxy and checksum
+database, in 15 s with Go 1.26.5 and with Go 1.23.4. The published module is about 4 MB.
+The full UI check (Node 20, pnpm 10) passed: lint, typecheck, 45 files and 325 tests.
 
 ### A1 — AI Workflow Builder **[PLANNED]**
 
