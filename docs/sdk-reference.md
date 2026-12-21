@@ -6,18 +6,61 @@ tool step. Each AI step takes a `domain.Worker` definition. An example definitio
 
 ## Start with a runnable example
 
-[Issue triage](../examples/sdk-external/README.md) is a complete example in a separate Go module.
+[Issue triage](../examples/sdk-external/README.md) is a complete example in one Go file.
 It declares a run input and budget, reads a sample file, validates an AI step's output, and
 pauses before writing the result. It shows typed artifacts, approval and resume, and audit replay.
-The fixture provider runs without credentials. This module uses a local `replace` pointing to the
-checkout. [DX1](ROADMAP.md) will verify installation from a published version. The real GitHub
-Issue Triage experiment is separate from this fixture.
+Its fixture provider returns a fixed answer, so it needs no API key and makes no paid call. The real
+GitHub Issue Triage experiment is separate from this fixture.
+
+With Go 1.23 or newer, start from an empty directory:
 
 ```sh
-cd examples/sdk-external
-go test ./...
+mkdir wee-quickstart && cd wee-quickstart
+go mod init example.com/wee-quickstart
+curl -fsSLO https://raw.githubusercontent.com/thettteus/workflow-execution-engine/v0.1.0/examples/sdk-external/main.go
+go get github.com/thettteus/workflow-execution-engine@v0.1.0
+go mod tidy
 go run . -approve
 ```
+
+The run prints its events, then `classification: bug`, read through `sdk.Artifact`. It pauses before
+writing `triage-label.txt` and, with `-approve`, approves that write and finishes. Without `-approve`
+it stops at the pause and writes nothing.
+
+### Run the same workflow from the CLI or the Editor
+
+`go run . -export triage` writes the workflow as YAML: `workflow.yaml`, the AI step's definition in
+`issue-classifier.worker.yaml`, and the sample `issue.txt`. The `fixture` provider exists only inside
+the Go program, so pick a real model with `--model provider:model`. `wee models` lists local ones; the
+`openai:` line below needs `OPENAI_API_KEY`.
+
+```sh
+cd triage
+wee validate workflow.yaml
+WEE_WORKSPACE_ROOT="$PWD" wee run workflow.yaml --input issueFile=issue.txt --model openai:gpt-4.1-mini
+```
+
+In the Editor, choose **Commands → Import** and open `workflow.yaml`.
+
+### When the run is refused
+
+Remove `tools.Register(filesystem.New(workspace))` from `main.go` and run it again. `Run` refuses to
+start and records nothing:
+
+```text
+sdk: node "read-issue" uses tool "filesystem", which is not registered; register it in RunOptions.Tools (built-ins: core/tool/filesystem, git, http, terminal)
+```
+
+Put the line back. Every tool a `.Tool` step names must be registered in `RunOptions.Tools`.
+
+### Troubleshooting
+
+| Message | Fix |
+|---|---|
+| `uses tool "…", which is not registered` | Register the tool in `RunOptions.Tools`. `Run` returns this before anything starts. |
+| `missing required workflow input: …` | Add the value to `RunOptions.Inputs`. `Wait` returns this error, not `Run`. |
+| `no provider registered as "…"` | Register that provider in `RunOptions.Providers`, or set `RunOptions.Model`. |
+| `missing go.sum entry` | Run `go mod tidy` after `go get`. |
 
 ## Building a graph — `sdk.New(...).Build()`
 

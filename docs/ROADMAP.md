@@ -206,6 +206,19 @@ release notes and contribution steps. Preserve existing public APIs.
 - [ ] 6. Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
   and friction. Fix only what was observed, in a patch release.
 
+**Step 2 verification (2026-12-20):** the SDK guide starts from an empty module with
+`go get …@v0.1.0` (it resolves once step 5 publishes the tag), shows the CLI and Editor path, a
+refused run with its fix, and a troubleshooting table built from the messages the runtime actually
+returns. The example gains `-export <dir>`, which writes `workflow.yaml`, the Worker file, and the
+sample input; `wee validate` accepts them and `wee run` loads the Worker and runs the tool step.
+Two tests cover the refused run (nothing recorded) and the exported workflow's canonical hash.
+CI now runs the example module's tests, which `go test ./...` at the root never reached.
+**Found for step 3:** the same Worker hashes differently from Go (`tools: null`) and from a Worker
+file (`tools: []`), and the registry uses that hash as the Worker's identity. Fixing it changes
+content hashes (ADR 0004), so it needs an owner decision. A missing provider's fix names Settings,
+which does not help an SDK user. `go build`, `go vet`, `go test ./... -race` in both modules, the
+Docs view tests, CI-pinned lint, and `git diff --check` passed.
+
 ### A1 — AI Workflow Builder **[PLANNED]**
 
 **Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
