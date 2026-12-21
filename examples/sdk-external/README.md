@@ -21,6 +21,7 @@ From this directory, use Go 1.23 or newer.
 go test ./...
 go run .
 go run . -approve
+go run . -export triage
 ```
 
 Each invocation prints its temporary workspace and execution ID, the live
@@ -45,8 +46,13 @@ go run ./cli replay YOUR_EXECUTION_ID --workspace YOUR_WORKSPACE_PATH
 - Read `PendingApprovals()` and let your caller decide whether to call `Approve` or `Reject`.
   Continue from the `*sdk.Execution` returned by that decision.
 
+`go run . -export triage` writes the same workflow as `workflow.yaml` and
+`issue-classifier.worker.yaml`, with the sample `issue.txt`, for `wee run` and
+the Editor's **Commands → Import**.
+
 The `replace` directive in `go.mod` points at the checked-out WEE module so the
-example and its tests use the same SDK revision as this checkout. In your own
-module, you can pin a published tag or a Git commit instead.
+example and its tests use the same SDK revision as this checkout. To use a
+published version instead, follow the
+[quickstart](../../docs/sdk-reference.md#start-with-a-runnable-example).
 
 [Complete Go example](main.go) · [SDK reference](../../docs/sdk-reference.md)
