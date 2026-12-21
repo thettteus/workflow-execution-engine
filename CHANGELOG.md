@@ -7,7 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
-## [0.1.0] - not yet tagged
+## [0.1.0] - 2026-12-20
 
 The first tagged release. It publishes the Go module so a program can depend on it with
 `go get github.com/thettteus/workflow-execution-engine@v0.1.0`. No `wee` binaries are published: build
