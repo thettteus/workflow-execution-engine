@@ -316,10 +316,15 @@ already asks for.
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
-**Delivers:** [REQ-OPT-01..02](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
+**Delivers:** [REQ-OPT-01..02 and REQ-OPT-09](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
 Verify read-only classification, independent review, a frozen E1 dataset and a reproducible baseline.
 Retain issue and CI failure watch tests and routing-ready catalog checks. Manual issue input suffices
 for the experiment. The existing Go fixture uses sample data.
+
+Compare pretrained Kev-0.8B offline with the untuned generative baseline on validation using the
+[decision model protocol](PRODUCT-PLAN.md#61-offline-decision-models). Publish the scorecard or a
+reproducible feasibility limit. Keep test cases sealed for E3. Runtime integration, automatic
+routing and Kev training remain outside this milestone.
 
 ### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
 

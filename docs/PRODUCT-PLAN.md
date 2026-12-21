@@ -362,11 +362,42 @@ Compare on the same holdout:
 
 Do not use the holdout to choose hyperparameters. Record model revision, quantization, generation parameters, and adapter identity.
 
+### 6.1 Offline decision models
+
+**M2.17 · [REQ-OPT-09](spec/optimization.md#req-opt-09--offline-decision-model-baseline).**
+How often can a small local model classify an issue within a fixed error budget? Start with
+[Kev-0.8B](https://github.com/jaredpalmer/kev), a pretrained Jev-style decision model.
+Run it separately from the engine. Record checkpoint revision, backend, precision, hardware,
+context limit, question wording and ordered choices with the E1 dataset digest.
+
+1. Give both candidates the same opening title, body and class definitions. Ask Kev one
+   multiple-choice question. Map its four choices to the existing triage contract. Score
+   the generative answer with the same labels. Record input overflows and invalid answers.
+2. Report full-coverage predictions where available, then simulate deferral to a reviewer.
+   “Other/uncertain” is a real label. Deferral means the system declines to assign any label.
+   Preserve the original prediction so the reviewer can audit which errors the rule caught.
+3. Set an error budget and minimum coverage before inspecting results. Use validation to
+   choose a probability threshold. Follow the [scorecard](EVIDENCE-MATRIX.md#decision-model-scorecard).
+   Validation estimates guide selection. They cannot establish deployment performance.
+4. If feasible, freeze the candidate and rule before the E3 test run and report them separately
+   on the same held-out issues. The paired base versus adapter comparison isolates the effect
+   of QLoRA. A comparison across model families answers which configuration suits the task.
+
+A future Decision step could expose binary, choice and rating questions across providers.
+Any runtime proposal needs a separate scope decision covering contracts, model identity and
+fallback. E2 owns routing policy. Model output cannot grant permissions or bypass approvals.
+
 ## 7. Training Studio
 
 This is optional future scope. E3 only needs the [bounded experiment](#151-first-complete-experiment).
 
 The future capability is to train locally through the product without requiring the developer to operate a separate training terminal manually.
+
+For a classification task, start the proposed studio with a comparison of the current prompt,
+a pretrained decision model and the reviewed examples each gets wrong. Show how many cases
+would still need a person at the chosen error budget. If the existing model meets the target,
+let the developer keep it. Fine-tuning a decision model would require a separate experiment
+and backend review after the pretrained baseline.
 
 Initial planned surface:
 
@@ -587,6 +618,7 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | A1.1 | A1 | P0 | REQ-AUTHOR-01..05 | D-13, existing providers | Editor, validation, SDK | review valid and invalid drafts, verify no execution or grants | M |
 | M2.17.1 | M2.17 | P0 | REQ-OPT-01..02 | E1 | GitHub, Worker, eval | reproduce labeled baseline with leakage checks | M |
 | M2.17.2 | M2.17 | P0 | REQ-ROUTE-16..17 | REQ-ROUTE-12 | watchers, catalog | restart dedupe and template label checks | M |
+| M2.17.3 | M2.17 | P0 | REQ-OPT-09 | M2.17.1 | offline validation | Kev-0.8B scorecard or documented feasibility limit, sealed test split | S |
 | E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
 | E3.2 | E3 | P0 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
 | E3.3 | E3 | P0 | One controlled trial | E3.2, reviewed triage baseline | bounded local process | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
@@ -642,7 +674,7 @@ Parallelization remains conditioned on the dependencies in each row: E0 can prep
 2. Review against independent human decisions. Use E1 to correct, deduplicate and freeze a version.
    Inspect related issues across groups. Check actual issue dates separately because E1 groups
    recorded executions. Stop if coverage, rights, class support or split independence are inadequate.
-3. Measure the untuned small quantized model on validation. Record the quality floor, latency and
+3. Run the [offline comparison](#61-offline-decision-models) on validation and measure the untuned small quantized model. Record the quality floor, latency and
    memory ceilings, spend cap and decision rule before training. Keep the test set sealed.
 4. After D-04 and D-11 approval, export only train rows for fitting. Run a bounded QLoRA trial
    with MLX-LM or document why another backend is required. Use validation for model selection.

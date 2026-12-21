@@ -43,3 +43,13 @@ When an approved policy triggers fallback, the runtime shall record the reason, 
 When registering a local custom node, WEE shall require versioned identity, schemas, permissions, mutation semantics, tests and documentation and expose only compatible nodes to clients.
 - **Rationale:** Extend existing registries only where external use demonstrates a gap.
 - **Delivered by:** E5. **Verified by:** _pending_.
+
+### REQ-OPT-09 — Offline decision model baseline
+When the reviewed triage validation split is frozen, the experiment shall evaluate a pinned pretrained
+decision model (first candidate [Kev-0.8B](https://github.com/jaredpalmer/kev)) and the untuned generative
+baseline on the same opening texts and classes against independent labels. It shall retain per-case
+predictions, available probabilities, failures and resource measurements, report coverage and error
+under a documented abstention rule, and keep the test split sealed. If a resource or compatibility
+limit prevents evaluation, record the limit and reproduction details without claiming a result.
+- **Rationale:** Measure whether a fixed choice can handle enough cases to justify further work.
+- **Delivered by:** M2.17. **Verified by:** _pending_.
