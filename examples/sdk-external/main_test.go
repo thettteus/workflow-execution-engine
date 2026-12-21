@@ -93,7 +93,7 @@ func TestExportWritesTheSameDefinitions(t *testing.T) {
 	if worker.ID+"@"+worker.Version != loaded.Nodes[1].Worker {
 		t.Fatalf("worker file holds %s@%s; the workflow references %s", worker.ID, worker.Version, loaded.Nodes[1].Worker)
 	}
-	// The Worker's own hash is compared in DX1 step 3: nil and empty lists hash differently today.
+	// The Worker's registered identity is compared in cli/internal/runner's parity test.
 	want, err := canonical.Hash(wf.Definition())
 	if err != nil {
 		t.Fatal(err)
