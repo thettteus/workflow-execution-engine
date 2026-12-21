@@ -199,7 +199,7 @@ release notes and contribution steps. Preserve existing public APIs.
   its fix, troubleshooting, and the equivalent CLI and Editor instructions.
 - [x] 3. Parity check (REQ-SDK-12): a test that the SDK graph, its YAML form loaded by the CLI, and
   their results match canonically.
-- [ ] 4. Release notes, compatibility note, and how to report a problem or contribute a test in
+- [x] 4. Release notes, compatibility note, and how to report a problem or contribute a test in
   `CHANGELOG.md` and `CONTRIBUTING.md`.
 - [ ] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
   checkout, no `replace`, no `go.work`, no credentials. The same check runs in CI against the tag.
@@ -230,6 +230,16 @@ their identity, cache keys, and E1 dataset examples are unchanged. Only Workers 
 unset list get a new hash, which costs one cache miss. The Editor's import path is not covered: it
 parses YAML in the browser. `go test ./... -race` in both modules, vet, CI-pinned lint, and
 `git diff --check` passed.
+**Step 3 closure (2026-12-20):** owner approved. Step 3 is closed.
+
+**Step 4 verification (2026-12-20):** `CHANGELOG.md` gains a `0.1.0` entry, dated when the tag is
+pushed. It says the release publishes the Go module and no binaries, and lists what DX1 added. Its
+compatibility note covers Go 1.23+, the pre-1.0 rule (a minor version may change `sdk` and
+`core/...`, each change listed; a patch does not), unchanged Workflow and Worker file keys, and the
+one-time cache miss for Workers built in Go. `CONTRIBUTING.md` points at the roadmap's current state
+instead of the Phase 2 plan, runs the example module's tests among the gates, and explains how to
+report a problem (version, toolchain, commands, execution ID, no keys, security through
+`SECURITY.md`) and how to contribute a failing test.
 
 ### A1 — AI Workflow Builder **[PLANNED]**
 
