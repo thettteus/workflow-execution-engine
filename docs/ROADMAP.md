@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-21
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) is next.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) is in progress.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -283,7 +283,7 @@ or grants. Use existing connections with separate authoring and execution choice
   Compare a hosted reference with local Qwen sizes. Record valid drafts, retries, latency, tokens, and
   cost per model; the result becomes a documented recommendation, not a restriction. The person
   authoring picks any configured connection, hosted or local.
-- [ ] 3. ADR 0024 for D-13 and the authoring boundary: the model returns a full bundle and WEE
+- [x] 3. ADR 0024 for D-13 and the authoring boundary: the model returns a full bundle and WEE
   computes the diff, or a patch; where drafts live; how authoring is recorded; what it may never do
   (REQ-AUTHOR-04). The spec leaves DRAFT.
 - [ ] 4. Draft and revise in one function (REQ-AUTHOR-01..05): a description and an optional base

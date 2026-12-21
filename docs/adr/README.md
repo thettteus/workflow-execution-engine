@@ -37,6 +37,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0021](0021-plain-language.md) | Plain product language with stable serialized names (PRIN-04) | Accepted | 2026-12-05 |
 | [0022](0022-step-test-runs.md) | Step test runs — one recorded execution of the narrowed workflow, upstream steps reused from a recorded run or entered values, excluded from metrics | Proposed | 2026-12-06 |
 | [0023](0023-local-dataset-storage.md) | Reviewed datasets live in the workspace as files: `dataset.json`, append-only `reviews.jsonl`, write-once digest-checked `versions/v<N>.json`; corrections go to the artifact store | Accepted | 2026-12-11 |
+| [0024](0024-ai-authoring-boundary.md) | AI authoring returns a full `{workflow, workers}` bundle; WEE validates it and computes the diff; drafts stay with the caller until accepted; provenance beside the saved version; the authoring function never receives a scheduler, tools, credentials, or approvals | Accepted | 2026-12-20 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:
 Superseded by ADR-NNNN` — see [spec/README.md](../spec/README.md) for the project-wide ID scheme (`ADR-NNNN`

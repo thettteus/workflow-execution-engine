@@ -542,7 +542,7 @@ Accepted decisions remain in existing ADRs. The decisions below are proposals or
 | D-10 | Type C | SDK API | packages; namespaces; builders; generated API | external spike before fixing a new API | Pending |
 | D-11 | Type C | Initial training | MLX-LM; another backend; no training | bounded MLX-LM spike conditioned on dataset | Pending |
 | D-12 | Type C | Promotion | automatic; human proposal; manual without history | versioned proposal with approval and rollback | Recommended |
-| D-13 | Type C | Authoring review | full bundle or incremental patch | compare canonical diffs and reject stale versions before saving | Pending |
+| D-13 | Type C | Authoring review | full bundle or incremental patch | compare canonical diffs and reject stale versions before saving | Full bundle; WEE computes the diff ([ADR 0024](adr/0024-ai-authoring-boundary.md)) |
 | D-14 | Type C | Official account access | provider-approved flow or keep existing connections only | verify eligibility, scopes, token storage and revocation per provider | Pending |
 | D-15 | Type C | API compatibility | document existing routes or version a supported subset | prove parity and define authorization before exposing new operations | Pending |
 | D-16 | Type C | MCP trust boundary | local transport or authorized remote transport | assess caller identity, tool isolation, schema drift and resource limits before selecting a transport | Pending |

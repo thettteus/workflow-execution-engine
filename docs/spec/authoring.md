@@ -1,8 +1,8 @@
 # Spec — AI Workflow Authoring
 
-**Prefix:** `REQ-AUTHOR` · **Status:** DRAFT · **Principles:** PRIN-01, PRIN-05, PRIN-10
+**Prefix:** `REQ-AUTHOR` · **Status:** STABLE · **Principles:** PRIN-01, PRIN-05, PRIN-10
 
-Use [definitions](definition.md), [connections](connections.md) and [contracts](contracts.md). D-13 remains open. Acceptance includes a malicious prompt requesting immediate execution and a stale edit against a newer version.
+Use [definitions](definition.md), [connections](connections.md) and [contracts](contracts.md). D-13 is decided by [ADR 0024](../adr/0024-ai-authoring-boundary.md): the model returns a full bundle and WEE computes the diff. Acceptance includes a malicious prompt requesting immediate execution and a stale edit against a newer version.
 
 ### REQ-AUTHOR-01 — Draft from a description
 When a developer describes a process, the Builder shall propose a DAG with node dependencies, Worker responsibilities, tools, connection references, input and output contracts, context policies, models, budgets, permissions and approval checkpoints. It shall flag missing bindings before a run.
