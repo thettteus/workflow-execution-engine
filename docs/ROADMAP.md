@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) is in progress.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -270,7 +270,7 @@ or grants. Use existing connections with separate authoring and execution choice
 **Steps** (each stops for owner review before the next):
 
 - [x] 1. Plan these steps.
-- [ ] 2. Feasibility check, with no new code: an authoring Worker file whose output schema is the
+- [x] 2. Feasibility check, with no new code: an authoring Worker file whose output schema is the
   workflow format inlined (contracts do not resolve the `wee.dev` `$ref`s), run through
   `wee run --model …` on 10 descriptions of increasing size, each output checked with `wee validate`.
   Compare a hosted reference with local Qwen sizes. Record valid drafts, retries, latency, tokens, and
@@ -288,6 +288,31 @@ or grants. Use existing connections with separate authoring and execution choice
 - [ ] 5. Surfaces and acceptance: SDK, `wee` CLI, and Editor over that function. Compare a hand-written
   graph with an accepted draft; revise one Worker and show that unrelated nodes, permissions, and
   models are unchanged.
+
+**Step 2 result (2026-12-20):** one authoring Worker (workflow and Worker schemas inlined, the four
+tools' input schemas and one example bundle in its constraints, temperature 0) drafted 10
+descriptions of increasing size, from one AI step to seven nodes with a terminal run and a gated
+write. A throwaway checker applied WEE's workflow, graph, and Worker validation, resolved each
+`worker` reference, and checked tool inputs against each tool's schema. The owner's local server ran
+Qwen3 4B only, so 1.7B was dropped.
+
+| Model | Valid drafts | Needed a retry | Time per draft | Cost |
+| --- | --- | --- | --- | --- |
+| `gpt-4.1` | 10/10 | 0 | 2.6–6.5 s | US$0.13 in total |
+| Qwen3 4B (MLX, 4-bit) | 6/10 | 10/10 | 30–89 s | none |
+
+Qwen's four failures were omitted `tools`/`rules` lists (twice, after two retries) and the tool name
+`"tool"` (twice). Its valid drafts are not usable: the d10 draft sets `maxTokens: 100`, passes
+`"go test ./..."` as one terminal command, and adds an `approve-patch` node that only runs
+`echo 'Patch approved'`, a fake approval. The `gpt-4.1` draft of d10 is sound. Schema validity
+overstates draft quality.
+
+**For step 3:** authoring works with a capable hosted model; a small local model needs more than
+schema checks. Checks that would have caught every Qwen problem, and help any model: a `toolName`
+enum, defaults for omitted lists, `${node.field}` references that resolve to the producing Worker's
+output schema through an edge, a terminal command without spaces, a budget floor per AI step, and a
+warning for any node that claims to approve. These are the missing-binding diagnostics REQ-AUTHOR-01
+already asks for.
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
