@@ -216,6 +216,8 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
+	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
+	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
 	s.mux.HandleFunc("POST /api/watches", s.handleWatchCreate)
 	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
