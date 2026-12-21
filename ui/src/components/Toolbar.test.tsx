@@ -155,7 +155,7 @@ describe('Toolbar', () => {
       .getAllByRole('button')
       .map((button) => button.textContent)
 
-    expect(labels).toEqual(['Templates', 'Import', 'Export', 'Run'])
+    expect(labels).toEqual(['Templates', 'Import', 'Draft with AI', 'Export', 'Run'])
     expect(
       within(utilities).getByRole('button', { name: 'Settings' }),
     ).toBeInTheDocument()

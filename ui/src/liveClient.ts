@@ -629,3 +629,66 @@ export function freezeDataset(
 ): Promise<DatasetVersion> {
   return requestJSON(baseUrl, 'POST', `/api/datasets/${encodeURIComponent(id)}/versions`, ratios)
 }
+
+/** AuthorChange is one difference between a draft and its base (REQ-AUTHOR-02). */
+export interface AuthorChange {
+  op: 'added' | 'removed' | 'changed'
+  target: string
+  concern?: 'budget' | 'tool' | 'approval' | 'model'
+  detail?: string
+}
+
+export interface AuthorProvenance {
+  connection?: string
+  provider: string
+  model: string
+  attempts: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  baseHash?: string
+  descriptionHash: string
+}
+
+export interface AuthorBundle {
+  workflow: Workflow
+  workers: unknown[]
+}
+
+export interface AuthorDraft {
+  draft?: AuthorBundle
+  problems?: string[]
+  changes?: AuthorChange[]
+  provenance: AuthorProvenance
+  baseHash?: string
+}
+
+/** draftWorkflow POSTs /api/author: a model drafts a workflow, or revises the
+ *  saved libraryId. Nothing is written and nothing runs (ADR 0024). */
+export function draftWorkflow(
+  baseUrl: string,
+  request: {
+    description: string
+    provider: string
+    model: string
+    maxTokens: number
+    libraryId?: string
+  },
+): Promise<AuthorDraft> {
+  return requestJSON(baseUrl, 'POST', '/api/author', request)
+}
+
+/** acceptDraft POSTs /api/author/accept: saves a reviewed draft as a library
+ *  version, refused with 409 when the base changed since drafting. */
+export function acceptDraft(
+  baseUrl: string,
+  draft: AuthorDraft,
+  libraryId?: string,
+): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', '/api/author/accept', {
+    draft: draft.draft,
+    provenance: draft.provenance,
+    libraryId,
+    expectedHash: libraryId ? draft.baseHash : undefined,
+  })
+}

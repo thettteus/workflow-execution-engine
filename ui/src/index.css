@@ -5211,3 +5211,21 @@ html:has(.workspace-dialog[open]) {
   font-weight: 600;
   cursor: pointer;
 }
+
+/* Draft with AI: the model row and the review actions. */
+.draft-model {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+
+.draft-model label {
+  display: grid;
+  gap: 4px;
+}
+
+.draft-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

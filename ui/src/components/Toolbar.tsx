@@ -23,6 +23,7 @@ import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { useDeclaredModelNames, useDeclaredProviders } from '../workerModels'
 import { useProviderKeys } from '../setupStatus'
+import { DraftDialog } from './DraftDialog'
 import { RunInputsModal } from './RunInputsModal'
 import { inputLabel, workflowLabel } from '../core/labels'
 
@@ -102,6 +103,7 @@ export function Toolbar({
     documentId: string
   } | null>(null)
   const [starting, setStarting] = useState(false)
+  const [drafting, setDrafting] = useState(false)
   const [runError, setRunError] = useState<string | null>(null)
   const discovery = useLocalModels(serverUrl)
   const selectedModel = useWorkflowModel()
@@ -405,6 +407,14 @@ export function Toolbar({
               <button
                 type="button"
                 className="btn"
+                onClick={() => setDrafting(true)}
+                disabled={!hasServerAddress}
+              >
+                Draft with AI
+              </button>
+              <button
+                type="button"
+                className="btn"
                 onClick={onExport}
                 disabled={!hasWorkflow}
               >
@@ -514,6 +524,15 @@ export function Toolbar({
             </button>
           )}
         </div>
+      )}
+      {drafting && (
+        <DraftDialog
+          libraryId={document?.libraryId}
+          workflowName={title}
+          localServers={discovery.servers}
+          onSaved={(id) => openLibraryDocument(serverUrl, id)}
+          onClose={() => setDrafting(false)}
+        />
       )}
       {preparing && fileName && activeId && (
         <RunInputsModal
