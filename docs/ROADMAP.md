@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. Next is A1.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) is in progress.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -261,11 +261,33 @@ the walkthrough when someone is available: record elapsed time, version, command
 ship fixes in a patch release. A missing provider's fix still names Settings, which does not help an
 SDK user. DX1 is closed; A1 is next.
 
-### A1 — AI Workflow Builder **[NEXT]**
+### A1 — AI Workflow Builder **[ACTIVE]**
 
 **Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
 diff → explicit save across SDK, CLI and Editor. Test cancellation, stale edits and zero implicit runs
 or grants. Use existing connections with separate authoring and execution choices.
+
+**Steps** (each stops for owner review before the next):
+
+- [x] 1. Plan these steps.
+- [ ] 2. Feasibility check, with no new code: an authoring Worker file whose output schema is the
+  workflow format inlined (contracts do not resolve the `wee.dev` `$ref`s), run through
+  `wee run --model …` on 10 descriptions of increasing size, each output checked with `wee validate`.
+  Compare a hosted reference with local Qwen sizes. Record valid drafts, retries, latency, tokens, and
+  cost per model; the result becomes a documented recommendation, not a restriction. The person
+  authoring picks any configured connection, hosted or local.
+- [ ] 3. ADR 0024 for D-13 and the authoring boundary: the model returns a full bundle and WEE
+  computes the diff, or a patch; where drafts live; how authoring is recorded; what it may never do
+  (REQ-AUTHOR-04). The spec leaves DRAFT.
+- [ ] 4. Draft and revise in one function (REQ-AUTHOR-01..05): a description and an optional base
+  version in, a validated draft and a structural diff out, calling out budget, tool, and approval
+  changes. The authoring model and budget are chosen apart from execution; provenance is recorded
+  without secrets. The function never receives a scheduler or tool registry; tests prove it never
+  runs, calls tools, grants, resolves credentials, or approves, including for a description that asks
+  to run now. Saving reuses the library's stale-version check.
+- [ ] 5. Surfaces and acceptance: SDK, `wee` CLI, and Editor over that function. Compare a hand-written
+  graph with an accepted draft; revise one Worker and show that unrelated nodes, permissions, and
+  models are unchanged.
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
