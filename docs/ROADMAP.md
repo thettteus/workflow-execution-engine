@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. Next is DX1.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: step 1 (plan) approved; step 2 (guide and examples) is in owner review.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -185,12 +185,26 @@ manifest with links to the source runs. Creating a dataset, evaluating, and expo
 Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
 real workspace and approved it. Step 6 and E1 are closed.
 
-### DX1 — SDK, Developer Experience & Release Readiness **[NEXT]**
+### DX1 — SDK, Developer Experience & Release Readiness **[ACTIVE]**
 
 **Delivers:** [REQ-SDK-10..12](spec/sdk.md). Build on the existing external fixture and DX-02 fixes.
 Verify a published version with `go get` outside the checkout, without a local replacement. Time a
 new developer through typed output in under five minutes. Ship tested examples, troubleshooting,
 release notes and contribution steps. Preserve existing public APIs.
+
+**Steps** (each stops for owner review before the next):
+
+- [x] 1. Plan these steps and pin the first version (`v0.1.0`, pre-1.0: no API stability promise).
+- [ ] 2. Guide and examples (REQ-SDK-12): quickstart from a published version, a failing example with
+  its fix, troubleshooting, and the equivalent CLI and Editor instructions.
+- [ ] 3. Parity check (REQ-SDK-12): a test that the SDK graph, its YAML form loaded by the CLI, and
+  their results match canonically.
+- [ ] 4. Release notes, compatibility note, and how to report a problem or contribute a test in
+  `CHANGELOG.md` and `CONTRIBUTING.md`.
+- [ ] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
+  checkout, no `replace`, no `go.work`, no credentials. The same check runs in CI against the tag.
+- [ ] 6. Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
+  and friction. Fix only what was observed, in a patch release.
 
 ### A1 — AI Workflow Builder **[PLANNED]**
 
