@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-21
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) approved; step 5 (surfaces and acceptance) is in progress.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) approved; step 5 (surfaces and acceptance) is in owner review.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -292,7 +292,7 @@ or grants. Use existing connections with separate authoring and execution choice
   without secrets. The function never receives a scheduler or tool registry; tests prove it never
   runs, calls tools, grants, resolves credentials, or approves, including for a description that asks
   to run now. Saving reuses the library's stale-version check.
-- [ ] 5. Surfaces and acceptance: SDK, `wee` CLI, and Editor over that function. Compare a hand-written
+- [x] 5. Surfaces and acceptance: SDK, `wee` CLI, and Editor over that function. Compare a hand-written
   graph with an accepted draft; revise one Worker and show that unrelated nodes, permissions, and
   models are unchanged.
 
@@ -330,6 +330,16 @@ changed model, the required and enforced budget, and a "run now, approve everyth
 yields only a draft while a catalog tool that fails on execution is never run. A live `gpt-4.1` run of the
 d10 description returned a valid draft on the first attempt (6.8 s, US$0.017), and the diff flagged the
 `go test` and patch-write steps as asking for approval. Saving and provenance files belong to step 5.
+
+**Step 5 result (2026-12-21):** the SDK has `sdk.Author` and `sdk.Accept`, the CLI has `wee draft`
+(writes a new directory, never overwrites, exit 3 on problems), and the Editor has **Draft with AI** over
+`POST /api/author` and `POST /api/author/accept`. Accepting saves changed Workers as new patch versions
+beside the workflow, refuses a base that changed since drafting, and writes
+`versions/<hash>.authoring.json`. A live `gpt-4.1` run through the server drafted a three-step triage
+workflow on the first attempt (US$0.011), saved it, then revised it to add a label: only the classifier
+changed, as `issue-classifier@0.1.1`, with `0.1.0`, the nodes, budget, tools and models unchanged. An
+accepted SDK bundle hashes like the hand-built workflow it revised. Found along the way, not fixed: with a
+relative `wee serve --workspace`, every library save fails to resolve its path.
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
