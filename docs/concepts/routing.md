@@ -42,6 +42,15 @@ wee eval reviewer@1.2.0 ... \
 The production decision is never substituted for an annotation. Cases without
 an independent annotation do not become labeled quality claims.
 
+## Reviewed datasets
+
+The [E1 commands](../cli-reference.md#wee-dataset) create a dataset from recorded Worker runs.
+Review and correct examples in the CLI or Datasets view, then freeze a version. Unlike the default
+routing export, `wee dataset export --dataset reviews@v1 --split train` includes actual content.
+Check permissions and sensitive data before sharing. Use `wee eval --dataset reviews@v1 --split validation`
+with your Worker and candidate options to compare models during development. Reserve test for the
+final comparison. A corrected example supplies the expected output for that case.
+
 ## Watchers
 
 `wee serve` polls GitHub read-only for merge and pull-request events. The

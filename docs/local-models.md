@@ -1,8 +1,8 @@
 # Local models
 
 This guide is the maintained setup reference for local-model experiments. It intentionally uses the model
-identifier returned by `wee models`; model names vary by server and quantization. For the current evaluation,
-record the exact Qwen 1.7B, Qwen 3B, and frontier-model identifiers in the saved report rather than relying on
+identifier returned by `wee models`; model names vary by server and quantization. For each evaluation,
+record the exact candidate and reference identifiers in the saved report rather than relying on
 friendly labels.
 
 ## Pick a model in Run

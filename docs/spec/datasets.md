@@ -1,6 +1,6 @@
 # Spec — Reviewed Datasets & Lineage
 
-**Prefix:** `REQ-DATA` · **Status:** DRAFT (E1) · **Principles:** PRIN-01, PRIN-03, PRIN-09, PRIN-10 ·
+**Prefix:** `REQ-DATA` · **Status:** DELIVERED (E1, owner-approved 2026-12-20) · **Principles:** PRIN-01, PRIN-03, PRIN-09, PRIN-10 ·
 **Decisions:** [ADR 0023](../adr/0023-local-dataset-storage.md) · **Implementation:** `core/eval/`
 (datasets live beside evaluation, which reuses them), `cli/cmd/dataset.go`, `core/server`, `ui/src`
 
