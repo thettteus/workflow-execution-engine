@@ -194,6 +194,34 @@ exec, err := wf.Run(ctx, sdk.RunOptions{
 })
 ```
 
+## Drafting a workflow from a description — `sdk.Author`
+
+`sdk.Author` asks a model to draft a workflow, or to revise one you already built. It returns a `Draft`
+for you to review. Nothing in it has run: authoring never runs the workflow, calls its tools, grants
+permissions or approves a checkpoint ([ADR 0024](adr/0024-ai-authoring-boundary.md)).
+
+```go
+draft, err := sdk.Author(ctx, "Read issue.txt, classify it, and save the label.", sdk.AuthorOptions{
+    Model:          sdk.ModelChoice{Provider: "openai", ID: "gpt-4.1"},        // drafts the workflow
+    ExecutionModel: &sdk.ModelChoice{Provider: "openai", ID: "gpt-4.1-mini"}, // new AI steps run on this
+    MaxTokens:      20000,                                                   // authoring budget, required
+})
+if err != nil { /* ... */ }
+for _, p := range draft.Problems { fmt.Println("problem:", p) }
+for _, c := range draft.Changes  { fmt.Println(c.Op, c.Target, c.Concern, c.Detail) }
+
+wf, err := sdk.Accept(*draft.Draft) // checks the bundle again; still does not run it
+```
+
+- `AuthorOptions.Model` and the budget (`MaxTokens` or `MaxCostUSD`) are for authoring only. Any
+  configured provider works, hosted or local. Small local models produce drafts that need careful review.
+- `AuthorOptions.Base` revises an existing `*Workflow`. `Draft.Changes` then lists only what changed,
+  with budget, tool, approval and model changes first.
+- `Draft.Problems` lists what WEE rejected, one actionable line each. `Draft.Valid()` is true only when it
+  is empty. `Draft.Provenance` records the authoring model, tokens and cost, never keys.
+- A `Bundle` is a workflow and its Workers. `(*Workflow).Bundle()` gives yours; `sdk.Accept` turns a
+  reviewed bundle into a runnable `*Workflow`.
+
 ## Reading a result — `sdk.Artifact[T]`
 
 ```go
