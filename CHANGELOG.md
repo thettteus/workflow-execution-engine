@@ -7,14 +7,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
-Nothing has been released yet — there is no tag, no published binary, and no v1-stable API. Development
-history before this point is tracked at milestone granularity in [docs/ROADMAP.md](docs/ROADMAP.md) and the
-execution plans ([Phase 1](docs/EXECUTION.md), [Phase 2](docs/PHASE-2-PLAN.md)), which record what each
-milestone delivered and how it was verified. Versioned entries here begin at the first tag.
+## [0.1.0] - not yet tagged
+
+The first tagged release. It publishes the Go module so a program can depend on it with
+`go get github.com/thettteus/workflow-execution-engine@v0.1.0`. No `wee` binaries are published: build
+the CLI and the web app from a checkout as the [README](README.md) shows. What the release contains is
+listed in the README's [Available today](README.md#available-today). The milestone history in
+[docs/ROADMAP.md](docs/ROADMAP.md) and the execution plans ([Phase 1](docs/EXECUTION.md),
+[Phase 2](docs/PHASE-2-PLAN.md)) records how each part was delivered and verified.
+
+### Compatibility
+
+- Requires Go 1.23 or newer.
+- Before 1.0, a minor version may change the public Go API: `sdk` and the `core/...` packages. Each change
+  is listed here. A patch version does not change it.
+- Workflow and Worker files (YAML or JSON) keep their keys. Files that load today keep loading.
+- A Worker built in Go now has the same identity as the same Worker read from a file, so its content hash
+  differs from earlier builds. The first run after upgrading misses the cache for that Worker once.
+  Recorded runs, Worker files, and datasets keep their hashes.
 
 ### Added
 
 - `CONTRIBUTING.md`, `SECURITY.md`, and this changelog.
+- The SDK guide starts from an empty module: install, a first run with a typed result, the same workflow
+  through `wee run` and the Editor, a refused run with its fix, and troubleshooting.
+- `go run . -export <dir>` in `examples/sdk-external` writes the example as Workflow and Worker files.
+- A test runs one workflow through the SDK and through the `wee run` loader and compares the graph,
+  each Worker's definition hash, and every node's result. CI also runs the example module's tests.
 
 ### Security
 
