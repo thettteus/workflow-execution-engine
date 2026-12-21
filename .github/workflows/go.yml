@@ -35,3 +35,8 @@ jobs:
 
       - name: Test (race)
         run: go test ./... -race
+
+      # A separate module, so `./...` above does not reach it (DX1, REQ-SDK-12).
+      - name: Test SDK example
+        working-directory: examples/sdk-external
+        run: go test ./... -race

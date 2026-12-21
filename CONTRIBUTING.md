@@ -9,8 +9,8 @@ others easy to decline — this page exists so you know which is which before yo
 
 1. [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — the binding rules. Changes only via a recorded ADR.
 2. [AGENTS.md](AGENTS.md) — the index: what to read, in what order, and where the current state lives.
-3. [docs/PHASE-2-PLAN.md](docs/PHASE-2-PLAN.md) — its milestone history names the **previously active
-   milestone**. That is the resumable state of the project.
+3. [docs/ROADMAP.md](docs/ROADMAP.md) — its **Current state** line names what is delivered and what is
+   next. That is the resumable state of the project.
 
 ## Propose before you build
 
@@ -31,6 +31,7 @@ network access or an API key:
 
 ```sh
 go build ./... && go vet ./... && go test ./... -race
+(cd examples/sdk-external && go test ./... -race)
 cd ui && pnpm install && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
@@ -53,3 +54,24 @@ ci: / chore: / docs: <summary>
 
 New behavior needs a test that fails without the change. Requirements carry stable IDs (`REQ-*`, `NFR-*`);
 when your change delivers or verifies one, name it — in the spec entry, and in the test that proves it.
+
+## Report a problem
+
+Open an issue with:
+
+- the version: the `@v…` in your `go.mod`, or the commit you built from;
+- `go version` and your operating system;
+- the commands you ran, and the output or error in full;
+- for a run, its execution ID. `wee inspect <id>` and `wee replay <id>` show what was recorded, and
+  `wee replay` calls no model.
+
+Do not paste API keys. Report a security problem as [SECURITY.md](SECURITY.md) describes, not in a
+public issue.
+
+## Contribute a test
+
+A failing test is the clearest bug report. Put it next to the code it exercises, name the `REQ-*` it
+checks when there is one, and open a PR with only the test if you do not have a fix. For the SDK, a
+case in [examples/sdk-external](examples/sdk-external/main_test.go) shows the behavior the way an
+external program sees it. A fixture provider, as that example uses, keeps a test free of API keys
+and network calls.

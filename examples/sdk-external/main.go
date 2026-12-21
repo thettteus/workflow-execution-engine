@@ -16,6 +16,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/serialize"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 	"github.com/thettteus/workflow-execution-engine/core/tool/filesystem"
 	"github.com/thettteus/workflow-execution-engine/sdk"
@@ -130,9 +131,43 @@ func run(ctx context.Context, workspace string, approve bool) error {
 	return nil
 }
 
+// export writes the same workflow as YAML files that `wee run` and the Editor's
+// Import accept: the AI step's definition goes in its own Worker file, which
+// `wee run` finds next to the workflow.
+func export(dir string) error {
+	wf, err := buildWorkflow()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for name, v := range map[string]any{
+		"workflow.yaml":                wf.Definition(),
+		"issue-classifier.worker.yaml": classifier(),
+	} {
+		data, err := serialize.MarshalYAML(v)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, "issue.txt"), []byte(fixtureIssue), 0o644)
+}
+
 func main() {
 	approve := flag.Bool("approve", false, "approve the label write in this demo's temporary workspace")
+	exportDir := flag.String("export", "", "write the workflow as YAML files to this directory instead of running it")
 	flag.Parse()
+	if *exportDir != "" {
+		if err := export(*exportDir); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("wrote workflow.yaml, issue-classifier.worker.yaml, and issue.txt to %s\n", *exportDir)
+		return
+	}
 	workspace, err := os.MkdirTemp("", "wee-sdk-external-")
 	if err != nil {
 		log.Fatal(err)

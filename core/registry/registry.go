@@ -60,6 +60,7 @@ func (r *Registry) RegisterWorker(w domain.Worker) error {
 	if err := CheckCascade(w); err != nil {
 		return err
 	}
+	w = emptyLists(w)
 	ref := w.ID + "@" + w.Version
 	hash, err := canonical.Hash(w)
 	if err != nil {
@@ -70,6 +71,17 @@ func (r *Registry) RegisterWorker(w domain.Worker) error {
 	}
 	r.workers[ref] = workerEntry{def: w, hash: hash}
 	return nil
+}
+
+// emptyLists gives a Worker one identity whether it was built in Go, where an
+// unset list is nil, or read from a Worker file, which spells it [] (REQ-SDK-12).
+func emptyLists(w domain.Worker) domain.Worker {
+	for _, list := range []*[]string{&w.Constraints, &w.Tools, &w.Contract.Rules, &w.Contract.SuccessCriteria} {
+		if *list == nil {
+			*list = []string{}
+		}
+	}
+	return w
 }
 
 // CheckCascade enforces REQ-ROUTE-01: a cascade tier names a model and has no

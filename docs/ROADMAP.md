@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. Next is DX1.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 4 approved; step 5 (publish v0.1.0) is prepared and waits for the owner.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -185,12 +185,70 @@ manifest with links to the source runs. Creating a dataset, evaluating, and expo
 Go and UI tests, lint, typecheck, and build passed; the owner checked the view against a copy of a
 real workspace and approved it. Step 6 and E1 are closed.
 
-### DX1 — SDK, Developer Experience & Release Readiness **[NEXT]**
+### DX1 — SDK, Developer Experience & Release Readiness **[ACTIVE]**
 
 **Delivers:** [REQ-SDK-10..12](spec/sdk.md). Build on the existing external fixture and DX-02 fixes.
 Verify a published version with `go get` outside the checkout, without a local replacement. Time a
 new developer through typed output in under five minutes. Ship tested examples, troubleshooting,
 release notes and contribution steps. Preserve existing public APIs.
+
+**Steps** (each stops for owner review before the next):
+
+- [x] 1. Plan these steps and pin the first version (`v0.1.0`, pre-1.0: no API stability promise).
+- [x] 2. Guide and examples (REQ-SDK-12): quickstart from a published version, a failing example with
+  its fix, troubleshooting, and the equivalent CLI and Editor instructions.
+- [x] 3. Parity check (REQ-SDK-12): a test that the SDK graph, its YAML form loaded by the CLI, and
+  their results match canonically.
+- [x] 4. Release notes, compatibility note, and how to report a problem or contribute a test in
+  `CHANGELOG.md` and `CONTRIBUTING.md`.
+- [ ] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
+  checkout, no `replace`, no `go.work`, no credentials. The same check runs in CI against the tag.
+- [ ] 6. Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
+  and friction. Fix only what was observed, in a patch release.
+
+**Step 2 verification (2026-12-20):** the SDK guide starts from an empty module with
+`go get …@v0.1.0` (it resolves once step 5 publishes the tag), shows the CLI and Editor path, a
+refused run with its fix, and a troubleshooting table built from the messages the runtime actually
+returns. The example gains `-export <dir>`, which writes `workflow.yaml`, the Worker file, and the
+sample input; `wee validate` accepts them and `wee run` loads the Worker and runs the tool step.
+Two tests cover the refused run (nothing recorded) and the exported workflow's canonical hash.
+CI now runs the example module's tests, which `go test ./...` at the root never reached.
+**Found for step 3:** the same Worker hashes differently from Go (`tools: null`) and from a Worker
+file (`tools: []`), and the registry uses that hash as the Worker's identity. Fixing it changes
+content hashes (ADR 0004), so it needs an owner decision. A missing provider's fix names Settings,
+which does not help an SDK user. `go build`, `go vet`, `go test ./... -race` in both modules, the
+Docs view tests, CI-pinned lint, and `git diff --check` passed.
+**Step 2 closure (2026-12-20):** owner approved. Step 2 is closed.
+
+**Step 3 verification (2026-12-20):** `TestSDKAndCLIRunTheSameWorkflow` (`cli/internal/runner`)
+builds a two-step workflow with the SDK and runs it, writes it as YAML, loads it the way `wee run`
+does, and runs it again. It compares the workflow hash, each Worker's pinned definition hash, and
+every node's state and artifact hash. It first failed on the Worker hashes found in step 2.
+`RegisterWorker` now stores an unset list as empty, the form a Worker file writes, before hashing.
+All 29 Worker files in the repository and every Worker the UI saves already spell these lists out, so
+their identity, cache keys, and E1 dataset examples are unchanged. Only Workers built in Go with an
+unset list get a new hash, which costs one cache miss. The Editor's import path is not covered: it
+parses YAML in the browser. `go test ./... -race` in both modules, vet, CI-pinned lint, and
+`git diff --check` passed.
+**Step 3 closure (2026-12-20):** owner approved. Step 3 is closed.
+
+**Step 4 verification (2026-12-20):** `CHANGELOG.md` gains a `0.1.0` entry, dated when the tag is
+pushed. It says the release publishes the Go module and no binaries, and lists what DX1 added. Its
+compatibility note covers Go 1.23+, the pre-1.0 rule (a minor version may change `sdk` and
+`core/...`, each change listed; a patch does not), unchanged Workflow and Worker file keys, and the
+one-time cache miss for Workers built in Go. `CONTRIBUTING.md` points at the roadmap's current state
+instead of the Phase 2 plan, runs the example module's tests among the gates, and explains how to
+report a problem (version, toolchain, commands, execution ID, no keys, security through
+`SECURITY.md`) and how to contribute a failing test.
+**Step 4 closure (2026-12-20):** owner approved. Step 4 is closed.
+
+**Step 5 preparation (2026-12-20):** `examples/sdk-external/verify-published.sh <version>` runs the
+quickstart from an empty directory with `GOWORK=off`, no API keys, and no `replace`, and checks the
+classification, the finished run, and the resolved version. The `published-module` workflow runs it
+on every pushed `v*` tag with Go 1.23, the oldest version the release notes promise. Before any tag,
+the script passed against the public `main` commit `b65d68c` through the Go proxy and checksum
+database, in 15 s with Go 1.26.5 and with Go 1.23.4. The published module is about 4 MB.
+The full UI check (Node 20, pnpm 10) passed: lint, typecheck, 45 files and 325 tests.
 
 ### A1 — AI Workflow Builder **[PLANNED]**
 
