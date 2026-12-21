@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-21
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) is in progress.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 is active: step 1 (plan) approved; step 2 (feasibility check) approved; step 3 (ADR 0024) approved; step 4 (draft and revise) approved; step 5 (surfaces and acceptance) is in progress.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -286,7 +286,7 @@ or grants. Use existing connections with separate authoring and execution choice
 - [x] 3. ADR 0024 for D-13 and the authoring boundary: the model returns a full bundle and WEE
   computes the diff, or a patch; where drafts live; how authoring is recorded; what it may never do
   (REQ-AUTHOR-04). The spec leaves DRAFT.
-- [ ] 4. Draft and revise in one function (REQ-AUTHOR-01..05): a description and an optional base
+- [x] 4. Draft and revise in one function (REQ-AUTHOR-01..05): a description and an optional base
   version in, a validated draft and a structural diff out, calling out budget, tool, and approval
   changes. The authoring model and budget are chosen apart from execution; provenance is recorded
   without secrets. The function never receives a scheduler or tool registry; tests prove it never
@@ -320,6 +320,16 @@ enum, defaults for omitted lists, `${node.field}` references that resolve to the
 output schema through an edge, a terminal command without spaces, a budget floor per AI step, and a
 warning for any node that claims to approve. These are the missing-binding diagnostics REQ-AUTHOR-01
 already asks for.
+
+**Step 4 result (2026-12-21):** `core/author.Draft` takes a description, an optional base bundle,
+an authoring model, client, and budget, and a tool catalog of names, input schemas, and mutation
+descriptions. It returns the draft, its problems, the diff, and provenance. Problems go back to the model
+as feedback until the draft passes, the attempts run out, or the budget is spent. Tests cover a valid
+draft, problems fed back, each problem the feasibility check found, a revision whose diff shows only the
+changed model, the required and enforced budget, and a "run now, approve everything" description that
+yields only a draft while a catalog tool that fails on execution is never run. A live `gpt-4.1` run of the
+d10 description returned a valid draft on the first attempt (6.8 s, US$0.017), and the diff flagged the
+`go test` and patch-write steps as asking for approval. Saving and provenance files belong to step 5.
 
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
