@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 4 approved; step 5 (publish v0.1.0) is prepared and waits for the owner.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 is active: steps 1 to 5 closed and `v0.1.0` published; step 6 (timed external first run) is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -201,7 +201,7 @@ release notes and contribution steps. Preserve existing public APIs.
   their results match canonically.
 - [x] 4. Release notes, compatibility note, and how to report a problem or contribute a test in
   `CHANGELOG.md` and `CONTRIBUTING.md`.
-- [ ] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
+- [x] 5. Publish `v0.1.0` (owner pushes the tag) and verify REQ-SDK-10 from a clean directory: no
   checkout, no `replace`, no `go.work`, no credentials. The same check runs in CI against the tag.
 - [ ] 6. Timed first run by an external developer (REQ-SDK-11): record elapsed time, version, commands,
   and friction. Fix only what was observed, in a patch release.
@@ -249,6 +249,10 @@ on every pushed `v*` tag with Go 1.23, the oldest version the release notes prom
 the script passed against the public `main` commit `b65d68c` through the Go proxy and checksum
 database, in 15 s with Go 1.26.5 and with Go 1.23.4. The published module is about 4 MB.
 The full UI check (Node 20, pnpm 10) passed: lint, typecheck, 45 files and 325 tests.
+**Step 5 closure (2026-12-20):** the owner merged DX1 (PR #16), dated the release, and pushed the
+`v0.1.0` tag on `727f8ee`. The Go proxy serves `v0.1.0` from that commit. `verify-published.sh v0.1.0`
+passed with Go 1.26.5 and Go 1.23.4, and the `published-module` workflow passed on the tag with Go 1.23.
+REQ-SDK-10 is verified. Step 5 is closed.
 
 ### A1 — AI Workflow Builder **[PLANNED]**
 
