@@ -4,8 +4,7 @@
 **Implementation:** `sdk/` (M1.10)
 
 Developers build workflows in code. The SDK is Go — the same module as the engine, embedding it directly
-(no subprocess, no serialization boundary at authoring time). A TypeScript authoring SDK comes later
-(Phase 2) and generates the same canonical YAML/JSON.
+(no subprocess, no serialization boundary at authoring time). A TypeScript authoring SDK remains an unscheduled option.
 
 ### REQ-SDK-01 — Fluent builder to the same canonical form
 The SDK shall provide `sdk.New(...)`, `.Worker(...)`, `.Parallel(...)`, `.Merge(...)`, and `Run(ctx, ...)`,
@@ -74,3 +73,20 @@ the control plane is, through the same engine function.
   `engine.DecideApproval`, now shared with `core/server`). **Verified by:**
   `sdk.TestApproveResumesAPausedRun`, `sdk.TestRejectEndsAPausedRun`,
   `sdk.TestArtifactOnAPausedRunNamesThePause`, and the existing `core/server` approval tests.
+
+## External developer experience — DRAFT
+
+### REQ-SDK-10 — Published module
+When following the quickstart in a clean external Go module, a developer shall be able to install a documented published version with `go get` and run the example without a checkout, local replace directive, internal imports or credentials.
+- **Rationale:** The existing fixture demonstrates public API usage with a local checkout.
+- **Delivered by:** DX1. **Verified by:** _pending_.
+
+### REQ-SDK-11 — First successful run
+When using the guide with a supported Go toolchain installed, a first-time external developer shall reach a successful workflow and read its typed output in under five minutes from the first installation command. Record elapsed time, version, commands and observed friction.
+- **Rationale:** A timed independent walkthrough tests discoverability.
+- **Delivered by:** DX1. **Verified by:** _pending_.
+
+### REQ-SDK-12 — Usable examples and diagnostics
+The SDK guide shall include a minimal idiomatic example using public builders, explicit limits and typed results, a failing example with a clear fix, and equivalent CLI and Editor instructions. Release verification shall check the canonical graph and result across supported surfaces.
+- **Rationale:** Keep boilerplate low and detect differences before shipping.
+- **Delivered by:** DX1. **Verified by:** _pending_.

@@ -9,7 +9,9 @@ tool step. Each AI step takes a `domain.Worker` definition. An example definitio
 [Issue triage](../examples/sdk-external/README.md) is a complete example in a separate Go module.
 It declares a run input and budget, reads a sample file, validates an AI step's output, and
 pauses before writing the result. It shows typed artifacts, approval and resume, and audit replay.
-The fixture provider runs without credentials.
+The fixture provider runs without credentials. This module uses a local `replace` pointing to the
+checkout. [DX1](ROADMAP.md) will verify installation from a published version. The real GitHub
+Issue Triage experiment is separate from this fixture.
 
 ```sh
 cd examples/sdk-external

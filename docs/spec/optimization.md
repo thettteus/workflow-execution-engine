@@ -1,0 +1,45 @@
+# Spec — Issue Triage and Model Optimization
+
+**Prefix:** `REQ-OPT` · **Status:** DRAFT · **Principles:** PRIN-01, PRIN-05, PRIN-10
+
+These are planned acceptance criteria. [E1](datasets.md) supplies reviewed data. The [product plan](../PRODUCT-PLAN.md) records open decisions and experiment gates.
+
+### REQ-OPT-01 — Reference Worker
+When given a public GitHub issue, the read-only workflow shall classify its opening title and body under a bounded contract, retain source and trace IDs, and support independent review with E1. It shall exclude labels, subsequent discussion and resolution from model inputs.
+- **Rationale:** The SDK fixture and the M2.14 PR proof cannot establish issue classification quality.
+- **Delivered by:** M2.17. **Verified by:** _pending_.
+
+### REQ-OPT-02 — Frozen baseline
+Before training, the experiment shall record a reviewed E1 version and digest, check related issues across splits, establish untuned validation metrics and fix acceptance thresholds, resource caps and the test protocol.
+- **Rationale:** Reserve independent test cases for the final comparison.
+- **Delivered by:** M2.17. **Verified by:** _pending_.
+
+### REQ-OPT-03 — Quantized experiment
+When data and hardware gates pass and the training boundary is approved, the experiment shall train a low-rank adapter on the train split of a small quantized base using MLX-LM or a justified alternative, tune only on validation and record revisions, seed, parameters, commands, hardware, logs, resource usage and adapter digest.
+- **Rationale:** A reproducible QLoRA trial needs no training studio.
+- **Delivered by:** E3. **Verified by:** _pending_.
+
+### REQ-OPT-04 — Independent comparison
+When configurations are fixed, the experiment shall compare base and adapter on the same untouched test cases under identical inference settings, reporting independent label metrics, uncertainty, failures, latency, cost, memory and compute. It shall disclose negative or inconclusive results and separate training expense from inference.
+- **Rationale:** Use the [evidence matrix](../EVIDENCE-MATRIX.md) and retain both reports.
+- **Delivered by:** E3. **Verified by:** _pending_.
+
+### REQ-OPT-05 — Serving and change control
+When a viable adapter is served, WEE shall verify its health and pin base revision, quantization, adapter digest, parameters and dataset lineage in run records and cache identity. Promotion shall require explicit approval and record the prior version for audited rollback.
+- **Rationale:** A changed adapter must never inherit stale cached outputs.
+- **Delivered by:** E4. **Verified by:** _pending_.
+
+### REQ-OPT-06 — Measured routing
+When comparing routing policies, WEE shall report quality against independent labels, coverage, cost, latency and failures by Worker, dataset version and model. It shall distinguish agreement from correctness and never treat self-reported confidence as calibrated probability.
+- **Rationale:** A structural cascade cannot measure semantic accuracy.
+- **Delivered by:** E2. **Verified by:** _pending_.
+
+### REQ-OPT-07 — Bounded fallback
+When an approved policy triggers fallback, the runtime shall record the reason, distinguish availability from contract failure, enforce remaining limits and support rollback to the previous policy. Recommendations alone shall never change a Worker.
+- **Rationale:** Preserve [cascade semantics](routing.md) and make policy changes explicit.
+- **Delivered by:** E2. **Verified by:** _pending_.
+
+### REQ-OPT-08 — Custom nodes
+When registering a local custom node, WEE shall require versioned identity, schemas, permissions, mutation semantics, tests and documentation and expose only compatible nodes to clients.
+- **Rationale:** Extend existing registries only where external use demonstrates a gap.
+- **Delivered by:** E5. **Verified by:** _pending_.

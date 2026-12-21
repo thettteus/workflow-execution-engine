@@ -9,7 +9,10 @@ configures an external system once and reuses it across workflows. Connections c
 providers** and **change sources** — but they share one hard boundary: a connection never adds capability
 to the engine and never holds a secret value. Model providers bind to the existing `Provider` interface;
 change sources are consumed by generic workflow tools, so **forges never become Core concepts** (ADR 0013,
-VISION, ROADMAP M2.3).
+[Phase 2 history](../PHASE-2-PLAN.md), M2.3).
+
+[Official account connections](accounts.md) are planned for A2. The same non-secret reference
+boundary applies to [AI authoring](authoring.md) and execution.
 
 ### REQ-CONN-01 — Connection as a non-secret reference bundle
 The service shall let a user add, edit, and remove named Connections, persisting each to the workspace

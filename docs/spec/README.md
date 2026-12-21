@@ -1,7 +1,7 @@
 # spec/ — Requirement Specifications
 
 One file per capability. Each file states **what** the capability does and **why**, as individually
-identifiable, testable requirements. The **how** lives in [EXECUTION.md](../EXECUTION.md); the **when** in
+identifiable, testable requirements. The **how** lives in [PRODUCT-PLAN.md](../PRODUCT-PLAN.md); the **when** in
 [ROADMAP.md](../ROADMAP.md); the laws every requirement must obey in [CONSTITUTION.md](../CONSTITUTION.md).
 
 ## ID scheme
@@ -12,7 +12,7 @@ identifiable, testable requirements. The **how** lives in [EXECUTION.md](../EXEC
 | `REQ-<AREA>-NN` | Functional requirement | `spec/<area>.md` |
 | `NFR-<AREA>-NN` | Non-functional requirement (performance, security, integrity) | `spec/<area>.md` |
 | `ADR-NNNN` | Recorded decision | [adr/README.md](../adr/README.md) |
-| `M<phase>.<n>` | Milestone | [ROADMAP.md](../ROADMAP.md) / [EXECUTION.md](../EXECUTION.md) |
+| `M<phase>.<n>`, `DXn`, `An`, `En` | Milestone | [ROADMAP.md](../ROADMAP.md) / [PRODUCT-PLAN.md](../PRODUCT-PLAN.md) |
 
 IDs are **stable**: never renumber, never reuse. A withdrawn requirement keeps its ID with status
 `WITHDRAWN` and a note. New requirements take the next free number.
@@ -58,6 +58,10 @@ context — at most `contract.maxRetries` times, emitting a `Retry` event per at
 
 | Spec | Prefix | Covers |
 |---|---|---|
+| [authoring.md](authoring.md) | `REQ-AUTHOR` | A1 draft generation, review and independent model selection |
+| [accounts.md](accounts.md) | `REQ-ACCOUNT` | A2 official account eligibility, credential lifecycle and API |
+| [mcp.md](mcp.md) | `REQ-MCP` | A3 server and client permissions and execution |
+| [optimization.md](optimization.md) | `REQ-OPT` | Issue Triage, QLoRA, serving, routing and custom nodes |
 | [runtime.md](runtime.md) | `REQ-RUNTIME` | Scheduler, parallelism, conditional edges, retries, failure policies, cancellation, resume |
 | [control-plane.md](control-plane.md) | `REQ-CTRL` | Durable `wee serve`: restart survival, run controls, settings persistence, progress/liveness |
 | [connections.md](connections.md) | `REQ-CONN` | Named non-secret reference bundles: provider + source connections, add/edit/remove, secret lifecycle, forge boundary |
