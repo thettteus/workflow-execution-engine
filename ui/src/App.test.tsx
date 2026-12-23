@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
 import * as client from './liveClient'
+import { reduceAll } from './core/live'
 import { useLive } from './liveStore'
 import { useWorkspace } from './store'
 
@@ -39,7 +40,7 @@ function openEditor() {
 describe('App', () => {
   beforeEach(resetWorkspace)
 
-  it('offers evaluations as a workspace view while run activity stays collapsed', () => {
+  it('offers evaluations as a workspace view and keeps run activity in the Editor', () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Evaluations' }))
     expect(
@@ -49,10 +50,30 @@ describe('App', () => {
       screen.queryByRole('main', { name: 'Canvas' }),
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: 'Run activity' }),
-    ).toHaveAttribute('aria-expanded', 'false')
+      screen.queryByRole('button', { name: 'Run activity' }),
+    ).not.toBeInTheDocument()
     openEditor()
     expect(screen.getByRole('main', { name: 'Canvas' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Run activity' }),
+    ).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('keeps the AI assistant in reach from every view and the empty canvas', () => {
+    useLive.setState({ serverUrl: 'http://draft-entry' })
+    render(<App />)
+    for (const view of ['Orchestrator', 'Evaluations', 'Datasets', 'Docs', 'Editor']) {
+      fireEvent.click(screen.getByRole('button', { name: view }))
+      fireEvent.click(screen.getByRole('button', { name: 'Ask AI' }))
+      const panel = screen.getByRole('complementary', { name: 'AI assistant' })
+      fireEvent.click(within(panel).getByRole('button', { name: 'Hide' }))
+      expect(panel).toHaveAttribute('data-open', 'false')
+      expect(panel).toHaveAttribute('inert')
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Draft with AI' }))
+    expect(
+      screen.getByRole('complementary', { name: 'AI assistant' }),
+    ).toBeVisible()
   })
 
   it('keeps the workspace quiet until the user opens run history', () => {
@@ -176,7 +197,9 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: 'Demo' })).toBeInTheDocument()
     expect(screen.getByRole('main', { name: /canvas/i })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Import' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'More workflow actions' }),
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Details' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -185,6 +208,89 @@ describe('App', () => {
     expect(
       screen.getByRole('button', { name: 'Run activity' }),
     ).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('opens views and help from the keyboard, and Esc closes them (REQ-UI-49)', async () => {
+    render(<App />)
+    const views = screen.getByRole('navigation', { name: 'Workspace views' })
+    fireEvent.keyDown(document.body, { key: '™', code: 'Digit2', altKey: true })
+    expect(
+      await within(views).findByRole('button', { name: /Orchestrator/, pressed: true }),
+    ).toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: '?', shiftKey: true })
+    const help = await screen.findByRole('dialog', { name: 'Workspace help' })
+    expect(within(help).getByText('Alt/Option + 1 to 5')).toBeInTheDocument()
+    fireEvent(help, new Event('cancel', { cancelable: true }))
+    await waitFor(() => expect(help).not.toBeInTheDocument())
+  })
+
+  it('shows a run on its own tab, then the workflow again (REQ-UI-45)', () => {
+    const workflow =
+      'id: demo\nversion: 1.0.0\nnodes:\n  - id: a\n    worker: wa@1.0.0\nedges: []\nbudget:\n  maxCostUsd: 1\n  maxTokens: 1\n  maxDurationMs: 1\n  maxRetriesPerNode: 0\n'
+    useWorkspace.getState().importText(workflow, 'yaml', 'demo.yaml')
+    const live = reduceAll([
+      {
+        type: 'ExecutionStarted',
+        timestamp: '2026-07-22T12:00:00.000Z',
+        executionId: 'other-1',
+        prevHash: 'x',
+        payload: { workflow: 'other', version: '1.0.0' },
+      },
+    ])
+    const previous = useLive.getState()
+    render(<App />)
+    act(() =>
+      useLive.setState({
+        live,
+        activeTabId: 'other-1',
+        tabs: [
+          {
+            id: 'other-1',
+            label: 'other-1',
+            live,
+            connected: false,
+            error: null,
+            stop: null,
+            audit: null,
+            lastEventAt: null,
+          },
+        ],
+      }),
+    )
+    try {
+      const pressed = () =>
+        within(screen.getByLabelText('Open work'))
+          .getAllByRole('button', { pressed: true })
+          .map((tab) => tab.textContent)
+      // A run of another workflow never opens under this one's canvas.
+      expect(pressed()).toEqual([expect.stringMatching(/^Other/)])
+      fireEvent.click(
+        within(screen.getByLabelText('Open work')).getByRole('button', { name: 'Demo' }),
+      )
+      expect(pressed()).toEqual(['Demo'])
+
+      fireEvent.click(screen.getByRole('button', { name: /^Other/ }))
+      expect(pressed()).toEqual([expect.stringMatching(/^Other/)])
+      expect(
+        screen.queryByRole('main', { name: 'Canvas' }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole('button', { name: 'Run' }),
+      ).not.toBeInTheDocument()
+
+      // The panel under the canvas closes: that run is not of this workflow.
+      fireEvent.click(
+        within(screen.getByLabelText('Open work')).getByRole('button', { name: 'Demo' }),
+      )
+      expect(screen.getByRole('main', { name: 'Canvas' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Run' })).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: 'Run activity' }),
+      ).toHaveAttribute('aria-expanded', 'false')
+    } finally {
+      act(() => useLive.setState(previous, true))
+    }
   })
 
   it('opens one inspector for a selected node or workflow details and returns focus on close', () => {
@@ -314,7 +420,7 @@ describe('App', () => {
           ),
         { timeout: 3000 },
       )
-      await screen.findByText('Saved to workspace')
+      await screen.findByText('Saved')
       first.unmount()
       useWorkspace.setState({
         documents: [],

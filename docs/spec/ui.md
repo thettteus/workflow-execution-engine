@@ -474,6 +474,17 @@ and the failure reasons shall remain readable as a list.
   keeps the charts useful in a workspace that has been idle.
 - **Verified by:** `OrchestratorMetrics.test.tsx`, `chartData.test.ts`, `core/server/runstats_test.go`.
 
+### REQ-UI-45 — A dock and one floating header
+The UI shall keep navigation and workspace-wide controls in one dock that floats at the left of every view, or the bottom of a phone,
+marks the view in use, and names each icon on hover or focus. In the Editor the header shall float over the
+canvas in one row: open workflows and runs, then the actions of the one in view. Exactly one tab shall be
+active. Nothing that floats shall cover the end of a page or another control.
+A run opened from its tab or the Orchestrator, or a run of another workflow, shall fill the Editor; a run
+started from a workflow shall stay under its canvas. Run activity shall appear only in the Editor.
+- **Rationale:** stacked bars took the space of the work, and a run shown under another workflow's canvas
+  read as a run of that workflow.
+- **Verified by:** `Dock.test.tsx`, `Toolbar.test.tsx`, `RunControls.test.tsx`, `App.test.tsx`.
+
 ### REQ-UI-46 — One evaluation card
 The UI shall show every evaluation, saved, running, or a single candidate's result, on the same card: its
 verdict in words, then the evidence. Each candidate shall appear on one 0–100% scale with its agreement, the
@@ -498,6 +509,16 @@ threshold, then every case against every model, the cases that differ first. Sel
 answers side by side. The report shall not convey a match by color alone.
 - **Rationale:** the share of matching answers does not say which cases to read.
 - **Verified by:** `CaseMap.test.tsx`, `EvalRuns.test.tsx`.
+
+### REQ-UI-49 — Keyboard, Esc, and movement
+Every control shall work with a mouse or a keyboard. Esc shall leave a field, then close or go back one level
+at a time, returning focus to what opened the level; it shall not discard typed text. Arrow keys, Home, and
+End shall move inside tabs, lists, and charts, and Alt/Option with 1 to 5 shall open a view. Help shall list
+the shortcuts. Changing screens shall animate in the direction of the move without delaying input; with
+reduced motion requested, screens shall only fade.
+- **Rationale:** a person who opens many runs and reports in a row should not have to aim for each one, or
+  lose their place on the way back.
+- **Verified by:** `keyboard.test.tsx`, `App.test.tsx`, `Timeline.test.tsx`.
 
 ### REQ-UI-41 — Evaluations view follows report production
 The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation

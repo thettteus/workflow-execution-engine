@@ -21,7 +21,7 @@ One workspace with workflow tabs, run tabs, and a home screen when no workflow i
 - **Keyboard** — Esc closes or goes back one level (`useEscape`), arrows move inside any element marked
   `data-arrows`, and Alt/Option + 1 to 5 opens a view. `?` lists the shortcuts.
 - **Settings** — model providers, source connections, run defaults, notifications, and the server address.
-- **Run** (workflow toolbar) — opens required inputs when the workflow declares them. Run posts the
+- **Run** (header row) — opens required inputs when the workflow declares them. Run posts the
   imported file to `POST /api/run` and watches the returned execution over WebSocket (ADR 0010). Unlike the
   browser's `EventSource`, `WebSocket` never auto-reconnects — a dropped connection ends the watch.
 

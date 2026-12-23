@@ -94,7 +94,7 @@ and ninth), not four.
 
 ## Try it in the browser
 
-1. Open **Templates → Advanced → PR Review Autofix**.
+1. Open **Browse templates → Advanced → PR Review Autofix**.
 2. Click **Run** and paste a public GitHub pull request link. A browser link or API link works. Keep **Use each step’s model** to use the template's configured review, fix, and verification models.
 3. If the proposal passes verification, review the operation, affected paths, and diff or request. **Approve this step** permits the displayed operation. **Request changes** sends feedback to the AI step that produced it when a revision target is available. **Reject and stop run** ends the run at that checkpoint.
 4. To apply a fix, start WEE with `WEE_WORKSPACE_ROOT` set to a disposable clone of the target Go repository. To publish to GitHub, also add a GitHub connection with write access under **Settings → Change sources**.

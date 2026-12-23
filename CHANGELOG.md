@@ -46,6 +46,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   apart from work. A failed run opens on the step that failed.
 - An evaluation report opens with its verdict and shows every case against every model, so the answers
   that differ are one click away.
+- The web app works without a mouse. Esc closes or goes back one level at a time, arrows move inside tabs,
+  lists and charts, Alt/Option + 1 to 5 opens a view, and `?` lists the shortcuts. Screens, panels and
+  charts move between states, and only fade when the system asks for reduced motion.
+- Navigation moved to a dock that floats at the left of every view, and the Editor's header floats over
+  the canvas in one row instead of three. Templates, import and export are in its ⋮ menu; clearing a run's cache and downloading its
+  bundle are in the run's ⋮ menu. A run opened from its tab or the Orchestrator fills the Editor, and a
+  run never appears under another workflow's canvas.
 - A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the
   slowest steps, and retries, format errors and failures, above the table of every step.
 - The dark theme is lighter, with softer text and clearer borders.
@@ -56,6 +63,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   which is the default.
 - Evaluation reports saved before the reference model was recorded open instead of failing.
 - Opening an old run no longer sends a "Run finished" notification. A run that still waits for a review does.
+- Opening a saved workflow from the Orchestrator shows its steps instead of leaving them off screen.
 - Step settings show the text of a new AI step version saved elsewhere, instead of the previous text
   under the new version number. Unsaved edits are kept.
 

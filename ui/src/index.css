@@ -92,33 +92,34 @@ body {
 }
 
 .app-shell {
+  display: flex;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  /* Clip, not hidden: focus must not be able to scroll the shell sideways. */
+  overflow: clip;
 }
 
 .app-toolbar {
   flex: none;
-  background: var(--color-surface);
 }
 
-.workspace-masthead,
-.workflow-toolbar {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  min-width: 0;
-  padding: 8px clamp(12px, 2.5vw, 24px);
-  border-bottom: 1px solid var(--color-border);
+/* In the Editor the header lies over the work and only its islands catch the
+   pointer. */
+.editor-column > .app-toolbar {
+  position: absolute;
+  z-index: 20;
+  inset: 12px 12px auto var(--edge);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  pointer-events: none;
 }
 
-.workspace-brand,
-.workspace-utilities,
-.workflow-actions,
-.workflow-summary,
+.editor-column > .app-toolbar > .workspace-issue,
+.editor-header > * {
+  pointer-events: auto;
+}
+
 .welcome-actions {
   display: flex;
   align-items: center;
@@ -137,19 +138,15 @@ select:not([multiple]):not([size]) {
   background-size: 10px 6px;
 }
 
-.workspace-brand {
-  font-size: 16px;
-  font-weight: 600;
-}
-
 .workspace-mark {
   display: grid;
-  width: 30px;
-  height: 30px;
+  flex: none;
+  width: 34px;
+  height: 34px;
   place-items: center;
   background: var(--color-text);
   color: var(--color-surface);
-  border-radius: var(--radius-sm);
+  border-radius: 9px;
 }
 
 .workspace-mark svg {
@@ -381,7 +378,8 @@ select:not([multiple]):not([size]) {
 .docs {
   display: grid;
   flex: 1;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr);
+  container-type: inline-size;
   min-height: 0;
   background: var(--color-bg);
 }
@@ -390,10 +388,9 @@ select:not([multiple]):not([size]) {
   display: grid;
   align-content: start;
   gap: 24px;
-  padding: 32px 16px;
+  padding: 32px 16px calc(var(--dock-bottom) + 32px);
   overflow: auto;
   border-inline-end: 1px solid var(--color-border);
-  background: var(--color-surface);
 }
 
 .docs-nav h2,
@@ -598,7 +595,7 @@ select:not([multiple]):not([size]) {
 }
 
 /* Narrower windows put the section list above the page. */
-@media (max-width: 1120px) {
+@container (width < 1060px) {
   .docs-scroll {
     grid-template-columns: minmax(0, 760px);
     align-content: start;
@@ -1750,45 +1747,59 @@ select:not([multiple]):not([size]) {
   }
 }
 
-.workspace-utilities .btn,
-.workflow-actions .btn {
-  display: inline-flex;
-  min-height: 34px;
+/* The Editor's single row: what is open, then what to do with it. */
+.editor-header {
+  position: relative;
+  display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 12px;
+}
+
+/* It floats, so it takes only the room its message needs. */
+.editor-column .workspace-issue {
+  justify-self: start;
+  max-width: min(720px, 100%);
+}
+
+.editor-header:has(> .workflow-run-summary) + .workspace-issue {
+  margin-top: 40px;
+}
+
+.editor-tabs,
+.workflow-actions {
+  min-height: 46px;
+  padding: 5px;
+}
+
+.workflow-save-state {
+  padding-inline-start: 8px;
+}
+
+.workflow-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: 6px;
+  margin-inline-start: auto;
 }
 
-.workspace-utilities .toolbar-icon-button {
+.workflow-actions .btn {
+  min-height: 34px;
+  padding-inline: 12px;
+}
+
+.workflow-actions .step-menu-button {
   width: 34px;
-  padding: 0;
+  height: 34px;
 }
 
-.workflow-toolbar {
-  padding-block: 8px;
+.workflow-actions .step-menu-button svg {
+  width: 16px;
+  height: 16px;
 }
 
-.workflow-title {
-  overflow: hidden;
-  font-size: 20px;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.workflow-summary,
-.workflow-run-hint {
-  color: var(--color-text-muted);
+.workflow-save-state {
   font-size: 12px;
-}
-
-.workflow-summary > span + span::before {
-  content: '·';
-  margin-right: 8px;
-}
-
-.workflow-run-hint {
-  flex-basis: 100%;
 }
 
 .workspace-issue {
@@ -1808,7 +1819,7 @@ select:not([multiple]):not([size]) {
   overflow: auto;
 }
 
-.app-shell :focus-visible {
+:is(.app-shell, .notification-toast) :focus-visible {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
@@ -1839,7 +1850,8 @@ select:not([multiple]):not([size]) {
 
 .welcome-copy h1 {
   max-width: 13ch;
-  font-size: clamp(38px, 6vw, 78px);
+  /* Of the view, not the window, so it keeps its lines beside the assistant. */
+  font-size: clamp(38px, 6cqi, 78px);
   line-height: 1.04;
   letter-spacing: -0.03em;
   font-weight: 560;
@@ -1847,10 +1859,11 @@ select:not([multiple]):not([size]) {
 }
 
 .welcome-highlight {
-  /* Highlighter stroke: lower ~70% of the line, slightly overhanging the word. */
+  /* Highlighter stroke, slightly overhanging the word. It covers the tallest
+     letters: their ink is dark and would vanish on the dark theme. */
   padding: 0 0.08em;
   margin: 0 -0.04em;
-  background: linear-gradient(transparent 30%, var(--color-accent) 30%, var(--color-accent) 92%, transparent 92%);
+  background: linear-gradient(transparent 13%, var(--color-accent) 13%, var(--color-accent) 92%, transparent 92%);
   color: var(--color-accent-contrast);
   box-decoration-break: clone;
 }
@@ -2621,13 +2634,15 @@ html:has(.workspace-dialog[open]) {
   flex: none;
   min-height: 0;
   width: var(--inspector-width);
+  margin: var(--header-space) 12px var(--canvas-bottom) 0;
+  overflow: hidden;
 }
 
 @media (width < 48rem) {
   .inspector-dock {
     position: absolute;
     z-index: 30;
-    inset: 0;
+    inset: 0 0 0 12px;
     width: auto;
   }
 
@@ -2637,7 +2652,11 @@ html:has(.workspace-dialog[open]) {
 }
 
 .timeline-dock[data-expanded='true'] {
-  max-height: max(96px, calc(100dvh - 13rem));
+  max-height: max(96px, calc(100dvh - 10rem));
+}
+
+.timeline-dock.flex-1 {
+  max-height: none;
 }
 
 .run-monitor {
@@ -4387,30 +4406,8 @@ html:has(.workspace-dialog[open]) {
 }
 
 @media (max-width: 640px) {
-  .workspace-masthead {
-    gap: 8px;
-  }
-
-  .command-label {
+  .workflow-save-state {
     display: none;
-  }
-
-  .workspace-utilities,
-  .workflow-actions {
-    gap: 4px;
-  }
-
-  .workspace-utilities .btn,
-  .workflow-actions .btn {
-    min-height: 36px;
-  }
-
-  .notification-anchor {
-    position: static;
-  }
-
-  .notification-popover {
-    right: 12px;
   }
 }
 
@@ -4608,10 +4605,7 @@ html:has(.workspace-dialog[open]) {
   min-width: 0;
   gap: 10px;
   overflow-x: auto;
-  padding: 5px 12px;
-  background: var(--color-bg);
-  border-bottom: 1px solid var(--color-border);
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .editor-tab-group,
@@ -4656,8 +4650,7 @@ html:has(.workspace-dialog[open]) {
 }
 
 .editor-tab[data-active='true'] {
-  background: var(--color-surface);
-  border-color: var(--color-border);
+  background: var(--color-surface-muted);
   color: var(--color-text);
   font-weight: 600;
 }
@@ -4699,13 +4692,6 @@ html:has(.workspace-dialog[open]) {
   border-radius: 50%;
   background: var(--color-warning);
   flex: none;
-}
-
-.workflow-model-summary {
-  max-width: min(100%, 18rem);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Inputs take the wide column and the model choice sits beside them; with
@@ -4939,18 +4925,13 @@ html:has(.workspace-dialog[open]) {
 }
 
 .workflow-run-summary {
-  display: flex;
-  flex-basis: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 14px;
-  min-width: 0;
-  color: var(--color-text);
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 8px);
+  left: 0;
+  max-width: calc(100% - 150px);
+  padding: 6px 12px;
   font-size: 12px;
-}
-
-.workflow-run-summary .token-muted {
-  margin-inline-end: 4px;
 }
 
 .workflow-run-warning mark {
@@ -4960,6 +4941,7 @@ html:has(.workspace-dialog[open]) {
 }
 
 .workflow-run-warning button {
+  min-height: 24px;
   margin-inline-start: 8px;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -6285,6 +6267,141 @@ select.value-select:not([multiple], [size]) {
   cursor: pointer;
 }
 
+.workspace-column {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  container: workspace / inline-size;
+}
+
+.workspace-column:not(.editor-column) {
+  padding-left: var(--dock-left);
+}
+
+.editor-column {
+  --canvas-bottom: max(12px, var(--dock-bottom));
+}
+
+/* An open activity panel stands under the canvas and clear of the dock. */
+.canvas-column:has(> .timeline-dock[data-expanded='true']) {
+  --canvas-bottom: 12px;
+}
+
+.canvas-column > .timeline-dock {
+  overflow: hidden;
+}
+
+.canvas-column > .timeline-dock > .run-monitor {
+  border: 0;
+  background: none;
+}
+
+.canvas-column > .timeline-dock[data-expanded='true'] {
+  margin: 0 12px max(12px, var(--dock-bottom)) max(12px, var(--dock-left));
+  animation: view-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Closed, it is one more island. Zoom and Add step share its line. */
+.canvas-column > .timeline-dock:not([data-expanded='true']) {
+  position: absolute;
+  z-index: 20;
+  bottom: var(--canvas-bottom);
+  left: var(--edge);
+}
+
+.wee-flow .react-flow__controls {
+  margin: 0 0 16px calc(var(--edge) + 238px);
+}
+
+.canvas-column:has(> .timeline-dock[data-expanded='true']) .react-flow__controls {
+  margin: 0 0 12px max(12px, var(--dock-left));
+}
+
+@container workspace (width < 800px) {
+  .timeline-dock:not([data-expanded='true']) .activity-dock-header > .btn {
+    display: none;
+  }
+
+  .wee-flow .react-flow__controls {
+    margin-left: calc(var(--edge) + 164px);
+  }
+}
+
+@container workspace (width < 660px) {
+  .editor-tabs > .workspace-mark,
+  .workflow-save-state:not([data-state='error']) {
+    display: none;
+  }
+
+  /* One row up from Run activity and Ask AI. */
+  .canvas-column:has(> .timeline-dock:not([data-expanded='true'])) {
+    & .step-dock {
+      bottom: calc(var(--canvas-bottom) + 52px);
+    }
+
+    & .step-toast {
+      bottom: calc(var(--canvas-bottom) + 100px);
+    }
+
+    & .react-flow__controls {
+      margin: 0 0 calc(var(--canvas-bottom) + 54px) 12px;
+    }
+  }
+
+  .canvas-actions {
+    top: auto;
+    bottom: calc(var(--canvas-bottom) + 56px);
+  }
+}
+
+/* With a panel open beside it, the canvas has no middle to spare. */
+@container workspace (width >= 660px) {
+  @container canvas (width < 760px) {
+    .step-dock {
+      right: 12px;
+      left: auto;
+      transform: none;
+    }
+  }
+
+  @container canvas (width < 480px) {
+    .step-dock {
+      bottom: calc(var(--canvas-bottom) + 52px);
+    }
+  }
+}
+
+/* A run fills the Editor: the page starts under the header's islands and its
+   end scrolls clear of the dock. */
+.timeline-dock.flex-1 > .run-monitor {
+  padding: var(--header-space) 0 0 var(--dock-left);
+  border: 0;
+  background: var(--color-bg);
+}
+
+.timeline-dock.flex-1 .activity-content {
+  padding-bottom: calc(var(--dock-bottom) + 24px);
+}
+
+.editor-column:not(.canvas-column) > .app-toolbar {
+  left: max(12px, var(--dock-left) + 8px);
+}
+
+.editor-column .resize-handle {
+  background: none;
+}
+
+.editor-column .resize-handle:is(:hover, :active) {
+  background: var(--color-border-strong);
+}
+
+.editor-column .resize-handle:focus-visible {
+  background: var(--color-focus);
+}
+
 .draft-entry:not(:disabled) {
   border-color: var(--color-focus);
   background: color-mix(in srgb, var(--color-accent) 28%, var(--color-surface));
@@ -7015,6 +7132,28 @@ select.value-select:not([multiple], [size]) {
   animation: view-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.inspector-dock > aside,
+.run-output {
+  animation: inspector-in 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes inspector-in {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+/* The dock grows from its bar; dragging its edge follows the pointer. */
+.timeline-dock {
+  interpolate-size: allow-keywords;
+  transition: height var(--motion-move);
+}
+
+.inspector-dock {
+  transition: width var(--motion-move);
+}
+
 :has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),
 :has(> * > .resize-handle:active) > .inspector-dock {
   transition: none;
@@ -7517,6 +7656,18 @@ select.value-select:not([multiple], [size]) {
 .eval-case-links > * {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.help-keys {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.help-keys > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px;
 }
 
 @media (max-width: 560px) {

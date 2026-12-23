@@ -5,7 +5,14 @@ import type { CanvasNode } from './graph'
 // The initial camera preserves this reading floor. The fit control can show
 // the full graph at a smaller scale on demand.
 export const READABLE_FIT_VIEW = {
-  padding: 0.12,
+  // Clear of the dock, which is at the left except on a phone, and of the
+  // islands above and below.
+  padding: {
+    left: window.innerWidth < 720 ? '20px' : '92px',
+    right: '20px',
+    top: '112px',
+    bottom: '72px',
+  },
   minZoom: 0.8,
   maxZoom: 1,
 } as const satisfies FitViewOptions

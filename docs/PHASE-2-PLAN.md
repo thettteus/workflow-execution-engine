@@ -1115,8 +1115,12 @@ Tasks (each its own reviewed commit):
       formatted JSON, diffs; copy and download.
 - [x] Run charts (REQ-UI-44, owner-approved on 2026-12-22): results, failure reasons, spend and time for
       the last 30 finished runs, in place of the seven-day card. A run's Metrics tab uses the same charts.
+- [x] Dock and floating header (REQ-UI-45, requested by the owner on 2026-12-22): navigation in a dock at
+      the left of every view, one header row over the canvas, and a run on its own tab.
 - [x] One evaluation card (REQ-UI-46, requested by the owner on 2026-12-22): verdict, then each model on one
       agreement scale with its interval and threshold.
+- [x] Run page, evaluation report, keyboard and movement (REQ-UI-47..49, requested by the owner on
+      2026-12-22): details as clear as the charts, Esc and arrows everywhere, animated screen changes.
 - [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
       saved workflows.
 - [ ] Evaluations view hidden until `wee eval` can produce a report (REQ-UI-41).

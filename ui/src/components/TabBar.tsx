@@ -8,9 +8,14 @@ import { WorkspaceTabs } from './WorkspaceTabs'
 // one place that decides whether that divider shows, instead of a parent
 // (App.tsx) reaching into both children's presence to lay them out.
 export function TabBar({
+  runShown,
+  onOpenWorkflow,
   onOpenRun,
   onOpenLibrary,
 }: {
+  /** The active tab is a run, not a workflow. */
+  runShown: boolean
+  onOpenWorkflow: () => void
   onOpenRun: () => void
   onOpenLibrary?: () => void
 }) {
@@ -18,13 +23,23 @@ export function TabBar({
 
   return (
     <div className="editor-tabs" aria-label="Open work">
+      <span className="workspace-mark" title="WEE" aria-hidden="true">
+        <svg viewBox="0 0 20 20" fill="none">
+          <path d="M5 6h10M5 6v8h10" stroke="currentColor" strokeWidth="1.4" />
+          <path d="M3 4h4v4H3zm10 0h4v4h-4zm0 8h4v4h-4z" fill="currentColor" />
+        </svg>
+      </span>
       <div className="editor-tab-group" role="group" aria-label="Workflow tabs">
         {onOpenLibrary && (
           <button className="btn" type="button" onClick={onOpenLibrary}>
             Workflows &amp; templates
           </button>
         )}
-        <WorkspaceTabs onOpenRun={onOpenRun} />
+        <WorkspaceTabs
+          runShown={runShown}
+          onOpenWorkflow={onOpenWorkflow}
+          onOpenRun={onOpenRun}
+        />
       </div>
       {hasRunTabs && (
         <div
@@ -35,7 +50,7 @@ export function TabBar({
           <span className="editor-tab-category" aria-hidden="true">
             Runs
           </span>
-          <RunTabs onOpenRun={onOpenRun} />
+          <RunTabs runShown={runShown} onOpenRun={onOpenRun} />
         </div>
       )}
     </div>

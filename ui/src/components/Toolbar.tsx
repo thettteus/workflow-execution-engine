@@ -23,52 +23,41 @@ import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { useDeclaredModelNames, useDeclaredProviders } from '../workerModels'
 import { useProviderKeys } from '../setupStatus'
-import { DraftDialog } from './DraftDialog'
+import { describeStep, notAllowed } from '../core/steps'
+import { useToolAccess } from '../toolAccess'
+import { Menu } from './Menu'
 import { RunInputsModal } from './RunInputsModal'
-import { inputLabel, workflowLabel } from '../core/labels'
+import { documentName, inputLabel } from '../core/labels'
 
-export type WorkspaceView =
-  'orchestrator' | 'workflow' | 'evaluations' | 'datasets' | 'docs'
-
-// Toolbar is the top bar: the workflow's id@version, import/export controls,
-// and the Live control group — start/watch a `wee serve` execution and see its
-// connection state (REQ-UI-02). Import reads a Core YAML/JSON file into the
-// canvas; Export writes the canvas back out as a Core definition — the
-// round-trip REQ-UI-01 requires.
+// Toolbar is the Editor's single header row: what is open on the left, what you
+// can do with it on the right (REQ-UI-45). It also owns starting a run
+// (REQ-UI-02), import and export (REQ-UI-01), and workspace-wide problems.
 export function Toolbar({
-  onOpenPalette,
+  tabs,
+  runShown = false,
   onOpenTemplates,
   onOpenSettings,
   onOpenSourceSettings,
-  onOpenHelp = () => {},
-  theme = 'light',
-  onToggleTheme = () => {},
-  notificationsSlot,
   importInputRef,
   onToggleWorkflowDetails,
   workflowDetailsOpen = false,
   detailsButtonRef,
   runButtonRef,
-  workspaceView = 'workflow',
-  onWorkspaceViewChange,
   requestedRunFor,
   onCloseRequestedRun,
 }: {
-  onOpenPalette: () => void
+  /** The open workflows and runs. Only the Editor shows them. */
+  tabs?: ReactNode
+  /** A run fills the Editor, so the workflow's own actions step aside. */
+  runShown?: boolean
   onOpenTemplates: () => void
   onOpenSettings: () => void
   onOpenSourceSettings?: () => void
-  onOpenHelp?: () => void
-  theme?: 'light' | 'dark'
-  onToggleTheme?: () => void
-  notificationsSlot?: ReactNode
   importInputRef?: RefObject<HTMLInputElement | null>
   onToggleWorkflowDetails?: () => void
   workflowDetailsOpen?: boolean
   detailsButtonRef?: RefObject<HTMLButtonElement | null>
   runButtonRef?: RefObject<HTMLButtonElement | null>
-  workspaceView?: WorkspaceView
-  onWorkspaceViewChange?: (view: WorkspaceView) => void
   requestedRunFor?: string | null
   onCloseRequestedRun?: () => void
 }) {
@@ -103,7 +92,6 @@ export function Toolbar({
     documentId: string
   } | null>(null)
   const [starting, setStarting] = useState(false)
-  const [drafting, setDrafting] = useState(false)
   const [runError, setRunError] = useState<string | null>(null)
   const discovery = useLocalModels(serverUrl)
   const selectedModel = useWorkflowModel()
@@ -229,6 +217,7 @@ export function Toolbar({
   }
 
   const hasWorkflow = nodes.length > 0
+  const access = useToolAccess()
   const hasServerAddress = serverUrl.trim().length > 0
   const preparing = Boolean(
     activeId &&
@@ -236,10 +225,7 @@ export function Toolbar({
       requestedRunFor === activeId) &&
     fileName,
   )
-  const title =
-    document?.customLabel && document.customLabel !== meta.id
-      ? document.customLabel
-      : workflowLabel(meta.id)
+  const title = documentName(document?.customLabel, meta.id)
   const issueText = error ?? liveError
   const issue = error
     ? { label: 'Workflow needs attention', detail: error }
@@ -247,108 +233,56 @@ export function Toolbar({
       ? classifyIssue(liveError, live.state)
       : null
 
+  const showWorkflow = !runShown && (hasWorkflow || Boolean(fileName))
+  // Floats over the canvas, so what Run needs never costs another bar.
+  const blocked = nodes
+    .map(({ data: { node } }) => {
+      const refused = notAllowed(node, access)
+      return {
+        id: node.id,
+        why: refused
+          ? `this workflow may not ${refused.list === 'http' ? 'reach' : 'run'} ${refused.name} yet.`
+          : node.tool && describeStep(node).needs?.toLowerCase().concat('.'),
+      }
+    })
+    .find(({ why }) => why)
+  const beforeRun =
+    hasWorkflow && !fileName ? (
+      'To run this draft, export it into the server’s workflow folder and import that file.'
+    ) : hasWorkflow && !hasServerAddress ? (
+      'Set the server address in Settings before starting a run.'
+    ) : missingKeys.length > 0 ? (
+      <span className="workflow-run-warning" role="status">
+        <mark>
+          {missingKeys.join(' and ')} {missingKeys.length === 1 ? 'is' : 'are'}{' '}
+          not set
+        </mark>
+        , so AI steps will fail.
+        <button type="button" onClick={onOpenSettings}>
+          Add key in Settings
+        </button>
+      </span>
+    ) : blocked ? (
+      <span className="workflow-run-warning" role="status">
+        <mark>{blocked.id} is not ready</mark>: {blocked.why}
+        <button
+          type="button"
+          onClick={() => useWorkspace.getState().selectNode(blocked.id)}
+        >
+          Open step
+        </button>
+      </span>
+    ) : aiSteps.length > 0 && !runModel ? (
+      'You choose a model when you press Run.'
+    ) : asksFor.length > 0 ? (
+      <span>
+        <span className="token-muted">Run asks for</span>{' '}
+        {asksFor.map((d) => inputLabel(d.name)).join(', ')}
+      </span>
+    ) : null
+
   return (
     <header className="app-toolbar">
-      <div className="workspace-masthead">
-        <div className="workspace-brand">
-          <span className="workspace-mark" aria-hidden="true">
-            <svg viewBox="0 0 20 20" fill="none">
-              <path
-                d="M5 6h10M5 6v8h10"
-                stroke="currentColor"
-                strokeWidth="1.4"
-              />
-              <path
-                d="M3 4h4v4H3zm10 0h4v4h-4zm0 8h4v4h-4z"
-                fill="currentColor"
-              />
-            </svg>
-          </span>
-          <span>WEE</span>
-          {onWorkspaceViewChange && (
-            <nav className="workspace-nav" aria-label="Workspace views">
-              <button
-                type="button"
-                aria-pressed={workspaceView === 'workflow'}
-                onClick={() => onWorkspaceViewChange('workflow')}
-              >
-                Editor
-              </button>
-              <button
-                type="button"
-                aria-pressed={workspaceView === 'orchestrator'}
-                onClick={() => onWorkspaceViewChange('orchestrator')}
-              >
-                Orchestrator
-              </button>
-              <button
-                type="button"
-                aria-pressed={workspaceView === 'evaluations'}
-                onClick={() => onWorkspaceViewChange('evaluations')}
-              >
-                Evaluations
-              </button>
-              <button
-                type="button"
-                aria-pressed={workspaceView === 'datasets'}
-                onClick={() => onWorkspaceViewChange('datasets')}
-              >
-                Datasets
-              </button>
-              <button
-                type="button"
-                aria-pressed={workspaceView === 'docs'}
-                onClick={() => onWorkspaceViewChange('docs')}
-              >
-                Docs
-              </button>
-            </nav>
-          )}
-        </div>
-        <div
-          className="workspace-utilities"
-          aria-label="Workspace utilities"
-          role="group"
-        >
-          <button
-            type="button"
-            className="btn"
-            onClick={onOpenSettings}
-            title="Connections and runtime defaults"
-          >
-            Settings
-          </button>
-          {notificationsSlot}
-          <button
-            type="button"
-            className="btn toolbar-icon-button"
-            onClick={onOpenHelp}
-            title="Help"
-            aria-label="Help"
-          >
-            <InfoIcon />
-          </button>
-          <button
-            type="button"
-            className="btn toolbar-icon-button"
-            onClick={onToggleTheme}
-            title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}
-          >
-            <ThemeIcon name={theme === 'dark' ? 'sun' : 'moon'} />
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={onOpenPalette}
-            title="Command palette (⌘K)"
-            aria-label="Commands"
-          >
-            <span className="command-label">Commands</span>
-            <kbd>⌘K</kbd>
-          </button>
-        </div>
-      </div>
       <input
         ref={fileRef}
         type="file"
@@ -357,75 +291,31 @@ export function Toolbar({
         onChange={onFile}
         data-testid="import-input"
       />
-      {workspaceView === 'workflow' && (hasWorkflow || fileName) && (
-        <div className="workflow-toolbar">
-          <div className="min-w-0">
-            <h1 className="workflow-title" title={fileName ?? meta.id}>
-              {title}
-            </h1>
-            <div className="workflow-summary">
-              <span>v{meta.version}</span>
-              <span>
-                {nodes.length} {nodes.length === 1 ? 'step' : 'steps'}
-              </span>
+      {tabs && (
+        <div className="editor-header">
+          {tabs}
+          {showWorkflow && (
+            <div
+              className="workflow-actions"
+              role="group"
+              aria-label="Workflow actions"
+            >
+              <h1 className="sr-only">{title}</h1>
               {document?.libraryId && (
                 <span
                   className="workflow-save-state"
                   data-state={
                     saveError ? 'error' : document.dirty ? 'pending' : 'saved'
                   }
+                  title={`Version ${meta.version}, ${nodes.length} ${nodes.length === 1 ? 'step' : 'steps'}`}
                 >
                   {saveError
                     ? 'Save failed'
                     : document.dirty
-                      ? 'Saving changes…'
-                      : 'Saved to workspace'}
+                      ? 'Saving…'
+                      : 'Saved'}
                 </span>
               )}
-            </div>
-          </div>
-          <div
-            className="workflow-actions"
-            role="group"
-            aria-label="Workflow actions"
-          >
-            <div
-              className="action-cluster"
-              role="group"
-              aria-label="Workflow files"
-            >
-              <button type="button" className="btn" onClick={onOpenTemplates}>
-                Templates
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => fileRef.current?.click()}
-              >
-                Import
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setDrafting(true)}
-                disabled={!hasServerAddress}
-              >
-                Draft with AI
-              </button>
-              <button
-                type="button"
-                className="btn"
-                onClick={onExport}
-                disabled={!hasWorkflow}
-              >
-                Export
-              </button>
-            </div>
-            <div
-              className="action-cluster"
-              role="group"
-              aria-label="Workflow details and run"
-            >
               {onToggleWorkflowDetails && (
                 <button
                   ref={detailsButtonRef}
@@ -438,6 +328,21 @@ export function Toolbar({
                   Details
                 </button>
               )}
+              <Menu
+                label="More workflow actions"
+                items={[
+                  { label: 'Browse templates', onSelect: onOpenTemplates },
+                  {
+                    label: 'Import workflow',
+                    onSelect: () => fileRef.current?.click(),
+                  },
+                  {
+                    label: 'Export workflow',
+                    onSelect: onExport,
+                    disabled: !hasWorkflow,
+                  },
+                ]}
+              />
               <button
                 type="button"
                 className="btn btn-primary"
@@ -448,50 +353,15 @@ export function Toolbar({
                 {starting ? 'Starting…' : 'Run'}
               </button>
             </div>
-          </div>
-          {fileName &&
-            hasServerAddress &&
-            (aiSteps.length > 0 || asksFor.length > 0) && (
-              <div className="workflow-run-summary" aria-label="Before you run">
-                {aiSteps.length > 0 && (
-                  <span
-                    className="workflow-model-summary"
-                    title={runModel || undefined}
-                  >
-                    <span className="token-muted">Next run model</span>{' '}
-                    {runModel || 'you choose one when you press Run'}
-                  </span>
-                )}
-                {asksFor.length > 0 && (
-                  <span>
-                    <span className="token-muted">Run asks for</span>{' '}
-                    {asksFor.map((d) => inputLabel(d.name)).join(', ')}
-                  </span>
-                )}
-                {missingKeys.length > 0 && (
-                  <span className="workflow-run-warning" role="status">
-                    <mark>
-                      {missingKeys.join(' and ')}{' '}
-                      {missingKeys.length === 1 ? 'is' : 'are'} not set
-                    </mark>
-                    , so AI steps will fail.
-                    <button type="button" onClick={onOpenSettings}>
-                      Add key in Settings
-                    </button>
-                  </span>
-                )}
-              </div>
-            )}
-          {hasWorkflow && (!fileName || !hasServerAddress) && (
-            <p className="workflow-run-hint">
-              {!fileName
-                ? 'To run this draft, export it into the server’s workflow folder and import that file.'
-                : 'Set the server address in Settings before starting a run.'}
-            </p>
+          )}
+          {showWorkflow && beforeRun && (
+            <div className="workflow-run-summary" aria-label="Before you run">
+              {beforeRun}
+            </div>
           )}
         </div>
       )}
-      {workspaceView === 'workflow' && saveError && activeId && (
+      {tabs && saveError && activeId && (
         <div className="workspace-issue" role="alert">
           <strong>Workflow save failed</strong>
           <span>{saveError}</span>
@@ -525,15 +395,6 @@ export function Toolbar({
           )}
         </div>
       )}
-      {drafting && (
-        <DraftDialog
-          libraryId={document?.libraryId}
-          workflowName={title}
-          localServers={discovery.servers}
-          onSaved={(id) => openLibraryDocument(serverUrl, id)}
-          onClose={() => setDrafting(false)}
-        />
-      )}
       {preparing && fileName && activeId && (
         <RunInputsModal
           key={activeId}
@@ -563,63 +424,6 @@ export function Toolbar({
         />
       )}
     </header>
-  )
-}
-
-function ThemeIcon({ name }: { name: 'sun' | 'moon' }) {
-  if (name === 'sun') {
-    return (
-      <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-        <circle
-          cx="8"
-          cy="8"
-          r="2.5"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
-        <path
-          d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.58 3.58l1.06 1.06M11.36 11.36l1.06 1.06M12.42 3.58l-1.06 1.06M4.64 11.36l-1.06 1.06"
-          fill="none"
-          stroke="currentColor"
-          strokeLinecap="round"
-          strokeWidth="1.4"
-        />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-      <path
-        d="M12.3 10.4A5.1 5.1 0 0 1 5.6 3.7a5.6 5.6 0 1 0 6.7 6.7Z"
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="1.5"
-      />
-    </svg>
-  )
-}
-
-function InfoIcon() {
-  return (
-    <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden="true">
-      <circle
-        cx="8"
-        cy="8"
-        r="5.75"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      />
-      <path
-        d="M8 7.25v4M8 4.6h.01"
-        fill="none"
-        stroke="currentColor"
-        strokeLinecap="round"
-        strokeWidth="1.6"
-      />
-    </svg>
   )
 }
 

@@ -35,7 +35,7 @@ describe('Toolbar', () => {
     useLive.setState({ run })
     render(
       <Toolbar
-        onOpenPalette={() => {}}
+        tabs="tabs"
         onOpenTemplates={() => {}}
         onOpenSettings={() => {}}
       />,
@@ -55,7 +55,7 @@ describe('Toolbar', () => {
     }))
     render(
       <Toolbar
-        onOpenPalette={() => {}}
+        tabs="tabs"
         onOpenTemplates={() => {}}
         onOpenSettings={() => {}}
       />,
@@ -84,7 +84,7 @@ describe('Toolbar', () => {
     vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([
       { id: 'local-ollama', label: 'Ollama', baseUrl: 'http://127.0.0.1:11434/v1', models: ['qwen3:4b'] },
     ])
-    render(<Toolbar onOpenPalette={() => {}} onOpenTemplates={() => {}} onOpenSettings={() => {}} />)
+    render(<Toolbar tabs="tabs" onOpenTemplates={() => {}} onOpenSettings={() => {}} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
     await screen.findByRole('option', { name: 'qwen3:4b' })
@@ -97,67 +97,32 @@ describe('Toolbar', () => {
     expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(choice)
   })
 
-  it('renders the theme toggle as a single icon-only button', () => {
-    const onToggleTheme = vi.fn()
-    render(
+  it('keeps Run in view and the file actions in one menu (REQ-UI-45)', () => {
+    const onOpenTemplates = vi.fn()
+    const { rerender } = render(
       <Toolbar
-        onOpenPalette={() => {}}
-        onOpenTemplates={() => {}}
+        tabs="tabs"
+        onOpenTemplates={onOpenTemplates}
         onOpenSettings={() => {}}
-        theme="dark"
-        onToggleTheme={onToggleTheme}
       />,
     )
-
-    const button = screen.getByRole('button', { name: 'Switch to light theme' })
-    expect(button).toHaveTextContent('')
-    expect(button.querySelectorAll('svg')).toHaveLength(1)
-
-    fireEvent.click(button)
-    expect(onToggleTheme).toHaveBeenCalled()
-  })
-
-  it('renders help as an icon-only toolbar button', () => {
-    const onOpenHelp = vi.fn()
-    render(
-      <Toolbar
-        onOpenPalette={() => {}}
-        onOpenTemplates={() => {}}
-        onOpenSettings={() => {}}
-        onOpenHelp={onOpenHelp}
-      />,
-    )
-
-    const button = screen.getByRole('button', { name: 'Help' })
-    expect(button).toHaveTextContent('')
-    expect(button).toHaveClass('toolbar-icon-button')
-    expect(button.querySelectorAll('svg')).toHaveLength(1)
-
-    fireEvent.click(button)
-    expect(onOpenHelp).toHaveBeenCalled()
-  })
-
-  it('groups workflow actions separately from workspace utilities (REQ-UI-22)', () => {
-    render(
-      <Toolbar
-        onOpenPalette={() => {}}
-        onOpenTemplates={() => {}}
-        onOpenSettings={() => {}}
-        onOpenHelp={() => {}}
-      />,
-    )
-
-    const workflowActions = screen.getByRole('group', {
-      name: 'Workflow actions',
-    })
-    const utilities = screen.getByRole('group', { name: 'Workspace utilities' })
-    const labels = within(workflowActions)
-      .getAllByRole('button')
-      .map((button) => button.textContent)
-
-    expect(labels).toEqual(['Templates', 'Import', 'Draft with AI', 'Export', 'Run'])
+    const more = screen.getByRole('button', { name: 'More workflow actions' })
+    fireEvent.click(more)
     expect(
-      within(utilities).getByRole('button', { name: 'Settings' }),
-    ).toBeInTheDocument()
+      screen.getAllByRole('menuitem').map((item) => item.textContent),
+    ).toEqual(['Browse templates', 'Import workflow', 'Export workflow'])
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Browse templates' }))
+    expect(onOpenTemplates).toHaveBeenCalled()
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+    rerender(
+      <Toolbar
+        tabs="tabs"
+        runShown
+        onOpenTemplates={onOpenTemplates}
+        onOpenSettings={() => {}}
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Run' })).not.toBeInTheDocument()
   })
 })

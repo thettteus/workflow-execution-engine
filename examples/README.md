@@ -1,6 +1,6 @@
 # Workflow examples
 
-The app ships four read-only starters. Choose **Templates** to open one, or run its YAML with the CLI.
+The app ships four read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
 
 | Workflow | Give it | Get back |
 | --- | --- | --- |
