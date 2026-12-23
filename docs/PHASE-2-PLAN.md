@@ -1100,7 +1100,8 @@ Tasks (each its own reviewed commit):
       read-only filesystem starter that can run without a model. Template browsing remains available.
       Adding a step saves it, and Run starts execution.
 - [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
-      workflow's sandbox (workspace root, allowed commands and hosts, timeout).
+      workflow's sandbox (workspace root, allowed commands and hosts, timeout). The sandbox part is done
+      (2026-12-22). Remaining: the tool listing.
 - [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
       in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
       Done on 2026-12-22 except the Markdown file import.

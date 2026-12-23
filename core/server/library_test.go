@@ -208,18 +208,18 @@ func TestLibraryWorksWithARelativeDir(t *testing.T) {
 	}
 }
 
-func TestLibraryGetReportsWorkspaceRoot(t *testing.T) {
+func TestLibraryGetReportsToolAccess(t *testing.T) {
 	var gotRef string
-	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(), WorkspaceRoot: func(ref string) (string, error) {
+	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(), ToolAccess: func(ref string) (ToolAccess, error) {
 		gotRef = ref
-		return "/work/here", nil
+		return ToolAccess{WorkspaceRoot: "/work/here", Commands: []string{"go"}, Hosts: []string{}}, nil
 	}}).Handler())
 	defer ts.Close()
 	var created LibraryEntry
 	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Files", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
 	var got libraryWorkflowResponse
 	libraryCall(t, ts, "GET", "/api/workflows/files", nil, http.StatusOK, &got)
-	if got.WorkspaceRoot != "/work/here" || gotRef != created.Path {
-		t.Fatalf("workspaceRoot = %q for ref %q, want /work/here for %q", got.WorkspaceRoot, gotRef, created.Path)
+	if got.Access == nil || got.Access.WorkspaceRoot != "/work/here" || len(got.Access.Commands) != 1 || got.Access.Hosts == nil || gotRef != created.Path {
+		t.Fatalf("access = %+v for ref %q, want /work/here and [go] for %q", got.Access, gotRef, created.Path)
 	}
 }

@@ -92,7 +92,7 @@ type Server struct {
 	templatesDir  string
 	uiDir         string
 	assemble      Assembler
-	workspaceRoot func(ref string) (string, error)
+	toolAccess    func(ref string) (ToolAccess, error)
 	newID         func(workflowID string) string
 	defaultCache  engine.CacheMode
 	runs          *runRegistry
@@ -138,9 +138,22 @@ type Config struct {
 	// EvalProviders lets the workspace start evaluations (REQ-ROUTE-13); nil
 	// keeps history and saved reports readable and starting one returns 501.
 	EvalProviders EvalProviders
-	// WorkspaceRoot resolves the absolute folder a workflow ref's tools work in,
-	// so the editor can show what a relative path like "." means; nil omits it.
-	WorkspaceRoot func(ref string) (string, error)
+	// ToolAccess resolves what a workflow ref's tools may reach, so the editor
+	// can say so before a run; nil omits it.
+	ToolAccess func(ref string) (ToolAccess, error)
+}
+
+// ToolAccess is the sandbox a workflow's tool steps run under (REQ-CTRL-09).
+// It names no secret.
+type ToolAccess struct {
+	// WorkspaceRoot is the absolute folder relative paths start from.
+	WorkspaceRoot string `json:"workspaceRoot"`
+	// ConfigFile is the wee.yaml that sets the rest; it may not exist yet.
+	ConfigFile string `json:"configFile"`
+	// Commands and Hosts are what the terminal and HTTP steps may use.
+	Commands  []string `json:"commands"`
+	Hosts     []string `json:"hosts"`
+	TimeoutMs int64    `json:"timeoutMs"`
 }
 
 // New builds a Server per cfg. Config.Assemble may be nil (a read-only server
@@ -189,7 +202,7 @@ func New(cfg Config) *Server {
 		poll:          defaultPoll,
 		github:        newGitHubClient(cfg.GitHubAPI),
 		evalProviders: cfg.EvalProviders,
-		workspaceRoot: cfg.WorkspaceRoot,
+		toolAccess:    cfg.ToolAccess,
 	}
 	// Go 1.22 method+wildcard routing — no router dependency.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)

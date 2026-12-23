@@ -100,7 +100,9 @@ for a workflow, the sandbox its tool steps run under: the workspace root, the al
 HTTP hosts, and the timeout. The listing shall be read-only and shall never include a secret.
 - **Rationale:** the editor can only build tool steps the engine will accept if it reads the same schemas
   and allowlists the engine enforces (REQ-TOOL-01, REQ-TOOL-03).
-- **Planned for:** M2.18.
+- **Partly delivered by:** M2.18: `GET /api/workflows/{id}` reports the sandbox as `access`. The tool listing
+  with its schemas is not delivered. **Verified by:** `TestLibraryGetReportsToolAccess`,
+  `TestToolAccessMatchesWhatARunAllows`.
 
 ### REQ-CTRL-10 — Step test runs
 When a client asks to test one step of a workflow, the service shall record a new execution that runs only

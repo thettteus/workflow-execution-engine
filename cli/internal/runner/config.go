@@ -9,6 +9,7 @@ import (
 
 	"github.com/thettteus/workflow-execution-engine/core/cache"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
+	"github.com/thettteus/workflow-execution-engine/core/server"
 )
 
 // config is the optional wee.yaml a workflow directory may carry to configure
@@ -101,12 +102,27 @@ func cacheFor(baseDir string) *cache.Cache {
 	return cache.New(baseDir)
 }
 
-// WorkspaceRoot is the absolute folder the tools of the workflow at
-// workflowPath work in, resolved exactly as a run resolves it.
-func WorkspaceRoot(workflowPath string) (string, error) {
-	cfg, err := loadConfig(filepath.Dir(workflowPath))
+// ToolAccess is what the tools of the workflow at workflowPath may reach,
+// resolved exactly as a run resolves it.
+func ToolAccess(workflowPath string) (server.ToolAccess, error) {
+	dir := filepath.Dir(workflowPath)
+	cfg, err := loadConfig(dir)
 	if err != nil {
-		return "", err
+		return server.ToolAccess{}, err
 	}
-	return filepath.Abs(cfg.WorkspaceRoot)
+	root, err := filepath.Abs(cfg.WorkspaceRoot)
+	if err != nil {
+		return server.ToolAccess{}, err
+	}
+	file, err := filepath.Abs(filepath.Join(dir, "wee.yaml"))
+	if err != nil {
+		return server.ToolAccess{}, err
+	}
+	return server.ToolAccess{
+		WorkspaceRoot: root,
+		ConfigFile:    file,
+		Commands:      append([]string{}, cfg.Terminal.Allow...),
+		Hosts:         append([]string{}, cfg.HTTP.Allow...),
+		TimeoutMs:     cfg.terminalTimeout().Milliseconds(),
+	}, nil
 }
