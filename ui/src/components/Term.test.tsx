@@ -9,7 +9,7 @@ describe('Term', () => {
   it('shows the explanation on first encounter, alongside the wrapped label', () => {
     render(<Term name="Contract">Contract</Term>)
     expect(screen.getByText('Contract')).toBeInTheDocument()
-    expect(screen.getByRole('tooltip')).toHaveTextContent(/enforced spec/)
+    expect(screen.getByRole('tooltip')).toHaveTextContent(/must follow/)
   })
 
   it('dismissing hides the explanation and persists across remounts', () => {

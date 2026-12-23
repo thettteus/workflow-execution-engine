@@ -12,10 +12,10 @@ import { useState } from 'react'
 // with just the explanation text — disclosed in EXECUTION.md rather than
 // linking somewhere that would 404.
 const EXPLANATIONS: Record<string, string> = {
-  Contract: "The enforced spec a Worker's output must satisfy — schema-validated before it becomes an Artifact, never a suggestion.",
-  'Context policy': "What a Worker is allowed to see — never more than its direct parents' output, narrowed further by mode.",
-  Artifact: "A node's immutable, content-addressed output — what flows along edges and what the cache keys on.",
-  'Node Cache': 'Reuses a node\'s prior output when nothing it depends on changed — a re-run only redoes what actually needs it.',
+  Contract: "The rules this step's answer must follow. WEE checks every answer against them before the next step can use it.",
+  'Context policy': "Which earlier results this step receives. It never sees anything else.",
+  Artifact: "What this step produced. Later steps read it, and the run history keeps it unchanged.",
+  'Node Cache': 'Reuses the result of an earlier run when nothing this step depends on changed.',
 }
 
 export function Term({ name, children }: { name: keyof typeof EXPLANATIONS; children: React.ReactNode }) {

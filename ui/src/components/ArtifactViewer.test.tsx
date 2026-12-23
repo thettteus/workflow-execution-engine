@@ -25,7 +25,7 @@ function record(
 describe('ArtifactViewer', () => {
   it('shows a placeholder when there is no artifact yet', () => {
     render(<ArtifactViewer record={{ state: 'pending' }} />)
-    expect(screen.getByText('no artifact yet')).toBeInTheDocument()
+    expect(screen.getByText('No output yet')).toBeInTheDocument()
   })
 
   it('renders a JSON artifact as a tree by default, with a raw toggle', () => {

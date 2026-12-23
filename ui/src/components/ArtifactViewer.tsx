@@ -27,7 +27,7 @@ import {
 // the switch doesn't special-case is still legible, never blank chrome.
 export function ArtifactViewer({ record }: { record: NodeRecord | undefined }) {
   if (!record || !record.hash) {
-    return <p className="text-xs text-neutral-400">no artifact yet</p>
+    return <p className="text-xs text-neutral-400">No output yet</p>
   }
 
   switch (record.type) {
