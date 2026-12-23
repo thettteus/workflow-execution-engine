@@ -2459,11 +2459,12 @@ html:has(.workspace-dialog[open]) {
 }
 
 .activity-dock-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: space-between;
+  gap: 4px 16px;
   min-height: 40px;
   padding: 3px 12px;
 }
@@ -5493,12 +5494,10 @@ html:has(.workspace-dialog[open]) {
 
 .run-overview {
   display: flex;
+  flex: 1 1 360px;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 14px;
-  padding-block-end: 8px;
-  margin-block-end: 7px;
-  border-block-end: 1px solid var(--color-border);
 }
 
 .run-progress,
@@ -5535,9 +5534,24 @@ html:has(.workspace-dialog[open]) {
   display: grid;
   gap: 2px;
   margin-block-end: 8px;
-  padding: 7px 9px;
-  border-width: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--notice);
   border-radius: 6px;
+  background: color-mix(in srgb, var(--notice) 9%, var(--color-surface));
+  color: var(--color-text);
+  --notice: var(--color-border-strong);
+}
+
+.run-notice[data-tone='warning'] {
+  --notice: var(--color-warning);
+}
+
+.run-notice[data-tone='danger'] {
+  --notice: var(--color-danger);
+}
+
+.run-notice[data-tone='info'] {
+  --notice: var(--color-info);
 }
 
 @media (max-width: 420px) {
@@ -6001,6 +6015,10 @@ html:has(.workspace-dialog[open]) {
   transition: none;
 }
 
+.activity-dock-chevron {
+  transition: transform var(--motion-move);
+}
+
 /* The one drawn-in moment: runs flow from workflow to result. */
 .flow {
   animation: flow-in 620ms cubic-bezier(0.3, 0.7, 0.2, 1);
@@ -6030,6 +6048,253 @@ html:has(.workspace-dialog[open]) {
   background: var(--color-focus);
 }
 
+/* A detail: the way back, what happened, then the facts. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  min-height: 28px;
+  margin-inline-start: -6px;
+  padding-inline: 4px 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.back-link:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.back-link svg {
+  width: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+.run-heading {
+  flex: none;
+}
+
+.run-monitor > .run-heading {
+  padding: 12px 20px 10px;
+}
+
+.run-heading > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin-block: 4px;
+}
+
+.run-heading h2 {
+  font-size: clamp(22px, 2.4vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.run-heading h2[data-state='failed'] {
+  color: var(--color-danger);
+}
+
+.run-heading p {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.activity-content {
+  padding: 8px 12px;
+}
+
+.run-heading ~ .activity-dock-header {
+  padding-inline: 12px;
+}
+
+.run-heading ~ .activity-content {
+  padding: 16px 20px 24px;
+}
+
+/* The container is the page around it: an element cannot query itself. */
+.activity-content {
+  container-type: inline-size;
+}
+
+.run-timeline {
+  display: grid;
+  align-items: start;
+  column-gap: 24px;
+}
+
+.run-timeline .run-key > span {
+  margin-inline-start: 16px;
+}
+
+.run-timeline .run-key,
+.run-output :is(dt, dd) {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.run-timeline > div:first-child {
+  min-width: 0;
+}
+
+.run-axis,
+.run-timeline ol button {
+  display: grid;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 12px;
+}
+
+.run-axis {
+  position: relative;
+  grid-template-columns: repeat(3, auto);
+  justify-content: space-between;
+  margin: 10px 96px 2px 188px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-timeline ol button {
+  width: 100%;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-text);
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--motion-fast);
+}
+
+.run-timeline ol button:hover,
+.run-timeline ol button[aria-expanded='true'] {
+  background: var(--color-surface-muted);
+}
+
+.run-timeline ol button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-timeline ol button > [data-status] {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.run-timeline ol button > [data-status]::first-letter {
+  text-transform: uppercase;
+}
+
+.run-timeline ol button > [data-status='failed'] {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.run-track {
+  position: relative;
+  height: 14px;
+  background: linear-gradient(
+      90deg,
+      transparent calc(50% - 1px),
+      var(--color-border) 0 50%,
+      transparent 0
+    )
+    no-repeat;
+  box-shadow:
+    inset 1px 0 var(--color-border),
+    inset -1px 0 var(--color-border);
+}
+
+.run-track i {
+  position: absolute;
+  inset-block: 0;
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--mark);
+}
+
+.run-track i[data-running='true'] {
+  animation: assistant-working 1.6s ease-in-out infinite;
+}
+
+.run-output {
+  min-width: 0;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+}
+
+.run-output > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.run-output h3 {
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.run-output > .eval-facts {
+  margin-block: 4px 14px;
+}
+
+.run-output dd {
+  color: var(--color-text);
+}
+
+.run-error {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--color-danger) 10%, var(--color-surface));
+  color: var(--color-text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Without room beside the steps it stays at the bottom, so it is on screen
+   whichever step is chosen. */
+@container (width < 860px) {
+  .run-output {
+    position: sticky;
+    bottom: var(--dock-bottom);
+    max-height: 46vh;
+    overflow: auto;
+    background: var(--color-surface);
+    box-shadow: 0 -8px 24px rgb(0 0 0 / 12%);
+  }
+}
+
+@container (width >= 860px) {
+  .run-timeline[data-open='true'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .run-output {
+    position: sticky;
+    top: 0;
+    margin-top: 0;
+  }
+}
+
 .run-charts > .run-cells[data-row='pair'] {
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
 }
@@ -6040,6 +6305,24 @@ html:has(.workspace-dialog[open]) {
 
 .run-cells[data-row='pair'] > section:last-child {
   grid-column: auto;
+}
+
+@media (max-width: 560px) {
+  .run-axis,
+  .run-timeline ol button {
+    grid-template-columns: 88px minmax(0, 1fr) 62px;
+    gap: 8px;
+  }
+
+  .run-axis {
+    grid-template-columns: repeat(3, auto);
+    margin-inline: 104px 78px;
+  }
+
+  .case-map > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
 }
 
 .run-history tbody tr {

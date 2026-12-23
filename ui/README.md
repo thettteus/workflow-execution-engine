@@ -14,8 +14,8 @@ One workspace with workflow tabs, run tabs, and a home screen when no workflow i
   the `@schemas` alias — never hand-copied).
 - **Run activity** (bottom) — starts as a compact bar with History access and opens when execution starts
   or when requested.
-  Timeline shows step status and output. Logs shows filterable recorded events.
-  Metrics shows cost and usage. History opens previous executions, including after the service restarts.
+  Timeline places each step on the run's time and shows its output. Logs shows filterable recorded events.
+  Metrics shows cost, time, tokens, reused results and problems, by step. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
   click, F2, or its rename button. Help opens the guided tour.
 - **Keyboard** — Esc closes or goes back one level (`useEscape`), arrows move inside any element marked

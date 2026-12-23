@@ -200,9 +200,9 @@ describe('live execution renders end to end', () => {
     })
 
     expect(
-      screen.getByText(/Select a step here or on the canvas/),
+      screen.getByText(/Select a step to see its output/),
     ).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'a' }))
+    fireEvent.click(screen.getByRole('button', { name: /^a, / }))
     expect(useWorkspace.getState().selectedNodeId).toBe('a')
   })
 
@@ -235,7 +235,7 @@ describe('live execution renders end to end', () => {
       useLive.setState({ live: reduceAll(events, ['a', 'b']), connected: true })
     })
 
-    expect(screen.getByText('cache hit')).toBeInTheDocument()
+    expect(screen.getAllByText('cache hit')).not.toHaveLength(0)
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('Saved$0.0500')
   })
 })

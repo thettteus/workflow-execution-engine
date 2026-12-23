@@ -277,34 +277,3 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
 export function reduceAll(events: WFEvent[], nodeIds: string[] = []): LiveState {
   return events.reduce(reduce, emptyLive(nodeIds))
 }
-
-/** A node's Gantt bar as fractions [0,1] of the run's span, for the timeline.
- *  A node without a finish extends to `now` while the run is in flight, and to
- *  the run's end once it stopped (paused for review, cancelled). Returns no
- *  bars before the run starts. */
-export interface Bar {
-  id: string
-  left: number
-  width: number
-  status: NodeStatus
-}
-
-export function bars(live: LiveState, now: number): Bar[] {
-  const start = live.startedAt
-  if (start == null) return []
-  const end = live.endedAt ?? now
-  const span = Math.max(end - start, 1)
-  const out: Bar[] = []
-  for (const n of Object.values(live.nodes)) {
-    if (n.startedAt == null) continue // never ran (pending/skipped) — no bar
-    const a = n.startedAt
-    const b = n.endedAt ?? end
-    out.push({
-      id: n.id,
-      left: (a - start) / span,
-      width: Math.max((b - a) / span, 0),
-      status: n.status,
-    })
-  }
-  return out.sort((x, y) => x.left - y.left)
-}

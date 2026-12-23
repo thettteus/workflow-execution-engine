@@ -25,6 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- A run's page opens with its outcome and places every step on the run's time, with waiting for approval
+  apart from work. A failed run opens on the step that failed.
 - A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the
   slowest steps, and retries, format errors and failures, above the table of every step.
 - The dark theme is lighter, with softer text and clearer borders.

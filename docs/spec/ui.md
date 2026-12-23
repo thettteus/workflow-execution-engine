@@ -454,6 +454,16 @@ and the failure reasons shall remain readable as a list.
   keeps the charts useful in a workspace that has been idle.
 - **Verified by:** `OrchestratorMetrics.test.tsx`, `chartData.test.ts`, `core/server/runstats_test.go`.
 
+### REQ-UI-47 — A run on its own page
+A run that fills the Editor shall open with its outcome in words, when it ran, how long it took and how long
+it waited for a review, its steps done, spend, and tokens. The timeline shall place every step on the time of
+the run, with AI steps, tools, and waiting for approval told apart by a key. Selecting a step shall show
+its output or its error beside the steps, or below them where there is no room, and a failed run shall open
+on the step that failed.
+- **Rationale:** a list of step names and states does not show what ran together, what waited for a person,
+  or where the time went.
+- **Verified by:** `Timeline.test.tsx`, `runSteps.test.ts`, `App.live.test.tsx`.
+
 ### REQ-UI-41 — Evaluations view follows report production
 The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation
 report (REQ-ROUTE-14). The report viewer of REQ-UI-25 is kept and returns with it.
