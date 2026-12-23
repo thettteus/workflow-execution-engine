@@ -28,7 +28,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   opening title and body only. Its baseline against maintainers' labels is in
   [experiment](examples/issue-triage/experiment/README.md).
 - Watches can start a run for each new issue (`--event issue`) or failed CI run
-  (`--event workflow_failure`), once per issue or attempt, with the same bot filter and spend cap.
+  (`--event workflow_failure`), once per issue or attempt, with the same bot filter and spend cap. The app
+  creates every kind of watch, pull requests included, under **GitHub watches**.
 - `http` steps can keep only named fields of a JSON response with `responseFields`, so the rest is never
   recorded or sent to a model.
 - Add a step by what it does: one searchable list of actions such as "Read a file", "Run a command" or

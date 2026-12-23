@@ -113,6 +113,39 @@ describe('BranchWatches', () => {
     )
   })
 
+  it('creates an issue watch on the issue template, without a branch (REQ-ROUTE-16)', async () => {
+    vi.spyOn(liveClient, 'fetchWatches').mockResolvedValue([])
+    const entry = (id: string) => ({ id, name: id, path: '', workflowId: id, version: '1.0.0', hash: 'h', createdAt: '', updatedAt: '' })
+    vi.spyOn(liveClient, 'fetchLibrary').mockResolvedValue([entry('change-risk'), entry('issue-triage')])
+    vi.spyOn(liveClient, 'fetchLibraryWorkflow').mockImplementation(async (_, id) => ({
+      entry: {} as never,
+      workflow: { id, version: '1.0.0', nodes: [], edges: [], inputs: id === 'issue-triage' ? [{ name: 'note' }, { name: 'issueUrl', required: true }] : [{ name: 'compareUrl', required: true }] } as never,
+    }))
+    const create = vi.spyOn(liveClient, 'createWatch').mockResolvedValue(watch)
+    render(<BranchWatches onClose={() => {}} onBrowseTemplates={() => {}} onOpenRun={() => {}} />)
+
+    fireEvent.change(await screen.findByLabelText('Start a run for'), { target: { value: 'workflow_failure' } })
+    expect(await screen.findByText(/No input of this workflow looks made/)).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Start a run for'), { target: { value: 'issue' } })
+    expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'acme/app' } })
+    await screen.findByRole('option', { name: 'issueUrl' })
+    expect(screen.queryByText(/No input of this workflow looks made/)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Start watching' }))
+
+    await waitFor(() =>
+      expect(create).toHaveBeenCalledWith(base, {
+        repo: 'acme/app',
+        event: 'issue',
+        skipBots: true,
+        workflow: 'issue-triage',
+        input: 'issueUrl',
+        connection: undefined,
+        dailyBudgetUsd: 1,
+      }),
+    )
+  })
+
   it('asks for a saved workflow before a watch can be created', async () => {
     vi.spyOn(liveClient, 'fetchWatches').mockResolvedValue([])
     vi.spyOn(liveClient, 'fetchLibrary').mockResolvedValue([])

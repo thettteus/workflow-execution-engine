@@ -59,9 +59,9 @@ http://localhost:7676
 Use the Templates picker to import a workflow. Each import becomes an entry in the workflow library under
 `/data/.workflow/workflows/<id>` in this setup, with its Workers, tool settings, and every saved version.
 
-To start a workflow when a GitHub branch receives new commits, open **Branch watches** from the canvas or the
-command palette. The service checks the branch every five minutes, or every minute with a change-source
-connection that holds a read token, and passes a compare URL to the chosen input. Watches and their history
+To start a workflow when a GitHub repository gets new commits, pull requests, issues, or CI failures, open
+**GitHub watches** from the canvas or the command palette. The service checks every five minutes, or every
+minute with a change-source connection that holds a read token, and passes the event's URL to the chosen input. Watches and their history
 are stored in `/data/.workflow/watch`. WEE never writes to GitHub from a watch. Place your own definitions in the separate
 `/workflows` volume.
 

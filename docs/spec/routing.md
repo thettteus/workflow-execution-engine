@@ -207,7 +207,8 @@ number), whose run receives the issue URL; and **`workflow_failure`**, a failed 
 spend cap.
 Both take the bot-author gate and exploration; branch, draft, docs-only, and diff-size options do not apply
 and are refused. The first check records what already exists and runs nothing.
-- **Delivered by:** M2.17. **Verified by:** `server.TestEventWatchStartsOneRunPerKeyAcrossRestart`,
+- **Delivered by:** M2.17, with `wee watch create` and the GitHub watches form. **Verified by:**
+  `server.TestEventWatchStartsOneRunPerKeyAcrossRestart`,
   `BranchWatches.test.tsx`.
 
 ## Template catalog

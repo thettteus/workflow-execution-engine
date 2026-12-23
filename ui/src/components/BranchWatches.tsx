@@ -4,6 +4,7 @@ import type {
   BranchWatch,
   Connection,
   LibraryEntry,
+  WatchEvent,
   WatchRecord,
 } from '../core/audit'
 import { watchSubject } from '../core/labels'
@@ -56,8 +57,43 @@ function describeRecord(r: WatchRecord): string {
   }
 }
 
-// BranchWatches manages the watches that start a library workflow when a
-// GitHub branch receives new commits (REQ-ROUTE-15).
+// What each kind of watch reacts to, the template made for it, and how its
+// workflow usually names the input that takes the event's URL.
+const watchKinds: Record<
+  WatchEvent,
+  { label: string; starter?: string; input: RegExp; explains: string }
+> = {
+  merge: {
+    label: 'New commits on a branch',
+    starter: 'change-risk',
+    input: /compare/i,
+    explains:
+      'The first check records the current commit. Each later commit starts the workflow with a GitHub compare URL from the last processed commit.',
+  },
+  pull_request: {
+    label: 'Pull requests, opened or updated',
+    starter: 'pr-review',
+    input: /^pr|pull/i,
+    explains:
+      'Each pull request starts the workflow with its URL, including those already open, and again when it receives commits.',
+  },
+  issue: {
+    label: 'New issues',
+    starter: 'issue-triage',
+    input: /issue/i,
+    explains:
+      'The first check records the issues that already exist. Each issue opened later starts the workflow once with its URL.',
+  },
+  workflow_failure: {
+    label: 'Failed CI runs',
+    input: /run/i,
+    explains:
+      'The first check records the runs that already failed. Each later failure starts the workflow once with the URL of the GitHub Actions run.',
+  },
+}
+
+// BranchWatches manages the watches that start a library workflow when
+// something happens in a GitHub repository (REQ-ROUTE-15, REQ-ROUTE-16).
 export function BranchWatches({
   onClose,
   onBrowseTemplates,
@@ -120,8 +156,8 @@ export function BranchWatches({
 
   return (
     <WorkspaceDialog
-      title="Branch watches"
-      description="Start a run when a watched GitHub branch receives new commits."
+      title="GitHub watches"
+      description="Start a run when a GitHub repository gets new commits, pull requests, issues, or CI failures."
       onClose={onClose}
     >
       <div className="dialog-content help-sections">
@@ -134,7 +170,7 @@ export function BranchWatches({
           <p className="token-muted">Loading watches…</p>
         ) : (
           watches.length > 0 && (
-            <ul className="watch-list" aria-label="Watched branches">
+            <ul className="watch-list" aria-label="Watches">
               {watches.map((w) => {
                 const records = [...(w.state.records ?? [])]
                   .reverse()
@@ -252,7 +288,7 @@ export function BranchWatches({
         )}
         {library.length === 0 && watches !== null ? (
           <div className="dialog-message">
-            A watch runs a saved workflow. Import a template such as Change risk
+            A watch runs a saved workflow. Open a template such as Issue Triage
             first.
             <div>
               <button type="button" className="btn" onClick={onBrowseTemplates}>
@@ -285,15 +321,23 @@ function NewWatchForm({
   onCreated: () => Promise<void>
 }) {
   const id = useId()
+  const [event, setEvent] = useState<WatchEvent>('merge')
+  const kind = watchKinds[event]
   const [repo, setRepo] = useState('')
   const [branch, setBranch] = useState('main')
   const [chosenWorkflow, setWorkflow] = useState('')
   const workflow =
     chosenWorkflow ||
-    (library.find((e) => e.workflowId === 'change-risk') ?? library[0])?.id ||
+    (library.find((e) => e.workflowId === kind.starter) ?? library[0])?.id ||
     ''
   const [inputs, setInputs] = useState<InputDecl[]>([])
-  const [input, setInput] = useState('')
+  const [chosenInput, setInput] = useState('')
+  const expected = inputs.find((d) => kind.input.test(d.name))
+  const input =
+    inputs.find((d) => d.name === chosenInput)?.name ??
+    (expected ?? inputs[0])?.name ??
+    ''
+  const [skipBots, setSkipBots] = useState(true)
   const [connection, setConnection] = useState('')
   const [cap, setCap] = useState('1')
   const [error, setError] = useState<string | null>(null)
@@ -305,13 +349,7 @@ function NewWatchForm({
     fetchLibraryWorkflow(baseUrl, workflow)
       .then(({ workflow: wf }) => {
         if (!live) return
-        const decls = wf.inputs ?? []
-        setInputs(decls)
-        setInput(
-          decls.find((d) => /compare/i.test(d.name))?.name ??
-            decls[0]?.name ??
-            '',
-        )
+        setInputs(wf.inputs ?? [])
       })
       .catch(
         (e) => live && setError(e instanceof Error ? e.message : String(e)),
@@ -323,7 +361,7 @@ function NewWatchForm({
 
   const canSave =
     /^[\w.-]+\/[\w.-]+$/.test(repo.trim()) &&
-    branch.trim() !== '' &&
+    (event !== 'merge' || branch.trim() !== '') &&
     input !== '' &&
     !saving
 
@@ -331,15 +369,17 @@ function NewWatchForm({
     <form
       className="watch-form"
       aria-labelledby={`${id}-title`}
-      onSubmit={async (event) => {
-        event.preventDefault()
+      onSubmit={async (submit) => {
+        submit.preventDefault()
         if (!canSave) return
         setSaving(true)
         setError(null)
         try {
           await createWatch(baseUrl, {
             repo: repo.trim(),
-            branch: branch.trim(),
+            ...(event === 'merge'
+              ? { branch: branch.trim() }
+              : { event, skipBots: skipBots || undefined }),
             workflow,
             input,
             connection: connection || undefined,
@@ -354,15 +394,31 @@ function NewWatchForm({
         }
       }}
     >
-      <h3 id={`${id}-title`}>Watch a branch</h3>
+      <h3 id={`${id}-title`}>New watch</h3>
       <p className="token-muted text-xs">
-        The first check records the current commit. Each later commit starts the
-        workflow with a GitHub compare URL from the last processed commit. WEE
-        only reads from GitHub.
+        {kind.explains} WEE only reads from GitHub.
       </p>
       <fieldset className="settings-fieldset">
         <legend>GitHub source</legend>
         <div className="watch-form-grid">
+          <label>
+            <span>Start a run for</span>
+            <select
+              className="workspace-input"
+              value={event}
+              onChange={(e) => {
+                setEvent(e.target.value as WatchEvent)
+                setWorkflow('')
+                setInput('')
+              }}
+            >
+              {Object.entries(watchKinds).map(([value, k]) => (
+                <option key={value} value={value}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             <span>Repository</span>
             <input
@@ -373,15 +429,17 @@ function NewWatchForm({
               required
             />
           </label>
-          <label>
-            <span>Branch</span>
-            <input
-              className="workspace-input"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              required
-            />
-          </label>
+          {event === 'merge' && (
+            <label>
+              <span>Branch</span>
+              <input
+                className="workspace-input"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                required
+              />
+            </label>
+          )}
           <label>
             <span>GitHub token</span>
             <select
@@ -400,6 +458,16 @@ function NewWatchForm({
             </select>
           </label>
         </div>
+        {event !== 'merge' && (
+          <label className="field-check text-xs">
+            <input
+              type="checkbox"
+              checked={skipBots}
+              onChange={(e) => setSkipBots(e.target.checked)}
+            />
+            Skip events from bots
+          </label>
+        )}
       </fieldset>
       <fieldset className="settings-fieldset">
         <legend>Triggered run</legend>
@@ -448,6 +516,12 @@ function NewWatchForm({
             />
           </label>
         </div>
+        {inputs.length > 0 && !expected && (
+          <p className="token-muted text-xs">
+            No input of this workflow looks made for this event. Check that it
+            accepts the URL described above.
+          </p>
+        )}
       </fieldset>
       {error && (
         <p role="alert" className="watch-error text-xs">
@@ -455,7 +529,7 @@ function NewWatchForm({
         </p>
       )}
       <button type="submit" className="btn btn-primary" disabled={!canSave}>
-        {saving ? 'Checking the branch…' : 'Start watching'}
+        {saving ? 'Checking GitHub…' : 'Start watching'}
       </button>
     </form>
   )

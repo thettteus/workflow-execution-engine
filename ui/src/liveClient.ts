@@ -4,7 +4,7 @@
 // and browser-API-free so the fold itself is unit-tested without a server
 // (ADR 0010, github.com/coder/websocket on the server side).
 
-import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, LibraryRunSetup, Settings, Template } from './core/audit'
+import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, LibraryRunSetup, Settings, Template, WatchEvent } from './core/audit'
 import type { WFEvent } from './core/live'
 import type { Workflow, Worker } from './core/model'
 
@@ -327,7 +327,7 @@ export function saveLibraryRunSetup(baseUrl: string, id: string, setup: LibraryR
 
 export interface NewBranchWatch {
   repo: string
-  event?: 'merge' | 'pull_request'
+  event?: WatchEvent
   branch?: string
   workflow: string
   input: string
@@ -340,13 +340,13 @@ export interface NewBranchWatch {
   explorationFraction?: number
 }
 
-/** fetchWatches GETs /api/watches: every branch watch with its ledger. */
+/** fetchWatches GETs /api/watches: every watch with its ledger. */
 export function fetchWatches(baseUrl: string): Promise<BranchWatch[]> {
   return requestJSON(baseUrl, 'GET', '/api/watches')
 }
 
-/** createWatch POSTs /api/watches; the server checks the branch once and
- *  returns the baseline head or the reason it could not read it. */
+/** createWatch POSTs /api/watches; the server checks GitHub once and
+ *  returns the baseline or the reason it could not read it. */
 export function createWatch(baseUrl: string, watch: NewBranchWatch): Promise<BranchWatch> {
   return requestJSON(baseUrl, 'POST', '/api/watches', watch)
 }

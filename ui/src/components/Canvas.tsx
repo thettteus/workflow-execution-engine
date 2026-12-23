@@ -303,7 +303,7 @@ function Welcome({
             )}
             {onWatchBranch && (
               <button type="button" onClick={onWatchBranch}>
-                Branch watches
+                GitHub watches
               </button>
             )}
           </div>
