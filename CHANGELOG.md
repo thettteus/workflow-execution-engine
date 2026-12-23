@@ -42,6 +42,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 - The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk,
   Issue Triage and PR Review Autofix. Test Generator and Dependency Audit stay in `examples/`.
+- The canvas draws connections in right angles around the steps, writes each condition on its line ("if
+  approved"), and after a run shows the path it followed and the steps it did not run. Pointing at a step brings
+  its connections forward. Steps have readable names, and every workflow reads from left to right.
+- Zoom, arrange and add step share one bar. A workflow opens whole when it stays readable, and is framed again
+  when Run activity opens.
 - AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
   or what it still needs.
 - Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer

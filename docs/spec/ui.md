@@ -377,7 +377,7 @@ declares or choose one connection and model for the whole run (REQ-MODEL-07).
 The Worker editor shall offer the saved model connections first and, for an OpenAI-compatible connection,
 the models its server lists, and shall accept a typed model id. A new Worker shall start with no provider
 and no model, and saving shall wait until both are chosen. Each Worker node on the canvas shall show the
-provider and model its saved definition declares, or ask for a model when it has none.
+model, and on hover the provider, its saved definition declares, or ask for a model when it has none.
 - **Delivered by:** M2.20. **Verified by:** `WorkerEditor.test.tsx` and `Canvas.test.tsx`.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
@@ -440,6 +440,26 @@ draft changes other parts, the assistant shall list those parts before the draft
 - **Rationale:** the step is an instruction to the model, not a limit WEE can enforce, so the person must see
   both what was asked and what came back (REQ-AUTHOR-02).
 - **Delivered by:** M2.18. **Verified by:** `AssistantPanel.test.tsx`.
+
+### REQ-UI-52 — Connections that explain the flow
+The canvas shall arrange connected steps from left to right and continue a long workflow on the next row. It
+shall draw connections in right angles, around the steps whenever there is free space. A connection with a
+condition shall say it on the line in plain words, for example "if approved". After a run, the canvas shall
+show which connections the run followed, and mark the others and the steps it did not run without relying on
+color alone. Pointing at a step or selecting it shall bring its connections forward and dim the others. A
+connection that only hands over data, because other steps already set the order, shall appear with the steps
+it joins and stay hidden otherwise.
+- **Rationale:** a person must see why a step ran or did not without opening the YAML or the log. In a large
+  workflow, many connections repeat an order the others already show.
+- **Delivered by:** M2.18. **Verified by:** `core/route.test.ts`, `core/layout.test.ts`, `core/labels.test.ts`,
+  `Canvas.test.tsx`.
+
+### REQ-UI-53 — A canvas that opens readable
+A workflow shall open whole when its steps stay readable, and otherwise at its first steps. The canvas shall
+frame it again when the space changes height, unless the person moved the canvas. Zoom, show every step,
+arrange, and add step shall share one bar, and the map shall appear only while a step is out of view. Steps
+shall have readable names wherever the app shows them, with the ID one hover away.
+- **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`.
 
 ### REQ-UI-38 — Step settings panel
 The step settings panel shall group its fields under clear headings with each label above its field, keep the

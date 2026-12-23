@@ -4509,53 +4509,42 @@ html:has(.workspace-dialog[open]) {
   --grid-dot: 16%;
 }
 
-.canvas-actions {
-  position: absolute;
-  z-index: 10;
-  top: var(--header-space);
-  right: 12px;
-}
-
 :has(> .wee-flow) {
   container: canvas / inline-size;
 }
 
-.wee-flow .react-flow__controls {
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-.wee-flow .react-flow__controls-button {
-  width: 32px;
-  height: 32px;
-  border-bottom: 0;
-  --xy-controls-button-border-color: var(--color-border);
-  background: var(--color-surface);
-  color: var(--color-text-muted);
-  fill: currentColor;
-}
-
-.wee-flow .react-flow__controls-button:hover {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-}
-
-.wee-flow .react-flow__controls-button:last-child {
-  border-right: 0;
-}
-
-.wee-flow .react-flow__controls-button svg {
-  fill: currentColor;
-}
-
 .wee-flow-minimap {
+  overflow: hidden;
+  margin: 0 12px var(--canvas-bottom) 0 !important;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--color-surface) !important;
-  color: var(--color-text-muted);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-float);
+}
+
+/* The ends of a connection show when a person can use them. */
+.wee-flow .react-flow__handle {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--color-surface);
+  background: var(--color-text);
+  transition: opacity var(--motion-fast);
+
+  /* A larger target than the mark. */
+  &::after {
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    content: '';
+  }
+}
+
+@media (hover: hover) {
+  .wee-flow
+    .react-flow__node:not(:hover, .selected)
+    .react-flow__handle:not(.connectingfrom, .connectingto) {
+    opacity: 0;
+  }
 }
 
 .command-item[data-selected='true'] {
@@ -4935,9 +4924,9 @@ html:has(.workspace-dialog[open]) {
 }
 
 .workflow-run-warning mark {
-  padding: 0 3px;
-  background: var(--color-accent);
-  color: var(--color-accent-contrast);
+  background: none;
+  color: var(--color-warning);
+  font-weight: 600;
 }
 
 .workflow-run-warning button {
@@ -4949,7 +4938,6 @@ html:has(.workspace-dialog[open]) {
 }
 
 .step-card-heading,
-.step-card-model-heading,
 .step-card-run-line {
   display: flex;
   align-items: center;
@@ -4960,8 +4948,7 @@ html:has(.workspace-dialog[open]) {
   gap: 10px;
 }
 
-.step-card-heading,
-.step-card-model-heading {
+.step-card-heading {
   justify-content: space-between;
 }
 
@@ -4970,32 +4957,28 @@ html:has(.workspace-dialog[open]) {
 }
 
 /* The two kinds of step differ in shape, depth and icon, not in color: an AI
-   step is a round, raised card with a filled icon, a tool step a square, flat
-   block with an outlined one. */
+   step is a round, raised card with a filled icon, a tool step a squarer, flat
+   one with an outlined icon. Gray is left for steps a run did not reach. */
 /* In a layer below the utilities, so a step's run status recolors its border. */
 @layer components {
   .step-card {
-    border-color: var(--color-border);
-  }
-
-  .step-card[data-step='ai'] {
-    border-color: var(--color-border-strong);
+    border-color: color-mix(
+      in srgb,
+      var(--color-border-strong) 55%,
+      var(--color-border)
+    );
   }
 }
 
 .step-card {
   border-width: 1px;
-  border-radius: 3px;
-  background: var(--color-surface-muted);
-  transition:
-    border-color var(--motion-fast),
-    box-shadow var(--motion-fast);
+  border-radius: 6px;
+  background: var(--color-surface);
 }
 
 .step-card[data-step='ai'] {
-  border-radius: 26px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-md);
+  border-radius: 18px;
+  box-shadow: var(--shadow-float);
 }
 
 .step-card[data-step='invalid'] {
@@ -5010,8 +4993,8 @@ html:has(.workspace-dialog[open]) {
 .react-flow__node > .step-card[data-selected='true'] {
   border-color: var(--color-text);
   box-shadow:
-    0 0 0 2px var(--color-text),
-    var(--shadow-float);
+    0 0 0 1px var(--color-text),
+    var(--shadow-md);
 }
 
 .step-icon {
@@ -5020,8 +5003,9 @@ html:has(.workspace-dialog[open]) {
   place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 3px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-muted);
   color: var(--color-text);
 }
 
@@ -5038,13 +5022,13 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-accent-contrast);
 }
 
-.step-card .step-icon[data-step='ai'] {
+.step-card .step-icon {
   width: 34px;
   height: 34px;
 
   & svg {
-    width: 20px;
-    height: 20px;
+    width: 18px;
+    height: 18px;
   }
 }
 
@@ -5070,11 +5054,31 @@ html:has(.workspace-dialog[open]) {
   overflow-wrap: anywhere;
 }
 
+/* Two lines on the card; the title and the step settings have the rest. */
 .step-card :is(.step-card-does, .step-card-purpose) {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.step-card[data-status='running'] {
+  border-color: var(--color-info);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-info) 18%, transparent),
+    var(--shadow-float);
+}
+
+/* After a run, the steps it never reached step back. */
+.step-card {
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast),
+    opacity var(--motion-base, 200ms);
+}
+
+.step-card[data-reached='false']:not([data-selected='true'], :hover) {
+  opacity: 0.6;
 }
 
 .step-card-does[data-needs='true'] {
@@ -5135,9 +5139,88 @@ html:has(.workspace-dialog[open]) {
   left: calc(50% - 12px);
 }
 
+.step-edge-label {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: all;
+}
+
+.step-edge-condition {
+  overflow: hidden;
+  max-width: 160px;
+  padding: 1px 7px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 11px;
+  font-weight: 560;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .step-add[data-on='edge'] {
-  top: 0;
-  left: 0;
+  position: relative;
+}
+
+/* Beside a condition, so the condition stays readable. */
+.step-edge-condition + .step-add {
+  position: absolute;
+  bottom: calc(100% + 4px);
+}
+
+.step-edge .react-flow__edge-path {
+  stroke: var(--color-border-strong);
+  stroke-width: 1.5;
+  transition:
+    stroke var(--motion-fast),
+    opacity var(--motion-fast);
+}
+
+.step-edge[data-run='taken'] .react-flow__edge-path {
+  stroke: var(--color-text);
+  stroke-width: 2;
+}
+
+/* The step a person points at or has open brings its own lines forward. */
+.step-edge[data-focus='on'] .react-flow__edge-path {
+  stroke: var(--color-text);
+}
+
+:is(.step-edge, .step-edge-label)[data-focus='off'] {
+  opacity: 0.35;
+}
+
+:is(.step-edge, .step-edge-label) {
+  transition: opacity var(--motion-fast);
+}
+
+/* Another way already leads there, so this line waits for its steps. */
+:is(.step-edge, .step-edge-label)[data-quiet='true'] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+:is(
+    .react-flow__edge:focus-visible .step-edge,
+    .react-flow__edge.selected .step-edge,
+    .step-edge-label:focus-within
+  )[data-quiet] {
+  opacity: 1;
+}
+
+/* The arrow is part of the line, so it fades with it. */
+.step-edge[data-run='not-taken'] .react-flow__edge-path {
+  opacity: 0.35;
+  stroke-dasharray: 4 4;
+}
+
+.step-edge-label[data-run='not-taken'] .step-edge-condition {
+  border-style: dashed;
+  color: var(--color-text-muted);
 }
 
 @media (hover: hover) {
@@ -5535,8 +5618,6 @@ select.value-select:not([multiple], [size]) {
 
 .step-card-model-name,
 .step-card-usage {
-  font-family: var(--font-mono);
-  font-size: 11px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -5544,23 +5625,28 @@ select.value-select:not([multiple], [size]) {
 
 .step-card-usage {
   color: var(--color-text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .step-card-model {
-  margin-block-start: 8px;
-  padding: 4px 10px;
-  border-radius: 12px;
-  background: var(--color-surface-muted);
-  color: var(--color-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 18px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.step-card-scope {
+  flex: none;
+  color: var(--color-text-subtle);
   font-size: 11px;
 }
 
-.step-card-model-heading {
-  color: var(--color-text-muted);
-  font-weight: 600;
-}
-
 .step-card-size {
+  display: inline-block;
+  margin-block-start: 4px;
   padding: 1px 5px;
   border-radius: 4px;
   background: color-mix(
@@ -5579,6 +5665,26 @@ select.value-select:not([multiple], [size]) {
   line-height: 1.35;
 }
 
+.step-card-output-link {
+  margin-inline-start: auto;
+
+  & button {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin: -2px -4px -2px 0;
+    border-radius: 6px;
+    color: var(--color-text-muted);
+    cursor: pointer;
+
+    &:hover {
+      background: var(--color-surface-muted);
+      color: var(--color-text);
+    }
+  }
+}
+
 .step-card-run,
 .step-card-output {
   margin-block-start: 7px;
@@ -5586,8 +5692,24 @@ select.value-select:not([multiple], [size]) {
   border-block-start: 1px solid var(--color-border);
 }
 
-.step-card-run-line {
-  flex-wrap: wrap;
+.step-card-run-line > * {
+  flex: none;
+}
+
+/* One line, so a failed step keeps its size; the title and Run activity have the rest. */
+.step-card-run-line > .step-card-problem {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-danger);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wee-flow .react-flow__connection-path {
+  stroke: var(--color-text);
+  stroke-width: 1.5;
 }
 
 .step-card-error {
@@ -6099,21 +6221,22 @@ select.value-select:not([multiple], [size]) {
 
 /* The model name on an AI step doubles as its model picker. */
 .step-card-model-select {
-  width: 100%;
-  min-height: 24px;
-  padding-block: 2px;
+  /* As wide as the model's name, so the arrow stays beside it. */
+  field-sizing: content;
+  max-width: 100%;
+  min-height: 18px;
+  padding-block: 0;
   padding-inline-start: 0;
   border: 0;
   border-radius: 4px;
   background-color: transparent;
-  color: var(--color-text);
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px;
+  color: var(--color-text-muted);
+  font-size: 12px;
   cursor: pointer;
 }
 
 .step-card-model-select:hover {
-  background-color: var(--color-surface);
+  color: var(--color-text);
 }
 
 .step-menu {
@@ -6181,32 +6304,70 @@ select.value-select:not([multiple], [size]) {
   background: var(--color-surface-muted);
 }
 
-/* Add step sits at the bottom center of the canvas, clear of the zoom controls. */
+/* What acts on the canvas, in one island at its bottom center. */
 .step-dock {
   position: absolute;
   bottom: var(--canvas-bottom);
   left: 50%;
   z-index: 20;
-  display: grid;
-  justify-items: center;
-  gap: 8px;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  padding: 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-float);
   transform: translateX(-50%);
+
+  & button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    min-height: 32px;
+    white-space: nowrap;
+    border-radius: 10px;
+    cursor: pointer;
+    transition:
+      background-color var(--motion-fast),
+      color var(--motion-fast);
+  }
+
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.canvas-tool {
+  min-width: 32px;
+  color: var(--color-text-muted);
+
+  &:hover {
+    background: var(--color-surface-muted);
+    color: var(--color-text);
+  }
+}
+
+.canvas-zoom {
+  min-width: 44px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .step-dock-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 36px;
-  padding: 6px 14px;
-  border-radius: 999px;
-  box-shadow: var(--shadow-md);
+  gap: 6px;
+  margin-inline-start: 6px;
+  padding: 0 12px 0 10px;
+  background: var(--color-text);
+  color: var(--color-surface);
   font-size: 13px;
-}
+  font-weight: 600;
 
-.step-dock-toggle svg {
-  width: 14px;
-  height: 14px;
+  &:hover {
+    background: color-mix(in srgb, var(--color-text) 86%, var(--color-surface));
+  }
 }
 
 .step-choices button {
@@ -6304,7 +6465,7 @@ select.value-select:not([multiple], [size]) {
   animation: view-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Closed, it is one more island. Zoom and Add step share its line. */
+/* Closed, it is one more island on the line of the canvas tools. */
 .canvas-column > .timeline-dock:not([data-expanded='true']) {
   position: absolute;
   z-index: 20;
@@ -6312,21 +6473,9 @@ select.value-select:not([multiple], [size]) {
   left: var(--edge);
 }
 
-.wee-flow .react-flow__controls {
-  margin: 0 0 16px calc(var(--edge) + 238px);
-}
-
-.canvas-column:has(> .timeline-dock[data-expanded='true']) .react-flow__controls {
-  margin: 0 0 12px max(12px, var(--dock-left));
-}
-
 @container workspace (width < 800px) {
   .timeline-dock:not([data-expanded='true']) .activity-dock-header > .btn {
     display: none;
-  }
-
-  .wee-flow .react-flow__controls {
-    margin-left: calc(var(--edge) + 164px);
   }
 }
 
@@ -6345,15 +6494,13 @@ select.value-select:not([multiple], [size]) {
     & .step-toast {
       bottom: calc(var(--canvas-bottom) + 100px);
     }
-
-    & .react-flow__controls {
-      margin: 0 0 calc(var(--canvas-bottom) + 54px) 12px;
-    }
   }
+}
 
-  .canvas-actions {
-    top: auto;
-    bottom: calc(var(--canvas-bottom) + 56px);
+/* The canvas tools need the corner the map would take. */
+@container canvas (width < 860px) {
+  .wee-flow-minimap {
+    display: none;
   }
 }
 
@@ -6367,7 +6514,7 @@ select.value-select:not([multiple], [size]) {
     }
   }
 
-  @container canvas (width < 480px) {
+  @container canvas (width < 620px) {
     .step-dock {
       bottom: calc(var(--canvas-bottom) + 52px);
     }

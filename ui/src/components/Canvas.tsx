@@ -1,18 +1,19 @@
 import {
   Background,
-  Controls,
+  ConnectionLineType,
   MarkerType,
   MiniMap,
   ReactFlow,
   useReactFlow,
   useStore,
   type NodeTypes,
+  type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 import {
-  initialFitView,
+  openingViewport,
   OVERVIEW_MIN_ZOOM,
   READABLE_FIT_VIEW,
 } from '../core/canvas'
@@ -21,9 +22,12 @@ import { useLocalModels } from '../modelSelection'
 import { useProviderKeys } from '../setupStatus'
 import { closeStepPicker, openStepPicker, useStepPicker } from '../core/stepPicker'
 import { stepActions, stepLook, type StepAction } from '../core/steps'
-import { PREVIEW_HEIGHT, STEP_WIDTH } from '../core/layout'
+import { conditionLabel, workflowLabel } from '../core/labels'
+import { COMPACT_HEIGHT, PREVIEW_HEIGHT, STEP_WIDTH } from '../core/layout'
 import type { CanvasNode } from '../core/graph'
+import { impliedEdges, routeEdges } from '../core/route'
 import { useWorkspace } from '../store'
+import { useWatchedRun } from '../watchedRun'
 import { createFirstStepWorkflow } from '../workspacePersistence'
 import { PlusIcon, StepEdge } from './StepEdge'
 import { StepIcon } from './StepIcon'
@@ -76,7 +80,37 @@ export function Canvas({
   // (REQ-UI-02's "animated edge flow") — a pure rendering overlay, never
   // written back into the canonical edge (which carries no `animated` field).
   const liveNodes = useLive((s) => s.live.nodes)
-  const isWatching = useLive((s) => s.live.state !== 'idle')
+  const isWatching = useWatchedRun()
+  const runOver = useLive(
+    (s) => isWatching && s.live.state !== 'running' && s.live.state !== 'paused',
+  )
+  const implied = useMemo(() => impliedEdges(edges), [edges])
+  const routes = useMemo(
+    () =>
+      routeEdges(
+        new Map(
+          nodes.map((n) => [
+            n.id,
+            {
+              ...n.position,
+              width: STEP_WIDTH,
+              height: n.measured?.height ?? COMPACT_HEIGHT,
+            },
+          ]),
+        ),
+        // The lines always on screen choose their way first.
+        [...edges].sort((a, b) => +implied.has(a.id) - +implied.has(b.id)),
+      ),
+    [nodes, edges, implied],
+  )
+  // React Flow needs each node tagged with its registered type.
+  const typedNodes = useMemo(
+    () => nodes.map((n) => ({ ...n, type: 'workflow' })),
+    [nodes],
+  )
+  const chosen = useWorkspace((s) => s.selectedNodeId)
+  const [pointed, setPointed] = useState<string | null>(null)
+  const active = pointed ?? chosen
 
   if (nodes.length === 0) {
     return (
@@ -98,27 +132,44 @@ export function Canvas({
     )
   }
 
-  // React Flow needs each node tagged with its registered type.
-  const typedNodes = nodes.map((n) => ({ ...n, type: 'workflow' }))
-  const renderedEdges = edges.map((e) => ({
-    ...e,
-    type: 'step',
-    markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
-    animated: isWatching && liveNodes[e.target]?.status === 'running',
-  }))
+  const renderedEdges = edges.map((e) => {
+    // A step runs only when every connection into it held, so a connection was
+    // followed exactly when its target started.
+    const started =
+      isWatching && (liveNodes[e.target]?.status ?? 'pending') !== 'pending'
+    const run: 'taken' | 'not-taken' | undefined = started
+      ? 'taken'
+      : runOver
+        ? 'not-taken'
+        : undefined
+    const condition = e.data?.condition
+    const linked = e.source === active || e.target === active
+    const quiet = implied.has(e.id) && !condition && !linked
+    const focus: 'on' | 'off' | undefined = linked ? 'on' : active ? 'off' : undefined
+    return {
+      ...e,
+      type: 'step',
+      data: { ...e.data, route: routes.get(e.id), run, quiet, focus },
+      ariaLabel: `${e.source} to ${e.target}${condition ? `, ${conditionLabel(condition)}` : ''}${
+        run === 'taken' ? ', followed' : run ? ', not followed' : ''
+      }`,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        // Drawn in canvas units, so a thicker line keeps the same arrow.
+        markerUnits: 'userSpaceOnUse',
+        width: 22,
+        height: 22,
+        color:
+          run === 'taken' || linked
+            ? 'var(--color-text)'
+            : 'var(--color-border-strong)',
+      },
+      animated: started && liveNodes[e.target]?.status === 'running',
+    }
+  })
 
   return (
     <div className="canvas-grid relative h-full">
-      <div className="canvas-actions">
-        <button
-          type="button"
-          className="btn"
-          onClick={relayout}
-          title="Arrange steps by dependency and recenter the canvas"
-        >
-          Arrange steps
-        </button>
-      </div>
       <ReactFlow
         key={`${documentId}:${arrangement}`}
         className="wee-flow"
@@ -130,6 +181,8 @@ export function Canvas({
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onNodeClick={(_, n) => selectNode(n.id)}
+        onNodeMouseEnter={(_, n) => setPointed(n.id)}
+        onNodeMouseLeave={() => setPointed(null)}
         onPaneClick={() => selectNode(null)}
         // Deleting a step takes its connections with it as one undoable edit.
         onBeforeDelete={async ({ nodes: doomed }) => {
@@ -137,36 +190,16 @@ export function Canvas({
           removeNodes(doomed.map((n) => n.id))
           return false
         }}
+        connectionLineType={ConnectionLineType.SmoothStep}
         minZoom={OVERVIEW_MIN_ZOOM}
-        fitView
-        fitViewOptions={initialFitView(nodes)}
         proOptions={{ hideAttribution: true }}
       >
         <Background color="transparent" gap={18} />
-        <Controls
-          className="wee-flow-controls"
-          orientation="horizontal"
-          showInteractive={false}
-          fitViewOptions={{ ...READABLE_FIT_VIEW, minZoom: OVERVIEW_MIN_ZOOM }}
-        />
-        {/* A map of a small graph only covers its steps. */}
-        {nodes.length > MINIMAP_MIN_STEPS && (
-          <MiniMap
-            pannable
-            zoomable
-            className="wee-flow-minimap"
-            maskColor="color-mix(in srgb, var(--color-bg) 72%, transparent)"
-            nodeColor={(n: CanvasNode) =>
-              stepLook(n.data.node).kind === 'ai'
-                ? 'var(--color-text)'
-                : 'var(--color-surface-muted)'
-            }
-            nodeStrokeColor="var(--color-border-strong)"
-          />
-        )}
+        {nodes.length > MINIMAP_MIN_STEPS && <Overview />}
+        <CanvasToolbar onArrange={relayout} />
+        <OpeningView />
         <FollowNewStep />
       </ReactFlow>
-      <StepDock />
       <StepPicker onAskAI={onDraft} />
       <RemovedToast />
     </div>
@@ -351,6 +384,33 @@ const firstSteps = ['ai-step', 'list-files', 'run-command', 'get-url', 'git-diff
   (id) => stepActions.find((action) => action.id === id)!,
 )
 
+// The workflow opens framed, and is framed again when the space changes height,
+// such as when Run activity opens, unless a person moved the canvas since.
+function OpeningView() {
+  const flow = useReactFlow()
+  const width = useStore((s) => s.width)
+  const height = useStore((s) => s.height)
+  const framed = useRef<{ height: number; view: Viewport; until: number } | null>(null)
+  useEffect(() => {
+    if (!width || !height || framed.current?.height === height) return
+    const last = framed.current?.view
+    const now = flow.getViewport()
+    const moving = Date.now() < (framed.current?.until ?? 0)
+    if (
+      last &&
+      !moving &&
+      (Math.abs(last.x - now.x) > 1 ||
+        Math.abs(last.y - now.y) > 1 ||
+        last.zoom !== now.zoom)
+    )
+      return
+    const view = openingViewport(useWorkspace.getState().nodes, width, height)
+    framed.current = { height, view, until: Date.now() + 400 }
+    void flow.setViewport(view, { duration: last ? 260 : 0 })
+  }, [flow, width, height])
+  return null
+}
+
 // A new step comes into view at the current zoom, however it was added.
 function FollowNewStep() {
   const flow = useReactFlow()
@@ -396,15 +456,83 @@ function FollowNewStep() {
   return null
 }
 
-// StepDock is the canvas's add-step control (REQ-UI-37), so adding a step never
-// depends on the command palette.
-function StepDock() {
-  const open = useStepPicker((s) => s.place !== null)
+/** Overview is a small map, shown only while some step is out of view. */
+function Overview() {
+  const needed = useStore(({ nodes, transform: [x, y, zoom], width, height }) =>
+    nodes.some(({ position, measured }) => {
+      const left = position.x * zoom + x
+      const top = position.y * zoom + y
+      return (
+        left < 0 ||
+        top < 0 ||
+        left + STEP_WIDTH * zoom > width ||
+        top + (measured?.height ?? COMPACT_HEIGHT) * zoom > height
+      )
+    }),
+  )
+  if (!needed) return null
   return (
-    <div className="step-dock">
+    <MiniMap
+      pannable
+      zoomable
+      className="wee-flow-minimap"
+      style={{ width: 168, height: 108 }}
+      maskColor="color-mix(in srgb, var(--color-bg) 72%, transparent)"
+      nodeColor={(n: CanvasNode) =>
+        stepLook(n.data.node).kind === 'ai'
+          ? 'var(--color-text-subtle)'
+          : 'var(--color-border)'
+      }
+      nodeBorderRadius={12}
+    />
+  )
+}
+
+// CanvasToolbar holds what acts on the whole canvas. Adding a step stays in
+// view, so it never depends on the command palette (REQ-UI-37).
+function CanvasToolbar({ onArrange }: { onArrange: () => void }) {
+  const flow = useReactFlow()
+  const zoom = useStore((s) => Math.round(s.transform[2] * 100))
+  const open = useStepPicker((s) => s.place !== null)
+  const move = { duration: 180 }
+  const tools = [
+    ['Zoom out', 'M3.5 8h9', () => flow.zoomOut(move)],
+    ['Zoom in', 'M8 3.5v9M3.5 8h9', () => flow.zoomIn(move)],
+    [
+      'Show every step',
+      'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
+      () =>
+        flow.fitView({ ...READABLE_FIT_VIEW, ...move, minZoom: OVERVIEW_MIN_ZOOM }),
+    ],
+    [
+      'Arrange steps',
+      'M2 6.5h3.5v3H2zM10.5 2.5H14v3h-3.5zM10.5 10.5H14v3h-3.5zM5.5 8H8M10.5 4H8v8h2.5',
+      onArrange,
+    ],
+  ] as const
+  const button = ([label, path, run]: (typeof tools)[number]) => (
+    <button key={label} type="button" className="canvas-tool" aria-label={label} title={label} onClick={() => void run()}>
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={path} />
+      </svg>
+    </button>
+  )
+  return (
+    <div className="step-dock" role="group" aria-label="Canvas tools">
+      {button(tools[0])}
       <button
         type="button"
-        className="btn step-dock-toggle"
+        className="canvas-tool canvas-zoom"
+        aria-label={`Zoom ${zoom}%. Return to 100%`}
+        title="Return to 100%"
+        onClick={() => void flow.zoomTo(1, move)}
+      >
+        {zoom}%
+      </button>
+      {tools.slice(1).map(button)}
+      <button
+        type="button"
+        className="step-dock-toggle"
         data-step-picker
         aria-expanded={open}
         aria-keyshortcuts="A"
@@ -438,7 +566,7 @@ function RemovedToast() {
   if (!ids) return null
   return (
     <div className="step-toast" role="status">
-      <span>Deleted {ids.length === 1 ? ids[0] : `${ids.length} steps`}</span>
+      <span>Deleted {ids.length === 1 ? workflowLabel(ids[0]) : `${ids.length} steps`}</span>
       <button type="button" onClick={undo}>
         Undo
       </button>

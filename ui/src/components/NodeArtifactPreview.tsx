@@ -31,6 +31,31 @@ export function NodeArtifactPreview({
   const [expanded, setExpanded] = useState(false)
   if (!record?.hash) return null
 
+  const dialog = expanded && (
+    <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
+      <div className="dialog-content">
+        <ArtifactViewer record={record} />
+      </div>
+    </WorkspaceDialog>
+  )
+  if (compact)
+    return (
+      <div
+        className="nodrag step-card-output-link"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          type="button"
+          title="View output"
+          aria-label="View output"
+          onClick={() => setExpanded(true)}
+        >
+          <ExpandIcon />
+        </button>
+        {dialog}
+      </div>
+    )
+
   return (
     <div
       className="nodrag step-card-output"
@@ -47,39 +72,31 @@ export function NodeArtifactPreview({
         </span>
         <button
           type="button"
-          className={
-            compact
-              ? 'nodrag rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 hover:bg-neutral-100'
-              : 'nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700'
-          }
+          className="nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700"
           title="Expand this node's full output"
-          aria-label={compact ? undefined : 'Expand output'}
+          aria-label="Expand output"
           onClick={() => setExpanded(true)}
         >
-          {compact ? (
-            'View output'
-          ) : (
-            <svg
-              className="editor-tab-icon"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path d="M10 2.5h3.5V6m0-3.5-4 4M6 13.5H2.5V10m0 3.5 4-4" />
-            </svg>
-          )}
+          <ExpandIcon />
         </button>
       </div>
-      {!compact && <Snippet record={record} />}
-      {expanded && (
-        <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
-          <div className="dialog-content">
-            <ArtifactViewer record={record} />
-          </div>
-        </WorkspaceDialog>
-      )}
+      <Snippet record={record} />
+      {dialog}
     </div>
+  )
+}
+
+function ExpandIcon() {
+  return (
+    <svg
+      className="editor-tab-icon"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M10 2.5h3.5V6m0-3.5-4 4M6 13.5H2.5V10m0 3.5 4-4" />
+    </svg>
   )
 }
 

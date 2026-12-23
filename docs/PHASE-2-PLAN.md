@@ -1070,7 +1070,7 @@ Acceptance:
 **Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
 
 **Requirements:** REQ-CTRL-08..10 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and
-REQ-UI-37..43 ([UI spec](spec/ui.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md) (proposed).
+REQ-UI-37..53 ([UI spec](spec/ui.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md) (proposed).
 
 Tasks (each its own reviewed commit):
 
@@ -1114,6 +1114,8 @@ Tasks (each its own reviewed commit):
       Done on 2026-12-22 except the Markdown file import.
 - [x] Easier steps (REQ-UI-17, REQ-UI-50, requested by the owner on 2026-12-22): AI steps and tool steps that
       differ in shape, depth and icon, and one searchable list of actions, also inside a connection.
+- [x] Connections and compact steps (REQ-UI-52..53, owner-approved on 2026-12-22): lines in right angles around
+      the steps, conditions written on them, the path a run followed, and smaller steps from left to right.
 - [x] Assistant target (REQ-UI-51, requested by the owner on 2026-12-22): the assistant names the step or
       workflow each request changes, and warns when a draft goes beyond the step.
 - [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the

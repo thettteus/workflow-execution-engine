@@ -4,6 +4,9 @@ import { useState } from 'react'
 import type { CanvasNode } from '../core/graph'
 import type { ModelConfig } from '../core/model'
 import type { NodeStatus } from '../core/live'
+import { workflowLabel } from '../core/labels'
+import { STEP_WIDTH } from '../core/layout'
+import { PORT_Y } from '../core/route'
 import { signal } from '../core/status'
 import { openStepPicker } from '../core/stepPicker'
 import { describeStep, stepLook } from '../core/steps'
@@ -17,6 +20,7 @@ import {
 import { persistStepModel } from '../workspacePersistence'
 import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
+import { useWatchedRun } from '../watchedRun'
 import { useWorker } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
 import { PlusIcon } from './StepEdge'
@@ -33,8 +37,6 @@ export function WorkflowNode({
   id,
   data,
   selected: marked,
-  sourcePosition = Position.Right,
-  targetPosition = Position.Left,
 }: NodeProps<CanvasNode>) {
   const node = data.node
   // A step added or opened from elsewhere is chosen before the canvas marks it.
@@ -46,19 +48,18 @@ export function WorkflowNode({
 
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
-  const path = useWorkspace((s) => s.fileName)
-  const workspaceId = useWorkspace((s) => s.meta.id)
   const runTab = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
-  const isWatching =
-    live.state !== 'idle' &&
-    (runTab?.workflowRef
-      ? runTab.workflowRef === path
-      : !live.workflow || live.workflow === workspaceId)
+  const isWatching = useWatchedRun()
   const status: NodeStatus =
     (isWatching ? live.nodes[id]?.status : undefined) ?? 'pending'
   const statusSignal = signal(status)
   const nodeStatusLabel = status === 'succeeded' ? 'done' : statusSignal.label
   const showStatus = isWatching && status !== 'pending'
+  const notReached =
+    isWatching &&
+    !showStatus &&
+    live.state !== 'running' &&
+    live.state !== 'paused'
   const record = isWatching ? audit?.nodes[id] : undefined
   const liveNode = isWatching ? live.nodes[id] : undefined
   const cost = liveNode?.costUsd ?? record?.costUsd ?? 0
@@ -79,16 +80,21 @@ export function WorkflowNode({
       // content (the artifact preview's expand button, M1.14b) above React
       // Flow's edge SVG layer — an edge's invisible, wider click-hit stroke
       // can otherwise sit on top of a card its bezier path passes close to.
-      className={`step-card relative z-10 w-64 px-3 py-2.5 text-sm ${
-        !selected && showStatus ? statusSignal.borderClass : ''
-      } ${status === 'running' ? 'animate-pulse' : ''}`}
+      className={`step-card relative z-10 px-3 py-2.5 text-sm ${
+        !selected && showStatus && status !== 'succeeded' && status !== 'cached'
+          ? statusSignal.borderClass
+          : ''
+      }`}
+      data-status={isWatching ? status : undefined}
       data-step={kind}
       data-selected={selected}
+      data-reached={!notReached}
+      style={{ width: STEP_WIDTH }}
     >
       <Handle
         type="target"
-        position={targetPosition}
-        className="!bg-neutral-400"
+        position={Position.Left}
+        style={{ top: PORT_Y }}
       />
       <div className="step-card-heading">
         <StepIcon name={icon} />
@@ -97,11 +103,44 @@ export function WorkflowNode({
             className="truncate font-semibold text-neutral-900"
             title={node.id}
           >
-            {node.id}
+            {workflowLabel(node.id)}
           </div>
-          <div className="step-card-kind" title={node.worker}>
-            {label}
-          </div>
+          {kind === 'ai' ? (
+            <div
+              className="step-card-model"
+              role="group"
+              aria-label={`Model for step ${id}`}
+            >
+              <span className="sr-only">{label}</span>
+              {!actual && !preference && declared?.model && node.worker ? (
+                <StepModelPicker
+                  stepId={id}
+                  workerRef={node.worker}
+                  model={declared}
+                />
+              ) : effective?.model ? (
+                <div
+                  className="step-card-model-name"
+                  title={`${actual ? 'Model in this run' : 'Model for the next run'}: ${effective.provider} · ${effective.model}`}
+                >
+                  {effective.model}
+                </div>
+              ) : (
+                <span className="token-muted">
+                  {declared === undefined
+                    ? 'Resolving model…'
+                    : 'Choose a model in step settings'}
+                </span>
+              )}
+              {(actual || preference) && (
+                <span className="step-card-scope">
+                  {actual ? 'this run' : 'next run'}
+                </span>
+              )}
+            </div>
+          ) : (
+            <div className="step-card-kind">{label}</div>
+          )}
         </div>
         <StepMenu stepId={id} />
       </div>
@@ -115,52 +154,13 @@ export function WorkflowNode({
           {purpose}
         </p>
       )}
-      {kind === 'ai' && (
-        <div
-          className="step-card-model"
-          role="group"
-          aria-label={`Model for step ${id}`}
+      {smallModel && (
+        <span
+          className="step-card-size"
+          title="Use shorter inputs with this model."
         >
-          {(actual || preference || smallModel) && (
-            <div className="step-card-model-heading">
-              <span>
-                {actual
-                  ? 'Model in this run'
-                  : preference
-                    ? 'Model for next run'
-                    : ''}
-              </span>
-              {smallModel && (
-                <span className="step-card-size">Small model</span>
-              )}
-            </div>
-          )}
-          {!actual && !preference && declared?.model && node.worker ? (
-            <StepModelPicker
-              stepId={id}
-              workerRef={node.worker}
-              model={declared}
-            />
-          ) : effective?.model ? (
-            <div
-              className="step-card-model-name"
-              title={`Model: ${effective.provider} · ${effective.model}`}
-            >
-              {effective.model}
-            </div>
-          ) : (
-            <span className="token-muted">
-              {declared === undefined
-                ? 'Resolving model…'
-                : 'Choose a model in step settings'}
-            </span>
-          )}
-          {smallModel && (
-            <p className="step-card-model-note">
-              Use shorter inputs with this model.
-            </p>
-          )}
-        </div>
+          Small model
+        </span>
       )}
       {isWatching && (
         <div
@@ -171,7 +171,7 @@ export function WorkflowNode({
           <div className="step-card-run-line">
             <span className={statusSignal.badgeClass}>
               <span aria-hidden="true">{statusSignal.icon}</span>
-              {showStatus ? nodeStatusLabel : 'pending'}
+              {showStatus ? nodeStatusLabel : notReached ? 'not run' : 'pending'}
             </span>
             {!!liveNode?.escalations && (
               <span
@@ -182,33 +182,40 @@ export function WorkflowNode({
                 {signal('escalated').label}
               </span>
             )}
-            {kind === 'ai' && showStatus && (
-              <span className="step-card-usage">
-                ${cost.toFixed(4)} · {tokens} tok
+            {data.compact && error ? (
+              <span className="step-card-problem" title={error}>
+                {error.replace(/^node "[^"]*": /, '')}
               </span>
+            ) : (
+              kind === 'ai' &&
+              showStatus &&
+              cost + tokens > 0 && (
+                <span className="step-card-usage">
+                  ${cost.toFixed(4)} · {tokens} tok
+                </span>
+              )
             )}
+            {data.compact && <NodeArtifactPreview record={record} compact />}
           </div>
-          {error && (
-            <div
-              className={`step-card-error ${data.compact ? 'truncate' : 'overflow-hidden'}`}
-              title={error}
-            >
+          {error && !data.compact && (
+            <div className="step-card-error overflow-hidden" title={error}>
               {error}
             </div>
           )}
         </div>
       )}
-      <NodeArtifactPreview record={record} compact={data.compact} />
+      {!data.compact && <NodeArtifactPreview record={record} />}
       <Handle
         type="source"
-        position={sourcePosition}
-        className="!bg-neutral-400"
+        position={Position.Right}
+        style={{ top: PORT_Y }}
       />
       {last && (
         <button
           type="button"
           className="nodrag nopan step-add"
-          data-on={sourcePosition}
+          data-on="right"
+          style={{ top: PORT_Y - 12 }}
           data-step-picker
           aria-label={`Add a step after ${id}`}
           onClick={(e) => {
