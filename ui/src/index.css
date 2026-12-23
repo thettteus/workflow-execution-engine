@@ -6423,8 +6423,17 @@ select.value-select:not([multiple], [size]) {
   transform-origin: top right;
 }
 
+.notification-popover {
+  --pop: 6px;
+}
+
 [cmdk-dialog][data-state='closed'] {
   animation: fade-out 110ms ease-in forwards;
+}
+
+.notification-toast,
+.step-toast {
+  animation: view-in 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),

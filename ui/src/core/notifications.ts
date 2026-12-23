@@ -89,7 +89,7 @@ function notificationFor(
   key: NotificationEventKey,
 ): AppNotification {
   const workflow = live.workflow ? `${live.workflow}@${live.version ?? ''}` : ev.executionId
-  const metrics = `$${live.totalCostUsd.toFixed(4)} · ${live.totalTokens} tok`
+  const metrics = `$${live.totalCostUsd.toFixed(4)} · ${live.totalTokens.toLocaleString('en')} tokens`
   const node = ev.nodeId ? ` · ${ev.nodeId}` : ''
   const titles: Record<NotificationEventKey, string> = {
     finished: 'Run finished',

@@ -53,6 +53,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
   which is the default.
 - Evaluation reports saved before the reference model was recorded open instead of failing.
+- Opening an old run no longer sends a "Run finished" notification. A run that still waits for a review does.
 - Step settings show the text of a new AI step version saved elsewhere, instead of the previous text
   under the new version number. Unsaved edits are kept.
 
