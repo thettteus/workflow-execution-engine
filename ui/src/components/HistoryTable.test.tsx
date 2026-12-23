@@ -49,7 +49,7 @@ describe('HistoryTable', () => {
     expect(screen.getByText('wf-1')).toBeInTheDocument()
     expect(screen.getByText('wf-2')).toBeInTheDocument()
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
-    expect(screen.getByText('4.0s')).toBeInTheDocument()
+    expect(screen.getByText('4s')).toBeInTheDocument()
   })
 
   it('shows the executionsError and a placeholder for an empty list', () => {

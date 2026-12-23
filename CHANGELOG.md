@@ -22,6 +22,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   steps, tools and waiting for approval; and the runs of each workflow. Select a workflow to narrow them. They replace the seven-day totals. `GET /api/executions` reports the time
   split, the spend by step, and the failed step and reason of each run.
 
+
+### Changed
+
+- A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the
+  slowest steps, and retries, format errors and failures, above the table of every step.
 - The dark theme is lighter, with softer text and clearer borders.
 
 ### Fixed

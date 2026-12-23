@@ -1345,15 +1345,138 @@ select:not([multiple]):not([size]) {
   color: var(--color-text);
 }
 
-.orchestrator-metrics-empty {
-  padding-block: 10px;
+/* A run's own Metrics tab. */
+.run-metrics > .run-cells {
+  border: solid var(--color-border);
+  border-width: 1px;
 }
 
-.orchestrator-period-metrics {
+.run-metrics > .run-cells:first-child {
+  border-radius: 12px 12px 0 0;
+}
+
+.run-metrics > .run-cells + .run-cells {
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+.run-metrics > .run-cells + .run-cells > * {
+  margin-top: 0;
+  border-top: 0;
+}
+
+.run-cells[data-row='figures'] {
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 10px 12px;
-  padding-top: 12px;
+}
+
+.step-bars {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.step-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 7.5rem) minmax(0, 1fr) 4rem;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-bars li > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-bars strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: end;
+}
+
+.step-bar i {
+  display: block;
+  min-width: 3px;
+  height: 14px;
+  border-radius: 0 4px 4px 0;
+}
+
+.run-checks {
+  margin-block: 8px;
+}
+
+.run-checks > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 7px;
+}
+
+.run-checks > div + div {
   border-top: 1px solid var(--color-border);
+}
+
+.run-checks dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.run-checks > [data-problem='true'] > * {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.run-metrics summary {
+  width: fit-content;
+  padding-block: 18px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.run-steps {
+  overflow-x: auto;
+}
+
+.run-steps table {
+  width: 100%;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-steps :is(th, td) {
+  height: 32px;
+  padding-inline: 0 16px;
+  border-bottom: 1px solid var(--color-border);
+  font-weight: 400;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.run-steps thead th {
+  color: var(--color-text-muted);
+}
+
+.run-steps :is(th, td):nth-child(n + 3) {
+  text-align: end;
+}
+
+.run-steps small {
+  color: var(--color-text-muted);
+}
+
+@container (width < 900px) {
+  .run-cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .run-cells > section:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .run-metrics > .run-cells + .run-cells > section:last-child {
+    border-top: 1px solid var(--color-border);
+  }
 }
 
 @container (width < 700px) {
@@ -1381,10 +1504,24 @@ select:not([multiple]):not([size]) {
   }
 }
 
-.orchestrator-period-metrics dd {
-  margin-top: 2px;
-  font-size: 15px;
-  overflow-wrap: anywhere;
+@container (width < 520px) {
+  .flow {
+    --x2: 60%;
+  }
+
+  .run-cells:not([data-row='figures']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .run-metrics > .run-cells + .run-cells > * + * {
+    border-top: 1px solid var(--color-border);
+  }
+
+  .run-charts > :is(header, section:not(.run-each)),
+  .run-cells > *,
+  .run-each > .run-charts-heading {
+    padding-inline: 14px;
+  }
 }
 
 @media (max-width: 800px) {
@@ -4524,16 +4661,6 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-text);
 }
 
-.history-row:hover {
-  background: var(--color-surface-muted);
-  color: var(--color-text);
-}
-
-.history-row:hover td,
-.history-row:hover span {
-  color: var(--color-text);
-}
-
 /* Tailwind's white and neutral utilities read these variables, so in dark mode
    they follow the semantic tokens: one color system, any utility, no overrides. */
 :root[data-theme='dark'] {
@@ -5895,6 +6022,74 @@ html:has(.workspace-dialog[open]) {
 
 .run-cells[data-row='pair'] > section:last-child {
   grid-column: auto;
+}
+
+.run-history tbody tr {
+  position: relative;
+}
+
+.run-history tbody tr:has(button):hover {
+  background: var(--color-surface-muted);
+}
+
+/* The whole row opens the run. */
+.run-history tbody button::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+
+.run-history thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+}
+
+.run-history thead svg {
+  width: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transition: transform var(--motion-move);
+}
+
+.run-history thead svg[data-dir='asc'] {
+  transform: rotate(180deg);
+}
+
+.run-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.run-state::before {
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--state, var(--color-text-muted));
+  border-radius: 50%;
+  content: '';
+}
+
+.run-state:is([data-state='succeeded'], [data-state='running'])::before {
+  background: var(--state);
+}
+
+.run-state[data-state='succeeded'] {
+  --state: var(--chart-ok);
+}
+
+.run-state[data-state='failed'] {
+  --state: var(--chart-fail);
+}
+
+.run-state[data-state='running'] {
+  --state: var(--chart-ai);
+}
+
+.run-state[data-state='paused'] {
+  --state: var(--chart-wait);
 }
 
 /* Fewer and gentler: screens still fade, nothing travels, grows or draws in. */

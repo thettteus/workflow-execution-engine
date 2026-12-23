@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 
+import { duration, exactMoney } from '../core/chartData'
+import { workflowLabel } from '../core/labels'
 import { signal, type SignalKey } from '../core/status'
 import { useLive } from '../liveStore'
 
@@ -64,60 +66,37 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
           refresh. {executionsError}
         </p>
       )}
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-left text-[12px]">
+      <div className="run-steps run-history">
+        <table>
           <thead>
-            <tr className="border-b border-neutral-200 text-neutral-500">
-              <SortableHeader
-                label="Workflow"
-                sortKey="workflow"
-                active={sortKey}
-                dir={sortDir}
-                onSort={toggleSort}
-              />
-              <th className="py-1 pr-2 font-medium">Run</th>
-              <SortableHeader
-                label="Status"
-                sortKey="state"
-                active={sortKey}
-                dir={sortDir}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Cost"
-                sortKey="spentCostUsd"
-                active={sortKey}
-                dir={sortDir}
-                onSort={toggleSort}
-              />
-              <SortableHeader
-                label="Duration"
-                sortKey="durationMs"
-                active={sortKey}
-                dir={sortDir}
-                onSort={toggleSort}
-              />
+            <tr>
+              <SortableHeader label="Workflow" sortKey="workflow" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <SortableHeader label="Status" sortKey="state" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <SortableHeader label="Cost" sortKey="spentCostUsd" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <SortableHeader label="Duration" sortKey="durationMs" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <th scope="col">Run</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody data-arrows="y">
             {sorted.map((e) => (
-              <tr
-                key={e.id}
-                className="history-row border-b border-neutral-100 text-neutral-700"
-              >
-                <td className="py-1 pr-2 text-neutral-900">
-                  {e.workflow}
-                  <span className="font-mono text-neutral-400">@{e.version}</span>
+              <tr key={e.id}>
+                <th scope="row">
+                  {workflowLabel(e.workflow)} <small>{e.version}</small>
                   {e.trigger && (
-                    <span
-                      className="block text-xs text-neutral-500"
-                      title={`Started by a watch on ${e.trigger.repo} ${e.trigger.branch}`}
-                    >
-                      {e.trigger.branch} @ {e.trigger.commit.slice(0, 7)}
-                    </span>
+                    <small title={`Started by a watch on ${e.trigger.repo} ${e.trigger.branch}`}>
+                      {' '}
+                      · {e.trigger.branch} @ {e.trigger.commit.slice(0, 7)}
+                    </small>
                   )}
+                </th>
+                <td>
+                  <span className="run-state" data-state={e.state}>
+                    {workflowLabel(signal(e.state as SignalKey).label)}
+                  </span>
                 </td>
-                <td className="py-1 pr-2">
+                <td>{exactMoney(e.spentCostUsd)}</td>
+                <td>{e.durationMs > 0 ? duration(e.durationMs) : '—'}</td>
+                <td>
                   <button
                     type="button"
                     className="history-run-link"
@@ -127,20 +106,11 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                     {e.id}
                   </button>
                 </td>
-                <td className="py-1 pr-2">
-                  <StatusBadge state={e.state} />
-                </td>
-                <td className="py-1 pr-2 font-mono tabular-nums">
-                  ${e.spentCostUsd.toFixed(4)}
-                </td>
-                <td className="py-1 font-mono tabular-nums">
-                  {fmtMs(e.durationMs)}
-                </td>
               </tr>
             ))}
             {sorted.length === 0 && (
               <tr>
-                <td colSpan={5} className="py-2 text-neutral-500">
+                <td colSpan={5}>
                   No runs recorded yet. Press Run on a workflow and it appears
                   here.
                 </td>
@@ -151,21 +121,6 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
       </div>
     </div>
   )
-}
-
-function StatusBadge({ state }: { state: string }) {
-  const s = signal(state as SignalKey)
-  return (
-    <span className={s.badgeClass}>
-      <span aria-hidden="true">{s.icon}</span>
-      {s.label}
-    </span>
-  )
-}
-
-function fmtMs(ms: number): string {
-  if (ms <= 0) return '—'
-  return ms < 1000 ? `${ms}ms` : `${(ms / 1000).toFixed(1)}s`
 }
 
 function SortableHeader({
@@ -183,14 +138,17 @@ function SortableHeader({
 }) {
   const isActive = active === sortKey
   return (
-    <th className="py-1 pr-2 font-medium">
-      <button
-        type="button"
-        onClick={() => onSort(sortKey)}
-        className="flex items-center gap-0.5 hover:text-neutral-900"
-      >
+    <th
+      scope="col"
+      aria-sort={isActive ? (dir === 'asc' ? 'ascending' : 'descending') : undefined}
+    >
+      <button type="button" onClick={() => onSort(sortKey)}>
         {label}
-        {isActive && <span>{dir === 'asc' ? '▲' : '▼'}</span>}
+        {isActive && (
+          <svg viewBox="0 0 16 16" data-dir={dir} aria-hidden="true">
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        )}
       </button>
     </th>
   )
