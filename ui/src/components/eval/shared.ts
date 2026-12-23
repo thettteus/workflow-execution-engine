@@ -1,9 +1,16 @@
 import { type EvalRow } from '../../liveClient'
 
 export const pct = (n: number) => `${Math.round(n * 100)}%`
-export const usd = (n: number) => (n === 0 ? 'free' : `US$ ${n.toFixed(4)}`)
+export const usd = (n: number) => (n === 0 ? 'free' : `$${n.toFixed(4)}`)
 export const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`
-export const when = (iso: string) => iso.replace('T', ' ').slice(0, 16)
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+export const when = (iso: string) => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : dateTime.format(date)
+}
 export const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** modelName shows "local-mlx:mlx-community/Qwen3-4B-4bit" as "Qwen3-4B-4bit". */
@@ -75,6 +82,18 @@ export const answer = (vs?: unknown[]) =>
     ? vs.map((v) => (v == null ? 'no answer' : String(v))).join(' · ')
     : 'no answer'
 
+/** A model's answer in a few words. Older reports recorded only the match. */
+export const shortAnswer = (r: EvalRow) =>
+  r.status === 'error'
+    ? 'Call failed'
+    : r.status !== 'passed'
+      ? 'Invalid output'
+      : r.values
+        ? answer(r.values)
+        : r.agree
+          ? 'Same answer'
+          : 'Different answer'
+
 export const candidateOf = (r: EvalRow) => `${r.provider}:${r.model}`
 
 export function verdictLabel(value: unknown): 'A' | 'B' | 'C' | undefined {
@@ -129,6 +148,8 @@ export async function copyText(value: string): Promise<void> {
 
 // Proof checklist targets: enough recorded inputs, and enough human verdicts on disagreements.
 export const MIN_REFERENCE_CASES = 15
+// core/eval.DefaultMinAgreement, for reports that recorded no threshold.
+export const DEFAULT_MIN_AGREEMENT = 0.8
 export const MIN_DISAGREEMENTS_REVIEWED = 3
 
 export const needsVerdict = (r: EvalRow) => r.status !== 'passed' || !r.agree

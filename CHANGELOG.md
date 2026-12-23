@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- Evaluations use one card for saved, running and per-model results. It states the verdict and places each
+  model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports
+  that interval, the threshold, and the time and cost per case.
 - A run's page opens with its outcome and places every step on the run's time, with waiting for approval
   apart from work. A failed run opens on the step that failed.
 - A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the

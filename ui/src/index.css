@@ -3328,15 +3328,9 @@ html:has(.workspace-dialog[open]) {
   font-size: 10px;
 }
 
-.eval-running {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px 18px;
-  padding: 14px 16px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
+/* Kept in the page for screen readers, without a gap while it says nothing. */
+.eval-help[role='status']:empty {
+  margin-top: -16px;
 }
 
 .eval-running > div {
@@ -3467,53 +3461,191 @@ html:has(.workspace-dialog[open]) {
   font-size: 13px;
 }
 
+/* One card for every evaluation, saved, running, or a single model's result:
+   title, verdict, evidence, then what it was measured against. */
 .eval-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
   gap: 12px;
 }
 
 .eval-card {
-  display: grid;
-  align-content: start;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
   padding: 16px;
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
+  border-radius: 12px;
   background: var(--color-surface);
+  font-size: 13px;
+}
+
+.eval-card > header,
+.eval-card > footer,
+.eval-proof > header {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eval-card > footer {
+  margin-top: auto;
+}
+
+.eval-card :is(header > :is(time, span), footer > p) {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.eval-card :is(header > *, footer > button) {
+  flex: none;
 }
 
 .eval-card h3 {
-  font-size: 0.95rem;
-  font-weight: 600;
+  flex: 0 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.eval-card-heading {
+.eval-verdict {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 7px;
+  font-weight: 600;
 }
 
-.eval-card-heading .eval-chip {
-  flex: 0 0 auto;
+.eval-verdict svg {
+  width: 16px;
+  height: 1lh;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.eval-verdict[data-tone='go'] svg {
+  color: var(--color-success);
+}
+
+.eval-verdict[data-tone='wait'] svg {
+  color: var(--color-warning);
+}
+
+.eval-scale ul {
+  display: grid;
+  gap: 12px;
+}
+
+.eval-scale li > div:first-child {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.eval-scale li > div > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.eval-scale small {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.eval-scale strong {
+  flex: none;
+  min-width: 30px;
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.eval-scale small + strong {
+  margin-inline-start: 0;
+}
+
+/* The inset keeps the dot inside the card at 0% and 100%. */
+.eval-scale-track {
+  position: relative;
+  height: 14px;
+  margin: 5px 7px 0;
+}
+
+.eval-scale-track::before {
+  position: absolute;
+  inset: 5px -7px;
+  border-radius: 2px;
+  background: var(--color-surface-muted);
+  content: '';
+}
+
+.eval-scale-track > span {
+  position: absolute;
+}
+
+.eval-scale-band {
+  inset-block: 2px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--mark) 38%, var(--color-surface));
+}
+
+.eval-scale-dot {
+  top: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  border: 2px solid var(--color-surface);
+  border-radius: 50%;
+  background: var(--mark);
+}
+
+.eval-scale-track {
+  --mark: var(--chart-ai);
+}
+
+.eval-scale-track[data-met='true'] {
+  --mark: var(--chart-ok);
+}
+
+.eval-scale-goal {
+  inset-block: -1px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--color-text);
+}
+
+.eval-scale-axis {
+  position: relative;
+  height: 16px;
+  margin: 3px 7px 0;
+  color: var(--color-text-muted);
   font-size: 11px;
 }
 
-.eval-big {
-  font-size: 1.75rem;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+.eval-scale-axis > span {
+  position: absolute;
+}
+
+.eval-scale-axis > span:first-child {
+  left: -7px;
+}
+
+.eval-scale-axis > span:last-child {
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
 
 .eval-facts {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px 20px;
-  margin: 8px 0 0;
-  font-size: 13px;
+  gap: 6px 24px;
 }
 
 .eval-facts dt {

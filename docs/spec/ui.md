@@ -454,6 +454,14 @@ and the failure reasons shall remain readable as a list.
   keeps the charts useful in a workspace that has been idle.
 - **Verified by:** `OrchestratorMetrics.test.tsx`, `chartData.test.ts`, `core/server/runstats_test.go`.
 
+### REQ-UI-46 — One evaluation card
+The UI shall show every evaluation, saved, running, or a single candidate's result, on the same card: its
+verdict in words, then the evidence. Each candidate shall appear on one 0–100% scale with its agreement, the
+95% interval around it, and the share needed to propose a switch. An evaluation with too few cases shall say
+so in place of a result.
+- **Rationale:** "2 of 2" reads as proof. The interval and the threshold show that it is not.
+- **Verified by:** `EvalRuns.test.tsx`, `server.TestEvalJobFromTheWorkspace`.
+
 ### REQ-UI-47 — A run on its own page
 A run that fills the Editor shall open with its outcome in words, when it ran, how long it took and how long
 it waited for a review, its steps done, spend, and tokens. The timeline shall place every step on the time of

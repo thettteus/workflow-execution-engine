@@ -1,5 +1,6 @@
 import { type EvalJob, type EvalReportSummary, type EvalSource } from '../../liveClient'
-import { modelName, usd, when, type View } from './shared'
+import { JobCard, ReportCard } from './Card'
+import { type View } from './shared'
 
 export function ListView({
   sources,
@@ -98,60 +99,42 @@ export function ListView({
       ) : null}
       {(reports.length > 0 || unfinished.length > 0) && (
         <section aria-labelledby="eval-past-title">
-          <h2 id="eval-past-title" className="eval-section-title">
-            Past evaluations
-          </h2>
-          <div className="eval-history-grid">
-                {unfinished.map((j) => (
-                  <article key={j.id} className="eval-history-card">
-                    <div className="eval-history-card-head">
-                      <span className="eval-tag">In progress</span>
-                      <time>{when(j.startedAt)}</time>
-                    </div>
-                    <h3>{j.request.worker}</h3>
-                    <p className="eval-help">
-                      Comparing against {j.request.reference ? modelName(j.request.reference) : 'the original model'}.
-                    </p>
-                    <p className="eval-history-status">
-                      {j.state === 'interrupted'
-                        ? `Interrupted after ${j.done} of ${j.total || '?'} answers`
-                        : `Failed: ${j.error ?? 'unknown error'}`}
-                    </p>
-                    <button type="button" className="btn" onClick={() => onOpen({ kind: 'job', id: j.id })}>
-                      View evaluation
-                    </button>
-                  </article>
-                ))}
-                {reports.map((r) => (
-                  <article key={r.id} className="eval-history-card">
-                    <div className="eval-history-card-head">
-                      <span className={`eval-tag ${r.partial || r.cancelled ? 'eval-tag-warning' : 'eval-tag-success'}`}>
-                        {r.cancelled ? 'Stopped' : r.partial ? 'Partial' : 'Complete'}
-                      </span>
-                      <time>{when(r.createdAt)}</time>
-                    </div>
-                    <h3>{r.worker}</h3>
-                    <p className="eval-help">
-                      Reference <strong>{modelName(r.reference)}</strong> · {r.cases} {r.cases === 1 ? 'case' : 'cases'}
-                    </p>
-                    <div className="eval-history-models">
-                      {(r.results ?? []).map((x) => (
-                        <span key={x.candidate} className="eval-chip eval-chip-different">
-                          <small>{modelName(x.candidate)}</small>
-                          <strong>{x.agreed}/{x.cases}</strong>
-                        </span>
-                      ))}
-                    </div>
-                    <dl className="eval-mini-stats">
-                      <div><dt>Reference cost</dt><dd>{usd(r.referenceCostUsd ?? 0)}</dd></div>
-                      <div><dt>Evaluation cost</dt><dd>{usd(r.spentUsd)}</dd></div>
-                      <div><dt>Reviewed</dt><dd>{r.reviewedCases ?? 0}/{r.cases}</dd></div>
-                    </dl>
-                    <button type="button" className="btn" onClick={() => onOpen({ kind: 'report', id: r.id })}>
-                      View results
-                    </button>
-                  </article>
-                ))}
+          <div>
+            <h2 id="eval-past-title" className="eval-section-title">
+              Past evaluations
+            </h2>
+            {reports.length > 0 && (
+              <p className="eval-help">
+                Each dot is the share of answers that matched. The band is
+                where the real share likely is: more cases make it narrower.
+              </p>
+            )}
+          </div>
+          <div className="eval-cards">
+            {[
+              ...unfinished.map((job) => ({
+                at: job.startedAt,
+                card: (
+                  <JobCard
+                    key={job.id}
+                    job={job}
+                    onOpen={() => onOpen({ kind: 'job', id: job.id })}
+                  />
+                ),
+              })),
+              ...reports.map((report) => ({
+                at: report.createdAt,
+                card: (
+                  <ReportCard
+                    key={report.id}
+                    report={report}
+                    onOpen={() => onOpen({ kind: 'report', id: report.id })}
+                  />
+                ),
+              })),
+            ]
+              .sort((a, b) => b.at.localeCompare(a.at))
+              .map(({ card }) => card)}
           </div>
         </section>
       )}
