@@ -5266,6 +5266,111 @@ html:has(.workspace-dialog[open]) {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Moving through the app. Only the part that changes is animated, so the
+   dock and whatever floats above the page stay live. */
+:root {
+  view-transition-name: none;
+}
+
+.workspace-column {
+  view-transition-name: workspace;
+}
+
+.assistant {
+  view-transition-name: assistant;
+}
+
+.assistant-tab {
+  view-transition-name: assistant-tab;
+}
+
+.notification-toast {
+  view-transition-name: toast;
+}
+
+.dock {
+  view-transition-name: dock;
+}
+
+/* The dock's own changes show at once; only its place moves. */
+::view-transition-group(dock) {
+  z-index: 1;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Panes change width by uncovering their content, never by stretching it. */
+::view-transition-old(*),
+::view-transition-new(*) {
+  height: 100%;
+  overflow: clip;
+  object-fit: none;
+  object-position: top left;
+}
+
+::view-transition-old(workspace) {
+  animation: 110ms ease-in both leave;
+}
+
+::view-transition-new(workspace) {
+  animation: 240ms cubic-bezier(0.16, 1, 0.3, 1) both arrive;
+}
+
+[data-nav='switch'] {
+  --travel: 0px;
+}
+
+[data-nav='back'] {
+  --travel: -20px;
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--travel) * -0.5));
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(var(--travel));
+  }
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--pop, -4px)) scale(0.98);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+.view-in,
+.eval-case[open] > summary ~ * {
+  animation: view-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 :has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),
 :has(> * > .resize-handle:active) > .inspector-dock {
   transition: none;
@@ -5281,3 +5386,48 @@ html:has(.workspace-dialog[open]) {
   background: var(--color-focus);
 }
 
+/* Fewer and gentler: screens still fade, nothing travels, grows or draws in. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-move: 0s;
+  }
+
+  :root[data-nav] {
+    --travel: 0px;
+  }
+
+  ::view-transition-group(*) {
+    animation-duration: 0s;
+  }
+
+  .assistant,
+  .assistant[data-open='false'] {
+    transition: opacity 120ms ease;
+  }
+
+  .flow {
+    animation: none;
+  }
+
+  .view-in,
+  .eval-case[open] > summary ~ *,
+  .step-menu-list,
+  .notification-popover,
+  [cmdk-dialog] .token-card,
+  .notification-toast,
+  .step-toast,
+  .inspector-dock > aside,
+  .run-output,
+  .assistant-tab,
+  .assistant-turn,
+  .assistant-working,
+  .assistant-meta {
+    animation: arrive 120ms ease;
+  }
+
+  .btn:active:not(:disabled),
+  .toolbar-icon-button:active,
+  .assistant-submit:active {
+    transform: none;
+  }
+}
