@@ -83,6 +83,15 @@ export interface ExecutionSummary {
   spentCostUsd: number
   spentTokens: number
   durationMs: number
+  /** Time in AI steps, in tools, and waiting for approval. */
+  aiMs?: number
+  toolMs?: number
+  waitMs?: number
+  /** Spend by step id, for the steps that cost anything. */
+  stepCostUsd?: Record<string, number>
+  /** Set on a failed run; the reason is a label shared by similar failures. */
+  failedStep?: string
+  failureReason?: string
   /** Set when a branch watch started the run (core/server.RunTrigger). */
   trigger?: RunTrigger
 }

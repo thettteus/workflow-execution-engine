@@ -320,6 +320,17 @@ type ExecutionSummary struct {
 	// the live client's own concern, ticked from ExecutionStarted — the same
 	// pattern Timeline.tsx already uses for a running node's bar).
 	DurationMs int64 `json:"durationMs"`
+	// AIMs, ToolMs and WaitMs split the run's time between AI steps, tools and
+	// waiting for approval. Time stopped between resumes belongs to none.
+	AIMs   int64 `json:"aiMs"`
+	ToolMs int64 `json:"toolMs"`
+	WaitMs int64 `json:"waitMs"`
+	// StepCostUSD is SpentCostUSD by step, for the steps that cost anything.
+	StepCostUSD map[string]float64 `json:"stepCostUsd,omitempty"`
+	// FailedStep and FailureReason explain a failed run; the reason is a short
+	// label that groups similar failures.
+	FailedStep    string `json:"failedStep,omitempty"`
+	FailureReason string `json:"failureReason,omitempty"`
 	// Trigger names the branch watch that started the run, when one did.
 	Trigger *RunTrigger `json:"trigger,omitempty"`
 }
@@ -1037,7 +1048,19 @@ func inFlight(events []domain.Event) bool {
 func summarize(id string, events []domain.Event) ExecutionSummary {
 	sum := ExecutionSummary{ID: id, State: "running"}
 	var startedAt, finishedAt time.Time
-	for _, ev := range events {
+	var spent runTime
+	var failure *domain.Event
+	for i, ev := range events {
+		spent.add(ev)
+		switch ev.Type {
+		case domain.Failure:
+			// Steps cancelled because another one failed are not the cause.
+			if text, _ := ev.Payload["error"].(string); !strings.Contains(text, "context canceled") {
+				failure = &events[i]
+			}
+		case domain.BudgetExceeded, domain.ApprovalRejected:
+			failure = &events[i]
+		}
 		switch ev.Type {
 		case domain.ExecutionStarted:
 			sum.Workflow, _ = ev.Payload["workflow"].(string)
@@ -1054,6 +1077,12 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 			// rejected (REQ-BUDGET-03); a WorkerFinished, the node's total.
 			if c, ok := ev.Payload["costUsd"].(float64); ok {
 				sum.SpentCostUSD += c
+				if c > 0 {
+					if sum.StepCostUSD == nil {
+						sum.StepCostUSD = map[string]float64{}
+					}
+					sum.StepCostUSD[ev.NodeID] += c
+				}
 			}
 			if t, ok := ev.Payload["tokens"].(float64); ok {
 				sum.SpentTokens += int64(t)
@@ -1065,6 +1094,13 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 	}
 	if !startedAt.IsZero() && !finishedAt.IsZero() {
 		sum.DurationMs = finishedAt.Sub(startedAt).Milliseconds()
+	}
+	sum.AIMs, sum.ToolMs, sum.WaitMs = spent.ai.Milliseconds(), spent.tool.Milliseconds(), spent.wait.Milliseconds()
+	if sum.State == string(domain.ExecutionFailed) {
+		sum.FailureReason = "Other error"
+		if failure != nil {
+			sum.FailedStep, sum.FailureReason = failure.NodeID, failureReason(*failure)
+		}
 	}
 	return sum
 }
