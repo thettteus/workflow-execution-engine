@@ -144,7 +144,8 @@ export async function importTemplate(baseUrl: string, name: string): Promise<Imp
  *  import nests them under a subdirectory; a plain file import doesn't). */
 export async function fetchWorkerVersions(baseUrl: string, id: string, dir: string): Promise<Worker[]> {
   const path = `/api/workers/${encodeURIComponent(id)}?dir=${encodeURIComponent(dir)}`
-  return (await requestJSON<{ versions: Worker[] }>(baseUrl, 'GET', path)).versions
+  // The server sends null when the AI step has no saved version yet.
+  return (await requestJSON<{ versions: Worker[] | null }>(baseUrl, 'GET', path)).versions ?? []
 }
 
 /** saveWorker POSTs /api/workers: writes the edited Worker as a new version
