@@ -63,6 +63,7 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   pass (REQ-UI-37..41): browser tab and selects, step editing on the canvas, the step settings panel, the
   step output viewer, a data-first home, and hiding Evaluations until `wee eval` exists. Then: the workflow
   library screen with restored tabs.
+- **M2.17 is delivered** (2026-12-22, owner approval), limited to GitHub issue triage.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
   shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
   tour, a recorded demo without credentials, CLI/SDK references in the product, and a presentation pass.
