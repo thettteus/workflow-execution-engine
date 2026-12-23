@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 - Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
   which is the default.
+- Evaluation reports saved before the reference model was recorded open instead of failing.
 
 ## [0.1.0] - 2026-12-20
 

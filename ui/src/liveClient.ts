@@ -513,8 +513,18 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
   return requestJSON(baseUrl, 'POST', `/api/evals/jobs/${encodeURIComponent(id)}/cancel`)
 }
 
-export function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
-  return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+/** fetchEvalReport fills what a report saved by an earlier version, or stopped
+ *  before any answer, leaves out. */
+export async function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
+  const report = await requestJSON<EvalReport>(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+  const rows = report.rows ?? []
+  return {
+    ...report,
+    rows,
+    reference: report.reference ?? rows[0]?.reference ?? 'the original model',
+    minPassRate: report.minPassRate ?? 0.9,
+    minAgreement: report.minAgreement ?? 0.8,
+  }
 }
 
 export function fetchEvalLabeledReport(baseUrl: string, id: string): Promise<unknown> {

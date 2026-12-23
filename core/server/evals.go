@@ -448,6 +448,10 @@ func (s *Server) loadEvalReports() ([]EvalReportSummary, error) {
 		if err != nil || json.Unmarshal(b, &rep) != nil || rep.ID == "" {
 			continue
 		}
+		// Reports saved before the reference was recorded name it only per row.
+		if rep.Reference == "" && len(rep.Rows) > 0 {
+			rep.Reference = rep.Rows[0].Reference
+		}
 		cands, results := []string{}, []EvalResultSummary{}
 		for _, sc := range rep.Scores {
 			name := sc.Provider + ":" + sc.Model
