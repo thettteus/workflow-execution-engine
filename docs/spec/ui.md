@@ -437,8 +437,10 @@ be selected, in view, and named after its action, and adding it shall undo as on
 ### REQ-UI-38 — Step settings panel
 The step settings panel shall group its fields under clear headings with each label above its field, keep the
 step name and its actions in view while the panel scrolls, let every long text field expand, and fill a text
-field from a local Markdown file read in the browser.
-- **Planned for:** M2.18.
+field from a local Markdown file read in the browser. It shall show only the fields most steps need and keep
+the rest under one "More settings".
+- **Delivered by:** M2.18, except filling a field from a Markdown file. **Verified by:**
+  `Inspector.test.tsx`, `WorkerEditor.test.tsx`, `AnswerFields.test.tsx`.
 
 ### REQ-UI-39 — Step output viewer
 When a step has an output, the step shall offer to open it in a dialog that names the step and shows the

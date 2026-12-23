@@ -13,16 +13,16 @@ describe('ContextPolicyEditor', () => {
         onChange={() => {}}
       />,
     )
-    expect(screen.getByText('diff-only')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Context policy mode')).not.toBeInTheDocument()
+    expect(screen.getByText('Only code changes (diffs)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('What this step can read')).not.toBeInTheDocument()
   })
 
-  it('clicking "override for this node" starts the override from the Worker default', () => {
+  it('clicking "Change" starts the override from the Worker default', () => {
     const onChange = vi.fn()
     render(
       <ContextPolicyEditor policy={undefined} workerDefault={{ mode: 'diff-only' }} availableNodeIds={[]} onChange={onChange} />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'override for this node' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
     expect(onChange).toHaveBeenCalledWith({ mode: 'diff-only' })
   })
 
@@ -36,7 +36,7 @@ describe('ContextPolicyEditor', () => {
         onChange={onChange}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'override for this node' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
     expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: ['fetch-diff'] } })
   })
 
@@ -45,7 +45,7 @@ describe('ContextPolicyEditor', () => {
     render(
       <ContextPolicyEditor policy={{ mode: 'diff-only' }} workerDefault={undefined} availableNodeIds={['fetch-diff']} onChange={onChange} />,
     )
-    fireEvent.change(screen.getByLabelText('Context policy mode'), { target: { value: 'artifacts' } })
+    fireEvent.change(screen.getByLabelText('What this step can read'), { target: { value: 'artifacts' } })
     expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: [] } })
   })
 
@@ -75,10 +75,10 @@ describe('ContextPolicyEditor', () => {
     expect(onChange).toHaveBeenLastCalledWith({ mode: 'artifacts', params: { artifacts: [] } })
   })
 
-  it('"clear" removes the node-level override entirely', () => {
+  it('"Reset" removes the node-level override entirely', () => {
     const onChange = vi.fn()
     render(<ContextPolicyEditor policy={{ mode: 'full' }} workerDefault={{ mode: 'diff-only' }} availableNodeIds={[]} onChange={onChange} />)
-    fireEvent.click(screen.getByRole('button', { name: 'clear' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(onChange).toHaveBeenCalledWith(undefined)
   })
 })

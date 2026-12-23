@@ -29,6 +29,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 - AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
   or what it still needs.
+- Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
+  is a list of named fields instead of JSON Schema, which remains available.
 - Renaming a step updates the references to it in other steps.
 - Evaluations use one card for saved, running and per-model results. It states the verdict and places each
   model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports
@@ -46,6 +48,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
   which is the default.
 - Evaluation reports saved before the reference model was recorded open instead of failing.
+- Step settings show the text of a new AI step version saved elsewhere, instead of the previous text
+  under the new version number. Unsaved edits are kept.
 
 ## [0.1.0] - 2026-12-20
 

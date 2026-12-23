@@ -287,9 +287,9 @@ describe('Inspector', () => {
     // Context Policy editor (M1.14c): this node has no override, so it shows
     // the Worker's own default (diff-only) read-only rather than presenting
     // a misleading "parent-only" as if it were an active override.
-    expect(screen.getByText('diff-only')).toBeInTheDocument()
+    expect(screen.getByText('Only code changes (diffs)')).toBeInTheDocument()
     expect(
-      screen.queryByLabelText('Context policy mode'),
+      screen.queryByLabelText('What this step can read'),
     ).not.toBeInTheDocument()
   })
 
