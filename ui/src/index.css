@@ -5256,6 +5256,35 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-text-muted);
 }
 
+.palette {
+  width: min(36rem, calc(100vw - 24px));
+  overflow: hidden;
+  border-radius: 14px;
+  font-size: 13px;
+
+  & kbd {
+    margin-inline-start: auto;
+    color: var(--color-text-muted);
+    font: inherit;
+    font-size: 12px;
+  }
+}
+
+/* As wide as a step's icon, so every name starts on the same line. */
+.palette-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--color-text-muted);
+
+  & svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
 .step-row {
   padding-inline: 4px;
 }
@@ -6392,6 +6421,10 @@ select.value-select:not([multiple], [size]) {
 
 .step-menu-list {
   transform-origin: top right;
+}
+
+[cmdk-dialog][data-state='closed'] {
+  animation: fade-out 110ms ease-in forwards;
 }
 
 :has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),

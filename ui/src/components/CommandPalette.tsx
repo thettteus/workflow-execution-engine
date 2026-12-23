@@ -1,9 +1,13 @@
 import { Command } from 'cmdk'
 
+import { useReturnFocus } from '../core/keyboard'
+import { stepActions, stepLook } from '../core/steps'
 import { validateWorkflow } from '../core/validate'
 import { downloadText } from '../download'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
+import { Icon } from './Dock'
+import { StepIcon } from './StepIcon'
 
 // CommandPalette is the ⌘K surface: keyboard-first access to the workflow
 // actions (export, validate, add nodes). It reads and drives the same store the
@@ -11,6 +15,7 @@ import { useWorkspace } from '../store'
 export function CommandPalette({
   open,
   onOpenChange,
+  onDraft,
   onOpenTemplates,
   onOpenSettings,
   onOpenHelp,
@@ -20,6 +25,7 @@ export function CommandPalette({
 }: {
   open: boolean
   onOpenChange: (v: boolean) => void
+  onDraft?: () => void
   onOpenTemplates: () => void
   onOpenSettings: () => void
   onOpenHelp: () => void
@@ -41,6 +47,8 @@ export function CommandPalette({
   const liveState = useLive((s) => s.live.state)
 
   const close = () => onOpenChange(false)
+
+  useReturnFocus(open)
 
   function run(fn: () => void) {
     fn()
@@ -92,120 +100,117 @@ export function CommandPalette({
       open={open}
       onOpenChange={onOpenChange}
       label="Command palette"
+      onClick={(e) => {
+        // The dimmed area is part of the palette, so it closes itself.
+        if (e.target === e.currentTarget) close()
+      }}
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-32"
     >
-      <div className="token-card w-[36rem] overflow-hidden">
+      <div className="palette token-card">
         <Command.Input
-          placeholder="Type a command…"
-          className="w-full border-b border-neutral-200 px-3 py-2.5 text-sm outline-none"
+          placeholder="Search actions and steps"
         />
-        <Command.List className="max-h-80 overflow-auto p-1">
-          <Command.Empty className="px-3 py-4 text-sm text-neutral-400">
-            No matching command.
+        <Command.List>
+          <Command.Empty>
+            Nothing matches.
           </Command.Empty>
 
           <Command.Group
             heading="Workflow"
-            className="px-1 py-1 text-xs text-neutral-400"
           >
-            <Item icon="▶" hint="run" onSelect={() => run(runWorkflow)}>
+            <Item icon="M5 3.5v9l7-4.5z" onSelect={() => run(runWorkflow)}>
               Run workflow
             </Item>
             {liveState === 'running' && (
               <Item
-                icon="■"
-                hint="cancel"
+                icon="M4.5 4.5h7v7h-7z"
                 onSelect={() => run(() => void cancel())}
               >
                 Cancel run
               </Item>
             )}
-            <Item icon="✓" hint="check" onSelect={() => run(validate)}>
-              Validate workflow
+            <Item icon="m3 8.5 3.2 3.2L13 5" onSelect={() => run(validate)}>
+              Check workflow
             </Item>
             <Item
-              icon="⇩"
-              hint="YAML"
+              icon="M8 2.5v7.5m-3-3 3 3 3-3M3 13h10"
               onSelect={() => run(() => exportAs('yaml'))}
             >
               Export as YAML
             </Item>
             <Item
-              icon="⇩"
-              hint="JSON"
+              icon="M8 2.5v7.5m-3-3 3 3 3-3M3 13h10"
               onSelect={() => run(() => exportAs('json'))}
             >
               Export as JSON
             </Item>
-            <Item icon="▦" hint="layout" onSelect={() => run(relayout)}>
-              Re-layout canvas
+            <Item icon="M2.5 3h4v4h-4zM9.5 9h4v4h-4zM4.5 7v4h5" onSelect={() => run(relayout)}>
+              Arrange steps
             </Item>
           </Command.Group>
 
           <Command.Group
             heading="Workspace"
-            className="px-1 py-1 text-xs text-neutral-400"
           >
-            <Item icon="+" hint="doc" onSelect={() => run(newDocument)}>
-              New workflow document
+            <Item icon="M3 8h10M8 3v10" onSelect={() => run(newDocument)}>
+              New workflow
             </Item>
+            {onDraft && (
+              <Item icon="M7 1.5 8.6 6 13 7.5 8.6 9 7 13.5 5.4 9 1 7.5 5.4 6z" keys="Alt/Option + A" onSelect={() => run(onDraft)}>
+                Ask the AI assistant
+              </Item>
+            )}
             <Item
-              icon="◫"
-              hint="templates"
+              icon="M2.5 3h11v10h-11zM2.5 6.5h11M7 6.5V13"
               onSelect={() => run(onOpenTemplates)}
             >
               Open templates
             </Item>
             <Item
-              icon="⚙"
-              hint="connections"
+              icon="M2.5 5h6m3 0h2m-11 6h2m3 0h6M10 3.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM6 9.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z"
               onSelect={() => run(onOpenSettings)}
             >
               Open settings
             </Item>
             {onOpenWatches && (
-              <Item icon="⎇" hint="watch" onSelect={() => run(onOpenWatches)}>
+              <Item icon="M5 2.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 10.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM11 4a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM5 5.5v5M11 7c0 2-3.5 1.5-5.6 3.6" onSelect={() => run(onOpenWatches)}>
                 Watch a GitHub branch
               </Item>
             )}
-            <Item icon="◐" hint="theme" onSelect={() => run(onToggleTheme)}>
+            <Item icon="M12.3 10.4A5.1 5.1 0 0 1 5.6 3.7a5.6 5.6 0 1 0 6.7 6.7Z" onSelect={() => run(onToggleTheme)}>
               Toggle theme
             </Item>
-            <Item icon="?" hint="docs" onSelect={() => run(onOpenHelp)}>
+            <Item icon="M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5zM8 7.25v4M8 4.75h.01" keys="?" onSelect={() => run(onOpenHelp)}>
               Open help
             </Item>
           </Command.Group>
 
           <Command.Group
-            heading="Add node"
-            className="px-1 py-1 text-xs text-neutral-400"
+            heading="Add step"
           >
-            <Item
-              icon="W"
-              hint="node"
-              onSelect={() => run(() => addStep({ name: 'ai-step' }))}
-            >
-              Add AI step
-            </Item>
-            <Item
-              icon="T"
-              hint="node"
-              onSelect={() => run(() => addStep({ name: 'run-command', tool: { toolName: 'terminal', input: {} } }))}
-            >
-              Add tool step
-            </Item>
+            {stepActions.map((action) => (
+              <Item
+                key={action.id}
+                icon={<StepIcon name={action.icon} />}
+                hint={action.hint}
+                keywords={action.words}
+                onSelect={() =>
+                  run(() => addStep({ name: action.id, tool: action.tool }))
+                }
+              >
+                {action.label}
+              </Item>
+            ))}
           </Command.Group>
 
           {nodes.length > 0 && (
             <Command.Group
-              heading="Select node"
-              className="px-1 py-1 text-xs text-neutral-400"
+              heading="Go to step"
             >
               {nodes.map((n) => (
                 <Item
                   key={n.id}
-                  icon="→"
-                  hint="jump"
+                  icon={<StepIcon name={stepLook(n.data.node).icon} />}
                   onSelect={() => run(() => selectNode(n.id))}
                 >
                   {n.id}
@@ -224,29 +229,33 @@ function Item({
   onSelect,
   icon,
   hint,
+  keys,
+  keywords,
 }: {
   children: React.ReactNode
   onSelect: () => void
-  icon?: string
+  /** The path of an outlined icon, or an icon of its own. */
+  icon: React.ReactNode
   hint?: string
+  /** The shortcut that does the same. */
+  keys?: string
+  keywords?: string
 }) {
   return (
     <Command.Item
       onSelect={onSelect}
-      className="command-item flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-neutral-800 data-[selected=true]:bg-neutral-100"
+      keywords={keywords ? [keywords] : undefined}
     >
-      <span
-        className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-neutral-200 bg-neutral-50 text-[10px]"
-        aria-hidden="true"
-      >
-        {icon ?? '•'}
-      </span>
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {hint && (
-        <span className="rounded bg-neutral-100 px-1.5 py-0.5 font-mono text-[10px] text-neutral-500">
-          {hint}
+      {typeof icon === 'string' ? (
+        <span className="palette-icon">
+          <Icon d={icon} />
         </span>
+      ) : (
+        icon
       )}
+      <strong>{children}</strong>
+      {hint && <small>{hint}</small>}
+      {keys && <kbd>{keys}</kbd>}
     </Command.Item>
   )
 }

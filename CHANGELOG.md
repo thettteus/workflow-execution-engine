@@ -35,6 +35,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
   is a list of named fields instead of JSON Schema, which remains available.
 - Renaming a step updates the references to it in other steps.
+- The command palette uses the same icons and step list as the canvas, and shows the shortcut of an action
+  that has one.
 - Evaluations use one card for saved, running and per-model results. It states the verdict and places each
   model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports
   that interval, the threshold, and the time and cost per case.
