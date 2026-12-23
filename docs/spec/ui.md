@@ -442,6 +442,18 @@ before, and an "Active now" list of running runs, runs awaiting approval, and wa
 direct action. Saved workflows shall follow below them.
 - **Planned for:** M2.18.
 
+### REQ-UI-44 — Run charts
+The Orchestrator shall chart the most recent finished runs. One flow shall follow them from workflow to
+result and, for failed runs, to the reason, measured in runs, spend, or working time. Beside it, the UI shall
+show the spend and time of each run, the spend by step, the time split between AI steps, tools, and waiting
+for approval, and the share of money and time spent on failed runs. Each workflow shall show how many runs
+succeeded, the typical working time, the spend, and the outcome of each run. Selecting a workflow shall
+narrow the numbers. Each run in a chart shall open that run, no chart shall convey a result by color alone,
+and the failure reasons shall remain readable as a list.
+- **Rationale:** totals alone do not say whether runs work or what to fix. Counting runs instead of days
+  keeps the charts useful in a workspace that has been idle.
+- **Verified by:** `OrchestratorMetrics.test.tsx`, `chartData.test.ts`, `core/server/runstats_test.go`.
+
 ### REQ-UI-41 — Evaluations view follows report production
 The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation
 report (REQ-ROUTE-14). The report viewer of REQ-UI-25 is kept and returns with it.

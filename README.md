@@ -60,7 +60,7 @@ For local inference, start your model server and load a model before opening **R
 ## Editor and Orchestrator
 
 - **Editor** opens first and restores your open tabs. Changes to saved workflows are written automatically. Open **Details** to edit the workflow budget or select an AI step to change its model.
-- **Orchestrator** shows the workspace’s saved workflows, their next-run setup, recent runs, and pending approvals. **Run metrics** shows runs, tokens, and spend for the last seven days.
+- **Orchestrator** shows the workspace’s saved workflows, their next-run setup, recent runs, and pending approvals. **Run metrics** follows the last 30 finished runs from workflow to result and failure reason, by number of runs, AI spend, or working time. Below are the spend and time of each run and the results of each workflow. Select a workflow to narrow the numbers, or a bar to open its run.
 - **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
 - **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 

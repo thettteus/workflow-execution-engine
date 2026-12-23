@@ -17,6 +17,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   calls its tools, grants permissions or approves anything; saving uses the library's stale-version
   check and records the authoring model, tokens and cost beside the version
   ([ADR 0024](docs/adr/0024-ai-authoring-boundary.md)).
+- Run charts in the Orchestrator: the last 30 finished runs followed from workflow to result and failure
+  reason, by number of runs, AI spend or working time; AI spend per run and by step; time split between AI
+  steps, tools and waiting for approval; and the runs of each workflow. Select a workflow to narrow them. They replace the seven-day totals. `GET /api/executions` reports the time
+  split, the spend by step, and the failed step and reason of each run.
+
 - The dark theme is lighter, with softer text and clearer borders.
 
 ### Fixed

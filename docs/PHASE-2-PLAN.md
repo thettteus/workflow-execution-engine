@@ -1107,6 +1107,8 @@ Tasks (each its own reviewed commit):
       engine's precompleted-steps path, then Test step in the step settings.
 - [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
       formatted JSON, diffs; copy and download.
+- [x] Run charts (REQ-UI-44, owner-approved on 2026-12-22): results, failure reasons, spend and time for
+      the last 30 finished runs, in place of the seven-day card. A run's Metrics tab uses the same charts.
 - [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
       saved workflows.
 - [ ] Evaluations view hidden until `wee eval` can produce a report (REQ-UI-41).

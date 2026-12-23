@@ -9,6 +9,9 @@ import {
 export interface DashboardCard {
   id: string
   title: string
+  /** Takes the full width and brings its own heading, so the title only shows
+   *  while cards are being arranged. */
+  lead?: boolean
   actions?: ReactNode
   content: ReactNode
 }
@@ -152,7 +155,6 @@ export function OrchestratorBoard({
       <header className="orchestrator-heading">
         <div>
           <h1 id="orchestrator-title">Orchestrator</h1>
-          <p>Run saved workflows and see how the workspace is doing.</p>
         </div>
         <div className="orchestrator-row-actions">
           {actions}
@@ -207,12 +209,17 @@ export function OrchestratorBoard({
             <section
               className="orchestrator-card"
               data-orchestrator-card={id}
+              data-lead={card.lead}
               data-dragging={drag?.id === id}
               data-drop-target={drag?.over === id && drag.id !== id}
               key={id}
               aria-labelledby={`orchestrator-card-${id}`}
             >
-              <header className="orchestrator-card-header">
+              <header
+                className={
+                  card.lead && !arranging ? 'sr-only' : 'orchestrator-card-header'
+                }
+              >
                 <div className="orchestrator-card-title">
                   {arranging && (
                     <div

@@ -472,7 +472,7 @@ select:not([multiple]):not([size]) {
 .orchestrator-inner {
   max-width: 1320px;
   margin: 0 auto;
-  padding: clamp(20px, 4vw, 56px) clamp(14px, 4vw, 54px);
+  padding: 20px clamp(14px, 2.5vw, 36px) calc(var(--dock-bottom) + 40px);
 }
 
 .orchestrator-heading,
@@ -488,11 +488,11 @@ select:not([multiple]):not([size]) {
 }
 
 .orchestrator-heading {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 
 .orchestrator-heading h1 {
-  font-size: 2rem;
+  font-size: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.18;
@@ -508,7 +508,25 @@ select:not([multiple]):not([size]) {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 18px;
-  align-items: start;
+  grid-auto-flow: dense;
+}
+
+.orchestrator-card[data-lead='true'] {
+  grid-column: 1 / -1;
+}
+
+/* A card left alone on the last row takes all of it. */
+.orchestrator-card:last-child:nth-child(even) {
+  grid-column: 1 / -1;
+
+  & .orchestrator-configuration {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  }
+
+  & .orchestrator-configuration > div {
+    border-top: 0;
+  }
 }
 
 .orchestrator-card {
@@ -531,9 +549,8 @@ select:not([multiple]):not([size]) {
 }
 
 .orchestrator-card-header {
-  min-height: 58px;
-  padding: 10px 16px;
-  border-bottom: 1px solid var(--color-border);
+  min-height: 48px;
+  padding: 10px 16px 0;
 }
 
 .orchestrator-card-title,
@@ -783,105 +800,548 @@ select:not([multiple]):not([size]) {
   color: var(--color-text-muted);
 }
 
-.orchestrator-metrics {
-  display: grid;
-  gap: 16px;
-  padding: 16px;
+/* Dashboards: one surface divided by hairlines, not a pile of cards. */
+.run-charts,
+.run-metrics {
+  container-type: inline-size;
 }
 
-.orchestrator-live-metrics,
-.orchestrator-period-metrics,
-.orchestrator-chart {
-  display: grid;
+.run-charts > * + * {
+  border-top: 1px solid var(--color-border);
 }
 
-.orchestrator-live-metrics {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  overflow: clip;
-  background: var(--color-border);
+.run-charts > header,
+.run-charts > section {
+  padding: 20px;
 }
 
-.orchestrator-live-metrics > div {
-  padding: 9px 12px;
-  background: var(--color-surface-muted);
-}
-
-.orchestrator-metrics dt,
-.orchestrator-metric-heading span,
-.orchestrator-chart-label,
-.orchestrator-metrics-empty {
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.orchestrator-live-metrics dd,
-.orchestrator-period-metrics dd,
-.orchestrator-chart-label strong {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-
-.orchestrator-live-metrics dd {
-  font-size: 20px;
-}
-
-.orchestrator-live-metrics > div:first-child dd[data-active='true'] {
-  color: var(--color-info);
-}
-
-.orchestrator-live-metrics > div:last-child dd[data-active='true'] {
-  color: var(--color-warning);
-}
-
-.orchestrator-metric-heading {
+.run-charts > header,
+.run-charts-heading {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: -8px;
+  gap: 8px 24px;
 }
 
-.orchestrator-metric-heading h3 {
+.run-charts :is(p, li, dd),
+.run-metrics :is(p, li, dd, dt) {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.run-charts :is(h3, h4),
+.run-metrics h3 {
+  color: var(--color-text);
   font-size: 14px;
   font-weight: 600;
 }
 
-.orchestrator-chart {
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: clamp(4px, 1vw, 10px);
+.run-charts .run-charts-answer {
+  margin-bottom: 4px;
+  font-size: clamp(22px, 3.2cqi, 32px);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
 }
 
-.orchestrator-chart li {
-  display: grid;
-  gap: 5px;
-  text-align: center;
-}
-
-.orchestrator-chart-track {
+.run-now {
   display: flex;
-  align-items: end;
-  justify-content: center;
-  height: 58px;
-  border-bottom: 1px solid var(--color-border);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
 }
 
-.orchestrator-chart-bar {
-  width: min(42px, 65%);
-  border-radius: 4px 4px 0 0;
+.run-now li[data-state]::before {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 7px;
+  border-radius: 50%;
+  background: var(--color-info);
+  content: '';
+}
+
+.run-now li[data-state='paused']::before {
+  background: var(--chart-wait);
+}
+
+.run-measure {
+  display: flex;
+  gap: 2px;
+}
+
+.run-measure button {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.run-measure button:hover {
+  color: var(--color-text);
+}
+
+.run-measure button[aria-pressed='true'] {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+/* Column positions are shared by the nodes and the ribbons between them. */
+.flow {
+  --x0: 0%;
+  --x1: 17%;
+  --x2: 46%;
+  --x3: 69%;
+  position: relative;
+  margin-top: 18px;
+}
+
+.flow-ribbons {
+  position: absolute;
+  top: 0;
+  left: calc(var(--x0) + 6px);
+  width: calc(var(--x1) - var(--x0) - 8px);
+  height: 100%;
+}
+
+.flow-ribbons[data-gap='1'] {
+  left: calc(var(--x1) + 6px);
+  width: calc(var(--x2) - var(--x1) - 8px);
+}
+
+.flow-ribbons[data-gap='2'] {
+  left: calc(var(--x2) + 6px);
+  width: calc(var(--x3) - var(--x2) - 8px);
+}
+
+.flow-ribbons path {
+  transition:
+    opacity var(--motion-fast),
+    d var(--motion-move);
+}
+
+.flow-ribbons path[data-dimmed='true'] {
+  opacity: 0.18;
+}
+
+.flow-ribbons stop {
+  stop-color: var(--color-text-subtle);
+  stop-opacity: 0.24;
+}
+
+.flow-ribbons stop[data-tone='ok'] {
+  stop-color: var(--chart-ok);
+  stop-opacity: 0.5;
+}
+
+.flow-ribbons stop[data-tone='fail'] {
+  stop-color: var(--chart-fail);
+  stop-opacity: 0.45;
+}
+
+.flow-node {
+  position: absolute;
+  left: var(--x0);
+  width: calc(var(--x1) - var(--x0) - 8px);
+  border-inline-start: 4px solid var(--color-border-strong);
+  pointer-events: none;
+}
+
+.flow-node {
+  transition:
+    top var(--motion-move),
+    height var(--motion-move);
+}
+
+.flow-node[data-column='1'] {
+  left: var(--x1);
+  width: calc(var(--x2) - var(--x1) - 8px);
+}
+
+.flow-node[data-column='2'] {
+  left: var(--x2);
+  width: calc(var(--x3) - var(--x2) - 8px);
+}
+
+.flow-node[data-column='3'] {
+  left: var(--x3);
+  width: calc(100% - var(--x3));
+}
+
+.flow-node[data-tone='ok'] {
+  border-color: var(--chart-ok);
+}
+
+.flow-node[data-tone='fail'] {
+  border-color: var(--chart-fail);
+}
+
+.flow-node > * {
+  position: absolute;
+  top: 50%;
+  left: 4px;
+  max-width: calc(100% - 4px);
+  overflow: hidden;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+
+.flow-node > button {
+  min-height: 24px;
+  cursor: pointer;
+}
+
+.flow-node > button:hover {
+  background: color-mix(in srgb, var(--color-surface) 70%, transparent);
+}
+
+.flow-node > button[aria-pressed='true'] {
+  background: var(--color-text);
+  color: var(--color-surface);
+}
+
+/* The chart shows the reasons itself. They stay readable as a list for
+   assistive technology, and on screens too narrow for that column. */
+.run-reasons {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Cells overlap by the width of their line, so an unfilled row stays clean. */
+.run-cells {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
+}
+
+.run-cells > * {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 20px;
+  border: solid var(--color-border);
+  border-width: 1px 0 0 1px;
+  margin: -1px 0 0 -1px;
+}
+
+.run-charts > .run-each {
+  padding: 0;
+}
+
+.run-each > .run-charts-heading {
+  padding: 20px 20px 14px;
+}
+
+.run-each > .run-cells {
+  border-top: 1px solid var(--color-border);
+}
+
+.run-each li[data-dimmed='true'] > .run-bars {
+  opacity: 0.4;
+}
+
+.run-each li[data-dimmed='true'] > :is(h4, .run-figure) {
+  color: var(--color-text-muted);
+}
+
+.run-charts .run-figure,
+.run-metrics .run-figure {
+  margin-top: 4px;
+  color: var(--color-text);
+  font-size: 30px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.run-figure small {
+  color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.run-metrics .run-key {
+  margin-top: 4px;
+}
+
+.run-key i,
+.chart-legend i {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.run-key i {
+  margin-inline: 0 5px;
+}
+
+.run-key i + i,
+.run-key i:not(:first-child) {
+  margin-inline-start: 12px;
+}
+
+[data-kind='ok'] {
+  --mark: var(--chart-ok);
+}
+
+[data-kind='fail'] {
+  --mark: var(--chart-fail);
+}
+
+[data-kind='ai'] {
+  --mark: var(--chart-ai);
+}
+
+[data-kind='tool'] {
+  --mark: var(--chart-tool);
+}
+
+[data-kind='wait'] {
+  --mark: var(--chart-wait);
+}
+
+/* Parts of one amount: the same hue, strongest first. */
+[data-part='0'] {
+  --mark: var(--chart-ai);
+}
+
+[data-part='1'] {
+  --mark: color-mix(in srgb, var(--chart-ai) 68%, var(--color-surface));
+}
+
+[data-part='2'] {
+  --mark: color-mix(in srgb, var(--chart-ai) 46%, var(--color-surface));
+}
+
+[data-part='3'] {
+  --mark: var(--color-border-strong);
+}
+
+.run-key i,
+.chart-legend i,
+.run-bar i,
+.step-bar i {
+  background: var(--mark, var(--color-border-strong));
+}
+
+.chart-legend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  margin-top: 10px;
+}
+
+.chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chart-legend span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chart-legend strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.donut {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-top: 12px;
+}
+
+.donut > .chart-legend {
+  flex: 1 1 150px;
+  margin-top: 0;
+}
+
+.donut-ring {
+  position: relative;
+  flex: none;
+  width: 152px;
+}
+
+.donut-ring circle {
+  fill: none;
+  stroke: var(--mark);
+  stroke-width: 6;
+  transition:
+    stroke-dasharray var(--motion-move),
+    stroke-dashoffset var(--motion-move);
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.donut-ring p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+}
+
+.donut-ring strong {
+  color: var(--color-text);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+
+.donut-ring span {
+  max-width: 88px;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The bars take the bottom of their cell, whatever sits above them. */
+.run-bars {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-top: 18px;
+}
+
+.run-bars ol {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 84px;
+}
+
+.run-bars ol::after {
+  position: absolute;
+  inset: calc(var(--line) * 100%) 0 auto;
+  height: 1px;
   background: var(--color-border-strong);
+  content: '';
+  pointer-events: none;
 }
 
-/* Neutral bars; the dark shade of the accent marks today only. */
-.orchestrator-chart-bar[data-today='true'] {
-  background: var(--color-focus);
+.run-bars li {
+  flex: 0 1 26px;
+  min-width: 0;
 }
 
-.orchestrator-chart-label strong {
+.run-bars button {
+  position: relative;
   display: block;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.run-bars button:hover {
+  background: var(--color-surface-muted);
+}
+
+.run-bar {
+  position: absolute;
+  bottom: calc((1 - var(--line)) * 100%);
+  left: 50%;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 1px;
+  width: calc(100% - 2px);
+  min-height: 3px;
+  max-width: 24px;
+  border-radius: 3px 3px 0 0;
+  overflow: hidden;
+  transform: translateX(-50%);
+  transition: height var(--motion-move);
+}
+
+.run-bar[data-below='true'] {
+  top: calc(var(--line) * 100% + 1px);
+  bottom: auto;
+  border-radius: 0 0 3px 3px;
+}
+
+.run-bars > p {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 12px;
+}
+
+.run-tip {
+  position: absolute;
+  z-index: 10;
+  bottom: calc(100% + 4px);
+  display: none;
+  width: max-content;
+  max-width: 230px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-text);
+  color: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  font-size: 12px;
+  text-align: start;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.run-tip[data-side='start'] {
+  left: 0;
+}
+
+.run-tip[data-side='end'] {
+  right: 0;
+}
+
+.run-tip > * {
+  display: block;
+}
+
+.run-tip > :first-child {
+  font-weight: 600;
+}
+
+.run-bars button:hover > .run-tip,
+.run-bars button:focus-visible > .run-tip {
+  display: block;
+}
+
+.run-more {
+  width: 100%;
+  min-height: 40px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.run-more:hover {
   color: var(--color-text);
 }
 
@@ -894,6 +1354,31 @@ select:not([multiple]):not([size]) {
   gap: 10px 12px;
   padding-top: 12px;
   border-top: 1px solid var(--color-border);
+}
+
+@container (width < 700px) {
+  .run-cells[data-row='figures'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .flow {
+    --x0: 0%;
+    --x1: 0%;
+    --x2: 66%;
+    --x3: 100%;
+  }
+
+  .flow :is([data-gap='0'], [data-gap='2'], [data-column='0'], [data-column='3']) {
+    display: none;
+  }
+
+  .run-reasons {
+    position: static;
+    width: auto;
+    height: auto;
+    margin-top: 20px;
+    clip-path: none;
+  }
 }
 
 .orchestrator-period-metrics dd {
@@ -917,17 +1402,12 @@ select:not([multiple]):not([size]) {
     font-size: 13px;
   }
 
-  .orchestrator-card-header,
-  .orchestrator-metrics {
+  .orchestrator-card-header {
     padding-inline: 12px;
   }
 
   .orchestrator-search.workspace-input {
     width: min(100%, 156px);
-  }
-
-  .orchestrator-period-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .orchestrator-workflow-heading {
@@ -5403,6 +5883,18 @@ html:has(.workspace-dialog[open]) {
 
 .resize-handle:focus-visible {
   background: var(--color-focus);
+}
+
+.run-charts > .run-cells[data-row='pair'] {
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+}
+
+.run-cells[data-row='pair'] > section {
+  gap: 10px;
+}
+
+.run-cells[data-row='pair'] > section:last-child {
+  grid-column: auto;
 }
 
 /* Fewer and gentler: screens still fade, nothing travels, grows or draws in. */
