@@ -5720,20 +5720,28 @@ html:has(.workspace-dialog[open]) {
   box-shadow: var(--shadow-md);
 }
 
-.step-menu-list button {
+.step-menu-list :is(button, a) {
   display: block;
   width: 100%;
   padding: 6px 10px;
   border-radius: var(--radius-sm);
-  color: var(--color-danger);
-  font-size: 12px;
+  color: var(--color-text);
+  font-size: 13px;
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.step-menu-list button:hover,
-.step-menu-list button:focus-visible {
+.step-menu-list button[data-danger='true'] {
+  color: var(--color-danger);
+}
+
+.step-menu-list button:disabled {
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.step-menu-list :is(button, a):is(:hover, :focus-visible) {
   background: var(--color-surface-muted);
 }
 
@@ -5976,6 +5984,16 @@ html:has(.workspace-dialog[open]) {
 .view-in,
 .eval-case[open] > summary ~ * {
   animation: view-in 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.step-menu-list,
+.notification-popover,
+[cmdk-dialog] .token-card {
+  animation: pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.step-menu-list {
+  transform-origin: top right;
 }
 
 :has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),

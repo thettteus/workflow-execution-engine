@@ -72,11 +72,23 @@ describe('RunControls', () => {
     expect(retry).toHaveBeenCalled()
   })
 
+  it('clears the run cache from the menu and says so', async () => {
+    const clearNodeCache = vi.fn(async () => undefined)
+    seedTerminal('succeeded')
+    useLive.setState({ clearNodeCache, error: null })
+    render(<RunControls />)
+    fireEvent.click(screen.getByRole('button', { name: 'More run actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear run cache' }))
+    expect(await screen.findByText('Run cache cleared')).toBeInTheDocument()
+    expect(clearNodeCache).toHaveBeenCalled()
+  })
+
   it('exposes an Export bundle download link for the current execution', () => {
     seedTerminal('succeeded')
     useLive.setState({ serverUrl: 'http://s' })
     render(<RunControls />)
-    const link = screen.getByTestId('export-bundle')
+    fireEvent.click(screen.getByRole('button', { name: 'More run actions' }))
+    const link = screen.getByRole('menuitem', { name: 'Download bundle' })
     expect(link).toHaveAttribute('href', 'http://s/api/executions/e1/bundle')
   })
 })
