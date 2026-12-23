@@ -200,14 +200,14 @@ describe('App', () => {
     const details = screen.getByRole('button', { name: 'Details' })
     act(() => useWorkspace.getState().selectNode('a'))
     expect(screen.getAllByRole('complementary')).toHaveLength(1)
-    expect(screen.getByText('Model and execution')).toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close details' }))
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()
     expect(details).toHaveFocus()
 
     fireEvent.click(details)
-    expect(screen.getByText('Workflow budget')).toBeInTheDocument()
+    expect(screen.getByText('Limits of a run')).toBeInTheDocument()
     expect(details).toHaveAttribute('aria-expanded', 'true')
   })
 

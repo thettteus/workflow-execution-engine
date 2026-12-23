@@ -1,0 +1,80 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { LibraryEntry } from '../core/audit'
+import type { Node as WFNode } from '../core/model'
+import * as liveClient from '../liveClient'
+import { useLive } from '../liveStore'
+import { useWorkspace } from '../store'
+import { ToolForm } from './ToolForm'
+
+const step = (id: string) => useWorkspace.getState().nodes.find((n) => n.id === id)!.data.node
+
+function Form({ id }: { id: string }) {
+  const node = useWorkspace((s) => s.nodes.find((n) => n.id === id)!.data.node)
+  return <ToolForm node={node} onChange={(next) => useWorkspace.getState().updateNodeBody(id, next)} />
+}
+
+function open(node: WFNode, commands: string[] = [], hosts: string[] = []) {
+  const workflow = {
+    id: 'w',
+    version: '1.0.0',
+    inputs: [{ name: 'url' }],
+    nodes: [{ id: 'read', tool: { toolName: 'filesystem', input: { op: 'read', path: 'a' } } }, node],
+    edges: [{ from: 'read', to: node.id }],
+    budget: { maxCostUsd: 0, maxTokens: 0, maxDurationMs: 0, maxRetriesPerNode: 0 },
+  }
+  vi.spyOn(liveClient, 'fetchLibraryWorkflow').mockResolvedValue({
+    entry: {} as LibraryEntry,
+    workflow,
+    access: { workspaceRoot: '/repo', configFile: '/repo/wee.yaml', commands, hosts, timeoutMs: 30000 },
+  })
+  useWorkspace.setState({ documents: [], activeDocumentId: null, nodes: [], edges: [] })
+  useWorkspace.getState().importText(JSON.stringify(workflow), 'json', 'w.yaml', { id: 'w', name: 'W' })
+  useLive.setState({ serverUrl: 'http://wee.test' })
+  render(<Form id={node.id} />)
+}
+
+describe('ToolForm (REQ-UI-42)', () => {
+  beforeEach(() => vi.restoreAllMocks())
+
+  it('takes a command as it is typed, and says how to allow one the workflow refuses', async () => {
+    open({ id: 'run', tool: { toolName: 'terminal', input: { command: '' } } }, ['go'])
+    expect(await screen.findByText(/may run go/)).toBeInTheDocument()
+    const command = screen.getByLabelText('Command')
+    fireEvent.change(command, { target: { value: 'npm run "my test" ' } })
+    expect(command).toHaveValue('npm run "my test" ')
+    expect(step('run').tool?.input).toEqual({ command: 'npm', args: ['run', 'my test'] })
+    expect(screen.getByText(/may not run npm yet/)).toBeInTheDocument()
+    expect(screen.getByText(/allow: \[go, npm\]/)).toBeInTheDocument()
+    expect(screen.getByText('/repo/wee.yaml')).toBeInTheDocument()
+  })
+
+  it('fills a field with the result of the step before it, and clears it', () => {
+    open({ id: 'save', tool: { toolName: 'filesystem', input: { op: 'write', path: 'b' } } })
+    const pick = screen.getByLabelText('Use a value for Content')
+    expect([...pick.querySelectorAll('option')].map((o) => o.value)).toEqual([
+      '', '${read.content}', '${input:url}',
+    ])
+    fireEvent.change(pick, { target: { value: '${read.content}' } })
+    expect(step('save').tool?.input.content).toBe('${read.content}')
+    expect(screen.getByText('content from read')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove the value of Content' }))
+    expect(step('save').tool?.input.content).toBe('')
+  })
+
+  it('sends a JSON object as JSON and other data as text', async () => {
+    open({ id: 'post', tool: { toolName: 'http', input: { method: 'POST', url: 'https://api.x.test/a' } } }, [], ['.x.test'])
+    expect(await screen.findByText(/may reach .x.test/)).toBeInTheDocument()
+    const data = screen.getByLabelText('Data')
+    fireEvent.change(data, { target: { value: '{"a": 1}' } })
+    expect(step('post').tool?.input).toMatchObject({ bodyJson: { a: 1 } })
+    fireEvent.change(data, { target: { value: 'plain' } })
+    expect(step('post').tool?.input).toEqual({ method: 'POST', url: 'https://api.x.test/a', body: 'plain' })
+    fireEvent.change(screen.getByLabelText('Headers'), { target: { value: 'Accept: text/plain\nX' } })
+    expect(step('post').tool?.input.headers).toEqual({ Accept: 'text/plain' })
+    expect(screen.getByLabelText('Headers')).toHaveValue('Accept: text/plain\nX')
+    fireEvent.change(screen.getByLabelText('URL'), { target: { value: 'https://other.test' } })
+    expect(screen.getByText(/may not reach other.test yet/)).toBeInTheDocument()
+  })
+})

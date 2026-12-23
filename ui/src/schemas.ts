@@ -1,6 +1,6 @@
-// The UI's forms are generated from the engine's canonical JSON Schemas — the
-// exact files core/validate compiles (imported via the @schemas alias), never a
-// hand-copied field list (REQ-UI-01). @rjsf/ajv doesn't follow the schemas'
+// The UI checks edited definitions against the engine's canonical JSON Schemas —
+// the exact files core/validate compiles (imported via the @schemas alias), never
+// a hand-copied rule (REQ-UI-01). @rjsf/ajv doesn't follow the schemas'
 // cross-file `$ref` URLs on its own, so we inline them here into standalone,
 // self-contained schemas — small enough to do by hand and unit-test, no
 // ref-resolver dependency.

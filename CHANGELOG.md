@@ -24,6 +24,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 - Add a step by what it does: one searchable list of actions such as "Read a file", "Run a command" or
   "Commit", at the end of the workflow or inside a connection.
+- Tool steps have forms with a field for each value, which can come from a workflow input or an earlier
+  step. Terminal and web steps say when the workflow is not allowed to use a command or host, with the text
+  to add to `wee.yaml`. `GET /api/workflows/{id}` reports those permissions as `access`.
 
 ### Changed
 

@@ -294,6 +294,15 @@ export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
   return requestJSON(baseUrl, 'GET', '/api/workflows')
 }
 
+/** What a workflow's tool steps may reach (REQ-CTRL-09). */
+export interface ToolAccess {
+  workspaceRoot: string
+  configFile: string
+  commands: string[]
+  hosts: string[]
+  timeoutMs: number
+}
+
 export function createLibraryWorkflow(baseUrl: string, name: string, workflow: Workflow): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', '/api/workflows', { name, workflow })
 }
@@ -303,7 +312,7 @@ export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workf
   return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow, expectedHash })
 }
 
-export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow; workspaceRoot?: string }> {
+export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow; access?: ToolAccess }> {
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
 }
 
