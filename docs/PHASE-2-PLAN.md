@@ -1103,6 +1103,9 @@ Tasks (each its own reviewed commit):
       workflow's sandbox (workspace root, allowed commands and hosts, timeout).
 - [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
       in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
+      Done on 2026-12-22 except the Markdown file import.
+- [x] Easier steps (REQ-UI-17, REQ-UI-50, requested by the owner on 2026-12-22): AI steps and tool steps that
+      differ in shape, depth and icon, and one searchable list of actions, also inside a connection.
 - [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
       engine's precompleted-steps path, then Test step in the step settings.
 - [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,

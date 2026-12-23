@@ -236,8 +236,9 @@ Tool node), using the centralized status/signal module (color **and** icon **and
 per NFR-UI-01), so the model/deterministic boundary is legible without opening a node.
 - **Rationale:** the owner's ask that it be evident whether a node uses a model; derived structurally from
   `Node.Worker` vs `Node.Tool` (REQ-WORKER-01/04), no new event type.
-- **Delivered by:** M2.12. **Verified by:** `App.live.test.tsx` canvas kind-label case;
-  `core/status.test.ts` centralized model/deterministic signals.
+- **Delivered by:** M2.12; shape, depth, icon and label since M2.18: an AI step is a round, raised card
+  with a filled icon and its model, and a tool step is a square, flat block with an outlined icon that says what it does
+  or what it still needs. **Verified by:** `App.live.test.tsx` canvas kind-label case; `core/steps.test.ts`.
 
 ### REQ-UI-18 — Model identity in the Inspector
 When a model-backed node is selected, the Inspector shall show the Worker's name (`id`), `version`, and

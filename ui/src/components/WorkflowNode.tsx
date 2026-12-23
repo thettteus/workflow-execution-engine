@@ -2,9 +2,11 @@ import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { useState } from 'react'
 
 import type { CanvasNode } from '../core/graph'
-import { nodeKind, type ModelConfig } from '../core/model'
+import type { ModelConfig } from '../core/model'
 import type { NodeStatus } from '../core/live'
 import { signal } from '../core/status'
+import { openStepPicker } from '../core/stepPicker'
+import { describeStep, stepLook } from '../core/steps'
 import {
   groupModelFamilies,
   isSmallModel,
@@ -15,34 +17,32 @@ import {
 import { persistStepModel } from '../workspacePersistence'
 import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
-import { useWorkerModel } from '../workerModels'
+import { useWorker } from '../workerModels'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
+import { PlusIcon } from './StepEdge'
+import { StepIcon } from './StepIcon'
 import { StepMenu } from './StepMenu'
 
-// WorkflowNode renders one graph node. Worker and tool nodes read distinctly (a
-// kind badge + the reference), so the graph's two node kinds are legible at a
-// glance. Handles on left/right let the user draw dependency edges. While a
-// `wee serve` execution is being watched (liveStore), the node's border and a
+// WorkflowNode renders one graph node. An AI step is a round, raised card
+// with a filled icon and its model; a tool step is a square, flat block that says
+// what it does, so the two kinds differ in shape, depth and icon. Handles on left/right let
+// the user draw dependency edges. While a `wee serve` execution is being watched (liveStore), the node's border and a
 // small status pill reflect that node's live state — a pure rendering overlay,
 // never written back into the canonical graph (graph.ts stays untouched).
 export function WorkflowNode({
   id,
   data,
-  selected,
+  selected: marked,
   sourcePosition = Position.Right,
   targetPosition = Position.Left,
 }: NodeProps<CanvasNode>) {
   const node = data.node
-  const kind = nodeKind(node)
-  const detail =
-    kind === 'tool' ? (node.tool?.toolName ?? '—') : (node.worker ?? '—')
-  const kindSignal = signal(
-    kind === 'worker'
-      ? 'model-backed'
-      : kind === 'tool'
-        ? 'deterministic'
-        : 'invalid-kind',
-  )
+  // A step added or opened from elsewhere is chosen before the canvas marks it.
+  const chosen = useWorkspace((s) => s.selectedNodeId)
+  const selected = chosen ? chosen === id : marked
+  const { kind, icon, label } = stepLook(node)
+  const action = describeStep(node)
+  const last = useWorkspace((s) => !s.edges.some((e) => e.source === id))
 
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
@@ -64,7 +64,9 @@ export function WorkflowNode({
   const cost = liveNode?.costUsd ?? record?.costUsd ?? 0
   const tokens = liveNode?.tokens ?? record?.tokens ?? 0
   const error = liveNode?.error
-  const declared = useWorkerModel(kind === 'worker' ? node.worker : undefined)
+  const worker = useWorker(kind === 'ai' ? node.worker : undefined)
+  const declared = worker && worker.model
+  const purpose = worker?.description || worker?.objective
   const preference = useWorkflowModel()
   const actual =
     isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
@@ -77,13 +79,11 @@ export function WorkflowNode({
       // content (the artifact preview's expand button, M1.14b) above React
       // Flow's edge SVG layer — an edge's invisible, wider click-hit stroke
       // can otherwise sit on top of a card its bezier path passes close to.
-      className={`relative z-10 w-64 rounded-md border bg-white px-3 py-2 text-sm shadow-sm ${
-        selected
-          ? 'border-neutral-900'
-          : isWatching
-            ? statusSignal.borderClass
-            : 'border-neutral-300'
+      className={`step-card relative z-10 w-64 px-3 py-2.5 text-sm ${
+        !selected && showStatus ? statusSignal.borderClass : ''
       } ${status === 'running' ? 'animate-pulse' : ''}`}
+      data-step={kind}
+      data-selected={selected}
     >
       <Handle
         type="target"
@@ -91,6 +91,7 @@ export function WorkflowNode({
         className="!bg-neutral-400"
       />
       <div className="step-card-heading">
+        <StepIcon name={icon} />
         <div className="min-w-0">
           <div
             className="truncate font-semibold text-neutral-900"
@@ -98,36 +99,42 @@ export function WorkflowNode({
           >
             {node.id}
           </div>
-          <div className="step-card-reference" title={detail}>
-            {detail}
+          <div className="step-card-kind" title={node.worker}>
+            {label}
           </div>
         </div>
-        <span className={kindSignal.badgeClass}>
-          <span aria-hidden="true">{kindSignal.icon}</span>
-          {kind === 'worker'
-            ? 'AI step'
-            : kind === 'tool'
-              ? 'Deterministic'
-              : kindSignal.label}
-        </span>
         <StepMenu stepId={id} />
       </div>
-      {kind === 'worker' && (
+      {kind === 'tool' && (
+        <p className="step-card-does" title={action.does} data-needs={!!action.needs}>
+          {action.needs ?? action.does}
+        </p>
+      )}
+      {kind === 'ai' && purpose && (
+        <p className="step-card-purpose" title={purpose}>
+          {purpose}
+        </p>
+      )}
+      {kind === 'ai' && (
         <div
           className="step-card-model"
           role="group"
           aria-label={`Model for step ${id}`}
         >
-          <div className="step-card-model-heading">
-            <span>
-              {actual
-                ? 'Model in this run'
-                : preference
-                  ? 'Model for next run'
-                  : 'Model'}
-            </span>
-            {smallModel && <span className="step-card-size">Small model</span>}
-          </div>
+          {(actual || preference || smallModel) && (
+            <div className="step-card-model-heading">
+              <span>
+                {actual
+                  ? 'Model in this run'
+                  : preference
+                    ? 'Model for next run'
+                    : ''}
+              </span>
+              {smallModel && (
+                <span className="step-card-size">Small model</span>
+              )}
+            </div>
+          )}
           {!actual && !preference && declared?.model && node.worker ? (
             <StepModelPicker
               stepId={id}
@@ -175,7 +182,7 @@ export function WorkflowNode({
                 {signal('escalated').label}
               </span>
             )}
-            {kind === 'worker' && showStatus && (
+            {kind === 'ai' && showStatus && (
               <span className="step-card-usage">
                 ${cost.toFixed(4)} · {tokens} tok
               </span>
@@ -197,6 +204,24 @@ export function WorkflowNode({
         position={sourcePosition}
         className="!bg-neutral-400"
       />
+      {last && (
+        <button
+          type="button"
+          className="nodrag nopan step-add"
+          data-on={sourcePosition}
+          data-step-picker
+          aria-label={`Add a step after ${id}`}
+          onClick={(e) => {
+            e.stopPropagation()
+            openStepPicker({
+              after: id,
+              anchor: e.currentTarget.getBoundingClientRect(),
+            })
+          }}
+        >
+          <PlusIcon />
+        </button>
+      )}
     </div>
   )
 }

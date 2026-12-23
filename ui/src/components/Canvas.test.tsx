@@ -186,6 +186,21 @@ describe('Canvas', () => {
     expect(screen.queryByText('Deleted get-url')).not.toBeInTheDocument()
   })
 
+  it('finds a step by what it does and adds it from the card (REQ-UI-50)', () => {
+    render(<Canvas />)
+    fireEvent.click(screen.getByLabelText('Add a step after a'))
+    const list = screen.getByRole('dialog', { name: 'Add a step' })
+    expect(within(list).getAllByRole('option')).toHaveLength(12)
+    fireEvent.change(within(list).getByRole('combobox'), { target: { value: 'npm' } })
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      expect.stringContaining('Run a command'),
+    ])
+    fireEvent.keyDown(within(list).getByRole('combobox'), { key: 'Enter' })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(useWorkspace.getState().edges.map((e) => [e.source, e.target])).toEqual([['a', 'run-command']])
+    expect(screen.getByText('Type the command')).toBeInTheDocument()
+  })
+
   it('saves a model picked on the step as a new step version', async () => {
     useLive.setState({ serverUrl: 'http://models-pick' })
     const worker = {

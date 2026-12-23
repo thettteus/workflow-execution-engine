@@ -27,6 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
+  or what it still needs.
 - Renaming a step updates the references to it in other steps.
 - Evaluations use one card for saved, running and per-model results. It states the verdict and places each
   model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports

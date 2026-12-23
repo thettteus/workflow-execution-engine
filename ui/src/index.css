@@ -4816,13 +4816,62 @@ html:has(.workspace-dialog[open]) {
   gap: 6px;
 }
 
+.step-card-heading {
+  gap: 10px;
+}
+
 .step-card-heading,
 .step-card-model-heading {
   justify-content: space-between;
 }
 
-.step-card-heading > :first-child {
+.step-card-heading > :nth-child(2) {
   flex: 1;
+}
+
+/* The two kinds of step differ in shape, depth and icon, not in color: an AI
+   step is a round, raised card with a filled icon, a tool step a square, flat
+   block with an outlined one. */
+/* In a layer below the utilities, so a step's run status recolors its border. */
+@layer components {
+  .step-card {
+    border-color: var(--color-border);
+  }
+
+  .step-card[data-step='ai'] {
+    border-color: var(--color-border-strong);
+  }
+}
+
+.step-card {
+  border-width: 1px;
+  border-radius: 3px;
+  background: var(--color-surface-muted);
+  transition:
+    border-color var(--motion-fast),
+    box-shadow var(--motion-fast);
+}
+
+.step-card[data-step='ai'] {
+  border-radius: 26px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+}
+
+.step-card[data-step='invalid'] {
+  border-style: dashed;
+  border-color: var(--color-danger);
+}
+
+.react-flow__node:hover > .step-card {
+  box-shadow: var(--shadow-float);
+}
+
+.react-flow__node > .step-card[data-selected='true'] {
+  border-color: var(--color-text);
+  box-shadow:
+    0 0 0 2px var(--color-text),
+    var(--shadow-float);
 }
 
 .step-icon {
@@ -4849,9 +4898,48 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-accent-contrast);
 }
 
+.step-card .step-icon[data-step='ai'] {
+  width: 34px;
+  height: 34px;
+
+  & svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
 .step-icon svg {
   width: 16px;
   height: 16px;
+}
+
+.step-card-kind {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-card-does,
+.step-card-purpose {
+  margin-block-start: 8px;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.step-card :is(.step-card-does, .step-card-purpose) {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.step-card-does[data-needs='true'] {
+  color: var(--color-warning);
+  font-weight: 600;
 }
 
 /* A step goes after the last card, or in the middle of a connection. */
@@ -5019,14 +5107,10 @@ html:has(.workspace-dialog[open]) {
 }
 
 .step-card-heading .step-menu {
+  flex: none;
   margin-inline-end: -6px;
 }
 
-.step-card-heading > :last-child {
-  flex-shrink: 0;
-}
-
-.step-card-reference,
 .step-card-model-name,
 .step-card-usage {
   font-family: var(--font-mono);
@@ -5036,15 +5120,14 @@ html:has(.workspace-dialog[open]) {
   white-space: nowrap;
 }
 
-.step-card-reference,
 .step-card-usage {
   color: var(--color-text-muted);
 }
 
 .step-card-model {
-  margin-block-start: 7px;
-  padding: 6px 8px;
-  border-radius: 6px;
+  margin-block-start: 8px;
+  padding: 4px 10px;
+  border-radius: 12px;
   background: var(--color-surface-muted);
   color: var(--color-text);
   font-size: 11px;
@@ -5595,7 +5678,7 @@ html:has(.workspace-dialog[open]) {
 /* The model name on an AI step doubles as its model picker. */
 .step-card-model-select {
   width: 100%;
-  margin-block-start: 2px;
+  min-height: 24px;
   padding-block: 2px;
   padding-inline-start: 0;
   border: 0;
@@ -5737,20 +5820,9 @@ html:has(.workspace-dialog[open]) {
   font-size: 12px;
 }
 
-.step-kind {
-  min-width: 32px;
-  margin-top: 1px;
-  padding: 1px 4px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: 10px;
-  text-align: center;
-}
-
 .step-toast {
   position: absolute;
-  bottom: 64px;
+  bottom: calc(var(--canvas-bottom) + 48px);
   left: 50%;
   z-index: 20;
   display: flex;
@@ -5762,7 +5834,7 @@ html:has(.workspace-dialog[open]) {
   color: var(--color-surface);
   box-shadow: var(--shadow-md);
   font-size: 13px;
-  transform: translateX(-50%);
+  translate: -50%;
 }
 
 .step-toast button {

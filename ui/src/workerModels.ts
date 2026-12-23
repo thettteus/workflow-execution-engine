@@ -7,8 +7,8 @@ import { fetchWorkerVersions } from './liveClient'
 import { useLive } from './liveStore'
 import { useWorkspace } from './store'
 
-// The model each Worker ref declares, for the canvas node's model line. The
-// graph only names Worker refs, so the declared model is read from the server
+// The definition behind each Worker ref, for what the canvas and the forms say
+// about an AI step. The graph only names refs, so it is read from the server
 // once per ref and kept here; a version never changes once written, so the
 // cache needs no expiry. null means the ref names no saved Worker.
 
@@ -21,33 +21,38 @@ export function dirOf(fileName: string | null): string {
   return i === -1 ? '' : fileName.slice(0, i)
 }
 
-const useWorkerModels = create<{ byKey: Record<string, ModelConfig | null> }>(
+const useWorkerModels = create<{ byKey: Record<string, Worker | null> }>(
   () => ({ byKey: {} }),
 )
 const inflight = new Set<string>()
 
+/** Edits to an AI step that are not a version yet, kept while the person looks
+ *  at another step. Gone with the page. */
+export const unsavedSteps = new Map<
+  string,
+  { draft: Worker; schemaText: string }
+>()
+
 const keyOf = (serverUrl: string, dir: string, ref: string) =>
   `${serverUrl}|${dir}|${ref}`
 
-function put(key: string, model: ModelConfig | null) {
-  useWorkerModels.setState((s) => ({ byKey: { ...s.byKey, [key]: model } }))
+function put(key: string, worker: Worker | null) {
+  useWorkerModels.setState((s) => ({ byKey: { ...s.byKey, [key]: worker } }))
 }
 
 /** rememberWorker records a Worker the editor just loaded or saved, so the
  *  node shows its model without another request. */
 export function rememberWorker(serverUrl: string, dir: string, w: Worker) {
-  put(keyOf(serverUrl, dir, `${w.id}@${w.version}`), w.model)
+  put(keyOf(serverUrl, dir, `${w.id}@${w.version}`), w)
 }
 
-/** useWorkerModel returns the model the ref declares: undefined while unknown
+/** useWorker returns the definition the ref names: undefined while unknown
  *  (loading, or no server answered), null when no saved Worker matches. */
-export function useWorkerModel(
-  ref: string | undefined,
-): ModelConfig | null | undefined {
+export function useWorker(ref: string | undefined): Worker | null | undefined {
   const serverUrl = useLive((s) => s.serverUrl)
   const dir = dirOf(useWorkspace((s) => s.fileName))
   const key = ref ? keyOf(serverUrl, dir, ref) : ''
-  const model = useWorkerModels((s) => (key ? s.byKey[key] : undefined))
+  const worker = useWorkerModels((s) => (key ? s.byKey[key] : undefined))
 
   useEffect(() => {
     if (
@@ -72,9 +77,17 @@ export function useWorkerModel(
       .finally(() => inflight.delete(key))
   }, [key, ref, serverUrl, dir])
 
-  return model
+  return worker
 }
 
+/** useKnownWorkers returns the definitions already read, by ref. */
+export function useKnownWorkers(refs: string[]): (Worker | null | undefined)[] {
+  const server = useLive((s) => s.serverUrl)
+  const dir = dirOf(useWorkspace((s) => s.fileName))
+  return useWorkerModels(
+    useShallow((s) => refs.map((ref) => s.byKey[keyOf(server, dir, ref)])),
+  )
+}
 
 // The canvas loads these immutable definitions. Run preparation uses the same
 // cache so the model summary agrees with the graph.
@@ -83,7 +96,7 @@ function useDeclared(refs: string[], pick: (m: ModelConfig) => string[]) {
   const dir = dirOf(useWorkspace((s) => s.fileName))
   return useWorkerModels(useShallow((s) =>
     Array.from(new Set(refs.flatMap((ref) => {
-      const model = s.byKey[keyOf(server, dir, ref)]
+      const model = s.byKey[keyOf(server, dir, ref)]?.model
       return model ? pick(model).filter(Boolean) : []
     }))),
   ))

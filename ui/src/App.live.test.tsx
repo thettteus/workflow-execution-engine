@@ -159,9 +159,14 @@ describe('live execution renders end to end', () => {
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
     render(<App />)
     expect(screen.getByText('AI step')).toBeInTheDocument()
-    expect(screen.getByText('Deterministic')).toBeInTheDocument()
-    expect(screen.getByText('◆')).toHaveAttribute('aria-hidden', 'true')
-    expect(screen.getByText('⚙')).toHaveAttribute('aria-hidden', 'true')
+    const kinds = [...document.querySelectorAll('.step-card')].map((card) => [
+      card.getAttribute('data-step'),
+      card.querySelector('.step-icon')?.getAttribute('data-step'),
+    ])
+    expect(kinds.sort()).toEqual([
+      ['ai', 'ai'],
+      ['tool', 'tool'],
+    ])
   })
 
   it('renders node status, running cost, and logs from a folded run', () => {
