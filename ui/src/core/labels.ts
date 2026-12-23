@@ -1,4 +1,5 @@
 import type { WatchEvent } from './audit'
+import type { Condition } from './model'
 
 export function workflowLabel(id: string): string {
   return id
@@ -36,4 +37,23 @@ export function documentName(customLabel: string | undefined, id: string) {
 
 export function inputLabel(name: string): string {
   return workflowLabel(name.replace(/([a-z0-9])([A-Z])/g, '$1 $2'))
+}
+
+const compares: Record<string, string> = {
+  eq: 'is',
+  ne: 'is not',
+  gt: '>',
+  gte: '≥',
+  lt: '<',
+  lte: '≤',
+}
+
+/** conditionLabel says when a connection is followed: "if approved". */
+export function conditionLabel({ path, op, value }: Condition): string {
+  const field = path || 'the output'
+  if (op === 'truthy' || (op === 'eq' && value === true)) return `if ${field}`
+  if (op === 'eq' && value === false) return `if not ${field}`
+  if (op === 'exists') return `if ${field} exists`
+  const shown = typeof value === 'string' ? value : JSON.stringify(value)
+  return `if ${field} ${compares[op] ?? op} ${shown}`
 }

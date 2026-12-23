@@ -34,29 +34,29 @@ describe('canvas arrangement', () => {
     expect(second.position.x).toBeLessThan(end.position.x)
   })
 
-  it('folds a long chain with handles facing the next step at each turn', () => {
-    const nodes = Array.from({ length: 12 }, (_, index) => step(String(index)))
+  it('continues a long workflow on the next band, always left to right', () => {
+    const nodes = Array.from({ length: 14 }, (_, index) => step(String(index)))
     const edges = nodes
       .slice(1)
       .map((node, index) => edge(nodes[index].id, node.id))
     const layout = arrangeGraph([...nodes].reverse(), edges).reverse()
-    expect(Math.max(...layout.map((node) => node.position.x))).toBe(600)
-    expect(layout[2].position.x).toBe(layout[3].position.x)
-    expect(layout[2].position.y).toBeLessThan(layout[3].position.y)
-    expect(layout[2].sourcePosition).toBe('bottom')
-    expect(layout[3].targetPosition).toBe('top')
-    expect(layout[3].sourcePosition).toBe('left')
-    expect(layout[3].position.x).toBeGreaterThan(layout[4].position.x)
+    const bands = [layout.slice(0, 5), layout.slice(5, 10), layout.slice(10)]
+    expect(new Set(layout.map((node) => node.position.y)).size).toBe(3)
+    for (const band of bands)
+      expect(band.map((node) => node.position.x)).toEqual(
+        band.map((_, index) => index * layout[1].position.x),
+      )
   })
 
-  it('keeps forward shortcuts in dependency layers instead of folding them', () => {
-    const nodes = Array.from({ length: 8 }, (_, index) => step(String(index)))
-    const edges = nodes
-      .slice(1)
-      .map((node, index) => edge(nodes[index].id, node.id))
-    const layout = arrangeGraph(nodes, [...edges, edge('0', '7')])
-    expect(layout.every((node) => node.targetPosition === 'top')).toBe(true)
-    expect(layout[7].position.y).toBeGreaterThan(layout[6].position.y)
+  it('leaves room to write a condition between the cards', () => {
+    const nodes = ['a', 'b'].map(step)
+    const gap = (edges: CanvasEdge[]) => arrangeGraph(nodes, edges)[1].position.x
+    const plain = edge('a', 'b')
+    const when = (path: string) =>
+      gap([{ ...plain, data: { condition: { path, op: 'truthy' } } }])
+    expect(when('approved')).toBeGreaterThan(gap([plain]))
+    expect(when('approved-by-owner')).toBeGreaterThan(when('approved'))
+    expect(when('x'.repeat(200))).toBe(when('x'.repeat(100)))
   })
 
   it('packs disconnected components and keeps malformed cycles editable', () => {

@@ -1,24 +1,30 @@
-import { Position } from '@xyflow/react'
-
 import type { CanvasEdge, CanvasNode } from './graph'
+import { conditionLabel } from './labels'
 
-// The existing card is 256px wide. Compact cards reserve room for a live
-// status, a single error line and the output control.
-export const STEP_WIDTH = 256
-export const COMPACT_HEIGHT = 170
-export const PREVIEW_HEIGHT = 252
-const COLUMN_GAP = 44
-const ROW_GAP = 28
-const GROUP_GAP = 48
+// A compact card reserves room for a live status, a single error line and the
+// output control; a full one also shows the start of its output.
+export const STEP_WIDTH = 240
+export const COMPACT_HEIGHT = 132
+export const PREVIEW_HEIGHT = 200
+// Room for the lines between cards.
+const COLUMN_GAP = 72
+const ROW_GAP = 32
+const BAND_GAP = 28
+const GROUP_GAP = 56
 const ROW_LENGTH = 3
+const STAGES_PER_BAND = 6
 
-type Layout = Pick<CanvasNode, 'position' | 'sourcePosition' | 'targetPosition'>
+/** Room for a condition written on a line. The label is 11px text and stops
+ *  growing at 160px (.step-edge-condition). */
+const conditionGap = (label: string) =>
+  32 + Math.min(160, 16 + label.length * 5.5)
 
 function columnsFor(count: number) {
   return Math.max(ROW_LENGTH, Math.ceil(Math.sqrt(count / 2)))
 }
 
-/** Lay out connected steps by dependency, then pack independent groups. */
+/** Lay out connected steps by dependency, left to right, then pack independent
+ *  groups. A long workflow continues on the next band, like text. */
 export function arrangeGraph(
   nodes: CanvasNode[],
   edges: CanvasEdge[],
@@ -52,7 +58,10 @@ export function arrangeGraph(
     groups.push(group)
   }
 
-  const placements = new Map<string, Layout & { compact: boolean }>()
+  const placements = new Map<
+    string,
+    Pick<CanvasNode, 'position'> & { compact: boolean }
+  >()
   const shelfWidth = columnsFor(groups.length) * (STEP_WIDTH + GROUP_GAP)
   let groupX = 0
   let groupY = 0
@@ -76,47 +85,32 @@ export function arrangeGraph(
       }
     }
 
-    const widthInSteps = Math.max(0, ...layers.map((layer) => layer.length))
     const cyclic = queue.length !== group.length
-    const folded =
-      !cyclic &&
-      layers.length > ROW_LENGTH * 2 &&
-      group.every((id) => {
-        const { parents, children } = links.get(id)!
-        return parents.size <= 1 && children.size <= 1
-      })
-    const vertical =
-      !cyclic && !folded && layers.length > Math.max(3, widthInSteps * 2)
     const compact =
-      vertical || folded || (group.length === 1 && groups.length > ROW_LENGTH)
+      layers.length > ROW_LENGTH ||
+      (group.length === 1 && groups.length > ROW_LENGTH)
     const stepHeight = compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT
-    const column = STEP_WIDTH + COLUMN_GAP
+    const column =
+      STEP_WIDTH +
+      Math.max(
+        COLUMN_GAP,
+        ...edges.map(({ target, data }) =>
+          data?.condition && depth.has(target)
+            ? conditionGap(conditionLabel(data.condition))
+            : 0,
+        ),
+      )
     const row = stepHeight + ROW_GAP
-    const layout = new Map<string, Layout>()
+    const layout = new Map<string, CanvasNode['position']>()
 
-    if (folded || cyclic) {
-      const ordered = folded ? queue : group
+    if (cyclic) {
       const columns = columnsFor(group.length)
-      ordered.forEach((id, index) => {
-        const line = Math.floor(index / columns)
-        const offset = index % columns
-        const reversed = folded && line % 2 === 1
-        const across = reversed ? Position.Left : Position.Right
+      group.forEach((id, index) =>
         layout.set(id, {
-          position: {
-            x: (reversed ? columns - offset - 1 : offset) * column,
-            y: line * row,
-          },
-          sourcePosition:
-            folded && offset === columns - 1 ? Position.Bottom : across,
-          targetPosition:
-            folded && index > 0 && offset === 0
-              ? Position.Top
-              : reversed
-                ? Position.Right
-                : Position.Left,
-        })
-      })
+          x: (index % columns) * column,
+          y: Math.floor(index / columns) * row,
+        }),
+      )
     } else {
       // Order each stage by the lanes it feeds in the following stage.
       // Stable ties preserve traversal order when the dependency gives no cue.
@@ -138,25 +132,30 @@ export function arrangeGraph(
         )
         layers[rank].sort((a, b) => center.get(a)! - center.get(b)!)
       }
-      layers.forEach((layer, rank) => {
-        layer.forEach((id, index) => {
-          const lane = index + (widthInSteps - layer.length) / 2
-          layout.set(id, {
-            position: vertical
-              ? { x: lane * column, y: rank * row }
-              : { x: rank * column, y: lane * row },
-            sourcePosition: vertical ? Position.Bottom : Position.Right,
-            targetPosition: vertical ? Position.Top : Position.Left,
-          })
-        })
-      })
+      // Bands of similar length, so the last one is not a lone step.
+      const bands = Math.ceil(layers.length / STAGES_PER_BAND)
+      const stages = Math.ceil(layers.length / bands)
+      let top = 0
+      for (let first = 0; first < layers.length; first += stages) {
+        const band = layers.slice(first, first + stages)
+        const lanes = Math.max(...band.map((layer) => layer.length))
+        band.forEach((layer, stage) =>
+          layer.forEach((id, index) =>
+            layout.set(id, {
+              x: stage * column,
+              y: top + (index + (lanes - layer.length) / 2) * row,
+            }),
+          ),
+        )
+        top += lanes * row + BAND_GAP
+      }
     }
 
     const width =
-      Math.max(...Array.from(layout.values(), ({ position }) => position.x)) +
+      Math.max(...Array.from(layout.values(), ({ x }) => x)) +
       STEP_WIDTH
     const height =
-      Math.max(...Array.from(layout.values(), ({ position }) => position.y)) +
+      Math.max(...Array.from(layout.values(), ({ y }) => y)) +
       stepHeight
     if (groupX > 0 && groupX + width > shelfWidth) {
       groupX = 0
@@ -165,8 +164,7 @@ export function arrangeGraph(
     }
     for (const [id, step] of layout) {
       placements.set(id, {
-        ...step,
-        position: { x: groupX + step.position.x, y: groupY + step.position.y },
+        position: { x: groupX + step.x, y: groupY + step.y },
         compact,
       })
     }
@@ -179,8 +177,6 @@ export function arrangeGraph(
     if (
       node.position.x === placement.position.x &&
       node.position.y === placement.position.y &&
-      node.sourcePosition === placement.sourcePosition &&
-      node.targetPosition === placement.targetPosition &&
       (node.data.compact ?? false) === compact
     )
       return node

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest'
 
 import { fromGraph, metaOf, toGraph } from './graph'
 import { COMPACT_HEIGHT, STEP_WIDTH } from './layout'
+import { routeEdges } from './route'
+import { behind } from './route.testing'
 import { parseWorkflow, serializeWorkflow } from './serialize'
 import type { Workflow } from './model'
 
@@ -77,8 +79,8 @@ describe('canvas round-trip', () => {
       graph.nodes.map((node) => [node.id, node.position.x]),
     )
 
-    expect(x.fix - x.review).toBe(300)
-    expect(x.test - x.fix).toBe(300)
+    expect(x.fix - x.review - STEP_WIDTH).toBeGreaterThanOrEqual(72)
+    expect(x.test - x.fix - STEP_WIDTH).toBeGreaterThanOrEqual(72)
   })
 })
 
@@ -89,25 +91,30 @@ describe('shipped example', () => {
   // vitest runs with cwd at ui/, so the repo's examples/ is one level up.
   const path = resolve(process.cwd(), '../examples/pr-review/workflow.yaml')
 
-  it('packs PR Review Autofix into a narrow top-to-bottom graph', () => {
+  it('lays out PR Review Autofix in bands with no line behind a card', () => {
     const path = resolve(
       process.cwd(),
       '../examples/pr-review-autofix/workflow.yaml',
     )
     const original = parseWorkflow(readFileSync(path, 'utf8'), 'yaml')
     const graph = toGraph(original)
-    const nodes = new Map(graph.nodes.map((node) => [node.id, node]))
     const xs = graph.nodes.map((node) => node.position.x)
     const ys = graph.nodes.map((node) => node.position.y)
-    expect(Math.max(...xs) - Math.min(...xs) + STEP_WIDTH).toBeLessThan(1200)
+    expect(Math.max(...xs) - Math.min(...xs) + STEP_WIDTH).toBeLessThan(2050)
     expect(Math.max(...ys) - Math.min(...ys) + COMPACT_HEIGHT).toBeLessThan(
-      3200,
+      1600,
     )
-    for (const edge of graph.edges) {
-      expect(nodes.get(edge.source)!.position.y).toBeLessThan(
-        nodes.get(edge.target)!.position.y,
-      )
-    }
+    const boxes = new Map(
+      graph.nodes.map((node) => [
+        node.id,
+        { ...node.position, width: STEP_WIDTH, height: COMPACT_HEIGHT },
+      ]),
+    )
+    const routes = routeEdges(boxes, graph.edges)
+    const crossed = graph.edges.filter((edge) =>
+      [...boxes.values()].some((box) => behind(routes.get(edge.id)!.path, box)),
+    )
+    expect(crossed.map((edge) => edge.id)).toEqual([])
     expect(fromGraph(graph, metaOf(original))).toEqual(original)
   })
 

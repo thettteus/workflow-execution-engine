@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { STEP_WIDTH } from './core/layout'
 import { parseWorkflow } from './core/serialize'
 import { useWorkspace } from './store'
 
@@ -214,7 +215,7 @@ describe('workspace store', () => {
 
     useWorkspace.getState().relayout()
     expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 0, y: 0 })
-    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: 304, y: 0 })
+    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: STEP_WIDTH + 56, y: 0 })
   })
 
   it('arranges by dependency and undoes the move without dirtying the definition', () => {

@@ -196,14 +196,11 @@ export function stepToFollow(nodes: CanvasNode[], edges: CanvasEdge[]) {
 // slot when that spot is taken.
 function positionAfter(source: CanvasNode, nodes: CanvasNode[]) {
   const { x, y } = source.position
-  const spot =
-    source.sourcePosition === 'bottom'
-      ? { x, y: y + (source.data.compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT) + 28 }
-      : { x: x + STEP_WIDTH + 80, y }
+  const spot = { x: x + STEP_WIDTH + 80, y }
   const taken = nodes.some(
     (n) =>
       Math.abs(n.position.x - spot.x) < STEP_WIDTH + 28 &&
-      Math.abs(n.position.y - spot.y) < PREVIEW_HEIGHT,
+      Math.abs(n.position.y - spot.y) < COMPACT_HEIGHT,
   )
   return taken ? nextNodePosition(nodes) : spot
 }
@@ -492,10 +489,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           position: source
             ? positionAfter(source, state.nodes)
             : nextNodePosition(state.nodes),
-          ...(source && {
-            sourcePosition: source.sourcePosition,
-            targetPosition: source.targetPosition,
-          }),
           data: { node, compact: source?.data.compact },
         },
       ]
