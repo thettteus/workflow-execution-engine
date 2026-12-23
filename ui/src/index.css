@@ -5376,6 +5376,25 @@ html:has(.workspace-dialog[open]) {
   transition: none;
 }
 
+/* The one drawn-in moment: runs flow from workflow to result. */
+.flow {
+  animation: flow-in 620ms cubic-bezier(0.3, 0.7, 0.2, 1);
+}
+
+@keyframes flow-in {
+  from {
+    clip-path: inset(-20px 100% -20px -20px);
+  }
+
+  to {
+    clip-path: inset(-20px);
+  }
+}
+
+[data-nav='back'] .flow {
+  animation: none;
+}
+
 .btn:active:not(:disabled),
 .toolbar-icon-button:active,
 .assistant-submit:active {
