@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -27,6 +28,10 @@ type Change struct {
 	Target  string `json:"target"` // e.g. "node classify", "worker x@0.1.0", "budget"
 	Concern string `json:"concern,omitempty"`
 	Detail  string `json:"detail,omitempty"`
+	// Before and After carry a Worker's own text, one entry per line item, so a
+	// reviewer reads the instructions and criteria and not only that they changed.
+	Before []string `json:"before,omitempty"`
+	After  []string `json:"after,omitempty"`
 }
 
 // Builtin is the catalog of the built-in tools. The filesystem entry's root
@@ -106,6 +111,7 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 			if len(w.Tools) > 0 {
 				add("added", target, ConcernTool, fmt.Sprint("tools ", w.Tools))
 			}
+			out = append(out, textChanges("added", target, domain.Worker{}, w)...)
 			continue
 		}
 		if reflect.DeepEqual(old, w) {
@@ -117,9 +123,13 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 		if !reflect.DeepEqual(old.Tools, w.Tools) {
 			add("changed", target, ConcernTool, fmt.Sprintf("tools %v → %v", old.Tools, w.Tools))
 		}
+		out = append(out, textChanges("changed", target, old, w)...)
 		old.Model, old.Tools, old.Version = w.Model, w.Tools, w.Version
+		old.Objective, old.Constraints = w.Objective, w.Constraints
+		old.Contract.Goal, old.Contract.Rules = w.Contract.Goal, w.Contract.Rules
+		old.Contract.SuccessCriteria, old.Contract.OutputSchema = w.Contract.SuccessCriteria, w.Contract.OutputSchema
 		if !reflect.DeepEqual(old, w) {
-			add("changed", target, "", "definition changed")
+			add("changed", target, "", "other settings changed")
 		}
 	}
 	for _, w := range b.Workers {
@@ -136,6 +146,40 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 	}
 
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Concern != "" && out[j].Concern == "" })
+	return out
+}
+
+// textChanges lists the parts of a Worker the model reads, where they differ.
+func textChanges(op, target string, old, cur domain.Worker) []Change {
+	one := func(s string) []string {
+		if s == "" {
+			return nil
+		}
+		return []string{s}
+	}
+	schema := func(m map[string]any) []string {
+		if m == nil {
+			return nil
+		}
+		raw, _ := json.Marshal(m)
+		return one(string(raw))
+	}
+	var out []Change
+	for _, f := range []struct {
+		name          string
+		before, after []string
+	}{
+		{"instructions", one(old.Objective), one(cur.Objective)},
+		{"constraints", old.Constraints, cur.Constraints},
+		{"goal", one(old.Contract.Goal), one(cur.Contract.Goal)},
+		{"rules", old.Contract.Rules, cur.Contract.Rules},
+		{"success criteria", old.Contract.SuccessCriteria, cur.Contract.SuccessCriteria},
+		{"output format", schema(old.Contract.OutputSchema), schema(cur.Contract.OutputSchema)},
+	} {
+		if !slices.Equal(f.before, f.after) {
+			out = append(out, Change{Op: op, Target: target, Detail: f.name, Before: f.before, After: f.after})
+		}
+	}
 	return out
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -114,6 +115,16 @@ func runDraft(cmd *cobra.Command, description string, f draftFlags) error {
 			fmt.Fprintf(out, ": %s", c.Detail)
 		}
 		fmt.Fprintln(out)
+		for _, line := range c.Before {
+			if !slices.Contains(c.After, line) {
+				fmt.Fprintf(out, "    - %s\n", line)
+			}
+		}
+		for _, line := range c.After {
+			if !slices.Contains(c.Before, line) {
+				fmt.Fprintf(out, "    + %s\n", line)
+			}
+		}
 	}
 	if len(res.Problems) > 0 {
 		printProblems(cmd, res.Problems)

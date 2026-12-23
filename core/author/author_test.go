@@ -180,6 +180,24 @@ func TestRevisionShowsOnlyWhatChanged(t *testing.T) {
 	}
 }
 
+func TestRevisionShowsTheTextThatChanged(t *testing.T) {
+	base, draft := exampleBundle(t), exampleBundle(t)
+	draft.Workers[0].Contract.SuccessCriteria = append(draft.Workers[0].Contract.SuccessCriteria, "A crash report is a bug.")
+	got := Diff(&base, draft, Builtin())
+	if len(got) != 1 || got[0].Detail != "success criteria" || len(got[0].Before) != 1 || len(got[0].After) != 2 {
+		t.Fatalf("changes = %+v", got)
+	}
+	var seen []string
+	for _, c := range Diff(nil, draft, Builtin()) {
+		if len(c.After) > 0 {
+			seen = append(seen, c.Detail)
+		}
+	}
+	if s := strings.Join(seen, ","); !strings.Contains(s, "instructions") || !strings.Contains(s, "success criteria") {
+		t.Fatalf("a new Worker must show its text, got %s", s)
+	}
+}
+
 func TestBudgetIsRequiredAndStopsRetries(t *testing.T) {
 	req := request(&script{replies: []string{"not json"}}, "Triage.")
 	req.MaxTokens = 0
