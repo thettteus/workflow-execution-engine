@@ -18,6 +18,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   check and records the authoring model, tokens and cost beside the version
   ([ADR 0024](docs/adr/0024-ai-authoring-boundary.md)).
 
+### Fixed
+
+- Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
+  which is the default.
+
 ## [0.1.0] - 2026-12-20
 
 The first tagged release. It publishes the Go module so a program can depend on it with

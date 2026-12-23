@@ -156,6 +156,13 @@ func New(cfg Config) *Server {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
+	// The same holds the other way round. Only the server's own paths change:
+	// log and cache lock by path string and must match the runs' instances,
+	// which open the workspace as cfg.Workspace spells it.
+	workspace := cfg.Workspace
+	if abs, err := filepath.Abs(workspace); err == nil {
+		workspace = abs
+	}
 	validator, err := validate.NewValidator()
 	if err != nil {
 		// The embedded, CI-checked schemas.FS failing to compile is a
@@ -170,7 +177,7 @@ func New(cfg Config) *Server {
 		cache:         cache.New(cfg.Workspace),
 		settings:      settings.New(cfg.Workspace),
 		validator:     validator,
-		workspace:     cfg.Workspace,
+		workspace:     workspace,
 		dir:           dir,
 		templatesDir:  cfg.TemplatesDir,
 		uiDir:         cfg.UIDir,

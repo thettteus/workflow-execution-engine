@@ -178,9 +178,9 @@ func TestImportTemplateTwiceKeepsBothCopies(t *testing.T) {
 	}
 }
 
-// TestLibraryWorksWithARelativeDir: wee serve's default --dir is ".", and the
-// workspace is often absolute (~/...); saving a workflow must still work, and
-// its path must resolve from that dir.
+// TestLibraryWorksWithARelativeDir: wee serve defaults to --dir "." and
+// --workspace ".workflow", and either may be absolute instead; saving a
+// workflow must still work, and its path must resolve from that dir.
 func TestLibraryWorksWithARelativeDir(t *testing.T) {
 	dir := t.TempDir()
 	prev, err := os.Getwd()
@@ -191,13 +191,20 @@ func TestLibraryWorksWithARelativeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
-	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: "."}).Handler())
-	defer ts.Close()
-
-	var created LibraryEntry
-	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Relative", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
-	if _, err := os.Stat(filepath.Join(dir, created.Path)); err != nil {
-		t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
+	for name, cfg := range map[string]Config{
+		"absolute workspace": {Workspace: t.TempDir(), Dir: "."},
+		"relative workspace": {Workspace: ".workflow", Dir: "."},
+		"absolute dir":       {Workspace: ".workflow", Dir: dir},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(New(cfg).Handler())
+			defer ts.Close()
+			var created LibraryEntry
+			libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Relative", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
+			if _, err := os.Stat(filepath.Join(dir, created.Path)); err != nil {
+				t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
+			}
+		})
 	}
 }
 
