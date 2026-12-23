@@ -1,11 +1,12 @@
 # Workflow examples
 
-The app ships two read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
+The app ships three read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
 
 | Workflow | Give it | Get back |
 | --- | --- | --- |
 | [PR Review](pr-review) | A public GitHub PR URL | Verdict and bounded findings |
 | [Change Risk](change-risk) | A public GitHub comparison URL | Risk report |
+| [Issue Triage](issue-triage) | A public GitHub issue URL | One type: bug, feature, docs, or other |
 
 Run `wee models` to discover local models, then pass a listed ID to `wee run --model`. Local models still use the workflow's token and time limits.
 

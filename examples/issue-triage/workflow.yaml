@@ -1,0 +1,36 @@
+# Read-only triage of a public GitHub issue from its opening text.
+id: issue-triage
+version: 1.0.0
+inputs:
+  - name: issueUrl
+    required: true
+    description: GitHub issue URL (https://github.com/OWNER/REPO/issues/NUMBER)
+nodes:
+  - id: read-issue
+    tool:
+      toolName: http
+      input:
+        method: GET
+        url: "${input:issueUrl}"
+        urlRewrite:
+          - match: '^https://(?:github\.com|api\.github\.com/repos)/([^/]+)/([^/]+)/issues/([0-9]+)(?:[/?#].*)?$'
+            replace: "https://api.github.com/repos/$1/$2/issues/$3"
+        failOnStatus: true
+        # Labels, comments and the resolution are dropped here, before anything
+        # is recorded, so the AI step cannot copy the answer.
+        responseFields: [title, body]
+        headers:
+          Accept: application/vnd.github+json
+          Authorization: "${env:GITHUB_AUTH_HEADER:-}"
+
+  - id: classify-issue
+    worker: classify-issue@1.0.0
+
+edges:
+  - { from: read-issue, to: classify-issue }
+
+budget:
+  maxCostUsd: 0.02
+  maxTokens: 40000
+  maxDurationMs: 120000
+  maxRetriesPerNode: 1

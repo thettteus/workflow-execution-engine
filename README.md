@@ -64,12 +64,13 @@ For local inference, start your model server and load a model before opening **R
 - **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
 - **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 
-## Two starter workflows
+## Three starter workflows
 
 | Workflow | Input | Result |
 | --- | --- | --- |
 | [PR Review](examples/pr-review) | Public GitHub PR URL | Review verdict and findings |
 | [Change Risk](examples/change-risk) | Public GitHub Compare API URL | Risk report and suggested actions |
+| [Issue Triage](examples/issue-triage) | Public GitHub issue URL | One type: bug, feature, docs, or other |
 
 [Test Generator](examples/test-generator) and [Dependency Audit](examples/dependency-audit) run from the CLI.
 

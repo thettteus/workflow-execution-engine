@@ -14,6 +14,7 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 const starterOrder: Record<string, number> = {
   'pr-review': 0,
   'change-risk': 1,
+  'issue-triage': 2,
 }
 
 const templateDescriptions: Record<string, string> = {
@@ -22,6 +23,8 @@ const templateDescriptions: Record<string, string> = {
   'test-generator': 'Draft a test file for a public GitHub source file.',
   'change-risk':
     'Turn a GitHub comparison into a risk report with suggested actions.',
+  'issue-triage':
+    'Classify a public GitHub issue as a bug, feature, docs, or other.',
   'refactor-plan':
     'Turn uncommitted changes in a local checkout into a refactor plan.',
   'release-notes': 'Draft release notes from a public patch or diff.',

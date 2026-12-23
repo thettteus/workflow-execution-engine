@@ -1,6 +1,7 @@
 package examples_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -193,7 +194,7 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 // TestPublishedTemplateCatalog verifies the starter workflows and the explicit advanced template (REQ-UI-36).
 func TestPublishedTemplateCatalog(t *testing.T) {
 	expected := map[string]bool{
-		"change-risk": false, "pr-review": false,
+		"change-risk": false, "issue-triage": false, "pr-review": false,
 		"pr-review-autofix": true,
 	}
 	entries, err := filepath.Glob("templates/*.tar")
@@ -287,6 +288,35 @@ func TestCatalogTemplatesCanBeMeasured(t *testing.T) {
 				t.Errorf("%s: %s must be a required field with a fixed set of values", name, m[1])
 			}
 		}
+	}
+}
+
+// TestIssueTriageNeverSeesTheAnswer: the read keeps only the opening text, the AI
+// step sees nothing else, and no step writes (REQ-OPT-01).
+func TestIssueTriageNeverSeesTheAnswer(t *testing.T) {
+	v, err := validate.NewValidator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := readWorkflow(t, "issue-triage/workflow.yaml")
+	worker := readWorker(t, "issue-triage/classify-issue.worker.yaml")
+	if err := v.Validate(validate.KindWorkflow, wf, nil); err != nil {
+		t.Error(err)
+	}
+	if err := v.Validate(validate.KindWorker, worker, nil); err != nil {
+		t.Error(err)
+	}
+	if err := validate.Graph(&wf, nil); err != nil {
+		t.Error(err)
+	}
+	if len(wf.Nodes) != 2 || wf.Nodes[0].Tool == nil || wf.Nodes[0].Tool.Input["method"] != "GET" {
+		t.Fatalf("want one GET and one AI step, got %+v", wf.Nodes)
+	}
+	if got := fmt.Sprint(wf.Nodes[0].Tool.Input["responseFields"]); got != "[title body]" {
+		t.Errorf("responseFields = %s, want only the opening title and body", got)
+	}
+	if p := worker.ContextPolicy; p.Mode != domain.ContextArtifacts || p.Params == nil || !slices.Equal(p.Params.Artifacts, []string{"read-issue"}) {
+		t.Errorf("context policy = %+v", p)
 	}
 }
 

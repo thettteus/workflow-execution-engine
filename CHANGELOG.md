@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   steps, tools and waiting for approval; and the runs of each workflow. Select a workflow to narrow them. They replace the seven-day totals. `GET /api/executions` reports the time
   split, the spend by step, and the failed step and reason of each run.
 
+- Issue Triage starter (`examples/issue-triage`): reads a public GitHub issue and returns one type, from the
+  opening title and body only.
 - Watches can start a run for each new issue (`--event issue`) or failed CI run
   (`--event workflow_failure`), once per issue or attempt, with the same bot filter and spend cap.
 - `http` steps can keep only named fields of a JSON response with `responseFields`, so the rest is never
@@ -36,8 +38,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
-- The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk
-  and PR Review Autofix. Test Generator and Dependency Audit stay in `examples/`.
+- The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk,
+  Issue Triage and PR Review Autofix. Test Generator and Dependency Audit stay in `examples/`.
 - AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
   or what it still needs.
 - Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
