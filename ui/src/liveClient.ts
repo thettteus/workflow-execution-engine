@@ -482,7 +482,15 @@ export interface EvalReportSummary {
   createdAt: string
   reference: string
   candidates: string[]
-  results: { candidate: string; cases: number; agreed: number }[]
+  results: {
+    candidate: string
+    cases: number
+    agreed: number
+    agreementLow?: number
+    agreementHigh?: number
+    meanLatencyMs?: number
+    meanCostUsd?: number
+  }[]
   cases: number
   spentUsd: number
   referenceCostUsd?: number
@@ -490,6 +498,7 @@ export interface EvalReportSummary {
   maxCostUsd: number
   partial: boolean
   cancelled?: boolean
+  minAgreement?: number
   recommendation: string
 }
 
