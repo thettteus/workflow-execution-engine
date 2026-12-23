@@ -13,9 +13,7 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 
 const starterOrder: Record<string, number> = {
   'pr-review': 0,
-  'test-generator': 1,
-  'change-risk': 2,
-  'dependency-audit': 3,
+  'change-risk': 1,
 }
 
 const templateDescriptions: Record<string, string> = {
@@ -92,7 +90,7 @@ export function TemplateGallery({
   if (!open) return null
   const starters = templates
     .filter((template) => !template.writeCapable)
-    .sort((a, b) => (starterOrder[a.name] ?? 4) - (starterOrder[b.name] ?? 4))
+    .sort((a, b) => (starterOrder[a.name] ?? 3) - (starterOrder[b.name] ?? 3))
 
   const advanced = templates.filter((template) => template.writeCapable)
   const savedMatches =

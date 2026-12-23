@@ -106,8 +106,7 @@ available as fallbacks.
 
 ### REQ-UI-05 — Metrics & templates
 The UI shall surface the metrics of REQ-METRIC-01/02 (cost, usage, value proxies, cache hit rate) and ship
-a curated gallery of ready-to-run, read-only workflows: Change/Diff Review, Test Generator, and Change Risk
-Analysis. Advanced examples may remain in source without being advertised as beginner-ready templates.
+a curated gallery of ready-to-run, read-only workflows (listed in REQ-UI-36). Advanced examples may remain in source without being advertised as beginner-ready templates.
 - **Delivered by:** M1.14; curated and refined in M1.15. **Verified by:** `ui/src/components/MetricsPanel.test.tsx`,
   `ui/src/components/HistoryTable.test.tsx`, `ui/src/components/TemplateGallery.test.tsx`, plus manual
   verification against a real run (`docs/EXECUTION.md`'s M1.14 notes: gallery → import → run →
@@ -411,9 +410,9 @@ When a person prepares a run, the UI shall show available local models, required
 - **Verified by:** `RunInputsModal.test.tsx`.
 
 ### REQ-UI-36 — Clear workspace tabs and curated templates
-The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four read-only starters. The UI shall list PR Review Autofix separately as an advanced
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show two read-only starters: PR Review and Change Risk. The UI shall list PR Review Autofix separately as an advanced
 template and explain its approval checkpoints before a run starts.
-- **Delivered by:** M2.21.
+- **Delivered by:** M2.21; starters set by REQ-ROUTE-17 in M2.17.
 - **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.
 
 ### REQ-UI-37 — Direct step editing on the canvas

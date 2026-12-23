@@ -3,7 +3,7 @@
 A read-only, two-step workflow — the **local file** change-source shape
 (M2.3): read a dependency manifest from the local workspace and flag entries
 worth a closer look. No network call anywhere in this graph — the only
-non-GitHub, non-HTTP shape in this gallery.
+non-GitHub, non-HTTP shape among these examples.
 
 Point `wee.yaml`'s `workspaceRoot` at the repository to audit
 (`WEE_WORKSPACE_ROOT`), then run with the manifest's path relative to that

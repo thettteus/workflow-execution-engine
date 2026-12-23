@@ -38,6 +38,12 @@ is free and intentionally refreshed.
 human-selected step after reviewing this result; local writes and Git actions
 should not be the default first-run experience.
 
+## Measuring it
+
+- **Compare:** `reviewer.verdict`
+- **Label source:** the maintainers' review decision on the pull request, entered with `wee eval annotate`, recorded outside the run
+- **Trigger:** a `pull_request` watch, or the `prUrl` input
+
 ## Merge-watch integration
 
 To analyze every new commit merged to a watched branch, create a `change-risk`

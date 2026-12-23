@@ -132,6 +132,12 @@ Requires:
 Per-repo tuning (test command, timeouts, budget) is expected — this bundle's defaults are a starting point,
 not a one-size-fits-all config. See "Real-repo validation" below for what tuning three actual repos needed.
 
+## Measuring it
+
+- **Compare:** `verify-fix.approved`
+- **Label source:** the exit code of the `test` step, or a person's decision on the proposed fix, entered with `wee eval annotate`, recorded outside the run
+- **Trigger:** a `pull_request` watch, or the `prUrl` input
+
 ## Expected cost
 
 Seven LLM Workers per run: three `gpt-4o-mini` reviewers (parallel, cheap), one `gpt-4o-mini` `locate-file`

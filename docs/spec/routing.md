@@ -219,8 +219,10 @@ its trigger (a watch event kind or a manual input). A label source shall be a de
 human decision recorded outside the run, never the run's own output.
 - **Rationale:** the catalog is where routing and evaluation get their data. A template whose output cannot
   be compared or labeled cannot show whether a cheaper model is good enough.
-- **Planned for:** M2.17. **Acceptance:** a catalog test fails for a shipped template that lacks an
-  agreement path, a label source, or a trigger.
+- **Delivered by:** M2.17. Each template README states the three under "Measuring it", and
+  `examples.TestCatalogTemplatesCanBeMeasured` fails when one is missing or names a field or trigger that does
+  not exist. `dependency-audit` and `test-generator` have no discrete field, so they left the gallery and stay
+  in `examples/`.
 
 ## Workspace evaluation jobs
 

@@ -36,6 +36,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk
+  and PR Review Autofix. Test Generator and Dependency Audit stay in `examples/`.
 - AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
   or what it still needs.
 - Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
