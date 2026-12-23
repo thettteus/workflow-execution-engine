@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware'
 import {
   fetchConnectionModels,
   fetchLocalModels,
+  fetchSettings,
   type LocalModelServer,
   type RunModel,
 } from './liveClient'
@@ -175,4 +176,60 @@ export function useProviderModels(server: string, provider: string): string[] {
     }
   }, [server, provider])
   return models
+}
+
+/** useModelChoices lists every model a person can pick right now, grouped by
+ *  provider: the built-in providers, saved connections and local servers. The
+ *  current choice is always listed, even when its provider cannot list models. */
+export function useModelChoices(
+  server: string,
+  enabled: boolean,
+  local: LocalModelServer[],
+  current: { provider: string; model: string },
+): { id: string; label: string; models: string[] }[] {
+  const openai = useProviderModels(enabled ? server : '', 'openai')
+  const anthropic = useProviderModels(enabled ? server : '', 'anthropic')
+  const revision = useLive((s) => s.settingsRevision)
+  const [saved, setSaved] = useState<ProviderOption[]>([])
+  useEffect(() => {
+    if (!server || !enabled) return
+    let live = true
+    void fetchSettings(server)
+      .then((settings) =>
+        Promise.all(
+          (settings.connections ?? [])
+            .filter((c) => c.kind === 'model-provider' && !LISTED_PROVIDERS.has(c.id))
+            .map(async (c) => ({
+              id: c.id,
+              label: c.label || c.id,
+              models: await fetchConnectionModels(server, c.id).catch(() => []),
+            })),
+        ),
+      )
+      .then((options) => live && setSaved(options))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [server, enabled, revision])
+
+  const groups = [
+    { id: 'openai', label: 'OpenAI', models: openai },
+    { id: 'anthropic', label: 'Anthropic', models: anthropic },
+    ...saved,
+    ...local
+      .filter((s) => !saved.some((c) => c.id === s.id))
+      .map((s) => ({ id: s.id, label: s.label, models: s.models })),
+  ]
+  if (!groups.some((g) => g.id === current.provider))
+    groups.push({ id: current.provider, label: current.provider, models: [] })
+  return groups
+    .map((g) => ({
+      ...g,
+      models:
+        g.id === current.provider && !g.models.includes(current.model)
+          ? [current.model, ...g.models]
+          : g.models,
+    }))
+    .filter((g) => g.models.length > 0)
 }

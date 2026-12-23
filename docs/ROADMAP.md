@@ -47,7 +47,7 @@ Source review on `main` at `6d1d574`. Verification claims refer to recorded mile
 | LoRA/QLoRA fine-tuning | **Absent** | No training backend in the runtime | Requires a Type C decision on external process, lifecycle, and security |
 | Adapter serving/model registry | **Absent** | Provider registry covers endpoints, not trained adapters | Model connection must not be confused with reproducible adapter identity |
 | Node registry/extensions | **Partial** | `core/tool.Registry`, Worker/Workflow registries, and SDK | No single public node API or safe dynamic plugin system exists |
-| AI authoring | **Planned** | Manual Editor, Go builder and YAML/JSON exist | No natural-language draft or diff service |
+| AI authoring | **Delivered (A1)** | `core/author`, `sdk.Author`, `wee draft`, the **AI assistant** in the web app, ADR 0024 | A draft never runs or grants access; a person reviews and saves it |
 | Connections and API | **Partial** | `core/model/providers`, `core/server/server.go` | Keys, compatible endpoints and local routes exist. Official account flows and supported external API contract remain planned |
 | MCP | **Planned** | Existing HTTP service and tool registry | Neither MCP role implemented |
 
@@ -338,8 +338,17 @@ beside the workflow, refuses a base that changed since drafting, and writes
 `versions/<hash>.authoring.json`. A live `gpt-4.1` run through the server drafted a three-step triage
 workflow on the first attempt (US$0.011), saved it, then revised it to add a label: only the classifier
 changed, as `issue-classifier@0.1.1`, with `0.1.0`, the nodes, budget, tools and models unchanged. An
-accepted SDK bundle hashes like the hand-built workflow it revised. Found along the way, not fixed: with a
-relative `wee serve --workspace`, every library save fails to resolve its path.
+accepted SDK bundle hashes like the hand-built workflow it revised.
+
+**Before merge (2026-12-22):** first use found one defect and three gaps against REQ-AUTHOR-01..02. With
+a relative `wee serve --workspace`, the default, every library save failed to resolve its path. Drafting
+was a dialog that appeared only with a workflow open; it is now the **AI assistant**, a panel beside every
+view that can change the whole workflow or only the selected step and keeps refining an unsaved draft. A
+draft of an older saved version is refused. The review named a changed AI step without its words; it now
+shows the instructions, rules and success criteria before and after. Each assistant request stops at 30,000
+tokens; the SDK and CLI still take their own limit. The authoring model is now
+asked for at least one success criterion per new AI step. The step model receives these criteria; WEE
+enforces only the output schema.
 
 **A1 closure (2026-12-21):** the owner approved step 5, and A1 is closed. REQ-AUTHOR-01..05 are
 verified by the tests named in [spec/authoring.md](spec/authoring.md).

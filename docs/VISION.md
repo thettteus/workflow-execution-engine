@@ -15,7 +15,7 @@ WEE is an open-source, local-first platform for creating, running, observing, ev
 **Workflows are software.** A pull request review has inputs, dependencies, contracts and a history.
 A developer should be able to change one step, inspect the diff and measure whether the change helped.
 
-- **Authoring (A1, planned)** turns a description into a proposed workflow or an incremental edit.
+- **Authoring (available)** turns a description into a proposed workflow or an incremental edit.
   The developer reviews it before applying it. Generation grants no access and starts no workflow.
 - **Execution (available)** lets a model perform a bounded AI step. The runtime owns orchestration,
   validation, security, permissions, budgets, cost tracking, cache, versioning and audit records.

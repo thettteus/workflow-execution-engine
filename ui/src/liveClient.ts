@@ -268,11 +268,12 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
   return requestJSON(baseUrl, 'PUT', '/api/settings', settings)
 }
 
-async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
+async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
   if (!res.ok) {
     throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
@@ -665,6 +666,9 @@ export interface AuthorChange {
   target: string
   concern?: 'budget' | 'tool' | 'approval' | 'model'
   detail?: string
+  /** The AI step's own text, when that is what changed. */
+  before?: string[]
+  after?: string[]
 }
 
 export interface AuthorProvenance {
@@ -702,9 +706,14 @@ export function draftWorkflow(
     model: string
     maxTokens: number
     libraryId?: string
+    /** An unsaved draft to keep revising, and the saved version it is based on. */
+    draft?: AuthorBundle
+    baseHash?: string
   },
+  /** Stops the model call, and its spend, when aborted. */
+  signal?: AbortSignal,
 ): Promise<AuthorDraft> {
-  return requestJSON(baseUrl, 'POST', '/api/author', request)
+  return requestJSON(baseUrl, 'POST', '/api/author', request, signal)
 }
 
 /** acceptDraft POSTs /api/author/accept: saves a reviewed draft as a library

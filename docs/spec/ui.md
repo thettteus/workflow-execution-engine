@@ -433,6 +433,14 @@ be selected, in view, and named after its action, and adding it shall undo as on
 - **Rationale:** a person knows what should happen next, not which tool ID and action name do it.
 - **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`, `core/steps.test.ts`, `store.test.ts`.
 
+### REQ-UI-51 — The assistant names what it changes
+Next to the message, the AI assistant shall state by name what the next request changes: the selected step,
+the whole open workflow, or a new workflow. It shall say what stays as it is, let the person switch, and show
+the same name on each sent request and on the button that saves. When a request was about one step and the
+draft changes other parts, the assistant shall list those parts before the draft can be saved.
+- **Rationale:** the step is an instruction to the model, not a limit WEE can enforce, so the person must see
+  both what was asked and what came back (REQ-AUTHOR-02).
+- **Delivered by:** M2.18. **Verified by:** `AssistantPanel.test.tsx`.
 
 ### REQ-UI-38 — Step settings panel
 The step settings panel shall group its fields under clear headings with each label above its field, keep the

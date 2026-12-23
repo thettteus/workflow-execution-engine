@@ -1107,6 +1107,8 @@ Tasks (each its own reviewed commit):
       Done on 2026-12-22 except the Markdown file import.
 - [x] Easier steps (REQ-UI-17, REQ-UI-50, requested by the owner on 2026-12-22): AI steps and tool steps that
       differ in shape, depth and icon, and one searchable list of actions, also inside a connection.
+- [x] Assistant target (REQ-UI-51, requested by the owner on 2026-12-22): the assistant names the step or
+      workflow each request changes, and warns when a draft goes beyond the step.
 - [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
       engine's precompleted-steps path, then Test step in the step settings.
 - [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,

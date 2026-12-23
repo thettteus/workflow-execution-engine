@@ -6291,16 +6291,595 @@ select.value-select:not([multiple], [size]) {
   font-weight: 600;
 }
 
-/* Draft with AI: the model row and the review actions. */
-.draft-model {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
+/* The AI assistant: a column beside every view, over it on small screens. It
+   slides from the edge and the view beside it gives way at the same pace. */
+.assistant {
+  --assistant-width: clamp(320px, 26vw, 400px);
+  --glide: 420ms cubic-bezier(0.32, 0.72, 0, 1);
+  position: relative;
+  display: flex;
+  flex: 0 0 var(--assistant-width);
+  flex-direction: column;
+  min-height: 0;
+  margin: 12px 12px 12px 0;
+  border: 1px solid var(--color-border);
+  border-radius: 18px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  transition:
+    margin var(--glide),
+    transform var(--glide),
+    opacity 260ms ease;
 }
 
-.draft-model label {
+.assistant[data-open='false'] {
+  margin-right: calc(var(--assistant-width) * -1);
+  opacity: 0;
+}
+
+.assistant-turn,
+.assistant-working,
+.assistant-meta {
+  animation: view-in 320ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* Closed, the assistant is only a tab floating on the edge it opens from. */
+.assistant-tab {
+  position: fixed;
+  z-index: 25;
+  top: 50%;
+  right: 0;
+  translate: 0 -50%;
+  border-radius: 12px 0 0 12px;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  box-shadow: var(--shadow-sm);
+  cursor: pointer;
+  animation: tab-in 320ms 120ms cubic-bezier(0.32, 0.72, 0, 1) backwards;
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+.assistant-tab > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 8px;
+  font-size: 14px;
+  font-weight: 600;
+  writing-mode: vertical-rl;
+  transition: padding var(--motion-fast);
+}
+
+.assistant-tab:hover > span {
+  padding-right: 14px;
+}
+
+/* Panels that reach that edge keep their fields clear of the tab. */
+@media (width >= 62rem) {
+  .app-shell:has(> .assistant-tab)
+    :is(
+      .inspector-dock > aside,
+      .timeline-dock[data-expanded='true'] > .run-monitor
+    )
+    > :not(:first-child) {
+    --tab-room: 46px;
+    padding-right: var(--tab-room);
+  }
+}
+
+.assistant-tab svg,
+.assistant-header svg {
+  width: 18px;
+  fill: currentColor;
+}
+
+@media (width < 62rem) {
+  .assistant {
+    position: fixed;
+    z-index: 40;
+    inset: 0 0 0 auto;
+    width: min(400px, 100vw - 24px);
+    box-shadow: var(--shadow-md);
+  }
+
+  .assistant[data-open='false'] {
+    margin-right: 12px;
+    transform: translateX(calc(100% + 24px));
+  }
+
+  .assistant-tab {
+    top: auto;
+    right: 12px;
+    bottom: max(12px, var(--dock-bottom));
+    translate: none;
+    border-radius: 22px;
+    box-shadow: var(--shadow-md);
+  }
+
+  .assistant-tab > span,
+  .assistant-tab:hover > span {
+    padding: 11px 16px;
+    writing-mode: horizontal-tb;
+  }
+}
+
+/* Below the settings, so it never covers their Save. */
+@media (width < 62rem) {
+  .app-shell:has(> .assistant-tab) .inspector-dock {
+    margin-bottom: calc(max(12px, var(--dock-bottom)) + 52px);
+  }
+}
+
+.assistant-header {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 56px;
+  padding: 0 10px 0 16px;
+}
+
+.assistant-header h2 {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.assistant-header button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.assistant-header button svg {
+  width: 16px;
+  fill: none;
+}
+
+.assistant-thread {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 28px;
+  min-height: 0;
+  padding: 8px 16px 20px;
+  overflow-y: auto;
+  font-size: 14px;
+}
+
+/* Before the first message, the question sits right above where it is answered. */
+.assistant-thread[data-empty='true'] {
+  align-content: end;
+}
+
+.assistant-intro {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-muted);
+}
+
+.assistant-intro h3 {
+  color: var(--color-text);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+.assistant-turn,
+.assistant-review {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.assistant-request {
+  justify-self: end;
+  max-width: 88%;
+  padding: 9px 14px;
+  border-radius: 18px;
+  background: var(--color-surface-muted);
+  white-space: pre-wrap;
+}
+
+.assistant-request span {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+/* The draft is the one boxed thing in the conversation: it can be saved. */
+.assistant-draft {
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+}
+
+.assistant-draft > dl > div {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.assistant-draft > dl:last-child > div:last-child {
+  border-bottom: 0;
+}
+
+.assistant-draft dt {
+  font-weight: 600;
+}
+
+.assistant-draft dd {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+/* A long draft must not push Save out of view. */
+.assistant-draft > .draft-actions {
+  position: sticky;
+  bottom: -20px;
+  padding: 10px;
+  border-radius: 0 0 14px 14px;
+  background: var(--color-surface);
+}
+
+.assistant-draft > .draft-actions .btn {
+  min-height: 34px;
+  padding-inline: 14px;
+  border-radius: 17px;
+}
+
+/* Save names its workflow, however long, so it has a row of its own. */
+.assistant-draft > .draft-actions {
+  flex-wrap: wrap;
+}
+
+.assistant-draft > .draft-actions .btn-primary {
+  display: block;
+  flex: 1 1 100%;
+  order: -1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-view {
+  margin-right: auto;
+}
+
+.assistant-meta {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+}
+
+.assistant-changes {
+  display: grid;
+  align-content: start;
+  gap: 32px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.assistant-changes section {
+  display: grid;
+  gap: 14px;
+}
+
+.assistant-changes h3 {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.assistant-text h4 {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.assistant-text [data-compare] > div {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assistant-text [data-compare='true'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.assistant-text span {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.assistant-text pre {
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.assistant-text [data-compare] p,
+.assistant-text del,
+.assistant-text ins {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.assistant-text del {
+  background: color-mix(in srgb, var(--color-danger) 12%, var(--color-surface));
+}
+
+.assistant-text ins {
+  background: color-mix(in srgb, var(--color-success) 14%, var(--color-surface));
+}
+
+.assistant-problems ul {
+  padding-left: 18px;
+  list-style: disc;
+}
+
+.assistant-problems h3 {
+  color: var(--color-danger);
+}
+
+.assistant-outcome {
+  color: var(--color-text-muted);
+}
+
+.assistant-working {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-muted);
+}
+
+.assistant-working svg {
+  width: 18px;
+  flex: none;
+  fill: currentColor;
+  animation: assistant-working 1.6s ease-in-out infinite;
+}
+
+.assistant-working span {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes assistant-working {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-working svg {
+    animation: none;
+  }
+}
+
+.assistant-composer {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 10px;
+}
+
+.assistant-ideas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* In a conversation the suggestions take one line. */
+.assistant-ideas[data-compact='true'] {
+  flex-wrap: nowrap;
+  margin-inline: -12px;
+  padding-inline: 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.assistant-ideas li {
+  flex: none;
+}
+
+.assistant-ideas button {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.assistant-ideas button:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-muted);
+}
+
+/* One box holds the message, what it is about, the model and Send. */
+.assistant-box {
   display: grid;
   gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--color-surface-muted) 55%, var(--color-surface));
+  transition: border-color 200ms ease;
+}
+
+/* The box is the field, so it carries the focus quietly and the text inside
+   has no ring of its own. */
+.assistant-box:has(textarea:focus) {
+  border-color: var(--color-border-strong);
+}
+
+.assistant .assistant-box textarea:focus-visible {
+  outline: none;
+}
+
+.assistant-box textarea {
+  width: 100%;
+  min-height: 46px;
+  max-height: 220px;
+  padding: 2px 6px;
+  field-sizing: content;
+  resize: none;
+  outline: none;
+  background: transparent;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.assistant-box textarea::placeholder {
+  color: var(--color-text-subtle);
+}
+
+/* Who the request changes is part of the message, not a setting beside it. */
+.assistant-target {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.assistant-target > p {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.assistant-target strong {
+  font-weight: 600;
+}
+
+.assistant-target small {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.assistant-target > div {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--color-surface-muted);
+}
+
+.assistant-target label {
+  position: relative;
+  flex: 1;
+  padding: 5px 6px;
+  border-radius: 8px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast),
+    color var(--motion-fast);
+}
+
+.assistant-target label:hover {
+  color: var(--color-text);
+}
+
+.assistant-target label:has(:checked) {
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.assistant-target label:has(:focus-visible) {
+  outline: 2px solid var(--color-accent);
+}
+
+.assistant-target label:has(:disabled) {
+  cursor: default;
+}
+
+.assistant-target input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.assistant-draft > .assistant-beyond {
+  margin: 10px 14px 0;
+}
+
+.assistant-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.assistant-bar > select {
+  field-sizing: content;
+  min-width: 0;
+  height: 32px;
+  padding-inline: 10px 26px;
+  border-radius: 16px;
+  color: var(--color-text-muted);
+  background-color: transparent;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.assistant-bar > select:hover {
+  background-color: var(--color-surface-muted);
+  color: var(--color-text);
+}
+
+.assistant-submit {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-inline-start: auto;
+  border-radius: 50%;
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  cursor: pointer;
+}
+
+.assistant-submit:disabled {
+  background: var(--color-surface-muted);
+  color: var(--color-text-subtle);
+  cursor: default;
+}
+
+.assistant-submit svg {
+  width: 16px;
+}
+
+.assistant-note {
+  color: var(--color-text-subtle);
+  font-size: 12px;
+  text-align: center;
 }
 
 .draft-actions {

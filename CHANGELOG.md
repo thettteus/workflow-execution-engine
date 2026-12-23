@@ -10,12 +10,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 ### Added
 
 - Draft or revise a workflow from a description with a model you choose, hosted or local, from the SDK
-  (`sdk.Author`, `sdk.Accept`), the CLI (`wee draft`) and the Editor (**Draft with AI**). WEE checks the
+  (`sdk.Author`, `sdk.Accept`), the CLI (`wee draft`) and the web app (**AI assistant**). WEE checks the
   draft like any workflow, plus unknown tools, unresolved `${step.field}` references, terminal commands
   with spaces, budgets too small for their AI steps and steps that pretend to be approvals. It lists
-  the changes with budget, tool, approval and model changes first. Drafting never runs the workflow,
-  calls its tools, grants permissions or approves anything; saving uses the library's stale-version
-  check and records the authoring model, tokens and cost beside the version
+  the changes with budget, tool, approval and model changes first, and shows the instructions, rules and
+  success criteria an edit adds or removes. The assistant stays beside every view, names
+  the step or workflow each request changes, warns when a draft goes beyond the step, keeps refining an unsaved draft, and can be stopped while it writes. Drafting never
+  runs the workflow, calls its tools, grants permissions or approves anything; saving uses the library's
+  stale-version check and records the authoring model, tokens and cost beside the version
   ([ADR 0024](docs/adr/0024-ai-authoring-boundary.md)).
 - Run charts in the Orchestrator: the last 30 finished runs followed from workflow to result and failure
   reason, by number of runs, AI spend or working time; AI spend per run and by step; time split between AI
