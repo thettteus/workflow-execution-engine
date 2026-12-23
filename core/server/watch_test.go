@@ -320,9 +320,11 @@ func TestPullRequestWatchDispatchesDeferredPRs(t *testing.T) {
 	paused = false
 	libraryCall(t, ts, "PATCH", "/api/watches/"+view.ID, watchUpdateRequest{Paused: &paused}, http.StatusOK, nil)
 	libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
-	if startedPR(view.State.Records, 9) == nil {
+	third := startedPR(view.State.Records, 9)
+	if third == nil {
 		t.Fatalf("PR 9 seen while paused was never dispatched after resume: %+v", view.State.Records)
 	}
+	waitForState(t, eventlog.New(ws), third.ExecutionID, string(domain.ExecutionSucceeded))
 }
 
 // fakeEventGitHub serves an issue list and a failed CI run list, newest first.
