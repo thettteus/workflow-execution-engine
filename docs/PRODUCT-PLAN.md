@@ -1,8 +1,8 @@
 # WEE — Complete Public Product, Architecture, and Execution Plan
 
-**Version:** 1.1
+**Version:** 1.2
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 
 **Status:** decision plan; product implementation starts only inside the active milestone and after required Type C approvals.
 
@@ -16,7 +16,10 @@ This document preserves the substantive content of the WEE evolution brief in a 
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Priority:** E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+**Priority:** E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+
+**After E5** — E6 → E7 → E8 → E9 → E10 → E11 (research). The [comparison protocol](#155-comparing-workflows)
+covers complete workflow variants. The current A1 scope and the first training trial remain unchanged.
 
 The platform should support:
 
@@ -362,11 +365,42 @@ Compare on the same holdout:
 
 Do not use the holdout to choose hyperparameters. Record model revision, quantization, generation parameters, and adapter identity.
 
+### 6.1 Offline decision models
+
+**M2.17 · [REQ-OPT-09](spec/optimization.md#req-opt-09--offline-decision-model-baseline).**
+How often can a small local model classify an issue within a fixed error budget? Start with
+[Kev-0.8B](https://github.com/jaredpalmer/kev), a pretrained Jev-style decision model.
+Run it separately from the engine. Record checkpoint revision, backend, precision, hardware,
+context limit, question wording and ordered choices with the E1 dataset digest.
+
+1. Give both candidates the same opening title, body and class definitions. Ask Kev one
+   multiple-choice question. Map its four choices to the existing triage contract. Score
+   the generative answer with the same labels. Record input overflows and invalid answers.
+2. Report full-coverage predictions where available, then simulate deferral to a reviewer.
+   “Other/uncertain” is a real label. Deferral means the system declines to assign any label.
+   Preserve the original prediction so the reviewer can audit which errors the rule caught.
+3. Set an error budget and minimum coverage before inspecting results. Use validation to
+   choose a probability threshold. Follow the [scorecard](EVIDENCE-MATRIX.md#decision-model-scorecard).
+   Validation estimates guide selection. They cannot establish deployment performance.
+4. If feasible, freeze the candidate and rule before the E3 test run and report them separately
+   on the same held-out issues. The paired base versus adapter comparison isolates the effect
+   of QLoRA. A comparison across model families answers which configuration suits the task.
+
+A future Decision step could expose binary, choice and rating questions across providers.
+Any runtime proposal needs a separate scope decision covering contracts, model identity and
+fallback. E2 owns routing policy. Model output cannot grant permissions or bypass approvals.
+
 ## 7. Training Studio
 
 This is optional future scope. E3 only needs the [bounded experiment](#151-first-complete-experiment).
 
 The future capability is to train locally through the product without requiring the developer to operate a separate training terminal manually.
+
+For a classification task, start the proposed studio with a comparison of the current prompt,
+a pretrained decision model and the reviewed examples each gets wrong. Show how many cases
+would still need a person at the chosen error budget. If the existing model meets the target,
+let the developer keep it. Fine-tuning a decision model would require a separate experiment
+and backend review after the pretrained baseline.
 
 Initial planned surface:
 
@@ -508,7 +542,7 @@ Accepted decisions remain in existing ADRs. The decisions below are proposals or
 | D-10 | Type C | SDK API | packages; namespaces; builders; generated API | external spike before fixing a new API | Pending |
 | D-11 | Type C | Initial training | MLX-LM; another backend; no training | bounded MLX-LM spike conditioned on dataset | Pending |
 | D-12 | Type C | Promotion | automatic; human proposal; manual without history | versioned proposal with approval and rollback | Recommended |
-| D-13 | Type C | Authoring review | full bundle or incremental patch | compare canonical diffs and reject stale versions before saving | Pending |
+| D-13 | Type C | Authoring review | full bundle or incremental patch | compare canonical diffs and reject stale versions before saving | Full bundle; WEE computes the diff ([ADR 0024](adr/0024-ai-authoring-boundary.md)) |
 | D-14 | Type C | Official account access | provider-approved flow or keep existing connections only | verify eligibility, scopes, token storage and revocation per provider | Pending |
 | D-15 | Type C | API compatibility | document existing routes or version a supported subset | prove parity and define authorization before exposing new operations | Pending |
 | D-16 | Type C | MCP trust boundary | local transport or authorized remote transport | assess caller identity, tool isolation, schema drift and resource limits before selecting a transport | Pending |
@@ -587,6 +621,7 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | A1.1 | A1 | P0 | REQ-AUTHOR-01..05 | D-13, existing providers | Editor, validation, SDK | review valid and invalid drafts, verify no execution or grants | M |
 | M2.17.1 | M2.17 | P0 | REQ-OPT-01..02 | E1 | GitHub, Worker, eval | reproduce labeled baseline with leakage checks | M |
 | M2.17.2 | M2.17 | P0 | REQ-ROUTE-16..17 | REQ-ROUTE-12 | watchers, catalog | restart dedupe and template label checks | M |
+| M2.17.3 | M2.17 | P0 | REQ-OPT-09 | M2.17.1 | offline validation | Kev-0.8B scorecard or documented feasibility limit, sealed test split | S |
 | E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
 | E3.2 | E3 | P0 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
 | E3.3 | E3 | P0 | One controlled trial | E3.2, reviewed triage baseline | bounded local process | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
@@ -604,6 +639,13 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
 | E5.3 | E5 | P3 | Contribution workflow | E5.2 | CONTRIBUTING/docs | schema, security, testing, docs, and example checklist | S |
 | E5.4 | E5 | P3 | UI discovery | E5.2 | UI/server | only compatible registered nodes appear with honest metadata | M |
+| E6.1 | E6 | P3 | REQ-EXP-01 | E5 | eval, dataset | version intent and independent checks, invalidate comparisons on changed checks | M |
+| E6.2 | E6 | P3 | REQ-EXP-02 | E6.1 | eval, reports | compare paired cases, reconcile totals, link runs and expose failures | L |
+| E7.1 | E7 | P3 | REQ-EXP-03 | E6 | scheduler, events | cap work per list and run, test cancellation and restart | L |
+| E8.1 | E8 | P3 | REQ-EXP-04 | E7 | context policy, artifacts | verify provenance, permissions and measured compaction cost | L |
+| E9.1 | E9 | P3 | REQ-EXP-05 | E8 | Git tool, sandbox | test individual and combined changes, cancellation and cleanup | L |
+| E10.1 | E10 | P3 | REQ-EXP-06 | E9 | approvals, evaluation | demonstrate a reproduced failure, a correction and an inconclusive retry | L |
+| E11.1 | E11 | P3 | REQ-EXP-07 | E10 | offline experiment | report a paired holdout and proposal cost without applying the change | M |
 
 Priority bands apply to open work. Follow §1.1 within a band. E3.1–4 verify REQ-OPT-03..04,
 E4.1–3 verify REQ-OPT-05, E2.1–3 verify REQ-OPT-06..07 and E5.1–4 verify REQ-OPT-08.
@@ -642,7 +684,7 @@ Parallelization remains conditioned on the dependencies in each row: E0 can prep
 2. Review against independent human decisions. Use E1 to correct, deduplicate and freeze a version.
    Inspect related issues across groups. Check actual issue dates separately because E1 groups
    recorded executions. Stop if coverage, rights, class support or split independence are inadequate.
-3. Measure the untuned small quantized model on validation. Record the quality floor, latency and
+3. Run the [offline comparison](#61-offline-decision-models) on validation and measure the untuned small quantized model. Record the quality floor, latency and
    memory ceilings, spend cap and decision rule before training. Keep the test set sealed.
 4. After D-04 and D-11 approval, export only train rows for fitting. Run a bounded QLoRA trial
    with MLX-LM or document why another backend is required. Use validation for model selection.
@@ -700,6 +742,36 @@ The demonstration remains valid with:
 4. diagnosis of why training failed — memory, tooling, data quality, latency, or lack of gain.
 
 Do not claim successful specialization. The product still demonstrates evaluation, curation, auditability, and evidence-based decision-making.
+
+### 15.5 Comparing workflows
+
+**First question.** Does adding an independent reviewer catch regressions that one reviewer
+misses, within the same spend and latency limits? E6 can use fixed graphs before E7 exists.
+
+1. Freeze a set of historical diffs, base revisions and independently reviewed expected outcomes.
+   Include safe changes that resemble known failures. Keep issue families together across splits.
+   Record what must hold, what must never happen and how each case will be judged.
+2. Use the same primary reviewer and context in both versions. In the candidate, add a second
+   reviewer with its own instructions and a declared rule for combining findings. Keep the second
+   reviewer blind to the first answer. Record both definitions and the decision rule.
+3. Set limits, repeat count, cache policy and success criteria before comparing. Randomize execution
+   order, keep candidates isolated and include the cost of every branch, retry and aggregation step.
+   Measure wall time from dispatch to final result. Parallel step durations can overlap.
+4. Inspect fixes and regressions per case. Compare false positives, missed defects, completion,
+   elapsed time, tokens and spend. Include incomplete cases and uncertainty. Count repeated trials
+   of the same task together when estimating uncertainty. Keep a separate representative sample
+   for estimates of operating cost if the test set deliberately overrepresents defects.
+5. Select on validation only. Lock candidates before the final holdout. A change to the checks
+   starts a new comparison. Reuse the existing evaluator, scheduler, artifacts and audit records.
+   A run with a different graph gets a new identity and cannot be presented as replay.
+
+**Decision gates.** The [draft requirements](spec/workflow-experiments.md) define outcomes.
+Before implementation, resolve runtime, serialization and permission changes under the existing
+Type C process. Preserve a frozen graph for E7 by treating item executions as instances of the
+declared step. For E9, worktrees share Git metadata. Use disposable repositories isolated from the
+user's repository, enforce the tool sandbox and document cleanup and failure paths in the threat
+model. E10 and E11 cannot alter their own acceptance criteria or authorize writes. Any experiment
+in recursive self-improvement would need a separate scope decision.
 
 ## 16. Learning and evidence matrix
 

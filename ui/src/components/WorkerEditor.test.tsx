@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import type { Worker } from '../core/model'
+import { unsavedSteps } from '../workerModels'
 import { WorkerEditor } from './WorkerEditor'
 
 function demoWorker(version: string, objective = 'review code'): Worker {
@@ -28,6 +29,7 @@ function demoWorker(version: string, objective = 'review code'): Worker {
 describe('WorkerEditor', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+    unsavedSteps.clear()
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     // The providers' own lists, as the server relays them.
     vi.spyOn(liveClient, 'fetchConnectionModels').mockImplementation(
@@ -57,7 +59,45 @@ describe('WorkerEditor', () => {
     await waitFor(() =>
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
-    expect(screen.getByLabelText('Worker version')).toHaveValue('1.0.0')
+    expect(screen.getByLabelText('Step version')).toHaveValue('1.0.0')
+  })
+
+  it('shows the new text when the step is pinned to a version saved elsewhere, and keeps unsaved edits', async () => {
+    const versions = vi
+      .spyOn(liveClient, 'fetchWorkerVersions')
+      .mockResolvedValue([demoWorker('1.0.0')])
+    const editor = (version: string) => (
+      <WorkerEditor
+        workerRef={`reviewer@${version}`}
+        dir=""
+        serverUrl="http://x"
+        onWorkerRefChange={() => {}}
+      />
+    )
+    const { rerender } = render(editor('1.0.0'))
+    await screen.findByDisplayValue('review code')
+
+    versions.mockResolvedValue([
+      demoWorker('1.0.0'),
+      demoWorker('1.0.1', 'review what the author asked for'),
+    ])
+    rerender(editor('1.0.1'))
+    expect(
+      await screen.findByDisplayValue('review what the author asked for'),
+    ).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Instructions'), {
+      target: { value: 'my unsaved words' },
+    })
+    versions.mockResolvedValue([
+      demoWorker('1.0.1', 'review what the author asked for'),
+      demoWorker('1.0.2', 'something else'),
+    ])
+    rerender(editor('1.0.2'))
+    await waitFor(() =>
+      expect(screen.getByLabelText('Step version')).toHaveValue('1.0.2'),
+    )
+    expect(screen.getByLabelText('Instructions')).toHaveValue('my unsaved words')
   })
 
   it('falls back to the latest version when the node ref matches nothing on disk', async () => {
@@ -79,6 +119,23 @@ describe('WorkerEditor', () => {
     )
   })
 
+  it('starts a new line in a list, and keeps unsaved edits while another step is open', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([demoWorker('1.0.0')])
+    const editor = (
+      <WorkerEditor workerRef="reviewer@1.0.0" dir="" serverUrl="http://x" onWorkerRefChange={vi.fn()} />
+    )
+    const { unmount } = render(editor)
+    const rules = await screen.findByLabelText('Rules')
+    fireEvent.change(rules, { target: { value: 'be terse\n' } })
+    expect(rules).toHaveValue('be terse\n')
+    fireEvent.change(rules, { target: { value: 'be terse\nbe kind' } })
+    unmount()
+
+    render(editor)
+    expect(await screen.findByLabelText('Rules')).toHaveValue('be terse\nbe kind')
+    expect(screen.getByRole('button', { name: 'Save as new version' })).toBeEnabled()
+  })
+
   it('switching the version select re-points the node and loads that version into the form', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0', 'old'),
@@ -97,7 +154,7 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('new')).toBeInTheDocument(),
     )
 
-    fireEvent.change(screen.getByLabelText('Worker version'), {
+    fireEvent.change(screen.getByLabelText('Step version'), {
       target: { value: '1.0.0' },
     })
     expect(onWorkerRefChange).toHaveBeenCalledWith('reviewer@1.0.0')
@@ -366,7 +423,7 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
-    const schemaBox = screen.getByLabelText('Output schema (JSON)')
+    const schemaBox = screen.getByLabelText('Answer as JSON Schema')
     fireEvent.change(schemaBox, { target: { value: '{not valid json' } })
     fireEvent.click(
       screen.getByRole('button', { name: /save as new version/i }),
@@ -396,9 +453,9 @@ describe('WorkerEditor', () => {
     )
 
     expect(
-      await screen.findByText(/No saved worker was loaded yet/),
+      await screen.findByText(/could not be read, so the form starts empty/),
     ).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Objective'), {
+    fireEvent.change(screen.getByLabelText('Instructions'), {
       target: { value: 'draft objective' },
     })
     fireEvent.change(screen.getByLabelText('Model provider'), {
@@ -441,7 +498,7 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Model')).toHaveValue('')
     expect(screen.getByLabelText('Model')).toBeDisabled()
     expect(
-      screen.getByRole('button', { name: /save as new version/i }),
+      screen.getByRole('button', { name: /save step/i }),
     ).toBeDisabled()
 
     fireEvent.change(screen.getByLabelText('Model provider'), {
@@ -449,7 +506,7 @@ describe('WorkerEditor', () => {
     })
     expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-4-5')
     expect(
-      screen.getByRole('button', { name: /save as new version/i }),
+      screen.getByRole('button', { name: /save step/i }),
     ).toBeEnabled()
     expect(screen.queryByText(/Choose a provider and model/)).toBe(null)
   })
@@ -593,12 +650,12 @@ describe('WorkerEditor', () => {
     )
 
     // Nothing edited yet: no version to promise, and nothing to save.
-    expect(screen.getByText(/No changes to save/)).toBeInTheDocument()
+    expect(screen.queryByText(/Not saved yet/)).not.toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: /save as new version/i }),
     ).toBeDisabled()
 
-    fireEvent.change(screen.getByLabelText('Objective'), {
+    fireEvent.change(screen.getByLabelText('Instructions'), {
       target: { value: 'review code strictly' },
     })
     expect(screen.getByText('reviewer@1.0.1')).toBeInTheDocument()
@@ -659,16 +716,16 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Expand' })[0])
+    fireEvent.click(screen.getAllByRole('button', { name: 'Expand Instructions' })[0])
     const editors = await screen.findAllByDisplayValue('review code')
     const editor = editors[editors.length - 1]
     fireEvent.change(editor, { target: { value: 'review code\n\n## Notes' } })
     fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
 
-    expect(screen.getByLabelText('Objective')).toHaveValue(
+    expect(screen.getByLabelText('Instructions')).toHaveValue(
       'review code\n\n## Notes',
     )
-    expect(screen.getByLabelText('Output schema (JSON)')).toHaveValue(
+    expect(screen.getByLabelText('Answer as JSON Schema')).toHaveValue(
       '{\n  "type": "object"\n}',
     )
   })

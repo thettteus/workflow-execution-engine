@@ -305,7 +305,7 @@ describe('EvalRuns', () => {
       screen.getByText(/2 cases is too few to conclude anything/),
     ).toBeInTheDocument()
     expect(
-      screen.getByText('Not enough evidence to switch.'),
+      screen.getByText('Not enough evidence to switch'),
     ).toBeInTheDocument()
     // Different answers first: only the case where the verdicts differ, named by its pull request.
     expect(
@@ -334,6 +334,27 @@ describe('EvalRuns', () => {
       screen.getByRole('button', { name: 'Open recorded run pr-review-b' }),
     )
     expect(onOpenSourceRun).toHaveBeenCalledWith('pr-review-b')
+  })
+
+  it('opens a report from before the reference and thresholds were recorded', async () => {
+    // JSON leaves out what is undefined.
+    const old = { ...report, reference: undefined, minAgreement: undefined, minPassRate: undefined }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      new Response(
+        JSON.stringify(
+          String(url).endsWith(report.id)
+            ? { ...old, recommendation: 'Proposed, not applied: gpt-4o-mini' }
+            : [],
+        ),
+        { headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({ jobs: [], reports: [] })
+    render(<EvalRuns initialReportId={report.id} onOpenSourceRun={async () => true} />)
+    const card = await screen.findByRole('article', { name: 'openai:gpt-4o-mini' })
+    expect(within(card).getByText('80% needed')).toBeInTheDocument()
+    expect(screen.getByText('Not enough evidence to switch')).toBeInTheDocument()
+    expect(screen.getAllByText('gpt-4.1').length).toBeGreaterThan(0)
   })
 
   it('opens a partial report, counts unreviewed disagreements and reports failed actions', async () => {
@@ -397,10 +418,14 @@ describe('EvalRuns', () => {
     expect(saveAnnotation).toHaveBeenCalledTimes(1)
 
     // jsdom has no clipboard: the ID is shown instead of silently dropped.
-    fireEvent.click(screen.getByRole('button', { name: 'Copy report ID' }))
+    const choose = (name: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'Report options' }))
+      fireEvent.click(screen.getByRole('menuitem', { name }))
+    }
+    choose('Copy report ID')
     expect(await screen.findByText(`Clipboard unavailable. Report ID: ${report.id}`)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Download labeled report' }))
+    choose('Download labeled report')
     expect(
       await screen.findByText('Could not download the labeled report: labeled report has no independent annotations yet'),
     ).toBeInTheDocument()

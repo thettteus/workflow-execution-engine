@@ -71,9 +71,9 @@ type LibraryRunSetup struct {
 }
 
 type libraryWorkflowResponse struct {
-	Entry         LibraryEntry    `json:"entry"`
-	Workflow      domain.Workflow `json:"workflow"`
-	WorkspaceRoot string          `json:"workspaceRoot,omitempty"`
+	Entry    LibraryEntry    `json:"entry"`
+	Workflow domain.Workflow `json:"workflow"`
+	Access   *ToolAccess     `json:"access,omitempty"`
 }
 
 type librarySaveRequest struct {
@@ -278,9 +278,11 @@ func (s *Server) writeLibraryWorkflow(w http.ResponseWriter, e LibraryEntry, pat
 		return
 	}
 	resp := libraryWorkflowResponse{Entry: e, Workflow: wf}
-	if s.workspaceRoot != nil {
+	if s.toolAccess != nil {
 		// Best effort: an unreadable wee.yaml surfaces when the run starts.
-		resp.WorkspaceRoot, _ = s.workspaceRoot(e.Path)
+		if access, err := s.toolAccess(e.Path); err == nil {
+			resp.Access = &access
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

@@ -8,7 +8,7 @@ import { NotificationCenter } from './NotificationCenter'
 
 function ev(partial: Partial<WFEvent> & Pick<WFEvent, 'type'>): WFEvent {
   return {
-    timestamp: partial.timestamp ?? '2026-07-22T12:00:00.000Z',
+    timestamp: partial.timestamp ?? new Date().toISOString(),
     executionId: 'exec-1',
     prevHash: 'x',
     ...partial,
@@ -51,7 +51,7 @@ describe('NotificationCenter', () => {
         ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
         ev({
           type: 'ExecutionFinished',
-          timestamp: '2026-07-22T12:01:00.000Z',
+          timestamp: new Date(Date.now() + 1000).toISOString(),
           payload: { state: 'succeeded' },
         }),
       ]),
@@ -64,6 +64,26 @@ describe('NotificationCenter', () => {
       screen.getByRole('button', { name: /Notifications, 2 unread/ }),
     )
     expect(screen.getByText('Run failed')).toBeInTheDocument()
+  })
+
+  it('stays quiet about an old run, unless it still waits for a review', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    const old = { timestamp: '2026-07-22T12:00:00.000Z' }
+    useLive.setState({ live: reduceAll([ev({ type: 'BudgetWarning', ...old }), ev({ type: 'ExecutionFinished', ...old, payload: { state: 'succeeded' } })]) })
+    render(<NotificationCenter notificationApi={undefined} />)
+    await act(async () => {})
+    expect(screen.queryByText('Run finished')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
+
+    act(() => {
+      useLive.setState({
+        live: reduceAll([
+          ev({ type: 'ApprovalRequested', nodeId: 'push', ...old, payload: { checkpointId: 'cp1' } }),
+          ev({ type: 'ExecutionFinished', ...old, payload: { state: 'paused' } }),
+        ]),
+      })
+    })
+    expect(await screen.findByText('Review needed')).toBeInTheDocument()
   })
 
   it('uses browser notification only when enabled, granted, and unfocused', async () => {

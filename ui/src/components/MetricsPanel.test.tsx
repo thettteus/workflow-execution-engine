@@ -70,29 +70,35 @@ describe('MetricsPanel', () => {
   it('shows a placeholder before any execution has loaded', () => {
     render(<MetricsPanel audit={null} />)
     expect(
-      screen.getByText('Metrics appear here once a run streams in.'),
+      screen.getByText('Metrics appear here once a run starts.'),
     ).toBeInTheDocument()
   })
 
-  it('renders the execution rollup and the per-node breakdown', () => {
+  it('leads with cost, time, tokens and reuse, then lists every step', () => {
     render(<MetricsPanel audit={audit} />)
-    // Cost also appears on the chart bar; tokens/duration appear in rollup and table.
-    expect(screen.getAllByText('$0.0200')).toHaveLength(3)
-    expect(screen.getAllByText('500')).toHaveLength(2)
-    expect(screen.getAllByText('2.0s')).toHaveLength(2)
-    expect(screen.getAllByText('review')).toHaveLength(2)
-    expect(screen.getByText('succeeded')).toBeInTheDocument()
+    const figures = ['AI cost', 'Time', 'Tokens', 'Reused from cache'].map(
+      (name) =>
+        screen.getAllByText(name, { selector: 'dt' })[0].nextSibling?.textContent,
+    )
+    expect(figures).toEqual(['$0.0200', '2s', '500', '0%'])
     expect(
-      screen.getByLabelText('Cost and token usage by node'),
-    ).toBeInTheDocument()
-    expect(screen.getByLabelText('Execution health chart')).toBeInTheDocument()
+      screen.getByRole('region', { name: 'AI cost by step' }),
+    ).toHaveTextContent('Review$0.0200')
+    expect(screen.getByRole('region', { name: 'Time by step' })).toHaveTextContent(
+      'Review2s',
+    )
     expect(
-      screen.getByLabelText('Replay and cache comparison'),
-    ).toBeInTheDocument()
-    expect(screen.getByText('audit view, zero model calls')).toBeInTheDocument()
+      screen.getByRole('region', { name: 'Problems along the way' }),
+    ).toHaveTextContent('Retries0Outputs in the wrong format0Failed steps0')
+    const row = screen.getByRole('row', { name: /^review/ })
+    expect(
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['Succeeded', '$0.0200', '500', '2s', '0', '0', 'Yes', '0 steps'])
   })
 
-  it('keeps deterministic steps out of model usage while retaining their metrics row', () => {
+  it('keeps tool steps out of AI cost while retaining their row', () => {
     render(
       <MetricsPanel
         audit={{
@@ -111,11 +117,11 @@ describe('MetricsPanel', () => {
         }}
       />,
     )
-    const chart = screen.getByLabelText('Cost and token usage by node')
-    expect(within(chart).queryByText('read-file')).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'AI cost by step' }),
+    ).not.toHaveTextContent('Read File')
     const row = screen.getByRole('row', { name: /^read-file/ })
-    const usage = within(row).getAllByRole('cell').slice(2, 4)
+    const usage = within(row).getAllByRole('cell').slice(1, 3)
     expect(usage.map((cell) => cell.textContent)).toEqual(['—', '—'])
-    expect(screen.queryByText('$0.0000', { selector: 'td' })).not.toBeInTheDocument()
   })
 })

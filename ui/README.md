@@ -9,17 +9,19 @@ source of truth (PRIN-02, REQ-UI-01).
 One workspace with workflow tabs, run tabs, and a home screen when no workflow is open.
 
 - **Canvas** (center) — the workflow graph as a React Flow diagram. Drag nodes, draw dependency edges.
-- **Inspector** (right, on demand) — select a node or use **Details** to view workflow metadata and a Budget form
-  **generated from `schemas/budget.schema.json`** (the exact file the engine validates against, imported via
-  the `@schemas` alias — never hand-copied).
+- **Inspector** (right, on demand) — select a node or use **Details** to view workflow metadata and its limits.
+  Edited AI steps are checked against `schemas/worker.schema.json`, the exact file the engine validates
+  against (imported via the `@schemas` alias, never hand-copied).
 - **Run activity** (bottom) — starts as a compact bar with History access and opens when execution starts
   or when requested.
-  Timeline shows step status and output. Logs shows filterable recorded events.
-  Metrics shows cost and usage. History opens previous executions, including after the service restarts.
+  Timeline places each step on the run's time and shows its output. Logs shows filterable recorded events.
+  Metrics shows cost, time, tokens, reused results and problems, by step. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
   click, F2, or its rename button. Help opens the guided tour.
+- **Keyboard** — Esc closes or goes back one level (`useEscape`), arrows move inside any element marked
+  `data-arrows`, and Alt/Option + 1 to 5 opens a view. `?` lists the shortcuts.
 - **Settings** — model providers, source connections, run defaults, notifications, and the server address.
-- **Run** (workflow toolbar) — opens required inputs when the workflow declares them. Run posts the
+- **Run** (header row) — opens required inputs when the workflow declares them. Run posts the
   imported file to `POST /api/run` and watches the returned execution over WebSocket (ADR 0010). Unlike the
   browser's `EventSource`, `WebSocket` never auto-reconnects — a dropped connection ends the watch.
 
@@ -71,5 +73,5 @@ pnpm build        # tsc -b && vite build
 - `src/liveClient.ts` / `src/liveStore.ts` — the `wee serve` WebSocket client and the zustand slice wiring it
   into `core/live.ts`'s reducer. A separate store from `store.ts` on purpose: one is the definition being
   edited, the other is a view of an execution happening elsewhere (REQ-UI-02, PRIN-02).
-- `src/schemas.ts` — imports and dereferences the engine's JSON Schemas for the @rjsf forms.
-- `src/components/` — Canvas, Inspector, Timeline, Toolbar, CommandPalette, WorkflowNode, SchemaForm.
+- `src/schemas.ts` — imports and dereferences the engine's JSON Schemas that check edited definitions.
+- `src/components/` — Canvas, Inspector, Timeline, Toolbar, CommandPalette, WorkflowNode, StepPicker, ToolForm.

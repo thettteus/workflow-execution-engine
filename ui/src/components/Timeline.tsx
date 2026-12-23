@@ -1,16 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 
 import { budgetMessage } from '../core/budget'
-import { bars } from '../core/live'
+import { workflowLabel } from '../core/labels'
+import type { NodeStatus, WFEvent } from '../core/live'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { ArtifactViewer } from './ArtifactViewer'
 import { EventList } from './EventList'
 import { HistoryTable } from './HistoryTable'
 import { MetricsPanel } from './MetricsPanel'
 import { DecisionHistory, ReviewPanel } from './ReviewPanel'
 import { RunControls } from './RunControls'
+import { RunHeading, RunTimeline } from './RunDetail'
 
 export type ActivityView = 'timeline' | 'logs' | 'metrics' | 'history'
 
@@ -25,7 +26,10 @@ export function Timeline({
   onToggleCollapsed,
   view,
   onViewChange,
+  page,
 }: {
+  /** Set when the run fills the Editor: it gets its own heading and way back. */
+  page?: { onBack?: () => void; backLabel?: string }
   maximized?: boolean
   collapsed?: boolean
   onToggleMaximize?: () => void
@@ -39,6 +43,8 @@ export function Timeline({
   const contentId = useId()
   const toggleRef = useRef<HTMLButtonElement>(null)
   const state = useLive((s) => s.live.state)
+  const workflowId = useWorkspace((s) => s.meta.id)
+  const ofThisWorkflow = useLive((s) => s.live.workflow === workflowId)
   const approvalPending = useLive(
     (s) =>
       collapsed &&
@@ -54,9 +60,14 @@ export function Timeline({
       className="run-monitor flex h-full flex-col border-t border-neutral-200 bg-white"
       aria-label="Run activity"
     >
+      {page && <RunHeading {...page} />}
       <header className="activity-dock-header">
         <div className="flex min-w-0 flex-wrap items-center gap-x-3">
-          <h2 className="text-xs font-semibold">
+          <h2
+            className={
+              onToggleCollapsed ? 'text-xs font-semibold' : 'sr-only'
+            }
+          >
             {onToggleCollapsed ? (
               <button
                 ref={toggleRef}
@@ -97,7 +108,7 @@ export function Timeline({
             )}
           </h2>
           {collapsed ? (
-            (state !== 'idle' || approvalPending) && (
+            ((state !== 'idle' && ofThisWorkflow) || approvalPending) && (
               <span className="activity-dock-status" role="status">
                 {approvalPending ? 'Review needed' : signal(state).label}
               </span>
@@ -107,6 +118,7 @@ export function Timeline({
               className="flex flex-wrap items-center gap-1"
               role="group"
               aria-label="Activity view"
+              data-arrows="x"
             >
               {activityViews.map((name) => (
                 <button
@@ -122,6 +134,7 @@ export function Timeline({
             </div>
           )}
         </div>
+        {!collapsed && !page && <RunOverview />}
         {collapsed ? (
           <button
             type="button"
@@ -153,44 +166,85 @@ export function Timeline({
       <div
         id={contentId}
         hidden={collapsed}
-        className="min-h-0 flex-1 overflow-auto px-3 py-2 text-xs text-neutral-600"
+        className="activity-content min-h-0 flex-1 overflow-auto text-xs text-neutral-600"
       >
-        {!collapsed && <ActivityContent tab={tab} setTab={setTab} />}
+        {!collapsed && (
+          <div key={tab} className="view-in">
+            <ActivityContent tab={tab} setTab={setTab} page={page !== undefined} />
+          </div>
+        )}
       </div>
     </section>
+  )
+}
+
+/** The run's state, usage and controls, beside the views they apply to. */
+function RunOverview() {
+  const live = useLive((s) => s.live)
+  const audit = useLive((s) => s.audit)
+  const nodes = useWorkspace((s) => s.nodes)
+  if (live.state === 'idle') return null
+
+  const total = (audit?.workflow.nodes ?? nodes).length
+  const count = (...statuses: NodeStatus[]) =>
+    Object.values(live.nodes).filter((n) => statuses.includes(n.status)).length
+  const cached = count('cached')
+  const failed = count('failed')
+
+  return (
+    <div className="run-overview">
+      <div
+        className="run-progress"
+        role="group"
+        aria-label="Run status and progress"
+      >
+        <span className={signal(live.state).badgeClass}>
+          {signal(live.state).label}
+        </span>
+        <span>
+          {count('succeeded', 'cached')}/{total} done
+        </span>
+        {cached > 0 && <span>{cached} cached</span>}
+        {failed > 0 && <span className="text-[var(--color-danger)]">{failed} failed</span>}
+      </div>
+      <dl className="run-usage" aria-label="Run usage">
+        <div>
+          <dt>Cost</dt>
+          <dd>${live.totalCostUsd.toFixed(4)}</dd>
+        </div>
+        <div>
+          <dt>Tokens</dt>
+          <dd>{live.totalTokens}</dd>
+        </div>
+        {live.savedCostUsd > 0 && (
+          <div>
+            <dt>Saved</dt>
+            <dd>${live.savedCostUsd.toFixed(4)}</dd>
+          </div>
+        )}
+      </dl>
+      <RunControls />
+    </div>
   )
 }
 
 function ActivityContent({
   tab,
   setTab,
+  page,
 }: {
   tab: ActivityView
   setTab: (view: ActivityView) => void
+  page: boolean
 }) {
-  const [output, setOutput] = useState<{
-    executionId: string
-    nodeId: string
-  } | null>(null)
   const nodes = useWorkspace((s) => s.nodes)
-  const selectNode = useWorkspace((s) => s.selectNode)
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
   const runNodes = audit?.workflow.nodes ?? nodes
-  const shownOutput =
-    output && audit?.executionId === output.executionId
-      ? audit.nodes[output.nodeId]
-      : undefined
   const isWatching = live.state !== 'idle'
-  const failedNodes = Object.values(live.nodes).filter(
-    (n) => n.status === 'failed',
-  ).length
-  const cachedNodes = Object.values(live.nodes).filter(
-    (n) => n.status === 'cached',
-  ).length
-  const completedNodes = Object.values(live.nodes).filter(
-    (n) => n.status === 'succeeded' || n.status === 'cached',
-  ).length
+  const failedNodes = Object.keys(live.nodes).filter(
+    (id) => live.nodes[id].status === 'failed',
+  )
   const budgetExceeded = live.events.findLast(
     (e) => e.type === 'BudgetExceeded',
   )
@@ -199,181 +253,68 @@ function ActivityContent({
   const notice =
     live.state === 'cancelled'
       ? {
-          tone: 'border-neutral-200 bg-neutral-50 text-neutral-700',
+          tone: 'neutral',
           title: 'Run cancelled',
           body: 'Open a completed step to inspect its output, or resume this run.',
         }
       : budgetExceeded
         ? {
-            tone: 'border-amber-200 bg-amber-50 text-amber-800',
+            tone: 'warning',
             title:
               live.state === 'failed'
                 ? 'Budget exceeded'
                 : 'Budget exceeded earlier',
             body: budgetMessage(budgetExceeded.payload ?? {}),
           }
-        : failedNodes > 0
+        : failedNodes.length > 0
           ? {
-              tone: 'border-red-200 bg-red-50 text-red-700',
-              title: 'Run failed',
-              body: 'Open the failed step to see what happened. Logs contains the recorded events.',
+              tone: 'danger',
+              title: `${failedNodes.map(workflowLabel).join(', ')} failed`,
+              body:
+                failureText(live.events, failedNodes[0]) ??
+                'Select the step below to see what happened. Logs has every recorded event.',
             }
           : budgetWarning
             ? {
-                tone: 'border-amber-200 bg-amber-50 text-amber-800',
+                tone: 'warning',
                 title: 'Budget warning',
                 body: 'The run crossed a budget warning threshold.',
               }
             : retryCount > 0
               ? {
-                  tone: 'border-blue-200 bg-blue-50 text-blue-800',
+                  tone: 'info',
                   title:
                     live.state === 'running'
                       ? 'Run retries'
                       : 'Retries recorded',
-                  body: `${retryCount} retr${retryCount === 1 ? 'y' : 'ies'} recorded so far.`,
+                  body: `${retryCount} retr${retryCount === 1 ? 'y' : 'ies'} recorded${live.state === 'running' ? ' so far' : ''}.`,
                 }
               : null
 
-  // A running node's bar must keep growing between events — tick a `now`
-  // while the run is in flight so its width stays live, not frozen at the
-  // last event. No interval at all once the run settles (idle/succeeded/
-  // failed/cancelled) — a live tool, not a battery drain.
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (live.state !== 'running') return
-    const id = setInterval(() => setNow(Date.now()), 250)
-    return () => clearInterval(id)
-  }, [live.state])
-
-  const rows = bars(live, now)
-  const rowByID = Object.fromEntries(rows.map((b) => [b.id, b]))
+  // A run's own page opens the failed step, which carries the same error.
+  const shown =
+    page &&
+    (tab !== 'timeline' ||
+      (notice?.tone === 'danger' && audit?.nodes?.[failedNodes[0]]?.error))
+      ? null
+      : notice
 
   return (
     <>
-      {isWatching && (
-        <div className="run-overview">
-          <div
-            className="run-progress"
-            role="group"
-            aria-label="Run status and progress"
-          >
-            <span className={signal(live.state).badgeClass}>
-              {signal(live.state).label}
-            </span>
-            <span>
-              {completedNodes}/{runNodes.length} done
-            </span>
-            {cachedNodes > 0 && <span>{cachedNodes} cached</span>}
-            {failedNodes > 0 && (
-              <span className="text-red-700">{failedNodes} failed</span>
-            )}
-          </div>
-          <dl className="run-usage" aria-label="Run usage">
-            <div>
-              <dt>Cost</dt>
-              <dd>${live.totalCostUsd.toFixed(4)}</dd>
-            </div>
-            <div>
-              <dt>Tokens</dt>
-              <dd>{live.totalTokens}</dd>
-            </div>
-            {live.savedCostUsd > 0 && (
-              <div>
-                <dt>Saved</dt>
-                <dd>${live.savedCostUsd.toFixed(4)}</dd>
-              </div>
-            )}
-          </dl>
-          <RunControls />
-        </div>
-      )}
       <ReviewPanel />
-      {notice && (
-        <div className={`run-notice ${notice.tone}`} role="status">
-          <div className="font-medium">{notice.title}</div>
-          <div>{notice.body}</div>
+      {shown && (
+        <div className="run-notice" data-tone={shown.tone} role="status">
+          <div className="font-medium">{shown.title}</div>
+          <div>{shown.body}</div>
         </div>
       )}
 
       {tab === 'timeline' &&
         (isWatching ? (
-          <div className="space-y-1">
-            {completedNodes > 0 && (
-              <p className="py-1 token-muted">
-                Select a step here or on the canvas to inspect its output.
-              </p>
-            )}
-            {runNodes.map((n) => {
-              const bar = rowByID[n.id]
-              const status = live.nodes[n.id]?.status ?? 'pending'
-              const statusLabel = signal(status).label
-              return (
-                <div key={n.id} className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    title={n.id}
-                    onClick={() => {
-                      if (audit)
-                        setOutput({
-                          executionId: audit.executionId,
-                          nodeId: n.id,
-                        })
-                      else selectNode(n.id)
-                    }}
-                    className="w-28 shrink-0 truncate py-1 text-left font-mono text-neutral-700 underline decoration-neutral-400 underline-offset-2"
-                  >
-                    {n.id}
-                  </button>
-                  <div className="relative h-4 flex-1 rounded bg-neutral-100">
-                    {bar && (
-                      <div
-                        className={`absolute inset-y-0 rounded ${signal(status).barClass}`}
-                        style={{
-                          left: `${bar.left * 100}%`,
-                          width: `${Math.max(bar.width * 100, 1.5)}%`,
-                        }}
-                        title={status}
-                      />
-                    )}
-                  </div>
-                  <span className="w-20 shrink-0 capitalize token-muted">
-                    {statusLabel[0].toUpperCase() + statusLabel.slice(1)}
-                  </span>
-                </div>
-              )
-            })}
-            {runNodes.length === 0 && (
-              <p className="token-muted">
-                No steps recorded for this workflow.
-              </p>
-            )}
+          <>
+            <RunTimeline live={live} audit={audit} openFailed={page} />
             <DecisionHistory />
-            {output && audit?.executionId === output.executionId && (
-              <section
-                className="mt-3 border-t border-neutral-200 pt-2"
-                aria-label="Recorded step output"
-              >
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <strong>{output.nodeId} output</strong>
-                  <button
-                    className="btn"
-                    type="button"
-                    onClick={() => setOutput(null)}
-                  >
-                    Close output
-                  </button>
-                </div>
-                {shownOutput?.hash ? (
-                  <ArtifactViewer record={shownOutput} />
-                ) : (
-                  <p className="token-muted">
-                    No output was recorded for this step.
-                  </p>
-                )}
-              </section>
-            )}
-          </div>
+          </>
         ) : (
           <div className="activity-empty">
             <strong>No run selected</strong>
@@ -411,6 +352,14 @@ function ActivityContent({
       {tab === 'history' && <HistoryTable onOpen={() => setTab('timeline')} />}
     </>
   )
+}
+
+/** What the step reported when it failed, in its own words. */
+function failureText(events: WFEvent[], step: string) {
+  const text = events.findLast(
+    (e) => e.type === 'Failure' && e.nodeId === step,
+  )?.payload?.error
+  return typeof text === 'string' && text ? text : undefined
 }
 
 function ExpandIcon() {

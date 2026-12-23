@@ -211,7 +211,7 @@ export function Orchestrator({
             No workflows match “{query.trim()}”.
           </p>
         ) : (
-          <ul className="orchestrator-list orchestrator-scroll">
+          <ul className="orchestrator-list orchestrator-scroll" data-arrows="y">
             {matches.map((entry) => {
               const name = displayName(entry)
               const duplicate = (nameCounts.get(name) ?? 0) > 1
@@ -353,7 +353,7 @@ export function Orchestrator({
         </p>
       )}
       {activity.length > 0 && (
-        <ul className="orchestrator-list orchestrator-scroll">
+        <ul className="orchestrator-list orchestrator-scroll" data-arrows="y">
           {activity.map((run) => (
             <li className="orchestrator-activity" key={run.id}>
               <div>
@@ -500,6 +500,20 @@ export function Orchestrator({
         }
         cards={[
           {
+            id: 'metrics',
+            title: 'Run metrics',
+            lead: true,
+            content: (
+              <OrchestratorMetrics
+                runs={recent}
+                loading={runsLoading}
+                error={executionsError}
+                titleOf={runTitle}
+                onOpenRun={showRun}
+              />
+            ),
+          },
+          {
             id: 'workflows',
             title: 'Saved workflows',
             actions: entries.length > 0 && (
@@ -513,17 +527,6 @@ export function Orchestrator({
               />
             ),
             content: workflows,
-          },
-          {
-            id: 'metrics',
-            title: 'Run metrics',
-            content: (
-              <OrchestratorMetrics
-                runs={recent}
-                loading={runsLoading}
-                error={executionsError}
-              />
-            ),
           },
           {
             id: 'activity',

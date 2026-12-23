@@ -146,29 +146,29 @@ describe('Inspector', () => {
     expect(screen.getByText('Workflow')).toBeInTheDocument()
   })
 
-  it('edits a manually created node definition in place', () => {
+  it('edits a manually created node definition in place', async () => {
     useWorkspace.getState().addNode({ id: 'manual', worker: 'manual@1.0.0' })
     render(<Inspector />)
 
-    const idInput = screen.getByLabelText('Node id')
+    const idInput = screen.getByLabelText('Name')
     fireEvent.change(idInput, { target: { value: 'analysis' } })
     fireEvent.blur(idInput)
     expect(useWorkspace.getState().nodes[0].id).toBe('analysis')
 
-    fireEvent.change(screen.getByLabelText('Worker ref'), {
+    fireEvent.change(await screen.findByLabelText('Definition in use'), {
       target: { value: 'analysis-worker@1.0.0' },
     })
     expect(useWorkspace.getState().workflow().nodes[0].worker).toBe(
       'analysis-worker@1.0.0',
     )
 
-    fireEvent.change(screen.getByLabelText('Node type'), {
+    fireEvent.change(screen.getByLabelText('Step type'), {
       target: { value: 'tool' },
     })
-    fireEvent.change(screen.getByLabelText('Tool name'), {
+    fireEvent.change(screen.getByLabelText('Tool'), {
       target: { value: 'shell' },
     })
-    const input = screen.getByLabelText('Tool input JSON')
+    const input = screen.getByLabelText('Settings as JSON')
     fireEvent.change(input, { target: { value: '{ "command": "pwd" }' } })
     fireEvent.blur(input)
 
@@ -190,14 +190,13 @@ describe('Inspector', () => {
     vi.spyOn(liveClient, 'fetchLibraryWorkflow').mockResolvedValue({
       entry: {} as LibraryEntry,
       workflow: files,
-      workspaceRoot: '/home/me/repo',
+      access: { workspaceRoot: '/home/me/repo', configFile: '/home/me/wee.yaml', commands: [], hosts: [], timeoutMs: 30000 },
     })
     render(<Inspector />)
 
     expect(await screen.findByText('/home/me/repo')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Tool input JSON')).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Path'), { target: { value: 'src' } })
-    fireEvent.change(screen.getByLabelText('Operation'), { target: { value: 'write' } })
+    fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'src' } })
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'write' } })
     fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'hi' } })
     expect(useWorkspace.getState().workflow().nodes[0].tool).toEqual({
       toolName: 'filesystem',
@@ -274,7 +273,7 @@ describe('Inspector', () => {
     expect(
       screen.getByText('Reviews a diff for correctness.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('frozen execution snapshot')).toBeInTheDocument()
+    expect(screen.getByText('Model in selected run')).toBeInTheDocument()
     expect(screen.getByText('openai')).toBeInTheDocument()
     expect(screen.getAllByText('gpt-4o-mini').length).toBeGreaterThan(0)
     // Artifact viewer presents the review semantically, not as raw JSON.
@@ -287,9 +286,9 @@ describe('Inspector', () => {
     // Context Policy editor (M1.14c): this node has no override, so it shows
     // the Worker's own default (diff-only) read-only rather than presenting
     // a misleading "parent-only" as if it were an active override.
-    expect(screen.getByText('diff-only')).toBeInTheDocument()
+    expect(screen.getByText('Only code changes (diffs)')).toBeInTheDocument()
     expect(
-      screen.queryByLabelText('Context policy mode'),
+      screen.queryByLabelText('What this step can read'),
     ).not.toBeInTheDocument()
   })
 
@@ -406,13 +405,10 @@ describe('Inspector', () => {
     })
 
     render(<Inspector />)
-    expect(screen.getByText('deterministic')).toBeInTheDocument()
-    expect(screen.getByText('no model')).toBeInTheDocument()
-    expect(screen.getByText('Execution timing')).toBeInTheDocument()
+    expect(screen.getByText('No model used · terminal 1.0.0')).toBeInTheDocument()
     expect(screen.queryByText('$0.0000')).not.toBeInTheDocument()
     expect(screen.queryByText('0 tok')).not.toBeInTheDocument()
-    expect(screen.getByText('terminal')).toBeInTheDocument()
-    expect(screen.getByText('1.0.0')).toBeInTheDocument()
+    expect(screen.getByText('Terminal')).toBeInTheDocument()
   })
 
   it('shows a contract-violation summary when the node retried', () => {

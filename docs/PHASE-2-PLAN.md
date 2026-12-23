@@ -1100,13 +1100,27 @@ Tasks (each its own reviewed commit):
       read-only filesystem starter that can run without a model. Template browsing remains available.
       Adding a step saves it, and Run starts execution.
 - [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
-      workflow's sandbox (workspace root, allowed commands and hosts, timeout).
+      workflow's sandbox (workspace root, allowed commands and hosts, timeout). The sandbox part is done
+      (2026-12-22). Remaining: the tool listing.
 - [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
       in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
+      Done on 2026-12-22 except the Markdown file import.
+- [x] Easier steps (REQ-UI-17, REQ-UI-50, requested by the owner on 2026-12-22): AI steps and tool steps that
+      differ in shape, depth and icon, and one searchable list of actions, also inside a connection.
+- [x] Assistant target (REQ-UI-51, requested by the owner on 2026-12-22): the assistant names the step or
+      workflow each request changes, and warns when a draft goes beyond the step.
 - [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
       engine's precompleted-steps path, then Test step in the step settings.
 - [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
       formatted JSON, diffs; copy and download.
+- [x] Run charts (REQ-UI-44, owner-approved on 2026-12-22): results, failure reasons, spend and time for
+      the last 30 finished runs, in place of the seven-day card. A run's Metrics tab uses the same charts.
+- [x] Dock and floating header (REQ-UI-45, requested by the owner on 2026-12-22): navigation in a dock at
+      the left of every view, one header row over the canvas, and a run on its own tab.
+- [x] One evaluation card (REQ-UI-46, requested by the owner on 2026-12-22): verdict, then each model on one
+      agreement scale with its interval and threshold.
+- [x] Run page, evaluation report, keyboard and movement (REQ-UI-47..49, requested by the owner on
+      2026-12-22): details as clear as the charts, Esc and arrows everywhere, animated screen changes.
 - [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
       saved workflows.
 - [ ] Evaluations view hidden until `wee eval` can produce a report (REQ-UI-41).

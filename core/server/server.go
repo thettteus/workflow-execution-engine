@@ -92,7 +92,7 @@ type Server struct {
 	templatesDir  string
 	uiDir         string
 	assemble      Assembler
-	workspaceRoot func(ref string) (string, error)
+	toolAccess    func(ref string) (ToolAccess, error)
 	newID         func(workflowID string) string
 	defaultCache  engine.CacheMode
 	runs          *runRegistry
@@ -138,9 +138,22 @@ type Config struct {
 	// EvalProviders lets the workspace start evaluations (REQ-ROUTE-13); nil
 	// keeps history and saved reports readable and starting one returns 501.
 	EvalProviders EvalProviders
-	// WorkspaceRoot resolves the absolute folder a workflow ref's tools work in,
-	// so the editor can show what a relative path like "." means; nil omits it.
-	WorkspaceRoot func(ref string) (string, error)
+	// ToolAccess resolves what a workflow ref's tools may reach, so the editor
+	// can say so before a run; nil omits it.
+	ToolAccess func(ref string) (ToolAccess, error)
+}
+
+// ToolAccess is the sandbox a workflow's tool steps run under (REQ-CTRL-09).
+// It names no secret.
+type ToolAccess struct {
+	// WorkspaceRoot is the absolute folder relative paths start from.
+	WorkspaceRoot string `json:"workspaceRoot"`
+	// ConfigFile is the wee.yaml that sets the rest; it may not exist yet.
+	ConfigFile string `json:"configFile"`
+	// Commands and Hosts are what the terminal and HTTP steps may use.
+	Commands  []string `json:"commands"`
+	Hosts     []string `json:"hosts"`
+	TimeoutMs int64    `json:"timeoutMs"`
 }
 
 // New builds a Server per cfg. Config.Assemble may be nil (a read-only server
@@ -156,6 +169,13 @@ func New(cfg Config) *Server {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
+	// The same holds the other way round. Only the server's own paths change:
+	// log and cache lock by path string and must match the runs' instances,
+	// which open the workspace as cfg.Workspace spells it.
+	workspace := cfg.Workspace
+	if abs, err := filepath.Abs(workspace); err == nil {
+		workspace = abs
+	}
 	validator, err := validate.NewValidator()
 	if err != nil {
 		// The embedded, CI-checked schemas.FS failing to compile is a
@@ -170,7 +190,7 @@ func New(cfg Config) *Server {
 		cache:         cache.New(cfg.Workspace),
 		settings:      settings.New(cfg.Workspace),
 		validator:     validator,
-		workspace:     cfg.Workspace,
+		workspace:     workspace,
 		dir:           dir,
 		templatesDir:  cfg.TemplatesDir,
 		uiDir:         cfg.UIDir,
@@ -182,7 +202,7 @@ func New(cfg Config) *Server {
 		poll:          defaultPoll,
 		github:        newGitHubClient(cfg.GitHubAPI),
 		evalProviders: cfg.EvalProviders,
-		workspaceRoot: cfg.WorkspaceRoot,
+		toolAccess:    cfg.ToolAccess,
 	}
 	// Go 1.22 method+wildcard routing — no router dependency.
 	s.mux.HandleFunc("GET /healthz", s.handleHealth)
@@ -216,6 +236,8 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
+	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
+	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
 	s.mux.HandleFunc("POST /api/watches", s.handleWatchCreate)
 	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
@@ -311,6 +333,17 @@ type ExecutionSummary struct {
 	// the live client's own concern, ticked from ExecutionStarted — the same
 	// pattern Timeline.tsx already uses for a running node's bar).
 	DurationMs int64 `json:"durationMs"`
+	// AIMs, ToolMs and WaitMs split the run's time between AI steps, tools and
+	// waiting for approval. Time stopped between resumes belongs to none.
+	AIMs   int64 `json:"aiMs"`
+	ToolMs int64 `json:"toolMs"`
+	WaitMs int64 `json:"waitMs"`
+	// StepCostUSD is SpentCostUSD by step, for the steps that cost anything.
+	StepCostUSD map[string]float64 `json:"stepCostUsd,omitempty"`
+	// FailedStep and FailureReason explain a failed run; the reason is a short
+	// label that groups similar failures.
+	FailedStep    string `json:"failedStep,omitempty"`
+	FailureReason string `json:"failureReason,omitempty"`
 	// Trigger names the branch watch that started the run, when one did.
 	Trigger *RunTrigger `json:"trigger,omitempty"`
 }
@@ -1028,7 +1061,19 @@ func inFlight(events []domain.Event) bool {
 func summarize(id string, events []domain.Event) ExecutionSummary {
 	sum := ExecutionSummary{ID: id, State: "running"}
 	var startedAt, finishedAt time.Time
-	for _, ev := range events {
+	var spent runTime
+	var failure *domain.Event
+	for i, ev := range events {
+		spent.add(ev)
+		switch ev.Type {
+		case domain.Failure:
+			// Steps cancelled because another one failed are not the cause.
+			if text, _ := ev.Payload["error"].(string); !strings.Contains(text, "context canceled") {
+				failure = &events[i]
+			}
+		case domain.BudgetExceeded, domain.ApprovalRejected:
+			failure = &events[i]
+		}
 		switch ev.Type {
 		case domain.ExecutionStarted:
 			sum.Workflow, _ = ev.Payload["workflow"].(string)
@@ -1045,6 +1090,12 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 			// rejected (REQ-BUDGET-03); a WorkerFinished, the node's total.
 			if c, ok := ev.Payload["costUsd"].(float64); ok {
 				sum.SpentCostUSD += c
+				if c > 0 {
+					if sum.StepCostUSD == nil {
+						sum.StepCostUSD = map[string]float64{}
+					}
+					sum.StepCostUSD[ev.NodeID] += c
+				}
 			}
 			if t, ok := ev.Payload["tokens"].(float64); ok {
 				sum.SpentTokens += int64(t)
@@ -1056,6 +1107,13 @@ func summarize(id string, events []domain.Event) ExecutionSummary {
 	}
 	if !startedAt.IsZero() && !finishedAt.IsZero() {
 		sum.DurationMs = finishedAt.Sub(startedAt).Milliseconds()
+	}
+	sum.AIMs, sum.ToolMs, sum.WaitMs = spent.ai.Milliseconds(), spent.tool.Milliseconds(), spent.wait.Milliseconds()
+	if sum.State == string(domain.ExecutionFailed) {
+		sum.FailureReason = "Other error"
+		if failure != nil {
+			sum.FailedStep, sum.FailureReason = failure.NodeID, failureReason(*failure)
+		}
 	}
 	return sum
 }

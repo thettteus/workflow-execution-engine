@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 
+import { useEscape } from '../core/keyboard'
 import {
   deliverBrowserNotification,
   deriveNotifications,
@@ -10,6 +12,9 @@ import {
 } from '../core/notifications'
 import { fetchSettings } from '../liveClient'
 import { useLive } from '../liveStore'
+
+// The server's clock may run a little behind the browser's.
+const CLOCK_SKEW_MS = 60_000
 
 export function NotificationCenter({
   notificationApi = globalThis.Notification as
@@ -43,10 +48,16 @@ export function NotificationCenter({
     }
   }, [serverUrl])
 
-  const derived = useMemo(
-    () => deriveNotifications(live, settings),
-    [live, settings],
-  )
+  const [openedAt] = useState(Date.now)
+  // Opening an old run is reading, not news. Only what happened since the app
+  // opened notifies, and a run that still waits for a review.
+  const derived = useMemo(() => {
+    const all = deriveNotifications(live, settings)
+    const waiting = live.state === 'paused' ? all.at(-1) : undefined
+    return all.filter(
+      (item) => item === waiting || item.createdAt >= openedAt - CLOCK_SKEW_MS,
+    )
+  }, [live, settings, openedAt])
 
   useEffect(() => {
     queueMicrotask(() => {
@@ -67,6 +78,8 @@ export function NotificationCenter({
       })
     })
   }, [derived, notificationApi, settings.browserEnabled])
+
+  useEscape(open, () => setOpen(false))
 
   const unread = items.filter((item) => !item.read).length
   const latest = items[0]
@@ -109,8 +122,9 @@ export function NotificationCenter({
 
   return (
     <>
-      {latest && !latest.read && (
-        <div className="fixed bottom-4 right-4 z-50 w-80 max-w-[calc(100vw-2rem)] rounded border border-neutral-200 bg-white p-3 text-sm shadow-lg">
+      {/* On body: the dock's blur would otherwise hold it inside the dock. */}
+      {latest && !latest.read && createPortal(
+        <div className="notification-toast fixed z-50 w-80 max-w-[calc(100vw-2rem)] rounded border border-neutral-200 bg-white p-3 text-sm shadow-lg">
           <div className="notification-row">
             <div>
               <div className="font-semibold text-neutral-900">
@@ -133,28 +147,28 @@ export function NotificationCenter({
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
-      <div className="notification-anchor relative">
+      <div className="relative">
         <button
           type="button"
-          className="btn toolbar-icon-button relative"
+          className="dock-item"
           onClick={() => {
             markAllRead()
             setOpen((o) => !o)
           }}
           aria-label={`Notifications${unread > 0 ? `, ${unread} unread` : ''}`}
-          title="Notifications"
         >
           <BellIcon />
           {unread > 0 && (
-            <span className="absolute -right-1 -top-1 rounded-full bg-red-600 px-1 text-[10px] font-semibold text-[white]">
+            <span className="absolute right-0.5 top-0.5 rounded-full bg-red-600 px-1 text-[10px] font-semibold text-[white]">
               {unread}
             </span>
           )}
         </button>
         {open && (
-          <div className="notification-popover absolute right-0 top-full z-50 mt-2 w-96 max-w-[calc(100vw-1.5rem)] rounded border border-neutral-200 bg-white p-2 text-sm shadow-lg">
+          <div className="notification-popover absolute z-50 w-96 max-w-[calc(100vw-1.5rem)] rounded border border-neutral-200 bg-white p-2 text-sm shadow-lg">
             <div className="mb-2 flex items-center justify-between gap-2 border-b border-neutral-200 pb-2">
               <div className="font-semibold text-neutral-900">
                 Notifications

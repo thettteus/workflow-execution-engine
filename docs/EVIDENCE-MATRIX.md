@@ -1,6 +1,6 @@
 # WEE — Public Learning and Evidence Matrix
 
-**Updated:** 2026-12-20
+**Updated:** 2026-12-21
 
 **Companion to:** [PRODUCT-PLAN.md](PRODUCT-PLAN.md)
 
@@ -65,3 +65,36 @@ peak memory, storage and inference costs separately. Self-reported confidence is
 
 Agreement with a frontier model must appear separately and must never replace these metrics when reviewed labels exist.
 
+
+## Decision model scorecard
+
+For [REQ-OPT-09](spec/optimization.md#req-opt-09--offline-decision-model-baseline), retain one row
+per issue and candidate, including failed attempts. Report the minimum metrics above plus the following.
+
+| Measure | Calculation |
+|---|---|
+| Coverage | Automatically classified / all submitted. Failures and deferrals stay in the denominator. |
+| Selective error | Wrong automatic classifications / all automatic classifications. Show counts and uncertainty at each threshold. |
+| Missed bugs | Split reviewed bugs into correct, misclassified, deferred and failed. |
+| Calibration | For complete class probability vectors, report mean summed squared error against one-hot labels (multiclass Brier) and top-label ECE with fixed bins, counts and bin edges. |
+| Operations | p50/p95 latency, peak memory, cost per correct automatic classification and total cost including review and retries. Separate measured costs from assumptions. |
+
+Record undefined ratios as unavailable. Report probability metrics only on supported outputs with
+their sample counts. Never substitute generated confidence text. Compare candidates at matched
+coverage where possible and include a majority-class baseline derived from training data.
+Label threshold selection results as validation estimates. A held-out error above budget or
+insufficient evidence to bound it leaves automation unproven.
+
+## Workflow experiments
+
+Use the [paired comparison protocol](PRODUCT-PLAN.md#155-comparing-workflows) and
+[REQ-EXP-01..07](spec/workflow-experiments.md). These are future acceptance checks.
+
+| Milestone | Comparison | Evidence to retain |
+| --- | --- | --- |
+| E6 | One reviewer vs two on identical cases | Change one correct and one incorrect verdict in opposite directions. Both changes must be visible at equal aggregate accuracy. Reject mismatched versions of the checks. |
+| E7 | Sequential vs bounded parallel processing | Trace empty, oversized and interrupted lists. Verify per-item identity, stable output order, maximum concurrency and total spend across restart. |
+| E8 | Original permitted input vs selected artifacts vs summary | Include a decisive constraint and a previously rejected approach. Record omissions, repeated calls, summary cost and total tokens per successful case. Test denied inputs and summary failure. |
+| E9 | Two separate patches vs their combination | Exercise concurrent row processing and shared scratch-buffer reuse in separate branches. Run the same Go race test on the base, each branch and the merge. Retain revisions, diagnostics and cleanup evidence. |
+| E10 | Original failure vs proposed correction | Reproduce with the same fixture, retest after removing the fix and record approvals, attempts and cost. Verify that a flaky pass alone cannot certify repair. |
+| E11 | Existing workflow vs a proposed revision | Use development traces to propose one change, such as omitting a planning step. Compare on fresh cases, include proposal cost and verify the active version stays unchanged. |

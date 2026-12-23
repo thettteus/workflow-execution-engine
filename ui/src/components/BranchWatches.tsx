@@ -139,7 +139,7 @@ export function BranchWatches({
                           Runs {workflowName(w.workflow)} with{' '}
                           <code>{w.input}</code>
                           {w.dailyBudgetUsd
-                            ? ` · up to US$ ${w.dailyBudgetUsd} a day`
+                            ? ` · up to $${w.dailyBudgetUsd} a day`
                             : ''}
                         </p>
                       </div>

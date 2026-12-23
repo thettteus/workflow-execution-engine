@@ -5,6 +5,7 @@ import {
   MiniMap,
   ReactFlow,
   useReactFlow,
+  useStore,
   type NodeTypes,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
@@ -18,18 +19,26 @@ import {
 import { useLive } from '../liveStore'
 import { useLocalModels } from '../modelSelection'
 import { useProviderKeys } from '../setupStatus'
+import { closeStepPicker, openStepPicker, useStepPicker } from '../core/stepPicker'
+import { stepActions, stepLook, type StepAction } from '../core/steps'
 import { PREVIEW_HEIGHT, STEP_WIDTH } from '../core/layout'
-import { stepToFollow, useWorkspace } from '../store'
+import type { CanvasNode } from '../core/graph'
+import { useWorkspace } from '../store'
 import { createFirstStepWorkflow } from '../workspacePersistence'
+import { PlusIcon, StepEdge } from './StepEdge'
+import { StepIcon } from './StepIcon'
+import { StepPicker } from './StepPicker'
 import { WorkflowNode } from './WorkflowNode'
 
 const nodeTypes: NodeTypes = { workflow: WorkflowNode }
+const edgeTypes = { step: StepEdge }
 const MINIMAP_MIN_STEPS = 8
 
 // Canvas is the center pane: the workflow graph as a React Flow diagram, wired
 // straight to the store. Editing here (drag, connect) mutates the same graph
 // export reads — there is no separate canvas model.
 export function Canvas({
+  onDraft,
   onBrowseTemplates,
   onImportWorkflow,
   onStartTour,
@@ -38,6 +47,7 @@ export function Canvas({
   onOpenSettings,
   onWatchBranch,
 }: {
+  onDraft?: () => void
   onBrowseTemplates?: () => void
   onImportWorkflow?: () => void
   onStartTour?: () => void
@@ -74,6 +84,7 @@ export function Canvas({
         <Welcome
           isNewTab={Boolean(documentId)}
           savedDocument={savedDocument}
+          onDraft={onDraft}
           onBrowseTemplates={onBrowseTemplates}
           onImportWorkflow={onImportWorkflow}
           onStartTour={onStartTour}
@@ -91,13 +102,14 @@ export function Canvas({
   const typedNodes = nodes.map((n) => ({ ...n, type: 'workflow' }))
   const renderedEdges = edges.map((e) => ({
     ...e,
+    type: 'step',
     markerEnd: { type: MarkerType.ArrowClosed, width: 14, height: 14 },
     animated: isWatching && liveNodes[e.target]?.status === 'running',
   }))
 
   return (
     <div className="canvas-grid relative h-full">
-      <div className="absolute right-3 top-3 z-10 flex gap-1.5">
+      <div className="canvas-actions">
         <button
           type="button"
           className="btn"
@@ -113,6 +125,7 @@ export function Canvas({
         nodes={typedNodes}
         edges={renderedEdges}
         nodeTypes={nodeTypes}
+        edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
@@ -132,6 +145,7 @@ export function Canvas({
         <Background color="transparent" gap={18} />
         <Controls
           className="wee-flow-controls"
+          orientation="horizontal"
           showInteractive={false}
           fitViewOptions={{ ...READABLE_FIT_VIEW, minZoom: OVERVIEW_MIN_ZOOM }}
         />
@@ -142,12 +156,18 @@ export function Canvas({
             zoomable
             className="wee-flow-minimap"
             maskColor="color-mix(in srgb, var(--color-bg) 72%, transparent)"
-            nodeColor="var(--color-surface-muted)"
+            nodeColor={(n: CanvasNode) =>
+              stepLook(n.data.node).kind === 'ai'
+                ? 'var(--color-text)'
+                : 'var(--color-surface-muted)'
+            }
             nodeStrokeColor="var(--color-border-strong)"
           />
         )}
-        <FollowingStepDock />
+        <FollowNewStep />
       </ReactFlow>
+      <StepDock />
+      <StepPicker onAskAI={onDraft} />
       <RemovedToast />
     </div>
   )
@@ -156,6 +176,7 @@ export function Canvas({
 type WelcomeProps = {
   isNewTab: boolean
   savedDocument: boolean
+  onDraft?: () => void
   onBrowseTemplates?: () => void
   onImportWorkflow?: () => void
   onStartTour?: () => void
@@ -168,6 +189,7 @@ type WelcomeProps = {
 function Welcome({
   isNewTab,
   savedDocument,
+  onDraft,
   onBrowseTemplates,
   onImportWorkflow,
   onStartTour,
@@ -186,33 +208,25 @@ function Welcome({
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
 
-  async function addFirstStep(choice: StepChoice) {
+  async function addFirstStep(choice: StepAction) {
     if (pending) return
     setPending(choice.label)
     setError('')
     try {
       const workspace = useWorkspace.getState()
       if (savedDocument) {
-        if (choice.kind === 'worker') workspace.addStep('worker')
-        else workspace.addStep('tool', choice.tool, choice.input)
-        if (choice === workspaceFiles) workspace.selectNode(null)
+        workspace.addStep({ name: choice.id, tool: choice.tool })
+        if (choice.id === 'list-files') workspace.selectNode(null)
         return
       }
-      const id =
-        choice.kind === 'worker'
-          ? 'ai-step'
-          : choice === workspaceFiles
-            ? 'list-files'
-            : choice.tool
+      const { id, tool } = choice
       await createFirstStepWorkflow(
         server,
         choice.label,
-        choice.kind === 'worker'
-          ? { id, worker: `${id}@1.0.0` }
-          : { id, tool: { toolName: choice.tool, input: choice.input ?? {} } },
+        tool ? { id, tool } : { id, worker: `${id}@1.0.0` },
       )
       if (
-        choice !== workspaceFiles &&
+        id !== 'list-files' &&
         useLive.getState().serverUrl === server
       ) {
         useWorkspace.getState().selectNode(id)
@@ -245,16 +259,23 @@ function Welcome({
             )}
           </h1>
           <p>
-            Combine AI and tools to review changes, generate tests, or automate
-            engineering work. See the inputs, results, and cost of each run.
+            Describe what you need and review the workflow AI drafts, start from
+            a template, or add steps yourself. See the inputs, results, and cost
+            of each run.
           </p>
           <div className="welcome-actions">
-            {onBrowseTemplates && (
+            {onDraft && (
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={onBrowseTemplates}
+                onClick={onDraft}
+                disabled={!server.trim()}
               >
+                Draft with AI
+              </button>
+            )}
+            {onBrowseTemplates && (
+              <button type="button" className="btn" onClick={onBrowseTemplates}>
                 Browse templates
               </button>
             )}
@@ -289,11 +310,26 @@ function Welcome({
         </div>
         <div className="welcome-step-picker">
           <h2>Add your first step</h2>
-          <StepChoices
-            choices={FIRST_STEP_TYPES}
-            onChoose={(choice) => void addFirstStep(choice)}
-            disabled={Boolean(pending)}
-          />
+          <ul className="step-choices" aria-label="Step types">
+            {firstSteps.map((choice) => (
+              <li key={choice.id}>
+                <button
+                  type="button"
+                  disabled={Boolean(pending)}
+                  onClick={() => void addFirstStep(choice)}
+                >
+                  <StepIcon name={choice.icon} />
+                  <span>
+                    <strong>{choice.label}</strong>
+                    <small>
+                      {choice.hint}
+                      {choice.id === 'list-files' && '. No model required.'}
+                    </small>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
           {pending && <p role="status">Saving workflow…</p>}
           {error && <p role="alert">{error}</p>}
           {onOpenSettings && (!server || (!checking && !modelReady)) && (
@@ -311,143 +347,71 @@ function Welcome({
   )
 }
 
-type StepChoice = { label: string; hint: string } & (
-  | { kind: 'worker' }
-  | { kind: 'tool'; tool: string; input?: Record<string, unknown> }
+const firstSteps = ['ai-step', 'list-files', 'run-command', 'get-url', 'git-diff'].map(
+  (id) => stepActions.find((action) => action.id === id)!,
 )
 
-const workspaceFiles = {
-  kind: 'tool',
-  tool: 'filesystem',
-  label: 'Files',
-  hint: 'List files in the workspace. No model required.',
-  input: { op: 'list', path: '.' },
-} satisfies StepChoice
-
-const STEP_TYPES: readonly StepChoice[] = [
-  {
-    kind: 'worker',
-    label: 'AI step',
-    hint: 'A model call checked against its contract',
-  },
-  {
-    kind: 'tool',
-    tool: 'terminal',
-    label: 'Terminal',
-    hint: 'Run a command in the workspace',
-  },
-  { kind: 'tool', tool: 'http', label: 'HTTP request', hint: 'Call an API' },
-  {
-    kind: 'tool',
-    tool: 'filesystem',
-    label: 'Files',
-    hint: 'Read or write workspace files',
-  },
-  {
-    kind: 'tool',
-    tool: 'git',
-    label: 'Git',
-    hint: 'Diff, stage, or commit changes',
-  },
-]
-
-const FIRST_STEP_TYPES = STEP_TYPES.map((choice) =>
-  choice.kind === 'tool' && choice.tool === 'filesystem'
-    ? workspaceFiles
-    : choice,
-)
-
-function StepChoices({
-  choices = STEP_TYPES,
-  onChoose,
-  disabled,
-}: {
-  choices?: readonly StepChoice[]
-  onChoose: (type: StepChoice) => void
-  disabled?: boolean
-}) {
-  return (
-    <ul className="step-choices" aria-label="Step types">
-      {choices.map((choice) => (
-        <li key={choice.label}>
-          <button
-            type="button"
-            disabled={disabled}
-            onClick={() => onChoose(choice)}
-          >
-            <span className="step-kind" aria-hidden="true">
-              {choice.kind === 'worker' ? 'AI' : 'Tool'}
-            </span>
-            <span>
-              <strong>{choice.label}</strong>
-              <small>{choice.hint}</small>
-            </span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-// StepDock is the canvas's add-step control (REQ-UI-37): one button that opens
-// the step types, so adding a step never depends on the command palette.
-// Inside the flow, the dock brings each new step into view at the current zoom.
-function FollowingStepDock() {
+// A new step comes into view at the current zoom, however it was added.
+function FollowNewStep() {
   const flow = useReactFlow()
-  return (
-    <StepDock
-      onAdded={(id) => {
-        const node = useWorkspace.getState().nodes.find((n) => n.id === id)
-        if (!node) return
-        void flow.setCenter(
-          node.position.x + STEP_WIDTH / 2,
-          node.position.y + PREVIEW_HEIGHT / 3,
-          { zoom: flow.getZoom(), duration: 300 },
+  const width = useStore((s) => s.width)
+  // A panel that opens beside the canvas must not cover the step it is about.
+  useEffect(() => {
+    const { nodes, selectedNodeId } = useWorkspace.getState()
+    const step = nodes.find((n) => n.id === selectedNodeId)
+    if (!step || !width) return
+    const { x, zoom } = flow.getViewport()
+    const left = step.position.x * zoom + x
+    if (left >= 0 && left + STEP_WIDTH * zoom <= width) return
+    void flow.setCenter(
+      step.position.x + STEP_WIDTH / 2,
+      step.position.y + PREVIEW_HEIGHT / 3,
+      { zoom, duration: 300 },
+    )
+  }, [flow, width])
+  useEffect(
+    () =>
+      useWorkspace.subscribe((next, previous) => {
+        if (
+          next.activeDocumentId !== previous.activeDocumentId ||
+          next.nodes.length !== previous.nodes.length + 1 ||
+          next.selectedNodeId === previous.selectedNodeId
         )
-      }}
-    />
+          return
+        const added = next.nodes.find((n) => n.id === next.selectedNodeId)
+        if (!added) return
+        // The settings open beside the canvas first and take part of its width.
+        window.setTimeout(
+          () =>
+            void flow.setCenter(
+              added.position.x + STEP_WIDTH / 2,
+              added.position.y + PREVIEW_HEIGHT / 3,
+              { zoom: flow.getZoom(), duration: 300 },
+            ),
+          60,
+        )
+      }),
+    [flow],
   )
+  return null
 }
 
-function StepDock({ onAdded }: { onAdded?: (id: string) => void }) {
-  const addStep = useWorkspace((s) => s.addStep)
-  const after = useWorkspace(
-    (s) => s.selectedNodeId ?? stepToFollow(s.nodes, s.edges),
-  )
-  const [open, setOpen] = useState(false)
+// StepDock is the canvas's add-step control (REQ-UI-37), so adding a step never
+// depends on the command palette.
+function StepDock() {
+  const open = useStepPicker((s) => s.place !== null)
   return (
-    <div
-      className="step-dock"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') setOpen(false)
-      }}
-    >
-      {open && (
-        <div className="step-dock-menu">
-          {after && (
-            <p className="step-dock-note">
-              Connects after <span>{after}</span>
-            </p>
-          )}
-          <StepChoices
-            onChoose={(choice) => {
-              if (choice.kind === 'worker') addStep('worker')
-              else addStep('tool', choice.tool, choice.input)
-              setOpen(false)
-              const added = useWorkspace.getState().selectedNodeId
-              if (added) onAdded?.(added)
-            }}
-          />
-        </div>
-      )}
+    <div className="step-dock">
       <button
         type="button"
         className="btn step-dock-toggle"
+        data-step-picker
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        aria-keyshortcuts="A"
+        onClick={() => (open ? closeStepPicker() : openStepPicker({}))}
       >
-        <span aria-hidden="true">{open ? '×' : '+'}</span>
-        {open ? 'Close' : 'Add step'}
+        <PlusIcon />
+        Add step
       </button>
     </div>
   )

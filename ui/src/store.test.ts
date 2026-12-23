@@ -150,35 +150,59 @@ describe('workspace store', () => {
     expect(restored.edges.map((e) => [e.source, e.target])).toEqual([['a', 'b']])
   })
 
-  it('names a new tool step after its tool', () => {
-    useWorkspace.getState().addStep('tool', 'http')
-    useWorkspace.getState().addStep('tool', 'http')
-    useWorkspace.getState().addStep('worker')
+  it('names a new step after what it does', () => {
+    useWorkspace.getState().addStep({ name: 'get-url', tool: { toolName: 'http', input: {} } })
+    useWorkspace.getState().addStep({ name: 'get-url', tool: { toolName: 'http', input: {} } })
+    useWorkspace.getState().addStep({ name: 'ai-step' })
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
-      'http-1',
-      'http-2',
-      'worker-1',
+      'get-url',
+      'get-url-2',
+      'ai-step',
     ])
-    expect(useWorkspace.getState().selectedNodeId).toBe('worker-1')
+    expect(useWorkspace.getState().selectedNodeId).toBe('ai-step')
   })
 
   it('connects a new step after the selected step, or the last one', () => {
     useWorkspace.getState().importText(yaml, 'yaml')
     useWorkspace.getState().selectNode(null)
-    useWorkspace.getState().addStep('tool', 'git')
+    useWorkspace.getState().addStep({ name: 'git-diff', tool: { toolName: 'git', input: {} } })
     useWorkspace.getState().selectNode('a')
-    useWorkspace.getState().addStep('worker')
+    useWorkspace.getState().addStep({ name: 'ai-step' })
 
     expect(
       useWorkspace.getState().edges.map((e) => [e.source, e.target]),
     ).toEqual([
       ['a', 'b'],
-      ['b', 'git-1'],
-      ['a', 'worker-1'],
+      ['b', 'git-diff'],
+      ['a', 'ai-step'],
     ])
     expect(
       useWorkspace.getState().workflow().nodes.map((n) => n.id),
-    ).toEqual(['a', 'b', 'git-1', 'worker-1'])
+    ).toEqual(['a', 'b', 'git-diff', 'ai-step'])
+  })
+
+  it('puts a step into a connection, keeping its condition, and undoes it as one edit', () => {
+    useWorkspace.getState().importText(yaml, 'yaml')
+    useWorkspace.setState((s) => ({
+      edges: s.edges.map((e) => ({ ...e, data: { condition: { path: 'ok', op: 'truthy' } } })),
+    }))
+    useWorkspace.getState().addStep({ name: 'ai-step' }, { after: 'a', before: 'b' })
+    expect(useWorkspace.getState().workflow().edges).toEqual([
+      { from: 'a', to: 'ai-step', condition: { path: 'ok', op: 'truthy' } },
+      { from: 'ai-step', to: 'b' },
+    ])
+    useWorkspace.getState().undo()
+    expect(useWorkspace.getState().workflow().edges).toHaveLength(1)
+    expect(useWorkspace.getState().nodes).toHaveLength(2)
+  })
+
+  it('keeps references to a step that gets a new name', () => {
+    useWorkspace.getState().importText(yaml, 'yaml')
+    const s = useWorkspace.getState()
+    s.updateNodeBody('b', { id: 'b', tool: { toolName: 'filesystem', input: { op: 'read', path: '${a.path}' } } })
+    s.updateNodeBody('a', { ...s.nodes[0].data.node, id: 'pick' })
+    expect(useWorkspace.getState().workflow().nodes[1].tool?.input.path).toBe('${pick.path}')
+    expect(useWorkspace.getState().workflow().edges[0].from).toBe('pick')
   })
 
   it('places added nodes without overlap and can re-layout them', () => {

@@ -36,9 +36,40 @@ describe('Timeline run controls', () => {
     })
 
     render(<Timeline />)
-    fireEvent.click(screen.getByRole('button', { name: 'read-fixture' }))
+    const step = screen.getByRole('button', { name: /^read-fixture, / })
+    fireEvent.click(step)
     expect(screen.getByRole('region', { name: 'Recorded step output' })).toBeInTheDocument()
     expect(screen.getByText('recorded-hash')).toBeInTheDocument()
+
+    fireEvent.keyDown(step, { key: 'Escape' })
+    expect(screen.queryByRole('region', { name: 'Recorded step output' })).not.toBeInTheDocument()
+    expect(step).toHaveFocus()
+  })
+
+  it('opens the failed step on the page of a run, with its error once', () => {
+    useLive.setState({
+      live: {
+        ...emptyLive(['fetch', 'review']),
+        executionId: 'exec-failed',
+        state: 'failed',
+        nodes: {
+          fetch: { id: 'fetch', status: 'succeeded' },
+          review: { id: 'review', status: 'failed' },
+        },
+      } as unknown as ReturnType<typeof emptyLive>,
+      audit: {
+        executionId: 'exec-failed',
+        workflow: { id: 'demo', nodes: [{ id: 'fetch' }, { id: 'review' }] },
+        nodes: { review: { state: 'failed', error: 'no such file' } },
+      } as unknown as Audit,
+      connected: false,
+    })
+
+    render(<Timeline page={{ onBack: () => {}, backLabel: 'Orchestrator' }} />)
+    expect(screen.getByRole('heading', { name: 'Failed at Review' })).toBeInTheDocument()
+    expect(screen.getAllByText('no such file')).toHaveLength(1)
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(screen.queryByText('no such file')).not.toBeInTheDocument()
   })
 
   it('Resume continues a failed execution via the durable retry action', () => {

@@ -15,7 +15,7 @@ WEE is an open-source, local-first platform for creating, running, observing, ev
 **Workflows are software.** A pull request review has inputs, dependencies, contracts and a history.
 A developer should be able to change one step, inspect the diff and measure whether the change helped.
 
-- **Authoring (A1, planned)** turns a description into a proposed workflow or an incremental edit.
+- **Authoring (available)** turns a description into a proposed workflow or an incremental edit.
   The developer reviews it before applying it. Generation grants no access and starts no workflow.
 - **Execution (available)** lets a model perform a bounded AI step. The runtime owns orchestration,
   validation, security, permissions, budgets, cost tracking, cache, versioning and audit records.
@@ -259,7 +259,7 @@ work into workflows that are observable, composable, versioned, cost-controlled,
 
 ### Self-authoring workflow
 
-The [AI Workflow Builder](spec/authoring.md) is planned for A1. Using WEE internally to draft workflows remains an option. A user should be able to open a guided Workspace,
+The [AI Workflow Builder](spec/authoring.md) shipped in A1: describe a workflow from the SDK, the CLI, or the Editor and review the draft before saving it. Running an internal authoring Workflow remains an option. A user should be able to open a guided Workspace,
 describe the process they want to execute, and have WEE run an internal authoring Workflow that proposes the
 first draft: Workflow graph, Worker names and objectives, Tool nodes, Context Policies, Contracts, model
 provider/model choices, budgets, and the minimal connections the graph needs.

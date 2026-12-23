@@ -3,7 +3,13 @@ import { signal } from '../core/status'
 import { useLive } from '../liveStore'
 import { TabItem } from './TabItem'
 
-export function RunTabs({ onOpenRun }: { onOpenRun: () => void }) {
+export function RunTabs({
+  runShown,
+  onOpenRun,
+}: {
+  runShown: boolean
+  onOpenRun: () => void
+}) {
   const tabs = useLive((s) => s.tabs)
   const activeTabId = useLive((s) => s.activeTabId)
   const switchTab = useLive((s) => s.switchTab)
@@ -14,7 +20,7 @@ export function RunTabs({ onOpenRun }: { onOpenRun: () => void }) {
   return (
     <>
       {tabs.map((tab) => {
-        const active = tab.id === activeTabId
+        const active = runShown && tab.id === activeTabId
         const state = tab.live.state
         const tabSignal = signal(tab.connected ? 'watching' : state)
         const name = workflowLabel(

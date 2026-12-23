@@ -172,6 +172,8 @@ func TestEvalJobFromTheWorkspace(t *testing.T) {
 	}
 	if r := list.Reports[0].Results; len(r) != 1 || r[0].Candidate != "openai:cand" || r[0].Cases != 4 || r[0].Agreed != 2 {
 		t.Errorf("results = %+v, want openai:cand agreeing on 2 of 4", r)
+	} else if sc := rep.Scores[0]; r[0].AgreementLow != sc.AgreementLow || r[0].AgreementHigh != sc.AgreementHigh || r[0].MeanCostUSD != sc.MeanCostUSD || sc.AgreementHigh <= 0.5 || list.Reports[0].MinAgreement != rep.MinAgreement {
+		t.Errorf("results = %+v, want the report's interval, cost and threshold %+v", r, sc)
 	}
 	var withRuns struct {
 		Runs    map[string]any `json:"runs"`

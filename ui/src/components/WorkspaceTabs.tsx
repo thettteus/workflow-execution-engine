@@ -4,7 +4,15 @@ import { workflowLabel } from '../core/labels'
 import { TabItem } from './TabItem'
 import { persistDocument, queueDocumentEdit, renameDocument } from '../workspacePersistence'
 
-export function WorkspaceTabs({ onOpenRun }: { onOpenRun: () => void }) {
+export function WorkspaceTabs({
+  runShown,
+  onOpenWorkflow,
+  onOpenRun,
+}: {
+  runShown: boolean
+  onOpenWorkflow: () => void
+  onOpenRun: () => void
+}) {
   const documents = useWorkspace((s) => s.documents)
   const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
   const switchDocument = useWorkspace((s) => s.switchDocument)
@@ -38,12 +46,15 @@ export function WorkspaceTabs({ onOpenRun }: { onOpenRun: () => void }) {
   return (
     <>
       {documents.map((doc) => {
-        const active = doc.id === activeDocumentId
+        const active = !runShown && doc.id === activeDocumentId
         return (
           <TabItem
             key={doc.id}
             active={active}
-            onSelect={() => switchDocument(doc.id)}
+            onSelect={() => {
+              switchDocument(doc.id)
+              onOpenWorkflow()
+            }}
             selectTitle={doc.fileName ?? doc.label}
             leading={
               doc.dirty ? (
@@ -79,8 +90,8 @@ export function WorkspaceTabs({ onOpenRun }: { onOpenRun: () => void }) {
         type="button"
         className="editor-tab-icon-button"
         onClick={newDocument}
-        title="New workflow document"
-        aria-label="New workflow document"
+        title="New workflow"
+        aria-label="New workflow"
       >
         <svg
           className="editor-tab-icon"

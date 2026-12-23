@@ -348,6 +348,34 @@ imports them through the same `wee.yaml`-free path `wee run` already resolves ag
 (`POST /api/templates/{name}/import`), so an exported bundle needing non-default tools still needs its
 `wee.yaml` hand-added after import.
 
+## `wee draft <description>`
+
+Asks a model to draft a workflow from a description, or to revise `--base`, and writes the workflow,
+its Workers and `authoring.json` (model, tokens, cost; never keys) to a new directory. It lists the
+changes, with budget, tool, approval and model changes marked `!`, and every problem WEE found.
+**Nothing runs**: drafting never runs the workflow, calls its tools or approves anything
+([ADR 0024](adr/0024-ai-authoring-boundary.md)). It never overwrites files, so the base version stays as
+it was; accept a draft by running or copying it. Exit code 3 means the draft has problems.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--model` | | model that drafts the workflow (`provider:model`), hosted or local |
+| `--run-model` | | model new AI steps should run on (`provider:model`) |
+| `--base` | | `workflow.yaml` to revise; its Workers are read from its directory |
+| `-o`, `--output` | | new directory for the draft |
+| `--max-tokens` | `30000` | authoring token budget |
+| `--max-cost` | `0` | authoring cost budget in USD (0 = tokens only) |
+| `--workspace` | `".workflow"` | workspace state directory (for provider connections) |
+| `-h`, `--help` | | help for draft |
+
+```sh
+wee draft "Read issue.txt, classify it as bug, feature or docs, and save the label." \
+  --model openai:gpt-4.1 --run-model openai:gpt-4.1-mini -o triage
+wee draft "Use gpt-4.1 for the classifier." --model openai:gpt-4.1 --base triage/workflow.yaml -o triage-v2
+```
+
+A capable hosted model drafts reliably. Small local models work, but their drafts need careful review.
+
 ## `wee serve`
 
 Starts the local/self-hosted HTTP control plane. It exposes JSON APIs under `/api`, WebSocket execution

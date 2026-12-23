@@ -144,7 +144,8 @@ export async function importTemplate(baseUrl: string, name: string): Promise<Imp
  *  import nests them under a subdirectory; a plain file import doesn't). */
 export async function fetchWorkerVersions(baseUrl: string, id: string, dir: string): Promise<Worker[]> {
   const path = `/api/workers/${encodeURIComponent(id)}?dir=${encodeURIComponent(dir)}`
-  return (await requestJSON<{ versions: Worker[] }>(baseUrl, 'GET', path)).versions
+  // The server sends null when the AI step has no saved version yet.
+  return (await requestJSON<{ versions: Worker[] | null }>(baseUrl, 'GET', path)).versions ?? []
 }
 
 /** saveWorker POSTs /api/workers: writes the edited Worker as a new version
@@ -267,11 +268,12 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
   return requestJSON(baseUrl, 'PUT', '/api/settings', settings)
 }
 
-async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
+async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${baseUrl}${path}`, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal,
   })
   if (!res.ok) {
     throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
@@ -293,6 +295,15 @@ export function fetchLibrary(baseUrl: string): Promise<LibraryEntry[]> {
   return requestJSON(baseUrl, 'GET', '/api/workflows')
 }
 
+/** What a workflow's tool steps may reach (REQ-CTRL-09). */
+export interface ToolAccess {
+  workspaceRoot: string
+  configFile: string
+  commands: string[]
+  hosts: string[]
+  timeoutMs: number
+}
+
 export function createLibraryWorkflow(baseUrl: string, name: string, workflow: Workflow): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', '/api/workflows', { name, workflow })
 }
@@ -302,7 +313,7 @@ export function saveLibraryWorkflow(baseUrl: string, id: string, workflow: Workf
   return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}`, { workflow, expectedHash })
 }
 
-export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow; workspaceRoot?: string }> {
+export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ entry: LibraryEntry; workflow: Workflow; access?: ToolAccess }> {
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
 }
 
@@ -482,7 +493,15 @@ export interface EvalReportSummary {
   createdAt: string
   reference: string
   candidates: string[]
-  results: { candidate: string; cases: number; agreed: number }[]
+  results: {
+    candidate: string
+    cases: number
+    agreed: number
+    agreementLow?: number
+    agreementHigh?: number
+    meanLatencyMs?: number
+    meanCostUsd?: number
+  }[]
   cases: number
   spentUsd: number
   referenceCostUsd?: number
@@ -490,6 +509,7 @@ export interface EvalReportSummary {
   maxCostUsd: number
   partial: boolean
   cancelled?: boolean
+  minAgreement?: number
   recommendation: string
 }
 
@@ -513,8 +533,18 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
   return requestJSON(baseUrl, 'POST', `/api/evals/jobs/${encodeURIComponent(id)}/cancel`)
 }
 
-export function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
-  return requestJSON(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+/** fetchEvalReport fills what a report saved by an earlier version, or stopped
+ *  before any answer, leaves out. */
+export async function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
+  const report = await requestJSON<EvalReport>(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
+  const rows = report.rows ?? []
+  return {
+    ...report,
+    rows,
+    reference: report.reference ?? rows[0]?.reference ?? 'the original model',
+    minPassRate: report.minPassRate ?? 0.9,
+    minAgreement: report.minAgreement ?? 0.8,
+  }
 }
 
 export function fetchEvalLabeledReport(baseUrl: string, id: string): Promise<unknown> {
@@ -628,4 +658,75 @@ export function freezeDataset(
   ratios: { validation: number; test: number },
 ): Promise<DatasetVersion> {
   return requestJSON(baseUrl, 'POST', `/api/datasets/${encodeURIComponent(id)}/versions`, ratios)
+}
+
+/** AuthorChange is one difference between a draft and its base (REQ-AUTHOR-02). */
+export interface AuthorChange {
+  op: 'added' | 'removed' | 'changed'
+  target: string
+  concern?: 'budget' | 'tool' | 'approval' | 'model'
+  detail?: string
+  /** The AI step's own text, when that is what changed. */
+  before?: string[]
+  after?: string[]
+}
+
+export interface AuthorProvenance {
+  connection?: string
+  provider: string
+  model: string
+  attempts: number
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  baseHash?: string
+  descriptionHash: string
+}
+
+export interface AuthorBundle {
+  workflow: Workflow
+  workers: unknown[]
+}
+
+export interface AuthorDraft {
+  draft?: AuthorBundle
+  problems?: string[]
+  changes?: AuthorChange[]
+  provenance: AuthorProvenance
+  baseHash?: string
+}
+
+/** draftWorkflow POSTs /api/author: a model drafts a workflow, or revises the
+ *  saved libraryId. Nothing is written and nothing runs (ADR 0024). */
+export function draftWorkflow(
+  baseUrl: string,
+  request: {
+    description: string
+    provider: string
+    model: string
+    maxTokens: number
+    libraryId?: string
+    /** An unsaved draft to keep revising, and the saved version it is based on. */
+    draft?: AuthorBundle
+    baseHash?: string
+  },
+  /** Stops the model call, and its spend, when aborted. */
+  signal?: AbortSignal,
+): Promise<AuthorDraft> {
+  return requestJSON(baseUrl, 'POST', '/api/author', request, signal)
+}
+
+/** acceptDraft POSTs /api/author/accept: saves a reviewed draft as a library
+ *  version, refused with 409 when the base changed since drafting. */
+export function acceptDraft(
+  baseUrl: string,
+  draft: AuthorDraft,
+  libraryId?: string,
+): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', '/api/author/accept', {
+    draft: draft.draft,
+    provenance: draft.provenance,
+    libraryId,
+    expectedHash: libraryId ? draft.baseHash : undefined,
+  })
 }

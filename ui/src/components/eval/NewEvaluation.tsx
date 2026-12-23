@@ -1,4 +1,6 @@
 import { useEffect, useId, useState } from 'react'
+import { useEscape } from '../../core/keyboard'
+import { BackLink } from '../BackLink'
 import {
   fetchConnectionModels,
   fetchLocalModels,
@@ -105,6 +107,7 @@ export function NewEvaluation({
   const id = useId()
   const baseUrl = useLive((s) => s.serverUrl)
   const [step, setStep] = useState(0)
+  useEscape(true, () => (step > 0 ? setStep(step - 1) : onBack()))
   const [chosenWorker, setWorker] = useState('')
   const [chosenReference, setReference] = useState('')
   const [chosenAgree, setAgree] = useState<string[] | null>(null)
@@ -172,9 +175,7 @@ export function NewEvaluation({
 
   return (
     <section aria-labelledby={`${id}-title`}>
-      <button type="button" className="eval-back" onClick={onBack}>
-        ← Evaluations
-      </button>
+      <BackLink onBack={onBack}>Evaluations</BackLink>
       <div>
         <h2 id={`${id}-title`} className="eval-page-title">
           New evaluation

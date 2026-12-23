@@ -10,7 +10,7 @@ the doc it points to.
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-Models can execute AI steps today. Planned AI authoring proposes reviewable definitions without granting permissions or starting runs. Workflows combine
+Models execute AI steps, and AI authoring proposes reviewable definitions without granting permissions or starting runs. Workflows combine
 AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step's versioned definition.
 
 ## Read in this order

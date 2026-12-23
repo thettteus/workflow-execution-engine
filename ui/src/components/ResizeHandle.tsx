@@ -30,14 +30,22 @@ export function ResizeHandle({ axis, onDelta }: { axis: 'x' | 'y'; onDelta: (del
   return (
     <div
       role="separator"
+      tabIndex={0}
+      aria-label={axis === 'x' ? 'Panel width' : 'Panel height'}
+      onKeyDown={(e) => {
+        const step = { ArrowLeft: -16, ArrowUp: -16, ArrowRight: 16, ArrowDown: 16 }[e.key]
+        if (!step) return
+        e.preventDefault()
+        onDelta(step)
+      }}
       aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       className={
         axis === 'x'
-          ? 'w-1 shrink-0 cursor-col-resize bg-neutral-200 hover:bg-neutral-400'
-          : 'h-1 shrink-0 cursor-row-resize bg-neutral-200 hover:bg-neutral-400'
+          ? 'resize-handle w-1 shrink-0 cursor-col-resize bg-neutral-200 hover:bg-neutral-400'
+          : 'resize-handle h-1 shrink-0 cursor-row-resize bg-neutral-200 hover:bg-neutral-400'
       }
     />
   )

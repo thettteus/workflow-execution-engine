@@ -1,4 +1,5 @@
 import { type EvalJob } from '../../liveClient'
+import { BackLink } from '../BackLink'
 import { Cases } from './Cases'
 import { modelName, usd } from './shared'
 
@@ -15,44 +16,43 @@ export function JobView({
 }) {
   return (
     <section aria-label="Evaluation">
-      <button type="button" className="eval-back" onClick={onBack}>
-        ← Evaluations
-      </button>
+      <BackLink onBack={onBack}>Evaluations</BackLink>
       {!job ? (
         <p className="eval-help">Loading…</p>
       ) : (
         <>
-          <div className="eval-job-heading">
+          <header className="run-heading">
             <div>
-              <span className="eval-overview-label">
+              <h2 data-state={job.state === 'failed' ? 'failed' : undefined}>
                 {job.state === 'running'
                   ? 'Evaluation in progress'
-                  : 'Evaluation'}
-              </span>
-              <h2 className="eval-page-title">{job.request.worker}</h2>
-              <p className="eval-subtitle">
-                Comparing {job.request.candidates.map(modelName).join(', ')}{' '}
-                against{' '}
-                {modelName(job.request.reference ?? 'the original model')}.
-              </p>
+                  : job.state === 'interrupted'
+                    ? `Interrupted after ${job.done} of ${job.total || '?'} answers`
+                    : 'Evaluation failed'}
+              </h2>
+              {job.state === 'running' && (
+                <button type="button" className="btn" onClick={onCancel}>
+                  Stop evaluation
+                </button>
+              )}
             </div>
-            {job.state === 'running' && (
-              <button type="button" className="btn" onClick={onCancel}>
-                Stop evaluation
-              </button>
-            )}
-          </div>
+            <p>
+              {job.request.worker} · comparing{' '}
+              {job.request.candidates.map(modelName).join(', ')} against{' '}
+              {modelName(job.request.reference ?? 'the original model')}
+            </p>
+          </header>
           {job.state === 'running' ? (
             <section
-              className="eval-job-progress"
+              className="eval-card"
               aria-label="Evaluation progress"
             >
-              <div className="eval-job-progress-heading">
-                <strong>
+              <header>
+                <h3>
                   {job.done} of {job.total || '…'} answers received
-                </strong>
+                </h3>
                 <span>{usd(job.spentUsd)} spent</span>
-              </div>
+              </header>
               <progress
                 max={job.total || 1}
                 value={job.done}
@@ -63,7 +63,7 @@ export function JobView({
                   Answers are appearing below as each model finishes.
                 </p>
               ) : (
-                <p className="eval-job-empty" role="status">
+                <p className="eval-help" role="status">
                   The first answers will appear here as soon as a model
                   responds.
                 </p>

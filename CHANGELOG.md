@@ -7,6 +7,66 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ## [Unreleased]
 
+### Added
+
+- Draft or revise a workflow from a description with a model you choose, hosted or local, from the SDK
+  (`sdk.Author`, `sdk.Accept`), the CLI (`wee draft`) and the web app (**AI assistant**). WEE checks the
+  draft like any workflow, plus unknown tools, unresolved `${step.field}` references, terminal commands
+  with spaces, budgets too small for their AI steps and steps that pretend to be approvals. It lists
+  the changes with budget, tool, approval and model changes first, and shows the instructions, rules and
+  success criteria an edit adds or removes. The assistant stays beside every view, names
+  the step or workflow each request changes, warns when a draft goes beyond the step, keeps refining an unsaved draft, and can be stopped while it writes. Drafting never
+  runs the workflow, calls its tools, grants permissions or approves anything; saving uses the library's
+  stale-version check and records the authoring model, tokens and cost beside the version
+  ([ADR 0024](docs/adr/0024-ai-authoring-boundary.md)).
+- Run charts in the Orchestrator: the last 30 finished runs followed from workflow to result and failure
+  reason, by number of runs, AI spend or working time; AI spend per run and by step; time split between AI
+  steps, tools and waiting for approval; and the runs of each workflow. Select a workflow to narrow them. They replace the seven-day totals. `GET /api/executions` reports the time
+  split, the spend by step, and the failed step and reason of each run.
+
+- Add a step by what it does: one searchable list of actions such as "Read a file", "Run a command" or
+  "Commit", at the end of the workflow or inside a connection.
+- Tool steps have forms with a field for each value, which can come from a workflow input or an earlier
+  step. Terminal and web steps say when the workflow is not allowed to use a command or host, with the text
+  to add to `wee.yaml`. `GET /api/workflows/{id}` reports those permissions as `access`.
+
+### Changed
+
+- AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
+  or what it still needs.
+- Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
+  is a list of named fields instead of JSON Schema, which remains available.
+- Renaming a step updates the references to it in other steps.
+- The command palette uses the same icons and step list as the canvas, and shows the shortcut of an action
+  that has one.
+- Evaluations use one card for saved, running and per-model results. It states the verdict and places each
+  model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports
+  that interval, the threshold, and the time and cost per case.
+- A run's page opens with its outcome and places every step on the run's time, with waiting for approval
+  apart from work. A failed run opens on the step that failed.
+- An evaluation report opens with its verdict and shows every case against every model, so the answers
+  that differ are one click away.
+- The web app works without a mouse. Esc closes or goes back one level at a time, arrows move inside tabs,
+  lists and charts, Alt/Option + 1 to 5 opens a view, and `?` lists the shortcuts. Screens, panels and
+  charts move between states, and only fade when the system asks for reduced motion.
+- Navigation moved to a dock that floats at the left of every view, and the Editor's header floats over
+  the canvas in one row instead of three. Templates, import and export are in its ⋮ menu; clearing a run's cache and downloading its
+  bundle are in the run's ⋮ menu. A run opened from its tab or the Orchestrator fills the Editor, and a
+  run never appears under another workflow's canvas.
+- A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the
+  slowest steps, and retries, format errors and failures, above the table of every step.
+- The dark theme is lighter, with softer text and clearer borders.
+
+### Fixed
+
+- Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
+  which is the default.
+- Evaluation reports saved before the reference model was recorded open instead of failing.
+- Opening an old run no longer sends a "Run finished" notification. A run that still waits for a review does.
+- Opening a saved workflow from the Orchestrator shows its steps instead of leaving them off screen.
+- Step settings show the text of a new AI step version saved elsewhere, instead of the previous text
+  under the new version number. Unsaved edits are kept.
+
 ## [0.1.0] - 2026-12-20
 
 The first tagged release. It publishes the Go module so a program can depend on it with

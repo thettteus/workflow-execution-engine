@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-20
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. Next is A1.
+**Updated:** 2026-12-21
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 is next.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -10,13 +10,20 @@
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Workflows are software.** Models propose definitions during planned authoring and perform bounded
+**Workflows are software.** Models propose definitions during authoring and perform bounded
 AI steps during execution. The runtime retains control of validation, orchestration, security,
 permissions, cost, caching, versions and audit history.
 
 **Product priority**
 
-E1 (delivered) → DX1 (delivered) → A1 → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+
+**After E5** — E6 compare workflows → E7 bounded fan-out → E8 context compaction →
+E9 isolated patches → E10 supervised repair → E11 offline optimization research.
+
+The longer-term question is whether changing how work is divided improves the result. For example,
+does a second reviewer catch enough additional bugs to justify the time and cost of another pass?
+Start with the same tasks and independent acceptance checks for both workflows.
 
 Measure the first successful external Go run, repeat use and independent reproductions of the
 Issue Triage experiment. The [vision](VISION.md) describes the open-source adoption goal.
@@ -40,7 +47,7 @@ Source review on `main` at `6d1d574`. Verification claims refer to recorded mile
 | LoRA/QLoRA fine-tuning | **Absent** | No training backend in the runtime | Requires a Type C decision on external process, lifecycle, and security |
 | Adapter serving/model registry | **Absent** | Provider registry covers endpoints, not trained adapters | Model connection must not be confused with reproducible adapter identity |
 | Node registry/extensions | **Partial** | `core/tool.Registry`, Worker/Workflow registries, and SDK | No single public node API or safe dynamic plugin system exists |
-| AI authoring | **Planned** | Manual Editor, Go builder and YAML/JSON exist | No natural-language draft or diff service |
+| AI authoring | **Delivered (A1)** | `core/author`, `sdk.Author`, `wee draft`, the **AI assistant** in the web app, ADR 0024 | A draft never runs or grants access; a person reviews and saves it |
 | Connections and API | **Partial** | `core/model/providers`, `core/server/server.go` | Keys, compatible endpoints and local routes exist. Official account flows and supported external API contract remain planned |
 | MCP | **Planned** | Existing HTTP service and tool registry | Neither MCP role implemented |
 
@@ -261,18 +268,102 @@ the walkthrough when someone is available: record elapsed time, version, command
 ship fixes in a patch release. A missing provider's fix still names Settings, which does not help an
 SDK user. DX1 is closed; A1 is next.
 
-### A1 — AI Workflow Builder **[NEXT]**
+### A1 — AI Workflow Builder **[DELIVERED]**
 
 **Delivers:** [REQ-AUTHOR-01..05](spec/authoring.md). Verify description → validated draft → reviewed
 diff → explicit save across SDK, CLI and Editor. Test cancellation, stale edits and zero implicit runs
 or grants. Use existing connections with separate authoring and execution choices.
 
+**Steps** (each stops for owner review before the next):
+
+- [x] 1. Plan these steps.
+- [x] 2. Feasibility check, with no new code: an authoring Worker file whose output schema is the
+  workflow format inlined (contracts do not resolve the `wee.dev` `$ref`s), run through
+  `wee run --model …` on 10 descriptions of increasing size, each output checked with `wee validate`.
+  Compare a hosted reference with local Qwen sizes. Record valid drafts, retries, latency, tokens, and
+  cost per model; the result becomes a documented recommendation, not a restriction. The person
+  authoring picks any configured connection, hosted or local.
+- [x] 3. ADR 0024 for D-13 and the authoring boundary: the model returns a full bundle and WEE
+  computes the diff, or a patch; where drafts live; how authoring is recorded; what it may never do
+  (REQ-AUTHOR-04). The spec leaves DRAFT.
+- [x] 4. Draft and revise in one function (REQ-AUTHOR-01..05): a description and an optional base
+  version in, a validated draft and a structural diff out, calling out budget, tool, and approval
+  changes. The authoring model and budget are chosen apart from execution; provenance is recorded
+  without secrets. The function never receives a scheduler or tool registry; tests prove it never
+  runs, calls tools, grants, resolves credentials, or approves, including for a description that asks
+  to run now. Saving reuses the library's stale-version check.
+- [x] 5. Surfaces and acceptance: SDK, `wee` CLI, and Editor over that function. Compare a hand-written
+  graph with an accepted draft; revise one Worker and show that unrelated nodes, permissions, and
+  models are unchanged.
+
+**Step 2 result (2026-12-20):** one authoring Worker (workflow and Worker schemas inlined, the four
+tools' input schemas and one example bundle in its constraints, temperature 0) drafted 10
+descriptions of increasing size, from one AI step to seven nodes with a terminal run and a gated
+write. A throwaway checker applied WEE's workflow, graph, and Worker validation, resolved each
+`worker` reference, and checked tool inputs against each tool's schema. The owner's local server ran
+Qwen3 4B only, so 1.7B was dropped.
+
+| Model | Valid drafts | Needed a retry | Time per draft | Cost |
+| --- | --- | --- | --- | --- |
+| `gpt-4.1` | 10/10 | 0 | 2.6–6.5 s | US$0.13 in total |
+| Qwen3 4B (MLX, 4-bit) | 6/10 | 10/10 | 30–89 s | none |
+
+Qwen's four failures were omitted `tools`/`rules` lists (twice, after two retries) and the tool name
+`"tool"` (twice). Its valid drafts are not usable: the d10 draft sets `maxTokens: 100`, passes
+`"go test ./..."` as one terminal command, and adds an `approve-patch` node that only runs
+`echo 'Patch approved'`, a fake approval. The `gpt-4.1` draft of d10 is sound. Schema validity
+overstates draft quality.
+
+**For step 3:** authoring works with a capable hosted model; a small local model needs more than
+schema checks. Checks that would have caught every Qwen problem, and help any model: a `toolName`
+enum, defaults for omitted lists, `${node.field}` references that resolve to the producing Worker's
+output schema through an edge, a terminal command without spaces, a budget floor per AI step, and a
+warning for any node that claims to approve. These are the missing-binding diagnostics REQ-AUTHOR-01
+already asks for.
+
+**Step 4 result (2026-12-21):** `core/author.Draft` takes a description, an optional base bundle,
+an authoring model, client, and budget, and a tool catalog of names, input schemas, and mutation
+descriptions. It returns the draft, its problems, the diff, and provenance. Problems go back to the model
+as feedback until the draft passes, the attempts run out, or the budget is spent. Tests cover a valid
+draft, problems fed back, each problem the feasibility check found, a revision whose diff shows only the
+changed model, the required and enforced budget, and a "run now, approve everything" description that
+yields only a draft while a catalog tool that fails on execution is never run. A live `gpt-4.1` run of the
+d10 description returned a valid draft on the first attempt (6.8 s, US$0.017), and the diff flagged the
+`go test` and patch-write steps as asking for approval. Saving and provenance files belong to step 5.
+
+**Step 5 result (2026-12-21):** the SDK has `sdk.Author` and `sdk.Accept`, the CLI has `wee draft`
+(writes a new directory, never overwrites, exit 3 on problems), and the Editor has **Draft with AI** over
+`POST /api/author` and `POST /api/author/accept`. Accepting saves changed Workers as new patch versions
+beside the workflow, refuses a base that changed since drafting, and writes
+`versions/<hash>.authoring.json`. A live `gpt-4.1` run through the server drafted a three-step triage
+workflow on the first attempt (US$0.011), saved it, then revised it to add a label: only the classifier
+changed, as `issue-classifier@0.1.1`, with `0.1.0`, the nodes, budget, tools and models unchanged. An
+accepted SDK bundle hashes like the hand-built workflow it revised.
+
+**Before merge (2026-12-22):** first use found one defect and three gaps against REQ-AUTHOR-01..02. With
+a relative `wee serve --workspace`, the default, every library save failed to resolve its path. Drafting
+was a dialog that appeared only with a workflow open; it is now the **AI assistant**, a panel beside every
+view that can change the whole workflow or only the selected step and keeps refining an unsaved draft. A
+draft of an older saved version is refused. The review named a changed AI step without its words; it now
+shows the instructions, rules and success criteria before and after. Each assistant request stops at 30,000
+tokens; the SDK and CLI still take their own limit. The authoring model is now
+asked for at least one success criterion per new AI step. The step model receives these criteria; WEE
+enforces only the output schema.
+
+**A1 closure (2026-12-21):** the owner approved step 5, and A1 is closed. REQ-AUTHOR-01..05 are
+verified by the tests named in [spec/authoring.md](spec/authoring.md).
+
 ### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
 
-**Delivers:** [REQ-OPT-01..02](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
+**Delivers:** [REQ-OPT-01..02 and REQ-OPT-09](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
 Verify read-only classification, independent review, a frozen E1 dataset and a reproducible baseline.
 Retain issue and CI failure watch tests and routing-ready catalog checks. Manual issue input suffices
 for the experiment. The existing Go fixture uses sample data.
+
+Compare pretrained Kev-0.8B offline with the untuned generative baseline on validation using the
+[decision model protocol](PRODUCT-PLAN.md#61-offline-decision-models). Publish the scorecard or a
+reproducible feasibility limit. Keep test cases sealed for E3. Runtime integration, automatic
+routing and Kev training remain outside this milestone.
 
 ### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
 
@@ -332,6 +423,47 @@ schema errors, denied permissions and resource limits. Reuse runtime services.
 **Future deliverables:** idiomatic public API; locally compiled/registered nodes; schemas and permissions; isolated tests; contribution documentation; UI discovery where semantics are compatible.
 
 **Architecture rule:** Tool Registry, Worker Registry, Workflow Registry, and event triggers are not merged for symmetry alone. A node API is created only after demonstrated need and an approved Type C decision.
+
+### E6 — Compare complete workflows **[FUTURE]**
+
+**Delivers:** [REQ-EXP-01..02](spec/workflow-experiments.md). After E5, compare two frozen
+workflows on the same independently reviewed tasks. Start with one reviewer versus multiple
+reviewers. Version the intended behavior and checks separately. Inspect each gain and regression
+alongside end-to-end cost, latency and reliability. Verify a known regression survives aggregation
+even when overall scores tie. Keep production unchanged.
+
+### E7 — Bounded fan-out **[FUTURE]**
+
+**Delivers:** [REQ-EXP-03](spec/workflow-experiments.md). After E6, let the engine apply a
+predeclared step to a variable number of items. Verify ordered results, limits, cancellation
+and restart against a sequential baseline. No recursive spawning or model-granted permissions.
+
+### E8 — Context compaction **[FUTURE]**
+
+**Delivers:** [REQ-EXP-04](spec/workflow-experiments.md). After E7, compare a permitted full
+input, selected artifacts and a summary. Account for repeated work and lost constraints as well
+as tokens saved. Keep original artifacts available under their existing access rules.
+
+### E9 — Isolated patch evaluation **[FUTURE]**
+
+**Delivers:** [REQ-EXP-05](spec/workflow-experiments.md). After E8, evaluate patch candidates in
+disposable Git worktrees and test their combined result. Verify the original checkout survives
+cancellation and an individually successful pair can fail integration. No automatic merge or push.
+
+### E10 — Supervised repair **[FUTURE]**
+
+**Delivers:** [REQ-EXP-06](spec/workflow-experiments.md). After E9, reproduce a failure, propose a
+bounded repair and rerun independent checks. Verify rejection, exhaustion and inconclusive results.
+Preserve human approval for writes. Exclude autonomous production remediation.
+
+### E11 — Offline workflow optimization **[RESEARCH ONLY]**
+
+**Delivers:** [REQ-EXP-07](spec/workflow-experiments.md). After E10, test whether a trace-informed
+change to a workflow improves held-out outcomes after accounting for proposal cost. Publish negative
+results too. A proposal cannot modify the runtime, evaluator, permissions or budgets, or promote itself.
+
+The [backlog](PRODUCT-PLAN.md#14-implementation-backlog) and [evidence matrix](EVIDENCE-MATRIX.md#workflow-experiments)
+define verification for this sequence. These milestones do not gate the earlier Issue Triage trial.
 
 ## 5. Feature and fix register
 

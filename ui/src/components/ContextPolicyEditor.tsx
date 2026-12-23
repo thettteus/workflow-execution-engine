@@ -30,10 +30,10 @@ export function ContextPolicyEditor({
     return (
       <div className="space-y-1">
         <p className="text-xs text-neutral-500">
-          using the Worker's own default: <span className="font-mono text-neutral-700">{workerDefault?.mode ?? '—'}</span>
+          {modeLabel(workerDefault?.mode)}
         </p>
         <button type="button" className="btn" onClick={() => onChange(workerDefault ?? { mode: 'parent-only' })}>
-          override for this node
+          Change
         </button>
       </div>
     )
@@ -59,21 +59,21 @@ export function ContextPolicyEditor({
           value={policy.mode}
           onChange={(e) => setMode(e.target.value)}
           className="flex-1 rounded border border-neutral-300 px-1.5 py-1 text-xs"
-          aria-label="Context policy mode"
+          aria-label="What this step can read"
         >
-          {MODES.map((m) => (
+          {MODES.filter((m) => m !== 'full' || policy.mode === m).map((m) => (
             <option key={m} value={m}>
-              {m}
+              {modeLabel(m)}
             </option>
           ))}
         </select>
-        <button type="button" className="btn" onClick={() => onChange(undefined)} title="Remove this node's override">
-          clear
+        <button type="button" className="btn" onClick={() => onChange(undefined)} title="Go back to the default of this AI step">
+          Reset
         </button>
       </div>
       {policy.mode === 'artifacts' && (
         <div className="space-y-0.5 rounded border border-neutral-200 p-1.5">
-          {availableNodeIds.length === 0 && <p className="text-[11px] text-neutral-400">no other nodes yet</p>}
+          {availableNodeIds.length === 0 && <p className="text-[11px] text-neutral-400">No other steps yet.</p>}
           {availableNodeIds.map((nodeId) => (
             <label key={nodeId} className="flex items-center gap-1.5 text-xs text-neutral-700">
               <input type="checkbox" checked={selectedArtifacts.includes(nodeId)} onChange={() => toggleArtifact(nodeId)} />
@@ -87,3 +87,13 @@ export function ContextPolicyEditor({
 }
 
 const MODES = ['parent-only', 'full', 'diff-only', 'artifacts', 'none'] as const
+
+const labels: Record<string, string> = {
+  'parent-only': 'The steps connected before it',
+  // The engine gives a step only what is connected to it, so both read the same.
+  full: 'The steps connected before it',
+  'diff-only': 'Only code changes (diffs)',
+  artifacts: 'Only the connected steps I choose',
+  none: 'Nothing',
+}
+const modeLabel = (mode?: string) => (mode && (labels[mode] ?? mode)) || 'Not set'

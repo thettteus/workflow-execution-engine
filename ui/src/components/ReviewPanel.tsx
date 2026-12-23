@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 
+import { useEscape } from '../core/keyboard'
 import {
   budgetLeft,
   decisionHistory,
@@ -88,6 +89,9 @@ function ReviewCard({
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [decisionError, setDecisionError] = useState<string | null>(null)
+
+  // What was typed stays for the next time the form opens.
+  useEscape(mode !== 'decide', () => setMode('decide'))
 
   const left = budgetLeft(budget, spentCost, spentTokens)
   const canRevise = Boolean(info?.revise) && (info?.roundsLeft ?? 0) > 0

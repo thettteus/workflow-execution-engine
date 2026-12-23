@@ -66,8 +66,8 @@ func newServeCmd() *cobra.Command {
 				Dir:          dir,
 				TemplatesDir: templates,
 				UIDir:        uiDir,
-				WorkspaceRoot: func(ref string) (string, error) {
-					return runner.WorkspaceRoot(filepath.Join(dir, ref))
+				ToolAccess: func(ref string) (server.ToolAccess, error) {
+					return runner.ToolAccess(filepath.Join(dir, ref))
 				},
 				EvalProviders: func(ctx context.Context, cands []domain.ModelConfig) (*model.Registry, error) {
 					set, _ := settings.New(workspace).Load()

@@ -82,15 +82,21 @@ type EvalReportSummary struct {
 	MaxCostUSD       float64             `json:"maxCostUsd"`
 	Partial          bool                `json:"partial"`
 	Cancelled        bool                `json:"cancelled,omitempty"`
+	MinAgreement     float64             `json:"minAgreement"`
 	Recommendation   string              `json:"recommendation"`
 }
 
 // EvalResultSummary is one candidate's outcome in a saved report: how many of
-// its cases reached a Contract decision and how many matched the reference.
+// its cases reached a Contract decision, how many matched the reference with
+// the 95% interval around that share, and what a case took.
 type EvalResultSummary struct {
-	Candidate string `json:"candidate"`
-	Cases     int    `json:"cases"`
-	Agreed    int    `json:"agreed"`
+	Candidate     string  `json:"candidate"`
+	Cases         int     `json:"cases"`
+	Agreed        int     `json:"agreed"`
+	AgreementLow  float64 `json:"agreementLow"`
+	AgreementHigh float64 `json:"agreementHigh"`
+	MeanLatencyMs float64 `json:"meanLatencyMs"`
+	MeanCostUSD   float64 `json:"meanCostUsd"`
 }
 
 // evalJobs tracks the job this process is running; at most one runs at a
@@ -448,6 +454,10 @@ func (s *Server) loadEvalReports() ([]EvalReportSummary, error) {
 		if err != nil || json.Unmarshal(b, &rep) != nil || rep.ID == "" {
 			continue
 		}
+		// Reports saved before the reference was recorded name it only per row.
+		if rep.Reference == "" && len(rep.Rows) > 0 {
+			rep.Reference = rep.Rows[0].Reference
+		}
 		cands, results := []string{}, []EvalResultSummary{}
 		for _, sc := range rep.Scores {
 			name := sc.Provider + ":" + sc.Model
@@ -458,12 +468,13 @@ func (s *Server) loadEvalReports() ([]EvalReportSummary, error) {
 					agreed++
 				}
 			}
-			results = append(results, EvalResultSummary{Candidate: name, Cases: sc.N, Agreed: agreed})
+			results = append(results, EvalResultSummary{Candidate: name, Cases: sc.N, Agreed: agreed,
+				AgreementLow: sc.AgreementLow, AgreementHigh: sc.AgreementHigh, MeanLatencyMs: sc.MeanLatencyMs, MeanCostUSD: sc.MeanCostUSD})
 		}
 		annotations, _ := eval.LoadAnnotations(s.workspace, rep.ID)
 		out = append(out, EvalReportSummary{ID: rep.ID, Worker: rep.Worker, CreatedAt: rep.CreatedAt, Reference: rep.Reference,
 			Candidates: cands, Results: results, Cases: rep.Cases, SpentUSD: rep.SpentUSD, ReferenceCostUSD: rep.ReferenceCostUSD, MaxCostUSD: rep.MaxCostUSD,
-			ReviewedCases: len(annotations), Partial: rep.Partial, Cancelled: rep.Cancelled, Recommendation: rep.Recommendation})
+			ReviewedCases: len(annotations), Partial: rep.Partial, Cancelled: rep.Cancelled, MinAgreement: rep.MinAgreement, Recommendation: rep.Recommendation})
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a].CreatedAt > out[b].CreatedAt })
 	return out, nil

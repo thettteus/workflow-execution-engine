@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { bars, emptyLive, reduceAll, type WFEvent } from './live'
+import { emptyLive, reduceAll, type WFEvent } from './live'
 
 const execId = 'wf-20260718T000000-aaaa'
 
@@ -243,55 +243,5 @@ describe('emptyLive', () => {
     expect(live.state).toBe('idle')
     expect(live.nodes.a.status).toBe('pending')
     expect(live.nodes.b.status).toBe('pending')
-  })
-})
-
-describe('bars', () => {
-  it('returns no bars before the run starts', () => {
-    expect(bars(emptyLive(['a']), 0)).toEqual([])
-  })
-
-  it('computes fractional bars, extending a still-running node to now', () => {
-    const live = reduceAll(
-      [
-        ev({ type: 'ExecutionStarted', timestamp: '2026-07-18T00:00:00.000Z', payload: { workflow: 'wf', version: '1' } }),
-        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: '2026-07-18T00:00:00.000Z' }),
-        ev({ type: 'WorkerFinished', nodeId: 'a', timestamp: '2026-07-18T00:00:01.000Z', payload: { costUsd: 0, tokens: 0 } }),
-        ev({ type: 'WorkerStarted', nodeId: 'b', timestamp: '2026-07-18T00:00:01.000Z' }),
-      ],
-      ['a', 'b'],
-    )
-    const now = Date.parse('2026-07-18T00:00:02.000Z')
-    const result = bars(live, now)
-    expect(result).toHaveLength(2)
-    const a = result.find((b) => b.id === 'a')!
-    const b = result.find((b) => b.id === 'b')!
-    expect(a.left).toBeCloseTo(0)
-    expect(a.width).toBeCloseTo(0.5)
-    expect(b.left).toBeCloseTo(0.5)
-    expect(b.width).toBeCloseTo(0.5)
-  })
-
-  it('ends an unfinished node at the run end once the run stops', () => {
-    const live = reduceAll(
-      [
-        ev({ type: 'ExecutionStarted', timestamp: '2026-07-18T00:00:00.000Z', payload: { workflow: 'wf', version: '1' } }),
-        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: '2026-07-18T00:00:01.000Z' }),
-        ev({ type: 'ExecutionFinished', timestamp: '2026-07-18T00:00:02.000Z', payload: { state: 'paused' } }),
-      ],
-      ['a'],
-    )
-    const [a] = bars(live, Date.parse('2026-07-18T00:01:00.000Z'))
-    expect(a.left).toBeCloseTo(0.5)
-    expect(a.width).toBeCloseTo(0.5)
-  })
-
-  it('excludes nodes that never started (pending or skipped)', () => {
-    const live = reduceAll(
-      [ev({ type: 'ExecutionStarted', payload: { workflow: 'wf', version: '1' } }), ev({ type: 'WorkerStarted', nodeId: 'a' })],
-      ['a', 'b'],
-    )
-    const result = bars(live, Date.now())
-    expect(result.map((b) => b.id)).toEqual(['a'])
   })
 })

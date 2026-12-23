@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { Activity, useEffect, useEffectEvent, useRef, useState, type CSSProperties } from 'react'
+import { flushSync } from 'react-dom'
 
+import { AssistantPanel } from './components/AssistantPanel'
 import { Canvas } from './components/Canvas'
 import { CommandPalette } from './components/CommandPalette'
 import { EvaluationWorkspace } from './components/EvaluationWorkspace'
@@ -7,6 +9,7 @@ import { BranchWatches } from './components/BranchWatches'
 import { DatasetView } from './components/DatasetView'
 import { DocsView } from './components/DocsView'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
+import { CrossIcon } from './components/fields'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
 import { Orchestrator } from './components/Orchestrator'
@@ -15,12 +18,25 @@ import { SettingsModal } from './components/SettingsModal'
 import { TabBar } from './components/TabBar'
 import { TemplateGallery } from './components/TemplateGallery'
 import { Timeline, type ActivityView } from './components/Timeline'
-import { Toolbar, type WorkspaceView } from './components/Toolbar'
+import { Dock } from './components/Dock'
+import { Toolbar } from './components/Toolbar'
+import { openStepPicker } from './core/stepPicker'
+import { isEditableTarget, moveFocus, useEscape } from './core/keyboard'
+import { documentName } from './core/labels'
+import { stepLook } from './core/steps'
 import { usePersistedSize } from './core/resizable'
 import { useThemeMode } from './core/theme'
+import { transition } from './core/transition'
+import { views, type WorkspaceView } from './core/views'
 import { useLive, type LiveStoreState } from './liveStore'
+import { useLocalModels } from './modelSelection'
 import { useWorkspace } from './store'
-import { connectWorkspacePersistence, openLibraryDocument } from './workspacePersistence'
+import {
+  connectWorkspacePersistence,
+  openLibraryDocument,
+  persistDocument,
+  queueDocumentEdit,
+} from './workspacePersistence'
 
 function startedRunId(state: LiveStoreState) {
   return state.live.state === 'idle' ? null : state.live.executionId
@@ -34,8 +50,26 @@ export default function App() {
     'models',
   )
   const [helpOpen, setHelpOpen] = useState(false)
+  // Open beside the work where there is room for it, until the person hides it.
+  const [assistantOpen, setAssistantOpen] = useState(
+    () =>
+      window.innerWidth >= 1200 &&
+      localStorage.getItem('wee.assistant') !== 'hidden',
+  )
+  const [assistantAsked, setAssistantAsked] = useState(0)
   const [watchesOpen, setWatchesOpen] = useState(false)
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>('workflow')
+  // A run opened from its tab or the Orchestrator fills the Editor, and so does a
+  // run of another workflow. One started here stays under the canvas it lights up.
+  const [runView, setRunView] = useState(false)
+  // Where a run was opened from, so Back and Esc return to the same place.
+  const [runOrigin, setRunOrigin] = useState<{
+    run: string
+    view: WorkspaceView
+    focus: Element | null
+  } | null>(null)
+  // A view keeps its state and scroll position after the first visit.
+  const [visited, setVisited] = useState<WorkspaceView[]>([])
   const [requestedRun, setRequestedRun] = useState<{ server: string; documentId: string } | null>(null)
   const [tourStep, setTourStep] = useState<number | null>(null)
   const [workflowDetailsFor, setWorkflowDetailsFor] = useState<string | null>(
@@ -47,6 +81,15 @@ export default function App() {
   const serverUrl = useLive((s) => s.serverUrl)
   const loadedServer = useRef(serverUrl)
   const theme = useThemeMode()
+  const localModels = useLocalModels(serverUrl)
+  const document = useWorkspace((s) =>
+    s.documents.find((doc) => doc.id === s.activeDocumentId),
+  )
+  const workflowId = useWorkspace((s) => s.meta.id)
+  const workflowName = documentName(document?.customLabel, workflowId)
+  const selectedStep = useWorkspace(
+    (s) => s.nodes.find((n) => n.id === s.selectedNodeId)?.data.node,
+  )
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
     320,
@@ -68,8 +111,11 @@ export default function App() {
   const selectedNodeId = useWorkspace((s) => s.selectedNodeId)
   const activeDocumentId = useWorkspace((s) => s.activeDocumentId)
   const hasRunTabs = useLive((s) => s.tabs.length > 0)
+  const activeRun = useLive((s) => s.activeTabId)
   const runOnly =
-    workspaceView === 'workflow' && activeDocumentId === null && hasRunTabs
+    workspaceView === 'workflow' &&
+    hasRunTabs &&
+    (runView || activeDocumentId === null)
   const dockOpen = activityOpen && workspaceView === 'workflow'
   const newDocument = useWorkspace((s) => s.newDocument)
   const selectNode = useWorkspace((s) => s.selectNode)
@@ -95,46 +141,119 @@ export default function App() {
         }
         const id = startedRunId(next)
         if (id === startedRunId(previous)) return
+        if (id !== null && !runIsOfThisWorkflow()) setRunView(true)
         setActivityOpen(id !== null)
         setTimelineMaximized(false)
       }),
     [],
   )
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.target instanceof Element && e.target.closest('dialog[open]'))
-        return
-      if (!(e.metaKey || e.ctrlKey)) return
+  // Opening a workflow by any route shows it instead of the run before it.
+  useEffect(
+    () =>
+      useWorkspace.subscribe((next, previous) => {
+        if (next.activeDocumentId !== previous.activeDocumentId) showWorkflow()
+      }),
+    [],
+  )
 
-      const key = e.key.toLowerCase()
-      if (key === 'k') {
-        e.preventDefault()
-        setPaletteOpen((o) => !o)
-        return
-      }
-      if (isEditableTarget(e.target)) return
-      if (workspaceView !== 'workflow') return
-      if (key === 'z') {
-        e.preventDefault()
-        useWorkspace.getState().undo()
-        return
-      }
-      if (key === 'w' || key === 't') {
-        e.preventDefault()
-        useWorkspace.getState().addStep(key === 'w' ? 'worker' : 'tool')
-      }
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => onKey(e)
+    window.addEventListener('keydown', moveFocus)
+    window.addEventListener('keydown', shortcut)
+    return () => {
+      window.removeEventListener('keydown', moveFocus)
+      window.removeEventListener('keydown', shortcut)
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [workspaceView])
+  }, [])
+
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.target instanceof Element && e.target.closest('dialog[open]'))
+      return
+    // Matched by position: Option types a symbol on a Mac.
+    if (e.altKey && !e.metaKey && !e.ctrlKey && !isEditableTarget(e.target)) {
+      const next = views[Number(e.code.replace('Digit', '')) - 1]
+      if (next) openView(next.id)
+      else if (e.code === 'KeyA') showAssistant(!assistantOpen)
+      else return
+      e.preventDefault()
+      return
+    }
+    if (!(e.metaKey || e.ctrlKey)) {
+      if (isEditableTarget(e.target)) return
+      if (e.key === '?') setHelpOpen(true)
+      else if (
+        e.key === 'a' &&
+        workspaceView === 'workflow' &&
+        !runOnly &&
+        useWorkspace.getState().nodes.length > 0
+      ) {
+        e.preventDefault()
+        openStepPicker({})
+      }
+      return
+    }
+
+    const key = e.key.toLowerCase()
+    if (key === 'k') {
+      e.preventDefault()
+      setPaletteOpen((o) => !o)
+      return
+    }
+    if (isEditableTarget(e.target)) return
+    if (workspaceView !== 'workflow') return
+    if (key === 'z') {
+      e.preventDefault()
+      useWorkspace.getState().undo()
+      return
+    }
+    if (key === 'w' || key === 't') {
+      e.preventDefault()
+      useWorkspace
+        .getState()
+        .addStep(
+          key === 'w'
+            ? { name: 'ai-step' }
+            : { name: 'run-command', tool: { toolName: 'terminal', input: {} } },
+        )
+    }
+  })
 
   // Run activity belongs to the Editor: opening it from another view brings the
   // person to the Editor instead of covering the dashboard or a report.
   function showActivity(view: ActivityView) {
     setActivityView(view)
     setActivityOpen(true)
-    setWorkspaceView('workflow')
+    showView('workflow')
+  }
+
+  function showView(view: WorkspaceView) {
+    setWorkspaceView(view)
+    setVisited((all) => (all.includes(view) ? all : [...all, view]))
+  }
+
+  function openView(view: WorkspaceView) {
+    if (view !== workspaceView) transition(() => showView(view))
+  }
+
+  function showWorkflow() {
+    setRunView(false)
+    // The panel under a canvas only shows a run of that workflow.
+    if (!runIsOfThisWorkflow()) setActivityOpen(false)
+  }
+
+  function showAssistant(show: boolean) {
+    flushSync(() => {
+      setAssistantOpen(show)
+      if (show) setAssistantAsked((n) => n + 1)
+    })
+    // Hiding it leaves the person on the button that brings it back.
+    const at = window.document.activeElement
+    if (!show && (at === window.document.body || at?.closest('#ai-assistant')))
+      window.document
+        .querySelector<HTMLElement>('.assistant-tab')
+        ?.focus({ preventScroll: true })
+    localStorage.setItem('wee.assistant', show ? 'open' : 'hidden')
   }
 
   function closeDetails() {
@@ -144,7 +263,26 @@ export default function App() {
     detailsButtonRef.current?.focus()
   }
 
+  // Back from a run: to the view that opened it, or to the workflow's canvas.
+  const origin = runOrigin?.run === activeRun ? runOrigin : null
+  const leaveRun = origin
+    ? () => {
+        // The row or bar that opened the run is on screen again by then.
+        void transition(() => showView(origin.view), 'back').then(() => {
+          if (origin.focus instanceof HTMLElement) origin.focus.focus()
+        })
+      }
+    : activeDocumentId !== null
+      ? () => transition(showWorkflow, 'back')
+      : undefined
+  useEscape(detailsOpen && workspaceView === 'workflow' && !runOnly, closeDetails)
+  useEscape(dockOpen && timelineMaximized && !runOnly, () =>
+    setTimelineMaximized(false),
+  )
+  useEscape(runOnly && leaveRun !== undefined, () => leaveRun?.())
+
   async function openSourceRun(id: string) {
+    const from = { run: id, view: workspaceView, focus: window.document.activeElement }
     const live = useLive.getState()
     if (live.tabs.some((tab) => tab.id === id)) {
       live.switchTab(id)
@@ -155,29 +293,46 @@ export default function App() {
       if (loaded.live.state === 'running')
         loaded.watch(id, loaded.audit.workflow.nodes.map((node) => node.id))
     }
-    showActivity('timeline')
+    transition(() => {
+      setRunView(true)
+      setRunOrigin(from.view === 'workflow' ? null : from)
+      showActivity('timeline')
+    }, 'forward')
     return true
   }
 
   async function openSavedWorkflow(id: string, prepare: boolean) {
     const documentId = await openLibraryDocument(serverUrl, id)
     if (prepare) setRequestedRun({ server: serverUrl, documentId })
-    else setWorkspaceView('workflow')
+    else {
+      // The canvas fits its steps when it mounts, and it just did so hidden.
+      // Show the Editor first, then remount it to fit what the person sees.
+      transition(() => {
+        flushSync(() => showView('workflow'))
+        useWorkspace.setState((s) => ({ arrangement: s.arrangement + 1 }))
+        showWorkflow()
+      }, 'forward')
+      return
+    }
+    showWorkflow()
   }
 
   return (
-    <div className="app-shell token-shell flex flex-col">
-      <Toolbar
+    <div
+      className={`app-shell token-shell${workspaceView === 'workflow' && !runOnly ? ' canvas-grid' : ''}`}
+    >
+      <div
+        className={
+          workspaceView === 'workflow'
+            ? `workspace-column editor-column${runOnly ? '' : ' canvas-column'}`
+            : 'workspace-column'
+        }
+      >
+      <Dock
+        view={workspaceView}
+        onViewChange={openView}
         onOpenPalette={() => setPaletteOpen(true)}
-        onOpenTemplates={() => {
-          setWorkspaceView('workflow')
-          setGalleryOpen(true)
-        }}
         onOpenSettings={() => setSettingsOpen(true)}
-        onOpenSourceSettings={() => {
-          setSettingsSection('sources')
-          setSettingsOpen(true)
-        }}
         onOpenHelp={() => setHelpOpen(true)}
         theme={theme.resolved}
         onToggleTheme={theme.toggleTheme}
@@ -190,9 +345,33 @@ export default function App() {
             }
           />
         }
+      />
+      <Toolbar
+        tabs={
+          workspaceView === 'workflow' && (
+            <TabBar
+              runShown={runOnly}
+              onOpenWorkflow={showWorkflow}
+              onOpenRun={() => {
+                setRunView(true)
+                showActivity('timeline')
+              }}
+              onOpenLibrary={
+                activeDocumentId === null && runOnly
+                  ? () => setGalleryOpen(true)
+                  : undefined
+              }
+            />
+          )
+        }
+        runShown={runOnly}
+        onOpenTemplates={() => setGalleryOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSourceSettings={() => {
+          setSettingsSection('sources')
+          setSettingsOpen(true)
+        }}
         importInputRef={importInputRef}
-        workspaceView={workspaceView}
-        onWorkspaceViewChange={setWorkspaceView}
         requestedRunFor={requestedRun?.server === serverUrl ? requestedRun.documentId : null}
         onCloseRequestedRun={() => setRequestedRun(null)}
         detailsButtonRef={detailsButtonRef}
@@ -207,31 +386,27 @@ export default function App() {
               }
         }
       />
-      {workspaceView === 'orchestrator' && (
+      {visited.includes('orchestrator') && (
+        <Activity mode={workspaceView === 'orchestrator' ? 'visible' : 'hidden'}>
         <Orchestrator
           onBrowse={() => setGalleryOpen(true)}
           onOpenWorkflow={openSavedWorkflow}
-          onOpenRun={async (id) => {
-            const opened = await openSourceRun(id)
-            if (opened) setWorkspaceView('workflow')
-            return opened
-          }}
+          onOpenRun={openSourceRun}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenWatches={() => setWatchesOpen(true)}
           onOpenDrafts={() => {
             const workspace = useWorkspace.getState()
             const draft = workspace.documents.find((doc) => !doc.libraryId)
             if (draft) workspace.switchDocument(draft.id)
-            setWorkspaceView('workflow')
+            openView('workflow')
           }}
         />
+        </Activity>
       )}
-      {workspaceView === 'docs' && <DocsView />}
-      {workspaceView === 'workflow' && (
-        <TabBar
-          onOpenRun={() => showActivity('timeline')}
-          onOpenLibrary={runOnly ? () => setGalleryOpen(true) : undefined}
-        />
+      {visited.includes('docs') && (
+        <Activity mode={workspaceView === 'docs' ? 'visible' : 'hidden'}>
+          <DocsView />
+        </Activity>
       )}
       <div
         hidden={workspaceView !== 'workflow' || runOnly}
@@ -247,6 +422,7 @@ export default function App() {
           aria-label="Canvas"
         >
           <Canvas
+            onDraft={() => showAssistant(true)}
             onBrowseTemplates={() => setGalleryOpen(true)}
             onImportWorkflow={() => importInputRef.current?.click()}
             onNewWorkflow={newDocument}
@@ -279,6 +455,7 @@ export default function App() {
           {detailsOpen && (
             <Inspector
               width="100%"
+              onAskAI={() => showAssistant(true)}
               actions={
                 <PanelActions
                   maximized={inspectorMaximized}
@@ -294,58 +471,110 @@ export default function App() {
         visible={workspaceView === 'evaluations'}
         onOpenSourceRun={openSourceRun}
         onOpenSettings={() => setSettingsOpen(true)}
-        onOpenEditor={() => setWorkspaceView('workflow')}
+        onOpenEditor={() => openView('workflow')}
       />
       <DatasetView visible={workspaceView === 'datasets'} onOpenSourceRun={openSourceRun} />
-      {!runOnly && dockOpen && !timelineMaximized && (
-        <ResizeHandle
-          axis="y"
-          onDelta={(d) => setTimelineHeight(timelineHeight - d)}
-        />
+      {workspaceView === 'workflow' && (
+        <>
+          {!runOnly && dockOpen && !timelineMaximized && (
+            <ResizeHandle
+              axis="y"
+              onDelta={(d) => setTimelineHeight(timelineHeight - d)}
+            />
+          )}
+          <div
+            className={
+              runOnly
+                ? 'timeline-dock flex-1 min-h-0'
+                : 'timeline-dock shrink-0'
+            }
+            data-expanded={runOnly || dockOpen}
+            style={
+              dockOpen && !runOnly
+                ? { height: timelineMaximized ? '70dvh' : timelineHeight }
+                : undefined
+            }
+          >
+            <Timeline
+              page={
+                runOnly
+                  ? {
+                      onBack: leaveRun,
+                      backLabel: origin
+                        ? views.find(({ id }) => id === origin.view)?.label
+                        : document && workflowName,
+                    }
+                  : undefined
+              }
+              view={activityView}
+              onViewChange={setActivityView}
+              collapsed={!dockOpen && !runOnly}
+              maximized={timelineMaximized || runOnly}
+              onToggleMaximize={
+                runOnly ? undefined : () => setTimelineMaximized((m) => !m)
+              }
+              onToggleCollapsed={
+                runOnly
+                  ? undefined
+                  : () => {
+                      setTimelineMaximized(false)
+                      if (!activityOpen && !runIsOfThisWorkflow())
+                        setActivityView('history')
+                      setActivityOpen(!activityOpen)
+                    }
+              }
+            />
+          </div>
+        </>
       )}
-      <div
-        className={
-          runOnly ? 'timeline-dock flex-1 min-h-0' : 'timeline-dock shrink-0'
-        }
-        data-expanded={runOnly || dockOpen}
-        style={
-          dockOpen && !runOnly
-            ? { height: timelineMaximized ? '70dvh' : timelineHeight }
+      </div>
+      <AssistantPanel
+        open={assistantOpen}
+        focusRequest={assistantAsked}
+        workflow={
+          document
+            ? {
+                name: workflowName,
+                libraryId: document.libraryId,
+                // Only the Editor shows which step is selected.
+                step:
+                  workspaceView === 'workflow' && !runOnly && selectedStep
+                    ? { id: selectedStep.id, icon: stepLook(selectedStep).icon }
+                    : undefined,
+              }
             : undefined
         }
-      >
-        <Timeline
-          view={activityView}
-          onViewChange={setActivityView}
-          collapsed={!dockOpen && !runOnly}
-          maximized={timelineMaximized || runOnly}
-          onToggleMaximize={
-            runOnly ? undefined : () => setTimelineMaximized((m) => !m)
-          }
-          onToggleCollapsed={
-            runOnly
-              ? undefined
-              : () => {
-                  setTimelineMaximized(false)
-                  if (workspaceView !== 'workflow') {
-                    setWorkspaceView('workflow')
-                    setActivityOpen(true)
-                  } else setActivityOpen((open) => !open)
-                }
-          }
-        />
-      </div>
+        localServers={localModels.servers}
+        beforeRevise={async () => {
+          if (document)
+            await queueDocumentEdit(serverUrl, document.id, () =>
+              persistDocument(serverUrl, document.id),
+            )
+        }}
+        onClearStep={() => selectNode(null)}
+        onSaved={(id) => openSavedWorkflow(id, false)}
+        onOpen={() => showAssistant(true)}
+        onClose={() => showAssistant(false)}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
       <CommandPalette
         open={paletteOpen}
         onOpenChange={setPaletteOpen}
         onOpenTemplates={() => {
-          setWorkspaceView('workflow')
+          showView('workflow')
           setGalleryOpen(true)
         }}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
+        onDraft={() => showAssistant(true)}
         onOpenWatches={() => setWatchesOpen(true)}
-        onPrepareRun={() => runButtonRef.current?.click()}
+        onPrepareRun={() => {
+          flushSync(() => {
+            showView('workflow')
+            setRunView(false)
+          })
+          runButtonRef.current?.click()
+        }}
         onToggleTheme={theme.toggleTheme}
       />
       {watchesOpen && (
@@ -353,7 +582,7 @@ export default function App() {
           onClose={() => setWatchesOpen(false)}
           onBrowseTemplates={() => {
             setWatchesOpen(false)
-            setWorkspaceView('workflow')
+            showView('workflow')
             setGalleryOpen(true)
           }}
           onOpenRun={async (id) => {
@@ -366,7 +595,7 @@ export default function App() {
       <TemplateGallery
         open={galleryOpen}
         onOpenChange={setGalleryOpen}
-        onWorkflowOpened={() => setWorkspaceView('workflow')}
+        onWorkflowOpened={() => showView('workflow')}
       />
       <SettingsModal
         open={settingsOpen}
@@ -405,15 +634,8 @@ export default function App() {
   )
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName.toLowerCase()
-  return (
-    tag === 'input' ||
-    tag === 'textarea' ||
-    tag === 'select' ||
-    target.isContentEditable
-  )
+function runIsOfThisWorkflow() {
+  return useLive.getState().live.workflow === useWorkspace.getState().meta.id
 }
 
 function PanelActions({
@@ -429,7 +651,7 @@ function PanelActions({
     <div className="flex items-center gap-1">
       <button
         type="button"
-        className="btn hidden h-8 w-8 items-center justify-center p-0 md:flex"
+        className="icon-button hidden md:grid"
         onClick={onToggleMaximize}
         title={maximized ? 'Restore details width' : 'Expand details'}
         aria-label={maximized ? 'Restore details width' : 'Expand details'}
@@ -445,8 +667,14 @@ function PanelActions({
           />
         </svg>
       </button>
-      <button type="button" className="btn" onClick={onClose}>
-        Close details
+      <button
+        type="button"
+        className="icon-button"
+        onClick={onClose}
+        title="Close details"
+        aria-label="Close details"
+      >
+        <CrossIcon />
       </button>
     </div>
   )
@@ -494,9 +722,19 @@ function HelpModal({
         <section>
           <h3>Keyboard shortcuts</h3>
           <p>
-            <kbd>Cmd/Ctrl + K</kbd> Open commands{' '}
-            <span aria-hidden="true">·</span> <kbd>Cmd/Ctrl + Z</kbd> Undo
+            WEE works without a mouse. Tab moves between controls, and Enter
+            uses them.
           </p>
+          <dl className="help-keys">
+            {shortcuts.map(([keys, what]) => (
+              <div key={keys}>
+                <dt>
+                  <kbd>{keys}</kbd>
+                </dt>
+                <dd>{what}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
       </div>
       <div className="dialog-footer">
@@ -507,6 +745,17 @@ function HelpModal({
     </WorkspaceDialog>
   )
 }
+
+const shortcuts = [
+  ['Cmd/Ctrl + K', 'Open commands'],
+  ['Alt/Option + 1 to 5', 'Editor, Orchestrator, Evaluations, Datasets, Docs'],
+  ['A', 'Add a step in the Editor'],
+  ['Alt/Option + A', 'Show or hide the AI assistant'],
+  ['Arrows, Home, End', 'Move inside tabs, lists and charts'],
+  ['Esc', 'Leave a field, then close or go back one level at a time'],
+  ['Cmd/Ctrl + Z', 'Undo a change to the workflow'],
+  ['?', 'Open this help'],
+]
 
 const tourStops = [
   {

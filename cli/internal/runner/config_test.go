@@ -78,3 +78,26 @@ func TestLoadConfigWithoutFileKeepsCurrentDirectoryDefault(t *testing.T) {
 		t.Fatalf("WorkspaceRoot = %q, want current-directory default", cfg.WorkspaceRoot)
 	}
 }
+
+// A workflow made in the editor has no wee.yaml: its tools reach no command
+// and no host, and the editor needs empty lists to say so.
+func TestToolAccessMatchesWhatARunAllows(t *testing.T) {
+	dir := t.TempDir()
+	got, err := ToolAccess(filepath.Join(dir, "workflow.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Commands == nil || len(got.Commands) != 0 || got.Hosts == nil || len(got.Hosts) != 0 || got.TimeoutMs != 30000 {
+		t.Fatalf("without wee.yaml: %+v", got)
+	}
+	if err := os.WriteFile(got.ConfigFile, []byte("terminal:\n  allow: [go]\nhttp:\n  allow: [api.github.com]\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err = ToolAccess(filepath.Join(dir, "workflow.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Commands) != 1 || got.Commands[0] != "go" || len(got.Hosts) != 1 || got.WorkspaceRoot != dir {
+		t.Fatalf("with wee.yaml: %+v", got)
+	}
+}

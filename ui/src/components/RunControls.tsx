@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { bundleUrl } from '../liveClient'
 import { useLive } from '../liveStore'
+import { Menu } from './Menu'
 
 // RunControls is the durable control plane made visible (M2.2, REQ-CTRL-03): it
 // acts on the execution the Run monitor is currently showing (live or loaded
@@ -35,6 +36,20 @@ export function RunControls() {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [connected])
+
+  // The next run recomputes the steps cleared here.
+  async function clearCache(run: string) {
+    setCacheAction({ run, state: 'clearing' })
+    await clearNodeCache()
+    const failed = Boolean(useLive.getState().error)
+    setCacheAction((current) =>
+      current?.run === run
+        ? failed
+          ? null
+          : { run, state: 'cleared' }
+        : current,
+    )
+  }
 
   if (!execId) return null
 
@@ -88,47 +103,26 @@ export function RunControls() {
           </button>
         )}
       </div>
-      <div
-        className="action-cluster"
-        role="group"
-        aria-label="Run cache and download"
-      >
-        {terminal && (
-          <button
-            type="button"
-            className="btn shrink-0"
-            disabled={cacheStatus === 'clearing'}
-            onClick={async () => {
-              setCacheAction({ run: execId, state: 'clearing' })
-              await clearNodeCache()
-              const failed = Boolean(useLive.getState().error)
-              setCacheAction((current) =>
-                current?.run === execId
-                  ? failed
-                    ? null
-                    : { run: execId, state: 'cleared' }
-                  : current,
-              )
-            }}
-            title="Clear this execution's cached nodes so the next run recomputes them"
-          >
-            {cacheStatus === 'clearing' ? 'Clearing cache…' : 'Clear run cache'}
-          </button>
-        )}
-        {cacheStatus === 'cleared' && (
-          <span className="action-success" role="status">
-            Run cache cleared
-          </span>
-        )}
-        <a
-          className="btn shrink-0"
-          href={bundleUrl(serverUrl, execId)}
-          title="Download a portable bundle (snapshot + events + artifacts) for this execution"
-          data-testid="export-bundle"
-        >
-          Download bundle
-        </a>
-      </div>
+      {cacheStatus && (
+        <span className="action-success" role="status">
+          {cacheStatus === 'clearing' ? 'Clearing cache…' : 'Run cache cleared'}
+        </span>
+      )}
+      <Menu
+        label="More run actions"
+        items={[
+          ...(terminal
+            ? [
+                {
+                  label: 'Clear run cache',
+                  disabled: cacheStatus === 'clearing',
+                  onSelect: () => void clearCache(execId),
+                },
+              ]
+            : []),
+          { label: 'Download bundle', href: bundleUrl(serverUrl, execId) },
+        ]}
+      />
     </div>
   )
 }

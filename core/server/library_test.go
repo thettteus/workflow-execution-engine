@@ -178,9 +178,9 @@ func TestImportTemplateTwiceKeepsBothCopies(t *testing.T) {
 	}
 }
 
-// TestLibraryWorksWithARelativeDir: wee serve's default --dir is ".", and the
-// workspace is often absolute (~/...); saving a workflow must still work, and
-// its path must resolve from that dir.
+// TestLibraryWorksWithARelativeDir: wee serve defaults to --dir "." and
+// --workspace ".workflow", and either may be absolute instead; saving a
+// workflow must still work, and its path must resolve from that dir.
 func TestLibraryWorksWithARelativeDir(t *testing.T) {
 	dir := t.TempDir()
 	prev, err := os.Getwd()
@@ -191,28 +191,35 @@ func TestLibraryWorksWithARelativeDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chdir(prev) })
-	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: "."}).Handler())
-	defer ts.Close()
-
-	var created LibraryEntry
-	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Relative", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
-	if _, err := os.Stat(filepath.Join(dir, created.Path)); err != nil {
-		t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
+	for name, cfg := range map[string]Config{
+		"absolute workspace": {Workspace: t.TempDir(), Dir: "."},
+		"relative workspace": {Workspace: ".workflow", Dir: "."},
+		"absolute dir":       {Workspace: ".workflow", Dir: dir},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ts := httptest.NewServer(New(cfg).Handler())
+			defer ts.Close()
+			var created LibraryEntry
+			libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Relative", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
+			if _, err := os.Stat(filepath.Join(dir, created.Path)); err != nil {
+				t.Fatalf("entry path %q must be runnable from Dir: %v", created.Path, err)
+			}
+		})
 	}
 }
 
-func TestLibraryGetReportsWorkspaceRoot(t *testing.T) {
+func TestLibraryGetReportsToolAccess(t *testing.T) {
 	var gotRef string
-	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(), WorkspaceRoot: func(ref string) (string, error) {
+	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(), ToolAccess: func(ref string) (ToolAccess, error) {
 		gotRef = ref
-		return "/work/here", nil
+		return ToolAccess{WorkspaceRoot: "/work/here", Commands: []string{"go"}, Hosts: []string{}}, nil
 	}}).Handler())
 	defer ts.Close()
 	var created LibraryEntry
 	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Name: "Files", Workflow: libraryWorkflow("1.0.0")}, http.StatusCreated, &created)
 	var got libraryWorkflowResponse
 	libraryCall(t, ts, "GET", "/api/workflows/files", nil, http.StatusOK, &got)
-	if got.WorkspaceRoot != "/work/here" || gotRef != created.Path {
-		t.Fatalf("workspaceRoot = %q for ref %q, want /work/here for %q", got.WorkspaceRoot, gotRef, created.Path)
+	if got.Access == nil || got.Access.WorkspaceRoot != "/work/here" || len(got.Access.Commands) != 1 || got.Access.Hosts == nil || gotRef != created.Path {
+		t.Fatalf("access = %+v for ref %q, want /work/here and [go] for %q", got.Access, gotRef, created.Path)
 	}
 }
