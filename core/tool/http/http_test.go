@@ -172,6 +172,44 @@ func TestFailOnStatusRejectsHTTPErrorBody(t *testing.T) {
 	}
 }
 
+// TestResponseFieldsKeepsOnlyWhatIsNamed: a field that is not named never
+// reaches the recorded output, in either form (REQ-TOOL-08).
+func TestResponseFieldsKeepsOnlyWhatIsNamed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/list" {
+			_, _ = io.WriteString(w, `[{"title":"x"}]`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"title":"Crash","body":null,"labels":[{"name":"bug"}],"state_reason":"completed"}`)
+	}))
+	defer srv.Close()
+	tool := httptool.New([]string{hostOf(t, srv.URL)}, srv.Client())
+
+	out, err := tool.Execute(context.Background(), json.RawMessage(`{"method":"GET","url":"`+srv.URL+`/issue","responseFields":["title","body"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Body     string         `json:"body"`
+		BodyJSON map[string]any `json:"bodyJson"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Body != `{"body":null,"title":"Crash"}` || len(got.BodyJSON) != 2 || strings.Contains(string(out), "bug") || strings.Contains(string(out), "completed") {
+		t.Fatalf("output = %s", out)
+	}
+
+	for name, input := range map[string]string{
+		"missing field": `{"method":"GET","url":"` + srv.URL + `/issue","responseFields":["title","milestone"]}`,
+		"not an object": `{"method":"GET","url":"` + srv.URL + `/list","responseFields":["title"]}`,
+	} {
+		if out, err := tool.Execute(context.Background(), json.RawMessage(input)); err == nil {
+			t.Errorf("%s must fail, got %s", name, out)
+		}
+	}
+}
+
 // TestBodyJSONSentAsRequestBody: bodyJson is marshaled verbatim as the
 // request body (REQ-TOOL-06) — the engine has already resolved any
 // placeholder leaves inside it by the time Execute sees the input.

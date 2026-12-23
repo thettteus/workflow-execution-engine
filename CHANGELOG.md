@@ -24,6 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   steps, tools and waiting for approval; and the runs of each workflow. Select a workflow to narrow them. They replace the seven-day totals. `GET /api/executions` reports the time
   split, the spend by step, and the failed step and reason of each run.
 
+- `http` steps can keep only named fields of a JSON response with `responseFields`, so the rest is never
+  recorded or sent to a model.
 - Add a step by what it does: one searchable list of actions such as "Read a file", "Run a command" or
   "Commit", at the end of the workflow or inside a connection.
 - Tool steps have forms with a field for each value, which can come from a workflow input or an earlier

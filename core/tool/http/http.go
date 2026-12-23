@@ -12,7 +12,9 @@
 // (REQ-TOOL-07) — so a chained API call (e.g. GitHub's blob → tree → commit →
 // ref sequence) can reference an exact upstream field like
 // "${prior-node.bodyJson.sha}" deterministically, without a Worker
-// transcribing the value.
+// transcribing the value. `responseFields` keeps only the named top-level fields
+// of a JSON response (REQ-TOOL-08), so what a later step must not see is never
+// recorded.
 package http
 
 import (
@@ -73,6 +75,7 @@ func (t *Tool) InputSchema() []byte {
       }
     },
     "failOnStatus": { "type": "boolean" },
+    "responseFields": { "type": "array", "minItems": 1, "items": { "type": "string" } },
     "headers": { "type": "object", "additionalProperties": { "type": "string" } },
     "body": { "type": "string" },
     "bodyJson": { "type": "object" }
@@ -98,6 +101,7 @@ type request struct {
 	URL          string            `json:"url"`
 	Rewrite      []rewriteRule     `json:"urlRewrite"`
 	FailOnStatus bool              `json:"failOnStatus"`
+	Fields       []string          `json:"responseFields"`
 	Headers      map[string]string `json:"headers"`
 	Body         string            `json:"body"`
 	BodyJSON     json.RawMessage   `json:"bodyJson"`
@@ -166,6 +170,12 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 		return nil, fmt.Errorf("http: request returned status %d for %s: %s", resp.StatusCode, displayURL(u), previewBody(body))
 	}
 
+	if len(req.Fields) > 0 {
+		if body, err = keepFields(body, req.Fields); err != nil {
+			return nil, fmt.Errorf("http: response from %s: %w", displayURL(u), err)
+		}
+	}
+
 	result := map[string]any{"status": resp.StatusCode, "body": string(body)}
 	// bodyJson is a best-effort convenience: when the response is itself a
 	// JSON object or array, expose it a second time, already parsed, so a
@@ -189,6 +199,25 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 		return nil, fmt.Errorf("http: encode output: %w", err)
 	}
 	return out, nil
+}
+
+// keepFields reduces a JSON object to the named top-level fields. A field the
+// response lacks is an error: a silent gap would reach the next step as if the
+// server had said nothing.
+func keepFields(body []byte, fields []string) ([]byte, error) {
+	var full map[string]json.RawMessage
+	if err := json.Unmarshal(body, &full); err != nil || full == nil {
+		return nil, fmt.Errorf("responseFields needs a JSON object")
+	}
+	kept := make(map[string]json.RawMessage, len(fields))
+	for _, f := range fields {
+		v, ok := full[f]
+		if !ok {
+			return nil, fmt.Errorf("no field %q", f)
+		}
+		kept[f] = v
+	}
+	return json.Marshal(kept)
 }
 
 // DescribeMutation treats every non-GET HTTP call as mutating.
