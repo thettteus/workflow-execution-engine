@@ -19,6 +19,8 @@ import (
 // a library version with the library's stale-version check, and records how
 // it was made beside that version. Neither route runs anything.
 
+const newerVersion = "A newer version is saved on the server. Draft again from the saved workflow."
+
 type authorRequest struct {
 	Description    string              `json:"description"`
 	Provider       string              `json:"provider"`
@@ -28,6 +30,11 @@ type authorRequest struct {
 	MaxCostUSD     float64             `json:"maxCostUsd"`
 	// LibraryID revises that saved workflow's current version.
 	LibraryID string `json:"libraryId,omitempty"`
+	// Draft continues an unsaved draft. BaseHash is the saved version it was
+	// made from: a draft of an older version is refused, so saving it later
+	// cannot undo a newer edit.
+	Draft    *author.Bundle `json:"draft,omitempty"`
+	BaseHash string         `json:"baseHash,omitempty"`
 }
 
 type authorResponse struct {
@@ -65,6 +72,7 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 		ExecutionModel: req.ExecutionModel,
 		MaxTokens:      req.MaxTokens,
 		MaxCostUSD:     req.MaxCostUSD,
+		Current:        req.Draft,
 	}
 	var baseHash string
 	if req.LibraryID != "" {
@@ -77,6 +85,10 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 		s.libraryMu.Unlock()
 		if err != nil {
 			libraryError(w, err)
+			return
+		}
+		if req.Draft != nil && req.BaseHash != e.Hash {
+			http.Error(w, newerVersion, http.StatusConflict)
 			return
 		}
 		areq.Base, baseHash = &b, e.Hash
@@ -124,7 +136,7 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if e.Hash != req.ExpectedHash {
-			http.Error(w, "A newer version is saved on the server. Draft again from the saved workflow.", http.StatusConflict)
+			http.Error(w, newerVersion, http.StatusConflict)
 			return
 		}
 	} else {

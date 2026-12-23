@@ -64,6 +64,9 @@ type Request struct {
 	Description string
 	// Base is the version being revised. Nil drafts a new workflow.
 	Base *Bundle
+	// Current is an unsaved draft to keep revising. The model starts from it;
+	// Changes still compare with Base, because that is what saving replaces.
+	Current *Bundle
 	// Connection names the configured connection Client was built from. It is
 	// recorded, never resolved here.
 	Connection string
@@ -138,7 +141,9 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 			return Result{}, fmt.Errorf("author: hash base: %w", err)
 		}
 		res.Provenance.BaseHash = hash
-		raw, err := json.Marshal(base)
+	}
+	if from := req.revises(); from != nil {
+		raw, err := json.Marshal(from)
 		if err != nil {
 			return Result{}, fmt.Errorf("author: encode base: %w", err)
 		}
@@ -187,6 +192,14 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 	return res, nil
 }
 
+// revises is the bundle the model starts from, nil for a new workflow.
+func (r Request) revises() *Bundle {
+	if r.Current != nil {
+		return r.Current
+	}
+	return r.Base
+}
+
 func spent(req Request, p Provenance) bool {
 	used := p.InputTokens + p.OutputTokens
 	return (req.MaxTokens > 0 && used >= req.MaxTokens) || (req.MaxCostUSD > 0 && p.CostUSD >= req.MaxCostUSD)
@@ -225,7 +238,7 @@ func authorWorker(req Request) (domain.Worker, error) {
 		schemas = append(schemas, fmt.Sprintf("%s input schema: %s", t.Name, strings.Join(strings.Fields(string(t.InputSchema)), " ")))
 	}
 	objective := "Turn the process in the description into a WEE workflow bundle: one workflow and the Worker definitions its AI steps reference."
-	if req.Base != nil {
+	if req.revises() != nil {
 		objective = "Revise the base version as the description asks and return the whole revised bundle. Keep every node, Worker, model, budget and tool the description does not ask to change exactly as it is."
 	}
 	c := []string{

@@ -76,6 +76,7 @@ func TestEditorAuthoringDraftsReviewsAndSaves(t *testing.T) {
 	var newer LibraryEntry
 	libraryCall(t, ts, "PUT", "/api/workflows/"+saved.ID, librarySaveRequest{Workflow: wf}, http.StatusOK, &newer)
 	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *revision.Draft, Provenance: revision.Provenance, LibraryID: saved.ID, ExpectedHash: revision.BaseHash}, http.StatusConflict, nil)
+	libraryCall(t, ts, "POST", "/api/author", authorRequest{Description: "Keep going.", Provider: "local", Model: "qwen", MaxTokens: 10000, LibraryID: saved.ID, Draft: revision.Draft, BaseHash: revision.BaseHash}, http.StatusConflict, nil)
 	if _, err := os.Stat(filepath.Join(entryDir, "classifier@0.1.1.worker.yaml")); !os.IsNotExist(err) {
 		t.Fatal("a refused accept wrote a Worker")
 	}

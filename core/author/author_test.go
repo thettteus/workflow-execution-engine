@@ -198,6 +198,29 @@ func TestRevisionShowsTheTextThatChanged(t *testing.T) {
 	}
 }
 
+func TestContinuingADraftComparesWithTheSavedVersion(t *testing.T) {
+	base, current := exampleBundle(t), exampleBundle(t)
+	current.Workers[0].Objective = "Classify the unsaved way."
+	raw, _ := json.Marshal(current)
+	s := &script{replies: []string{string(raw)}}
+	req := request(s, "Keep going.")
+	req.Base, req.Current = &base, &current
+	res, err := Draft(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent strings.Builder
+	for _, m := range s.sent[0] {
+		sent.WriteString(m.Content)
+	}
+	if !strings.Contains(sent.String(), "Classify the unsaved way.") {
+		t.Fatal("the model did not receive the unsaved draft")
+	}
+	if len(res.Changes) != 1 || res.Changes[0].Detail != "instructions" {
+		t.Fatalf("changes = %+v", res.Changes)
+	}
+}
+
 func TestBudgetIsRequiredAndStopsRetries(t *testing.T) {
 	req := request(&script{replies: []string{"not json"}}, "Triage.")
 	req.MaxTokens = 0

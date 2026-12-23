@@ -12,7 +12,7 @@ When a developer describes a process, the Builder shall propose a DAG with node 
 ### REQ-AUTHOR-02 — Review incremental edits
 When asked to revise a definition, the Builder shall display a diff against the selected version, including changes to permissions, spend and approvals. It shall preserve the original on cancellation or conflict and require explicit acceptance before saving a new version.
 - **Rationale:** An edit must be attributable and reversible.
-- **Delivered by:** A1. **Verified by:** `TestRevisionShowsOnlyWhatChanged` (core/author), `TestEditorAuthoringDraftsReviewsAndSaves` (core/server: stale accept refused, base untouched), `TestDraftWritesAReviewableBundleAndRunsNothing` (cli), `DraftDialog.test.tsx`.
+- **Delivered by:** A1. **Verified by:** `TestRevisionShowsOnlyWhatChanged`, `TestRevisionShowsTheTextThatChanged`, `TestContinuingADraftComparesWithTheSavedVersion` (core/author), `TestEditorAuthoringDraftsReviewsAndSaves` (core/server: stale accept refused, base untouched), `TestDraftWritesAReviewableBundleAndRunsNothing` (cli), `AssistantPanel.test.tsx`.
 
 ### REQ-AUTHOR-03 — Portable definition
 When accepting a draft, WEE shall validate the graph, schemas and referenced definitions using the same checks as manual workflows and reject invalid drafts with actionable diagnostics. An accepted bundle shall be editable, versionable and executable via SDK, CLI and Editor with equivalent canonical definitions.
