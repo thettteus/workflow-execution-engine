@@ -146,12 +146,17 @@ export function DatasetView({
           </p>
         )}
         {datasets && datasets.length === 0 && (
-          <p>
-            No datasets yet. Create one from the terminal:{' '}
-            <code>
+          <div className="dataset-empty">
+            <h2>No datasets yet</h2>
+            <p>
+              A dataset collects the recorded answers of one AI step, so you can
+              review them and use them in an evaluation. Create one from the
+              terminal:
+            </p>
+            <pre>
               wee dataset create &lt;id&gt; --worker &lt;worker@version&gt;
-            </code>
-          </p>
+            </pre>
+          </div>
         )}
         {selected && (
           <>

@@ -2602,6 +2602,33 @@ html:has(.workspace-dialog[open]) {
   padding: clamp(24px, 6vw, 80px) 20px;
 }
 
+.dataset-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  max-width: 60ch;
+  padding-block: 24px;
+}
+
+.dataset-empty h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.dataset-empty p {
+  color: var(--color-text-muted);
+}
+
+.dataset-empty pre {
+  max-width: 100%;
+  margin-top: 4px;
+  padding: 10px 14px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--color-surface-muted);
+  font-size: 13px;
+}
+
 .evaluation-empty h2 {
   max-width: 22ch;
   font-size: 1.8rem;
