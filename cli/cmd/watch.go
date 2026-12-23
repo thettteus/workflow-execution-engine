@@ -36,7 +36,7 @@ func newWatchCreateCmd(f *watchClientFlags) *cobra.Command {
 	var daily, exploration float64
 	var skipDraft, skipBots, skipDocs bool
 	var maxDiff int
-	cmd := &cobra.Command{Use: "create", Short: "Create a merge or pull-request watch", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+	cmd := &cobra.Command{Use: "create", Short: "Create a watch on a repository", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if repo == "" || workflow == "" || input == "" {
 			return coded(ExitValidation, errors.New("--repo, --workflow, and --input are required"))
 		}
@@ -46,17 +46,17 @@ func newWatchCreateCmd(f *watchClientFlags) *cobra.Command {
 		return watchRequest(cmd, f, http.MethodPost, "/api/watches", body)
 	}}
 	cmd.Flags().StringVar(&repo, "repo", "", "GitHub repository as owner/name")
-	cmd.Flags().StringVar(&event, "event", "merge", "event kind: merge or pull_request")
+	cmd.Flags().StringVar(&event, "event", "merge", "event kind: merge, pull_request, issue, or workflow_failure")
 	cmd.Flags().StringVar(&branch, "branch", "", "watched branch; required for merge")
 	cmd.Flags().StringVar(&workflow, "workflow", "", "saved workflow library id")
 	cmd.Flags().StringVar(&input, "input", "", "workflow input receiving the event URL")
 	cmd.Flags().StringVar(&connection, "connection", "", "read-only change-source connection id")
 	cmd.Flags().Float64Var(&daily, "daily-budget", 0, "daily spend cap in USD")
 	cmd.Flags().BoolVar(&skipDraft, "skip-draft", false, "skip draft pull requests")
-	cmd.Flags().BoolVar(&skipBots, "skip-bots", false, "skip bot-authored pull requests")
+	cmd.Flags().BoolVar(&skipBots, "skip-bots", false, "skip events from bots")
 	cmd.Flags().BoolVar(&skipDocs, "skip-docs-only", false, "skip pull requests changing documentation only")
 	cmd.Flags().IntVar(&maxDiff, "max-diff-lines", 0, "skip pull requests over this additions+deletions limit")
-	cmd.Flags().Float64Var(&exploration, "exploration", 0, "fraction of gated pull requests to run anyway (0..1)")
+	cmd.Flags().Float64Var(&exploration, "exploration", 0, "fraction of skipped events to run anyway (0..1)")
 	return cmd
 }
 

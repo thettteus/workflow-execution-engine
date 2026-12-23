@@ -205,7 +205,10 @@ The watcher shall also accept two read-only event kinds: **`issue`**, an issue o
 number), whose run receives the issue URL; and **`workflow_failure`**, a failed CI workflow run, keyed by
 (repo, run ID, attempt), whose run receives the run URL. Both follow REQ-ROUTE-12's dedupe, rule gate, and
 spend cap.
-- **Planned for:** M2.17. **Acceptance:** each kind starts exactly one run per key and none after a restart.
+Both take the bot-author gate and exploration; branch, draft, docs-only, and diff-size options do not apply
+and are refused. The first check records what already exists and runs nothing.
+- **Delivered by:** M2.17. **Verified by:** `server.TestEventWatchStartsOneRunPerKeyAcrossRestart`,
+  `BranchWatches.test.tsx`.
 
 ## Template catalog
 

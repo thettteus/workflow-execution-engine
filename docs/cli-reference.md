@@ -218,14 +218,18 @@ deduplication ledger; the CLI is a client of that same API.
 
 Subcommands are `wee watch list`, `wee watch create`, `wee watch check`, `wee watch pause`,
 `wee watch resume`, and `wee watch delete`. All commands accept
-`--server` (default `http://127.0.0.1:7676`). `watch create` accepts `--event merge|pull_request`,
+`--server` (default `http://127.0.0.1:7676`). `watch create` accepts
+`--event merge|pull_request|issue|workflow_failure`,
 `--repo`, `--branch` for merge watches, `--workflow`, `--input`, `--connection`, and `--daily-budget`.
 Pull-request watches additionally support `--skip-draft`, `--skip-bots`, `--skip-docs-only`,
-`--max-diff-lines`, and `--exploration`.
+`--max-diff-lines`, and `--exploration`. An `issue` watch starts one run per issue opened after the watch,
+and a `workflow_failure` watch one per attempt of a CI run that fails after it. Both pass the GitHub URL to
+`--input` and support `--skip-bots` and `--exploration`.
 
 ```sh
 wee watch create --event pull_request --repo acme/app --workflow pr-review --input prUrl \
   --skip-draft --skip-bots --skip-docs-only --max-diff-lines 600 --exploration 0.05
+wee watch create --event issue --repo acme/app --workflow issue-triage --input issueUrl --skip-bots
 wee watch list
 wee watch check acme-app
 ```

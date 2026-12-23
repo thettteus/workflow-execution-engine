@@ -324,3 +324,157 @@ func TestPullRequestWatchDispatchesDeferredPRs(t *testing.T) {
 		t.Fatalf("PR 9 seen while paused was never dispatched after resume: %+v", view.State.Records)
 	}
 }
+
+// fakeEventGitHub serves an issue list and a failed CI run list, newest first.
+type fakeEventGitHub struct {
+	mu     sync.Mutex
+	issues []map[string]any
+	runs   []map[string]any
+}
+
+func (f *fakeEventGitHub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var body any
+	switch r.URL.Path {
+	case "/repos/acme/app/issues":
+		body = f.issues
+	case "/repos/acme/app/actions/runs":
+		if r.URL.Query().Get("status") != "failure" {
+			http.Error(w, "want failed runs only", http.StatusBadRequest)
+			return
+		}
+		body = map[string]any{"workflow_runs": f.runs}
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	data, _ := json.Marshal(body)
+	etag := fmt.Sprintf(`"%x"`, len(data))
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("ETag", etag)
+	_, _ = w.Write(data)
+}
+
+func (f *fakeEventGitHub) add(kind string, items ...map[string]any) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if kind == "issue" {
+		f.issues = append(items, f.issues...)
+	} else {
+		f.runs = append(items, f.runs...)
+	}
+}
+
+func issueItem(number, minute int) map[string]any {
+	return map[string]any{"number": number, "html_url": fmt.Sprintf("https://github.com/acme/app/issues/%d", number),
+		"created_at": time.Date(2026, 12, 1, 10, minute, 0, 0, time.UTC), "user": map[string]any{"login": "ana", "type": "User"}}
+}
+
+func failedRun(id, attempt, minute int) map[string]any {
+	return map[string]any{"id": id, "run_attempt": attempt, "head_sha": sha('a'), "html_url": fmt.Sprintf("https://github.com/acme/app/actions/runs/%d", id),
+		"updated_at": time.Date(2026, 12, 1, 10, minute, 0, 0, time.UTC), "actor": map[string]any{"login": "ana", "type": "User"}}
+}
+
+func startedURLs(records []WatchRecord) (urls []string) {
+	for _, r := range records {
+		if r.Kind == "started" {
+			urls = append(urls, r.URL)
+		}
+	}
+	return urls
+}
+
+// Each issue and each attempt of a failed CI run starts exactly one run, what was
+// there before the watch starts none, and a restart starts none again (REQ-ROUTE-16).
+func TestEventWatchStartsOneRunPerKeyAcrossRestart(t *testing.T) {
+	pullRequest := issueItem(8, 8)
+	pullRequest["pull_request"] = map[string]any{"url": "x"}
+	fromBot := issueItem(9, 9)
+	fromBot["user"] = map[string]any{"login": "renovate[bot]", "type": "Bot"}
+	for event, tc := range map[string]struct {
+		before, after []map[string]any
+		want          []string
+		skipped       int
+	}{
+		"issue": {
+			before: []map[string]any{issueItem(6, 6)},
+			// Issue 2 is old: it can surface when newer items leave the list.
+			after:   []map[string]any{issueItem(10, 10), fromBot, pullRequest, issueItem(7, 7), issueItem(2, 2)},
+			want:    []string{"https://github.com/acme/app/issues/7", "https://github.com/acme/app/issues/10"},
+			skipped: 1,
+		},
+		"workflow_failure": {
+			before: []map[string]any{failedRun(51, 1, 6)},
+			after:  []map[string]any{failedRun(51, 2, 9), failedRun(52, 1, 8), failedRun(40, 1, 2)},
+			want:   []string{"https://github.com/acme/app/actions/runs/52", "https://github.com/acme/app/actions/runs/51"},
+		},
+	} {
+		t.Run(event, func(t *testing.T) {
+			gh := &fakeEventGitHub{}
+			gh.add(event, tc.before...)
+			ghs := httptest.NewServer(gh)
+			defer ghs.Close()
+			ws, dir := t.TempDir(), t.TempDir()
+			s, ts := watchServer(t, ws, dir, ghs.URL)
+			wf := libraryWorkflow("1.0.0")
+			wf.Inputs = []domain.InputDecl{{Name: "url", Required: true}}
+			libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, nil)
+			libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Event: event, Branch: "main", Workflow: "demo", Input: "url"}, http.StatusBadRequest, nil)
+
+			var view watchView
+			libraryCall(t, ts, "POST", "/api/watches", watchCreateRequest{Repo: "acme/app", Event: event, Workflow: "demo", Input: "url", SkipBots: true}, http.StatusCreated, &view)
+			if len(view.State.Records) != 1 || view.State.Records[0].Kind != "baseline" {
+				t.Fatalf("the first check must run nothing: %+v", view.State.Records)
+			}
+			check := func(ts *httptest.Server) {
+				t.Helper()
+				libraryCall(t, ts, "POST", "/api/watches/"+view.ID+"/check", nil, http.StatusOK, &view)
+				if last := view.State.Records[len(view.State.Records)-1]; last.Kind == "started" {
+					waitForState(t, eventlog.New(ws), last.ExecutionID, string(domain.ExecutionSucceeded))
+				}
+			}
+
+			gh.add(event, tc.after...)
+			check(ts) // one run at a time, so the second event waits for the next check
+			check(ts)
+			if got := startedURLs(view.State.Records); strings.Join(got, " ") != strings.Join(tc.want, " ") {
+				t.Fatalf("started %v, want %v", got, tc.want)
+			}
+			first := view.State.Records[1]
+			if rp, err := s.readRunParams(first.ExecutionID); err != nil || rp.Inputs["url"] != tc.want[0] || rp.Trigger.Event != event || rp.Trigger.Key != first.Key {
+				t.Fatalf("run params = %+v, %v", rp, err)
+			}
+
+			// A process that died after starting a run, before recording it.
+			st := view.State
+			lost := st.Records[len(st.Records)-1]
+			st.Records, st.Pending = st.Records[:len(st.Records)-1], &WatchRecord{Kind: "started", Commit: lost.Commit, Key: lost.Key, URL: lost.URL}
+			st.Seen, st.ETag = st.Seen[:len(st.Seen)-1], ""
+			if err := s.saveWatchState(view.ID, st); err != nil {
+				t.Fatal(err)
+			}
+			_, ts2 := watchServer(t, ws, dir, ghs.URL)
+			check(ts2)
+			check(ts2)
+			if got := startedURLs(view.State.Records); len(got) != len(tc.want) {
+				t.Fatalf("restart started a run again: %v", got)
+			}
+			if view.State.Records[len(view.State.Records)-1].ExecutionID != lost.ExecutionID {
+				t.Fatalf("the lost run was not linked: %+v", view.State.Records)
+			}
+			skipped := 0
+			for _, r := range view.State.Records {
+				if r.Kind == "skipped" {
+					skipped++
+				}
+			}
+			if skipped != tc.skipped {
+				t.Fatalf("skipped %d, want %d: %+v", skipped, tc.skipped, view.State.Records)
+			}
+		})
+	}
+}
