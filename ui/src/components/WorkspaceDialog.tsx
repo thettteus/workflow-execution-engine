@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
+import { useReturnFocus } from '../core/keyboard'
+
 // Pinch-zoom arrives as ctrl+wheel (Safari: gesture events); inside a dialog it
 // would zoom the page behind it.
 const stopZoom = (e: Event) => {
@@ -20,6 +22,7 @@ export function WorkspaceDialog({
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const id = useId()
+  useReturnFocus(true)
 
   useEffect(() => {
     const dialog = ref.current
@@ -34,6 +37,16 @@ export function WorkspaceDialog({
     }
   }, [])
 
+  // Closing by Esc, the button or the backdrop plays the way out first.
+  function leave() {
+    const dialog = ref.current
+    if (!dialog?.animate || dialog.dataset.closing) return onClose()
+    dialog.dataset.closing = 'true'
+    void Promise.allSettled(
+      dialog.getAnimations().map(({ finished }) => finished),
+    ).then(onClose)
+  }
+
   // Rendered on body, not where it is opened: a dialog opened from a canvas
   // step would otherwise pass its wheel and drag events to the canvas.
   return createPortal(
@@ -45,10 +58,10 @@ export function WorkspaceDialog({
       aria-describedby={description ? `${id}-description` : undefined}
       onCancel={(event) => {
         event.preventDefault()
-        onClose()
+        leave()
       }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose()
+        if (event.target === event.currentTarget) leave()
       }}
     >
       <div className="dialog-frame">
@@ -62,7 +75,7 @@ export function WorkspaceDialog({
             className="dialog-close"
             aria-label="Close"
             title="Close (Esc)"
-            onClick={onClose}
+            onClick={leave}
           >
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M4 4l8 8M12 4l-8 8" />

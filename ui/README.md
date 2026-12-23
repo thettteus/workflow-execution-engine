@@ -18,6 +18,8 @@ One workspace with workflow tabs, run tabs, and a home screen when no workflow i
   Metrics shows cost and usage. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double
   click, F2, or its rename button. Help opens the guided tour.
+- **Keyboard** — Esc closes or goes back one level (`useEscape`), arrows move inside any element marked
+  `data-arrows`, and Alt/Option + 1 to 5 opens a view. `?` lists the shortcuts.
 - **Settings** — model providers, source connections, run defaults, notifications, and the server address.
 - **Run** (workflow toolbar) — opens required inputs when the workflow declares them. Run posts the
   imported file to `POST /api/run` and watches the returned execution over WebSocket (ADR 0010). Unlike the

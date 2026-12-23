@@ -493,7 +493,7 @@ export function SettingsModal({
   return (
     <WorkspaceDialog title="Settings" onClose={close}>
       <div className="settings-layout">
-        <nav className="settings-nav" aria-label="Settings sections">
+        <nav data-arrows="xy" className="settings-nav" aria-label="Settings sections">
           {SETTINGS_PANES.map((p) => {
             const count = p.kind
               ? connections.filter((c) => c.kind === p.kind).length

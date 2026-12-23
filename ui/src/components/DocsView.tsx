@@ -124,7 +124,7 @@ export function DocsView() {
 
   return (
     <main className="docs" aria-label="Docs">
-      <nav className="docs-nav" aria-label="Docs pages">
+      <nav data-arrows="xy" className="docs-nav" aria-label="Docs pages">
         {GROUPS.map((group) => (
           <section key={group}>
             <h2>{group}</h2>

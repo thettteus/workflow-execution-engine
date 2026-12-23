@@ -1400,6 +1400,22 @@ select:not([multiple]):not([size]) {
   animation: dialog-backdrop-in 160ms ease-out;
 }
 
+.workspace-dialog[data-closing] {
+  animation: dialog-out 120ms ease-in forwards;
+}
+
+.workspace-dialog[data-closing]::backdrop {
+  opacity: 0;
+  transition: opacity 120ms ease-in;
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+}
+
 @keyframes dialog-in {
   from {
     opacity: 0;
@@ -1414,7 +1430,7 @@ select:not([multiple]):not([size]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .workspace-dialog[open],
+  .workspace-dialog:is([open], [data-closing]),
   .workspace-dialog[open]::backdrop {
     animation: none;
   }
@@ -5250,9 +5266,18 @@ html:has(.workspace-dialog[open]) {
   justify-content: flex-end;
   gap: 8px;
 }
+:has(> .resize-handle:active) > :is(.timeline-dock, .inspector-dock),
+:has(> * > .resize-handle:active) > .inspector-dock {
+  transition: none;
+}
+
 .btn:active:not(:disabled),
 .toolbar-icon-button:active,
 .assistant-submit:active {
   transform: scale(0.97);
+}
+
+.resize-handle:focus-visible {
+  background: var(--color-focus);
 }
 
