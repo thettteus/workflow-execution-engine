@@ -17,6 +17,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   calls its tools, grants permissions or approves anything; saving uses the library's stale-version
   check and records the authoring model, tokens and cost beside the version
   ([ADR 0024](docs/adr/0024-ai-authoring-boundary.md)).
+- The dark theme is lighter, with softer text and clearer borders.
 
 ### Fixed
 

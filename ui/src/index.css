@@ -16,16 +16,31 @@
   --color-accent: #effb52;
   --color-accent-contrast: #191b10;
   --color-focus: #575c07;
-  --color-success: #0b7f59;
+  --color-success: #0a7552;
   --color-warning: #a15c00;
   --color-danger: #b42318;
   --color-info: #2457d6;
+  /* Chart fills, checked for color blindness and contrast on the surface. */
+  --chart-ok: #0b7f59;
+  --chart-fail: #b42318;
+  --chart-ai: #6a55d9;
+  --chart-tool: #0f8a70;
+  --chart-wait: #b8720a;
   --shadow-sm: 0 1px 2px rgb(16 24 40 / 0.08);
   --shadow-md: 0 12px 32px rgb(16 24 40 / 0.14);
+  --shadow-float: 0 1px 2px rgb(16 24 40 / 0.06), 0 8px 24px rgb(16 24 40 / 0.1);
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --motion-fast: 120ms ease;
+  --motion-move: 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  --travel: 20px;
+  /* What the dock takes from the left, or from the bottom of a phone, how far
+     the islands sit from the corner, and what the header takes from the top. */
+  --dock-left: 82px;
+  --dock-bottom: 0px;
+  --edge: 12px;
+  --header-space: 70px;
   --spacing-1: 4px;
   --spacing-2: 8px;
   --spacing-3: 12px;
@@ -33,23 +48,29 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --color-bg: #121311;
-  --color-surface: #1b1c18;
-  --color-surface-muted: #252620;
-  --color-border: #383a32;
-  --color-border-strong: #85877a;
-  --color-text: #f4f4ed;
-  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23babcb0' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  --color-text-muted: #babcb0;
-  --color-text-subtle: #a3a596;
+  --color-bg: #21221f;
+  --color-surface: #2b2c28;
+  --color-surface-muted: #373833;
+  --color-border: #4b4d45;
+  --color-border-strong: #96988b;
+  --color-text: #f0f0ea;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23c6c8bd' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  --color-text-muted: #c6c8bd;
+  --color-text-subtle: #b1b3a5;
   --color-accent: #edfa65;
   --color-focus: #edfa65;
-  --color-success: #4fd1a1;
-  --color-warning: #f0b35a;
-  --color-danger: #ff8a7a;
-  --color-info: #8fb1ff;
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.34);
-  --shadow-md: 0 18px 44px rgb(0 0 0 / 0.44);
+  --color-success: #5cd6aa;
+  --color-warning: #f2ba68;
+  --color-danger: #ff9b8c;
+  --color-info: #9dbbff;
+  --chart-ok: #34b37b;
+  --chart-fail: #f0564a;
+  --chart-ai: #8f7bf7;
+  --chart-tool: #1fa58c;
+  --chart-wait: #d18b2c;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.24);
+  --shadow-md: 0 18px 44px rgb(0 0 0 / 0.32);
+  --shadow-float: 0 8px 28px rgb(0 0 0 / 0.3);
 }
 
 html,
@@ -5229,3 +5250,9 @@ html:has(.workspace-dialog[open]) {
   justify-content: flex-end;
   gap: 8px;
 }
+.btn:active:not(:disabled),
+.toolbar-icon-button:active,
+.assistant-submit:active {
+  transform: scale(0.97);
+}
+
