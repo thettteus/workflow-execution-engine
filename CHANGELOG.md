@@ -25,7 +25,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   split, the spend by step, and the failed step and reason of each run.
 
 - Issue Triage starter (`examples/issue-triage`): reads a public GitHub issue and returns one type, from the
-  opening title and body only.
+  opening title and body only. Its baseline against maintainers' labels is in
+  [experiment](examples/issue-triage/experiment/README.md).
 - Watches can start a run for each new issue (`--event issue`) or failed CI run
   (`--event workflow_failure`), once per issue or attempt, with the same bot filter and spend cap.
 - `http` steps can keep only named fields of a JSON response with `responseFields`, so the rest is never

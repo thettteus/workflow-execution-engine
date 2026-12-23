@@ -7,12 +7,16 @@ These are planned acceptance criteria. [E1](datasets.md) supplies reviewed data.
 ### REQ-OPT-01 — Reference Worker
 When given a public GitHub issue, the read-only workflow shall classify its opening title and body under a bounded contract, retain source and trace IDs, and support independent review with E1. It shall exclude labels, subsequent discussion and resolution from model inputs.
 - **Rationale:** The SDK fixture and the M2.14 PR proof cannot establish issue classification quality.
-- **Delivered by:** M2.17. **Verified by:** _pending_.
+- **Delivered by:** M2.17. **Verified by:** `examples.TestIssueTriageNeverSeesTheAnswer`,
+  `http.TestResponseFieldsKeepsOnlyWhatIsNamed`, and the 480 recorded runs behind the
+  [baseline](../../examples/issue-triage/experiment/README.md).
 
 ### REQ-OPT-02 — Frozen baseline
 Before training, the experiment shall record a reviewed E1 version and digest, check related issues across splits, establish untuned validation metrics and fix acceptance thresholds, resource caps and the test protocol.
 - **Rationale:** Reserve independent test cases for the final comparison.
-- **Delivered by:** M2.17. **Verified by:** _pending_.
+- **Partly delivered by:** M2.17. The [baseline](../../examples/issue-triage/experiment/README.md) records the
+  dataset digest, date splits, validation metrics, thresholds and caps. Remaining: its labels are maintainers'
+  labels copied as reviews. E3 starts by having a person review the `other` class.
 
 ### REQ-OPT-03 — Quantized experiment
 When data and hardware gates pass and the training boundary is approved, the experiment shall train a low-rank adapter on the train split of a small quantized base using MLX-LM or a justified alternative, tune only on validation and record revisions, seed, parameters, commands, hardware, logs, resource usage and adapter digest.
@@ -52,4 +56,5 @@ predictions, available probabilities, failures and resource measurements, report
 under a documented abstention rule, and keep the test split sealed. If a resource or compatibility
 limit prevents evaluation, record the limit and reproduction details without claiming a result.
 - **Rationale:** Measure whether a fixed choice can handle enough cases to justify further work.
-- **Delivered by:** M2.17. **Verified by:** _pending_.
+- **Delivered by:** M2.17. **Verified by:** the [scorecard](../../examples/issue-triage/experiment/README.md)
+  and its per-issue [answers](../../examples/issue-triage/experiment/validation.csv).
