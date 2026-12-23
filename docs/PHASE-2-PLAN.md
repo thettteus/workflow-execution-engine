@@ -1018,6 +1018,9 @@ Acceptance:
 
 ## M2.17 — Routing-Ready Template Catalog
 
+> **Scope (2026-12-22):** M2.17 is limited to GitHub issue triage, as [ROADMAP](ROADMAP.md) defines it. The
+> tasks marked *deferred* below stay out until the owner asks for them.
+
 **Goal:** ship six templates that each produce comparable, labelable decisions from real traffic.
 
 **Depends on:** M2.14 (watcher, evaluator, cascade).
@@ -1026,32 +1029,35 @@ Acceptance:
 
 Tasks (each its own reviewed commit):
 
-- [ ] Deterministic node categories: preserve the separation between triggers and execution nodes, and
+- [ ] *Deferred.* Deterministic node categories: preserve the separation between triggers and execution nodes, and
       define the first GitHub catalog shapes — `Branch Observer`, `PR Fetcher`, `Issue Fetcher`, and
       `List Issues` — in template and permission metadata. The public local registration/discovery API
       remains E5 after real SDK use validates the shapes.
-- [ ] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
+- [x] Catalog check (REQ-ROUTE-17): a test that fails when a shipped template lacks an agreement path, a
       label source, or a trigger. Each template README states all three.
-- [ ] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,
+- [x] Watcher event kinds (REQ-ROUTE-16): `issue` and `workflow_failure`, with the same dedupe, rule gate,
       and spend cap as REQ-ROUTE-12.
-- [ ] `issue-triage`: one Worker classifies `type`, `priority`, and `area` from an issue URL. A label
-      reader collects the labels maintainers applied later. Read-only.
-- [ ] `ci-failure-triage`: fetch the failed run's jobs and log excerpts, classify the failure
+- [x] `issue-triage`: one Worker classifies `type` from an issue URL. Read-only. `priority` and `area` were
+      left out: few repositories label them, so they cannot be measured. The labels are transcribed by
+      [measure.py](../examples/issue-triage/experiment/measure.py) instead of a label reader in the product.
+- [ ] *Deferred.* `ci-failure-triage`: fetch the failed run's jobs and log excerpts, classify the failure
       (`flaky | infrastructure | test | build | dependency`). Label: a later attempt on the same commit
       passed without a code change → `flaky`. Log download needs a read token. Read-only.
-- [ ] `api-break-check`: clone base and head of a Go pull request, classify public API impact
+- [ ] *Deferred.* `api-break-check`: clone base and head of a Go pull request, classify public API impact
       (`none | additive | breaking`), and label it with `apidiff` through the terminal tool. Needs the Go
       toolchain where the run executes, as `pr-review-autofix` already does for `go test`.
-- [ ] Narrow the shipped catalog to the six templates; `dependency-audit`, `refactor-plan`,
+- [x] Narrow the shipped catalog to templates that pass the check; `dependency-audit`, `refactor-plan`,
       `release-notes`, and `test-generator` stay in `examples/` and their tests keep passing.
-- [ ] Review model pins against the current provider lineup; record the choice per Worker.
-- [ ] Proof: one real run per new template and one evaluation over at least ten labeled cases each, spend
-      recorded here.
+- [ ] *Deferred.* Review model pins against the current provider lineup; record the choice per Worker.
+- [x] Proof for `issue-triage`: one run on a live GitHub issue and an
+      [evaluation](../examples/issue-triage/experiment/README.md) over 120 labeled issues, with local models
+      ($0). On 2026-12-22, live `issue` and `workflow_failure` watches on public repositories each started a run
+      for the next new event, and none repeated after a server restart.
 
 Acceptance:
 
-- [ ] Every shipped template passes the catalog check.
-- [ ] Each new template's evaluation names its label source and reports agreement with an interval.
+- [x] Every shipped template passes the catalog check.
+- [x] Each new template's evaluation names its label source and reports agreement with an interval.
 - [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
 
 ---

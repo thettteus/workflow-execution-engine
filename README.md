@@ -34,7 +34,7 @@ Today you can use local or hosted models. Start from a template or build a workf
 
 ### On the roadmap
 
-- ○ **GitHub Issue Triage (M2.17)** — classify real issues and measure results against independent labels.
+- ○ **[GitHub Issue Triage](examples/issue-triage) (M2.17)** — classify real issues and measure results against independent labels. The [baseline](examples/issue-triage/experiment/README.md) is measured and in review.
 - ○ **QLoRA experiment and serving (E3, E4)** — compare a small quantized model with and without an adapter on unseen issues. If viable, serve it with explicit promotion and rollback.
 - ○ **Official account connections and API (A2)** — support provider-authorized access where available and document the shared API.
 - ○ **Model Context Protocol (A3)** — expose WEE as a server and use explicitly configured tools as a client.
