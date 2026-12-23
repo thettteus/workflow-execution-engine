@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { duration, exactMoney } from '../core/chartData'
-import { workflowLabel } from '../core/labels'
+import { watchSubject, workflowLabel } from '../core/labels'
 import { signal, type SignalKey } from '../core/status'
 import { useLive } from '../liveStore'
 
@@ -83,9 +83,10 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
                 <th scope="row">
                   {workflowLabel(e.workflow)} <small>{e.version}</small>
                   {e.trigger && (
-                    <small title={`Started by a watch on ${e.trigger.repo} ${e.trigger.branch}`}>
+                    <small title={`Started by a watch on ${e.trigger.repo}`}>
                       {' '}
-                      · {e.trigger.branch} @ {e.trigger.commit.slice(0, 7)}
+                      · {watchSubject(e.trigger)}
+                      {e.trigger.commit && ` @ ${e.trigger.commit.slice(0, 7)}`}
                     </small>
                   )}
                 </th>

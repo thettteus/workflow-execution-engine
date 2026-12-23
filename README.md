@@ -34,7 +34,7 @@ Today you can use local or hosted models. Start from a template or build a workf
 
 ### On the roadmap
 
-- ○ **GitHub Issue Triage (M2.17)** — classify real issues and measure results against independent labels.
+- ○ **[GitHub Issue Triage](examples/issue-triage) (M2.17)** — classify real issues and measure results against independent labels. The [baseline](examples/issue-triage/experiment/README.md) is measured and in review.
 - ○ **QLoRA experiment and serving (E3, E4)** — compare a small quantized model with and without an adapter on unseen issues. If viable, serve it with explicit promotion and rollback.
 - ○ **Official account connections and API (A2)** — support provider-authorized access where available and document the shared API.
 - ○ **Model Context Protocol (A3)** — expose WEE as a server and use explicitly configured tools as a client.
@@ -64,14 +64,15 @@ For local inference, start your model server and load a model before opening **R
 - **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
 - **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 
-## Four starter workflows
+## Three starter workflows
 
 | Workflow | Input | Result |
 | --- | --- | --- |
 | [PR Review](examples/pr-review) | Public GitHub PR URL | Review verdict and findings |
-| [Test Generator](examples/test-generator) | Public raw GitHub file URL | Test plan and test file |
 | [Change Risk](examples/change-risk) | Public GitHub Compare API URL | Risk report and suggested actions |
-| [Dependency Audit](examples/dependency-audit) | Manifest path relative to the workspace root | Dependency risk summary |
+| [Issue Triage](examples/issue-triage) | Public GitHub issue URL | One type: bug, feature, docs, or other |
+
+[Test Generator](examples/test-generator) and [Dependency Audit](examples/dependency-audit) run from the CLI.
 
 For smaller models, start with a short diff or a single file. Check findings against the source before acting on them.
 

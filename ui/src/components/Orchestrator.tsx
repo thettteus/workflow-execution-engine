@@ -465,9 +465,9 @@ export function Orchestrator({
       </dl>
       <div className="orchestrator-watches">
         <div>
-          <h3>Branch watches</h3>
+          <h3>GitHub watches</h3>
           <p className="token-muted">
-            Manage runs triggered by branch changes.
+            Runs started by commits, pull requests, issues, or CI failures.
           </p>
         </div>
         <button className="btn" type="button" onClick={onOpenWatches}>

@@ -83,3 +83,11 @@ remains the one field every caller can always depend on.
   server-assigned sha, known only after that call actually runs.
 - **Delivered by:** M2.5 follow-up. **Verified by:** `http.TestBodyJSONResponseFieldIsParsed`,
   `TestBodyJSONResponseAbsentForNonJSONBody`.
+
+### REQ-TOOL-08 — Keep only named response fields
+Where an HTTP call names `responseFields`, the HTTP tool shall keep only those top-level fields of a JSON
+object response, in `body` and in `bodyJson`, before the output is recorded. If the response is not a JSON
+object, or lacks a named field, then the call shall fail.
+- **Rationale:** a context policy admits a whole artifact, so an issue's labels would reach the AI step that is
+  meant to predict them (REQ-OPT-01). Dropping them before recording also keeps them out of datasets.
+- **Delivered by:** M2.17. **Verified by:** `http.TestResponseFieldsKeepsOnlyWhatIsNamed`.

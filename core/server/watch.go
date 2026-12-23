@@ -21,8 +21,9 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
-// Branch watches (REQ-ROUTE-12 `merge` kind, REQ-ROUTE-15) start a workflow
-// when a GitHub branch receives new commits. The service polls the branch head
+// GitHub watches (REQ-ROUTE-12, REQ-ROUTE-15, REQ-ROUTE-16) start a workflow
+// when a branch receives new commits, a pull request changes, an issue is opened,
+// or a CI run fails. For a branch, the service polls the head
 // read-only, records the first head as a baseline, and runs the watched library
 // workflow with a compare URL from the last dispatched head to the new one.
 //
@@ -37,6 +38,7 @@ const (
 	watchStateFile    = "state.json"
 	watchTick         = 15 * time.Second
 	watchMaxRecords   = 50
+	watchMaxSeen      = 1000
 	watchTokenEvery   = time.Minute
 	watchNoTokenEvery = 5 * time.Minute // unauthenticated GitHub allows 60 requests an hour per IP
 )
@@ -45,13 +47,14 @@ var (
 	watchRepoPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 	commitSHAPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	errUnknownWatch  = errors.New("unknown watch")
+	watchEvents      = []string{"merge", "pull_request", "issue", "workflow_failure"}
 )
 
-// Watch is one branch watch.
+// Watch is one GitHub watch.
 type Watch struct {
 	ID       string `json:"id"`
 	Repo     string `json:"repo"`
-	Event    string `json:"event,omitempty"` // merge (default) or pull_request
+	Event    string `json:"event,omitempty"` // merge (default), pull_request, issue, or workflow_failure
 	Branch   string `json:"branch,omitempty"`
 	Workflow string `json:"workflow"` // workflow library entry id
 	Input    string `json:"input"`    // workflow input that receives the compare URL
@@ -93,7 +96,11 @@ type WatchState struct {
 	LastError     string                      `json:"lastError,omitempty"`
 	Pending       *WatchRecord                `json:"pending,omitempty"`
 	PullRequests  map[string]pullRequestState `json:"pullRequests,omitempty"`
-	Records       []WatchRecord               `json:"records,omitempty"`
+	// Since and Seen belong to the issue and workflow_failure kinds: the time of
+	// the newest event at the first check, and the keys settled after it.
+	Since   *time.Time    `json:"since,omitempty"`
+	Seen    []string      `json:"seen,omitempty"`
+	Records []WatchRecord `json:"records,omitempty"`
 }
 
 // RunTrigger is recorded in the params of a run a watch started.
@@ -105,6 +112,7 @@ type RunTrigger struct {
 	Commit string `json:"commit"`
 	Base   string `json:"base"`
 	Number int    `json:"number,omitempty"`
+	Key    string `json:"key,omitempty"`
 	URL    string `json:"url,omitempty"`
 }
 
@@ -273,6 +281,17 @@ func (s *Server) checkWatch(id string) (WatchState, error) {
 		}
 		return st, s.saveWatchState(id, st)
 	}
+	if event := watchEvent(w); event == "issue" || event == "workflow_failure" {
+		events, listETag, unchanged, listErr := s.github.events(event, w.Repo, st.ETag, token)
+		if listErr != nil {
+			st.LastError = listErr.Error()
+			return st, s.saveWatchState(id, st)
+		}
+		if !unchanged && !s.advanceEvents(w, &st, events, now) {
+			st.ETag = listETag
+		}
+		return st, s.saveWatchState(id, st)
+	}
 	if !notModified {
 		st.ETag, st.Head = etag, sha
 	}
@@ -370,49 +389,121 @@ func (s *Server) advancePullRequests(w Watch, st *WatchState, prs []pullRequest,
 			addWatchRecord(st, WatchRecord{At: now, Kind: "skipped", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, Reason: reason})
 			continue
 		}
-		if w.DailyBudgetUSD > 0 {
-			if spent := s.watchSpentToday(*st, now); spent >= w.DailyBudgetUSD {
-				addWatchRecord(st, WatchRecord{At: now, Kind: "skipped", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL,
-					Reason: fmt.Sprintf("daily spend cap reached (US$ %.4f of %.4f)", spent, w.DailyBudgetUSD)})
-				return true
-			}
-		}
-		entry, err := s.readLibraryEntry(w.Workflow)
-		if err != nil {
-			addWatchRecord(st, WatchRecord{At: now, Kind: "failed", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL,
-				Reason: fmt.Sprintf("workflow %q is not in the library", w.Workflow)})
-			return true
-		}
-		trigger := &RunTrigger{Watch: w.ID, Event: "pull_request", Repo: w.Repo, Commit: pr.Head.SHA, Number: pr.Number, URL: pr.HTMLURL}
-		recordKind := "started"
-		st.Pending = &WatchRecord{At: now, Kind: recordKind, Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL}
-		if reason != "" {
-			recordKind = "exploration"
-			st.Pending.Kind = recordKind
-			st.Pending.Reason = "exploration: " + reason
-		}
-		if err := s.saveWatchState(w.ID, *st); err != nil {
-			st.Pending = nil
-			st.LastError = "record dispatch: " + err.Error()
-			return true
-		}
-		execID, _, err := s.startRun(runRequest{Workflow: entry.Path, Inputs: map[string]string{w.Input: pr.HTMLURL}}, trigger)
-		st.Pending = nil
-		if err != nil {
-			addWatchRecord(st, WatchRecord{At: now, Kind: "failed", Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, Reason: err.Error()})
+		if !s.dispatchEvent(w, st, watchedEvent{Key: key, Number: pr.Number, Commit: pr.Head.SHA, URL: pr.HTMLURL}, reason, now) {
 			return true
 		}
 		st.PullRequests[number] = pullRequestState{Head: pr.Head.SHA}
-		addWatchRecord(st, WatchRecord{At: now, Kind: recordKind, Commit: pr.Head.SHA, Key: key, URL: pr.HTMLURL, ExecutionID: execID, Reason: reason})
 	}
 	return deferred
+}
+
+// watchedEvent is one thing on GitHub that starts at most one run.
+type watchedEvent struct {
+	Key    string
+	Number int
+	Commit string
+	URL    string
+	At     time.Time
+	Bot    bool
+}
+
+// dispatchEvent starts the run for one event and records it, or records why it
+// could not. It returns false when the event must be tried again later. gated is
+// the rule that would have skipped the event, when exploration runs it anyway.
+func (s *Server) dispatchEvent(w Watch, st *WatchState, ev watchedEvent, gated string, now time.Time) bool {
+	rec := WatchRecord{At: now, Kind: "started", Commit: ev.Commit, Key: ev.Key, URL: ev.URL}
+	refuse := func(kind, reason string) bool {
+		rec.Kind, rec.Reason = kind, reason
+		addWatchRecord(st, rec)
+		return false
+	}
+	if w.DailyBudgetUSD > 0 {
+		if spent := s.watchSpentToday(*st, now); spent >= w.DailyBudgetUSD {
+			return refuse("skipped", fmt.Sprintf("daily spend cap reached (US$ %.4f of %.4f)", spent, w.DailyBudgetUSD))
+		}
+	}
+	entry, err := s.readLibraryEntry(w.Workflow)
+	if err != nil {
+		return refuse("failed", fmt.Sprintf("workflow %q is not in the library", w.Workflow))
+	}
+	if gated != "" {
+		rec.Kind, rec.Reason = "exploration", gated
+	}
+	pending := rec
+	st.Pending = &pending
+	if err := s.saveWatchState(w.ID, *st); err != nil {
+		st.Pending = nil
+		st.LastError = "record dispatch: " + err.Error()
+		return false
+	}
+	trigger := &RunTrigger{Watch: w.ID, Event: watchEvent(w), Repo: w.Repo, Commit: ev.Commit, Number: ev.Number, Key: ev.Key, URL: ev.URL}
+	execID, _, err := s.startRun(runRequest{Workflow: entry.Path, Inputs: map[string]string{w.Input: ev.URL}}, trigger)
+	st.Pending = nil
+	if err != nil {
+		return refuse("failed", err.Error())
+	}
+	rec.ExecutionID = execID
+	addWatchRecord(st, rec)
+	return true
+}
+
+// advanceEvents starts a run for each issue or failed CI run that appeared since
+// the first check, oldest first and one at a time. Like advancePullRequests, it
+// returns true when an event was left for a later check.
+//
+// shortcut: only the newest 100 events are read per check, so a burst larger
+// than that between two checks loses the oldest; page through the list if a
+// watched repository is that busy.
+func (s *Server) advanceEvents(w Watch, st *WatchState, events []watchedEvent, now time.Time) (deferred bool) {
+	slices.SortFunc(events, func(a, b watchedEvent) int { return a.At.Compare(b.At) })
+	if st.Since == nil {
+		// First observation: remember what is already there, run nothing.
+		since := time.Time{}
+		for _, ev := range events {
+			since = ev.At
+			st.Seen = append(st.Seen, ev.Key)
+		}
+		st.Since = &since
+		addWatchRecord(st, WatchRecord{At: now, Kind: "baseline"})
+		return false
+	}
+	if w.Paused {
+		return true
+	}
+	for _, ev := range events {
+		// Older events can resurface when newer ones leave the list.
+		if ev.At.Before(*st.Since) || slices.Contains(st.Seen, ev.Key) {
+			continue
+		}
+		if s.watchRunActive(*st) {
+			return true
+		}
+		gated := ""
+		if w.SkipBots && ev.Bot {
+			gated = "bot author"
+		}
+		if gated != "" && !exploreKey(ev.Key, w.ExplorationFraction) {
+			addWatchRecord(st, WatchRecord{At: now, Kind: "skipped", Commit: ev.Commit, Key: ev.Key, URL: ev.URL, Reason: gated})
+		} else if !s.dispatchEvent(w, st, ev, gated, now) {
+			return true
+		}
+		st.see(ev.Key)
+	}
+	return false
+}
+
+func (st *WatchState) see(key string) {
+	st.Seen = append(st.Seen, key)
+	if n := len(st.Seen); n > watchMaxSeen {
+		st.Seen = st.Seen[n-watchMaxSeen:]
+	}
 }
 
 func (s *Server) pullRequestGate(w Watch, pr pullRequest, token string) (string, error) {
 	if w.SkipDraft && pr.Draft {
 		return "draft pull request", nil
 	}
-	if w.SkipBots && (strings.EqualFold(pr.User.Type, "Bot") || strings.HasSuffix(strings.ToLower(pr.User.Login), "[bot]")) {
+	if w.SkipBots && pr.User.bot() {
 		return "bot author", nil
 	}
 	if w.MaxDiffLines > 0 || w.SkipDocsOnly {
@@ -473,7 +564,7 @@ func exploreKey(key string, fraction float64) bool {
 func addWatchRecord(st *WatchState, r WatchRecord) {
 	if n := len(st.Records); n > 0 {
 		last := st.Records[n-1]
-		if last.Kind == r.Kind && last.Commit == r.Commit && last.Reason == r.Reason && r.ExecutionID == "" {
+		if last.Kind == r.Kind && last.Commit == r.Commit && last.Key == r.Key && last.Reason == r.Reason && r.ExecutionID == "" {
 			return
 		}
 	}
@@ -523,10 +614,12 @@ func (s *Server) reconcileWatches() {
 		st.Pending = nil
 		for _, execID := range s.listExecutionIDs() {
 			if rp, err := s.readRunParams(execID); err == nil && rp.Trigger != nil &&
-				rp.Trigger.Watch == id && rp.Trigger.Commit == p.Commit {
+				rp.Trigger.Watch == id && rp.Trigger.Commit == p.Commit && (rp.Trigger.Key == "" || rp.Trigger.Key == p.Key) {
 				p.ExecutionID = execID
 				addWatchRecord(&st, p)
-				if rp.Trigger.Event == "pull_request" && rp.Trigger.Number > 0 {
+				if st.Since != nil {
+					st.see(p.Key)
+				} else if rp.Trigger.Event == "pull_request" && rp.Trigger.Number > 0 {
 					if st.PullRequests == nil {
 						st.PullRequests = map[string]pullRequestState{}
 					}
@@ -577,8 +670,12 @@ func (s *Server) validateWatch(req watchCreateRequest) error {
 	switch {
 	case !watchRepoPattern.MatchString(req.Repo):
 		return errors.New("repo must be owner/name")
-	case req.Event != "" && req.Event != "merge" && req.Event != "pull_request":
-		return errors.New("event must be merge or pull_request")
+	case !slices.Contains(watchEvents, watchEvent(Watch{Event: req.Event})):
+		return errors.New("event must be " + strings.Join(watchEvents, ", "))
+	case req.Event == "issue" || req.Event == "workflow_failure":
+		if req.Branch != "" || req.SkipDraft || req.SkipDocsOnly || req.MaxDiffLines != 0 {
+			return fmt.Errorf("branch, skipDraft, skipDocsOnly, and maxDiffLines do not apply to %s watches", req.Event)
+		}
 	case req.Event != "pull_request" && !validBranch(req.Branch):
 		return errors.New("branch is not a valid branch name")
 	case req.DailyBudgetUSD < 0:
@@ -658,7 +755,11 @@ func (s *Server) handleWatchCreate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	base, id := slugify(req.Repo+"-"+req.Branch), ""
+	subject := req.Branch
+	if subject == "" {
+		subject = req.Event
+	}
+	base, id := slugify(req.Repo+"-"+subject), ""
 	for n := 1; id == ""; n++ {
 		id = base
 		if n > 1 {
@@ -775,10 +876,16 @@ type pullRequest struct {
 	Head    struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
-	User struct {
-		Login string `json:"login"`
-		Type  string `json:"type"`
-	} `json:"user"`
+	User githubUser `json:"user"`
+}
+
+type githubUser struct {
+	Login string `json:"login"`
+	Type  string `json:"type"`
+}
+
+func (u githubUser) bot() bool {
+	return strings.EqualFold(u.Type, "Bot") || strings.HasSuffix(strings.ToLower(u.Login), "[bot]")
 }
 
 type pullRequestFile struct {
@@ -841,9 +948,53 @@ func (g githubClient) head(repo, branch, etag, token string) (sha, newETag strin
 }
 
 func (g githubClient) pullRequests(repo, etag, token string) ([]pullRequest, string, bool, error) {
-	req, err := http.NewRequest(http.MethodGet, g.base+"/repos/"+repo+"/pulls?state=open&sort=updated&direction=desc&per_page=100", nil)
+	var prs []pullRequest
+	newETag, notModified, err := g.list("/repos/"+repo+"/pulls?state=open&sort=updated&direction=desc&per_page=100", etag, token, &prs)
+	return prs, newETag, notModified, err
+}
+
+// events lists the newest issues or failed CI runs. GitHub returns pull requests
+// among the issues; they are left out.
+func (g githubClient) events(kind, repo, etag, token string) (events []watchedEvent, newETag string, notModified bool, err error) {
+	if kind == "issue" {
+		var issues []struct {
+			Number      int        `json:"number"`
+			HTMLURL     string     `json:"html_url"`
+			CreatedAt   time.Time  `json:"created_at"`
+			User        githubUser `json:"user"`
+			PullRequest *struct{}  `json:"pull_request"`
+		}
+		newETag, notModified, err = g.list("/repos/"+repo+"/issues?state=all&sort=created&direction=desc&per_page=100", etag, token, &issues)
+		for _, it := range issues {
+			if it.PullRequest == nil && it.Number > 0 {
+				events = append(events, watchedEvent{Key: fmt.Sprintf("%s/%d", repo, it.Number), Number: it.Number, URL: it.HTMLURL, At: it.CreatedAt, Bot: it.User.bot()})
+			}
+		}
+		return events, newETag, notModified, err
+	}
+	var runs struct {
+		WorkflowRuns []struct {
+			ID         int64      `json:"id"`
+			RunAttempt int        `json:"run_attempt"`
+			HTMLURL    string     `json:"html_url"`
+			HeadSHA    string     `json:"head_sha"`
+			UpdatedAt  time.Time  `json:"updated_at"`
+			Actor      githubUser `json:"actor"`
+		} `json:"workflow_runs"`
+	}
+	newETag, notModified, err = g.list("/repos/"+repo+"/actions/runs?status=failure&per_page=100", etag, token, &runs)
+	for _, run := range runs.WorkflowRuns {
+		events = append(events, watchedEvent{Key: fmt.Sprintf("%s/%d/%d", repo, run.ID, run.RunAttempt), Commit: run.HeadSHA, URL: run.HTMLURL, At: run.UpdatedAt, Bot: run.Actor.bot()})
+	}
+	return events, newETag, notModified, err
+}
+
+// list GETs one page of a GitHub collection into v. A matching etag yields
+// notModified and leaves v alone.
+func (g githubClient) list(path, etag, token string, v any) (newETag string, notModified bool, err error) {
+	req, err := http.NewRequest(http.MethodGet, g.base+path, nil)
 	if err != nil {
-		return nil, "", false, err
+		return "", false, err
 	}
 	setGitHubHeaders(req, token)
 	if etag != "" {
@@ -851,20 +1002,19 @@ func (g githubClient) pullRequests(repo, etag, token string) ([]pullRequest, str
 	}
 	resp, err := g.http.Do(req)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("GitHub request failed: %w", err)
+		return "", false, fmt.Errorf("GitHub request failed: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotModified {
-		return nil, etag, true, nil
+		return etag, true, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", false, githubStatusError(resp.StatusCode)
+		return "", false, githubStatusError(resp.StatusCode)
 	}
-	var prs []pullRequest
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&prs); err != nil {
-		return nil, "", false, fmt.Errorf("decode GitHub pull requests: %w", err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(v); err != nil {
+		return "", false, fmt.Errorf("decode GitHub response: %w", err)
 	}
-	return prs, resp.Header.Get("ETag"), false, nil
+	return resp.Header.Get("ETag"), false, nil
 }
 
 func (g githubClient) pullRequestFiles(repo string, number int, token string) ([]pullRequestFile, error) {
@@ -901,7 +1051,7 @@ func setGitHubHeaders(req *http.Request, token string) {
 func githubStatusError(status int) error {
 	switch status {
 	case http.StatusNotFound, http.StatusUnprocessableEntity:
-		return errors.New("repository, branch, or pull request not found; a private repository needs a connection with a read token")
+		return errors.New("repository, branch, or event not found; a private repository needs a connection with a read token")
 	case http.StatusForbidden, http.StatusTooManyRequests:
 		return fmt.Errorf("GitHub refused the request (%d), usually a rate limit; add a connection with a token", status)
 	default:

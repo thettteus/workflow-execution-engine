@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-21
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 is next.
+**Updated:** 2026-12-22
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 is built and measured; it awaits owner review.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -39,7 +39,7 @@ Source review on `main` at `6d1d574`. Verification claims refer to recorded mile
 | CLI, SDK, and serialization | **Implemented; external DX not yet fully validated** | `cli/cmd`, `sdk`, `docs/cli-reference.md`, `docs/sdk-reference.md` | External SDK consumption and boilerplate/discoverability still need measurement |
 | Local control plane, persistence, resume, export, and configuration | **Implemented and verified** | `core/server`, `core/settings`, M2.2, `docs/self-hosted.md` | The product is not a multi-user or hosted offering |
 | UI editing, execution, inspection, metrics, models, and approvals | **Implemented and test-verified; ongoing visual/live proof** | `ui/src`, M2.15/M2.18/M2.19/M2.20 | Demonstration-flow clarity and proof still need work |
-| Practical templates | **Implemented** | `examples/*`, `core/registry`, four starter catalog | Do not expand the catalog before each template has a clear hypothesis and use case |
+| Practical templates | **Implemented** | `examples/*`, `core/registry`, three starter catalog | Do not expand the catalog before each template has a clear hypothesis and use case |
 | Local models | **Implemented and verified** | `core/model/providers/local.go`, `docs/local-models.md`, ADR 0020 | No API charge does not mean zero operational cost |
 | Counterfactual evaluation | **Implemented and verified on 19 PRs** | `core/eval`, `cli/cmd/eval.go`, `core/server/evals.go`, [M2.14 proof](PHASE-2-PLAN.md#m214--model-routing--evaluation) | The approved proof used Qwen3 1.7B and 4B against GPT-4.1. Correctness uses separate labels |
 | Cascade/routing | **Partially implemented** | `core/engine`, `docs/spec/routing.md`, ADR 0018 | Recommendation is still a proposal; no automatic promotion or learned router |
@@ -353,7 +353,7 @@ enforces only the output schema.
 **A1 closure (2026-12-21):** the owner approved step 5, and A1 is closed. REQ-AUTHOR-01..05 are
 verified by the tests named in [spec/authoring.md](spec/authoring.md).
 
-### M2.17 — Reference Workflow: GitHub Issue Triage **[PLANNED]**
+### M2.17 — Reference Workflow: GitHub Issue Triage **[IN REVIEW]**
 
 **Delivers:** [REQ-OPT-01..02 and REQ-OPT-09](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
 Verify read-only classification, independent review, a frozen E1 dataset and a reproducible baseline.
@@ -365,10 +365,22 @@ Compare pretrained Kev-0.8B offline with the untuned generative baseline on vali
 reproducible feasibility limit. Keep test cases sealed for E3. Runtime integration, automatic
 routing and Kev training remain outside this milestone.
 
+**Result (2026-12-22):** on 120 validation issues, Qwen3-4B matches the maintainers' label on 62%, Kev-0.8B on
+48% and Qwen3-1.7B on 35%. No model is accurate enough to label issues unattended. The
+[experiment](../examples/issue-triage/experiment/README.md) has the rules, intervals, limits and steps to run
+it again. The test split has not been evaluated.
+
+**Owner decisions (2026-12-22):** a person reviews the `other` labels at the start of E3 instead of holding
+M2.17 open. `dependency-audit` and `test-generator` leave the gallery and stay in `examples/`.
+
 ### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
 
 **Delivers:** REQ-OPT-03..04. Use the [experiment protocol](PRODUCT-PLAN.md#151-first-complete-experiment).
 Prioritize a quantized base and one adapter. A LoRA-only fallback must be identified separately.
+
+**First step:** a person reviews the 120 issues labeled `other` in the
+[M2.17 dataset](../examples/issue-triage/experiment/README.md) without seeing model answers, then freezes a
+new version. Both baselines are measured again on it before any training.
 
 **Objective:** run one small, reproducible LoRA/QLoRA experiment bounded by available hardware, only if E1 produces enough data.
 

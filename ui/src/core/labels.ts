@@ -1,3 +1,5 @@
+import type { WatchEvent } from './audit'
+
 export function workflowLabel(id: string): string {
   return id
     .replace(/[-_]+/g, ' ')
@@ -6,6 +8,24 @@ export function workflowLabel(id: string): string {
         ? word.toUpperCase()
         : word[0].toUpperCase() + word.slice(1),
     )
+}
+
+/** watchSubject is what a watch looks at, or what started one of its runs. */
+export function watchSubject(w: {
+  event?: WatchEvent
+  branch?: string
+  number?: number
+}): string {
+  switch (w.event) {
+    case 'issue':
+      return w.number ? `issue #${w.number}` : 'new issues'
+    case 'pull_request':
+      return w.number ? `pull request #${w.number}` : 'pull requests'
+    case 'workflow_failure':
+      return 'failed CI runs'
+    default:
+      return w.branch ?? ''
+  }
 }
 
 /** documentName is the name shown for an open workflow: the one a person gave

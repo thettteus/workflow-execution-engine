@@ -1,9 +1,11 @@
 package examples_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -192,7 +194,7 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 // TestPublishedTemplateCatalog verifies the starter workflows and the explicit advanced template (REQ-UI-36).
 func TestPublishedTemplateCatalog(t *testing.T) {
 	expected := map[string]bool{
-		"change-risk": false, "dependency-audit": false, "pr-review": false, "test-generator": false,
+		"change-risk": false, "issue-triage": false, "pr-review": false,
 		"pr-review-autofix": true,
 	}
 	entries, err := filepath.Glob("templates/*.tar")
@@ -229,6 +231,92 @@ func TestPublishedTemplateCatalog(t *testing.T) {
 	}
 	if len(expected) != 0 {
 		t.Fatalf("missing gallery templates: %v", expected)
+	}
+}
+
+// TestCatalogTemplatesCanBeMeasured: each gallery template names, in its README,
+// a discrete output field to compare, where independent labels come from, and
+// what starts it (REQ-ROUTE-17). The field and the trigger must exist.
+func TestCatalogTemplatesCanBeMeasured(t *testing.T) {
+	events := []string{"merge", "pull_request", "issue", "workflow_failure"}
+
+	bundles, _ := filepath.Glob("templates/*.tar")
+	for _, bundle := range bundles {
+		name := strings.TrimSuffix(filepath.Base(bundle), ".tar")
+		readme, err := os.ReadFile(name + "/README.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := func(label string) string {
+			m := regexp.MustCompile(`(?m)^- \*\*` + label + `:\*\* (.+)$`).FindSubmatch(readme)
+			if m == nil {
+				t.Errorf("%s: README does not state its %q", name, label)
+				return ""
+			}
+			return string(m[1])
+		}
+		code := regexp.MustCompile("`([^`]+)`")
+
+		line("Label source")
+
+		wf := readWorkflow(t, name+"/workflow.yaml")
+		inputs := map[string]bool{}
+		for _, in := range wf.Inputs {
+			inputs[in.Name] = true
+		}
+		triggers := code.FindAllStringSubmatch(line("Trigger"), -1)
+		if len(triggers) == 0 {
+			t.Errorf("%s: README names no trigger", name)
+		}
+		for _, m := range triggers {
+			if !inputs[m[1]] && !slices.Contains(events, m[1]) {
+				t.Errorf("%s: %q is neither a watch event nor an input of the workflow", name, m[1])
+			}
+		}
+
+		fields := code.FindAllStringSubmatch(line("Compare"), -1)
+		if len(fields) == 0 {
+			t.Errorf("%s: README names no field to compare", name)
+		}
+		for _, m := range fields {
+			workerID, field, _ := strings.Cut(m[1], ".")
+			worker := readWorker(t, name+"/"+workerID+".worker.yaml")
+			props, _ := worker.Contract.OutputSchema["properties"].(map[string]any)
+			prop, _ := props[field].(map[string]any)
+			required, _ := worker.Contract.OutputSchema["required"].([]any)
+			if _, enum := prop["enum"]; (!enum && prop["type"] != "boolean") || !slices.Contains(required, any(field)) {
+				t.Errorf("%s: %s must be a required field with a fixed set of values", name, m[1])
+			}
+		}
+	}
+}
+
+// TestIssueTriageNeverSeesTheAnswer: the read keeps only the opening text, the AI
+// step sees nothing else, and no step writes (REQ-OPT-01).
+func TestIssueTriageNeverSeesTheAnswer(t *testing.T) {
+	v, err := validate.NewValidator()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wf := readWorkflow(t, "issue-triage/workflow.yaml")
+	worker := readWorker(t, "issue-triage/classify-issue.worker.yaml")
+	if err := v.Validate(validate.KindWorkflow, wf, nil); err != nil {
+		t.Error(err)
+	}
+	if err := v.Validate(validate.KindWorker, worker, nil); err != nil {
+		t.Error(err)
+	}
+	if err := validate.Graph(&wf, nil); err != nil {
+		t.Error(err)
+	}
+	if len(wf.Nodes) != 2 || wf.Nodes[0].Tool == nil || wf.Nodes[0].Tool.Input["method"] != "GET" {
+		t.Fatalf("want one GET and one AI step, got %+v", wf.Nodes)
+	}
+	if got := fmt.Sprint(wf.Nodes[0].Tool.Input["responseFields"]); got != "[title body]" {
+		t.Errorf("responseFields = %s, want only the opening title and body", got)
+	}
+	if p := worker.ContextPolicy; p.Mode != domain.ContextArtifacts || p.Params == nil || !slices.Equal(p.Params.Artifacts, []string{"read-issue"}) {
+		t.Errorf("context policy = %+v", p)
 	}
 }
 

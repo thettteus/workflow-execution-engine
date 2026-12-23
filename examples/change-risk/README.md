@@ -25,3 +25,9 @@ wee watch create --event merge --repo OWNER/REPO --branch main \
 
 The watcher supplies a compare URL from the last dispatched head to the new
 head. It records the trigger and never writes to GitHub.
+
+## Measuring it
+
+- **Compare:** `risk-report.risk`
+- **Label source:** a person's rating of the same comparison, entered with `wee eval annotate`, recorded outside the run
+- **Trigger:** a `merge` watch, or the `compareUrl` input

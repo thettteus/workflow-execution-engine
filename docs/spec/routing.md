@@ -205,7 +205,11 @@ The watcher shall also accept two read-only event kinds: **`issue`**, an issue o
 number), whose run receives the issue URL; and **`workflow_failure`**, a failed CI workflow run, keyed by
 (repo, run ID, attempt), whose run receives the run URL. Both follow REQ-ROUTE-12's dedupe, rule gate, and
 spend cap.
-- **Planned for:** M2.17. **Acceptance:** each kind starts exactly one run per key and none after a restart.
+Both take the bot-author gate and exploration; branch, draft, docs-only, and diff-size options do not apply
+and are refused. The first check records what already exists and runs nothing.
+- **Delivered by:** M2.17, with `wee watch create` and the GitHub watches form. **Verified by:**
+  `server.TestEventWatchStartsOneRunPerKeyAcrossRestart`,
+  `BranchWatches.test.tsx`.
 
 ## Template catalog
 
@@ -216,8 +220,10 @@ its trigger (a watch event kind or a manual input). A label source shall be a de
 human decision recorded outside the run, never the run's own output.
 - **Rationale:** the catalog is where routing and evaluation get their data. A template whose output cannot
   be compared or labeled cannot show whether a cheaper model is good enough.
-- **Planned for:** M2.17. **Acceptance:** a catalog test fails for a shipped template that lacks an
-  agreement path, a label source, or a trigger.
+- **Delivered by:** M2.17. Each template README states the three under "Measuring it", and
+  `examples.TestCatalogTemplatesCanBeMeasured` fails when one is missing or names a field or trigger that does
+  not exist. `dependency-audit` and `test-generator` have no discrete field, so they left the gallery and stay
+  in `examples/`.
 
 ## Workspace evaluation jobs
 
