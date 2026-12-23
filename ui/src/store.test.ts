@@ -196,6 +196,15 @@ describe('workspace store', () => {
     expect(useWorkspace.getState().nodes).toHaveLength(2)
   })
 
+  it('keeps references to a step that gets a new name', () => {
+    useWorkspace.getState().importText(yaml, 'yaml')
+    const s = useWorkspace.getState()
+    s.updateNodeBody('b', { id: 'b', tool: { toolName: 'filesystem', input: { op: 'read', path: '${a.path}' } } })
+    s.updateNodeBody('a', { ...s.nodes[0].data.node, id: 'pick' })
+    expect(useWorkspace.getState().workflow().nodes[1].tool?.input.path).toBe('${pick.path}')
+    expect(useWorkspace.getState().workflow().edges[0].from).toBe('pick')
+  })
+
   it('places added nodes without overlap and can re-layout them', () => {
     const s = useWorkspace.getState()
     s.addNode({ id: 'x', worker: 'wx@1.0.0' })

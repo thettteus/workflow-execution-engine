@@ -24,6 +24,7 @@ import {
   toGraph,
   type WorkflowMeta,
 } from './core/graph'
+import { renameReferences } from './core/steps'
 import {
   arrangeGraph,
   COMPACT_HEIGHT,
@@ -350,9 +351,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((state) => {
       const next = {
         ...state,
-        nodes: state.nodes.map((n) =>
-          n.id === id ? { ...n, id: node.id, data: { ...n.data, node } } : n,
-        ),
+        nodes: state.nodes.map((n) => {
+          if (n.id === id)
+            return { ...n, id: node.id, data: { ...n.data, node } }
+          if (node.id === id) return n
+          const body = renameReferences(n.data.node, id, node.id)
+          return { ...n, data: { ...n.data, node: body } }
+        }),
         edges: state.edges.map((edge) => ({
           ...edge,
           source: edge.source === id ? node.id : edge.source,
