@@ -4801,6 +4801,35 @@ html:has(.workspace-dialog[open]) {
   flex: 1;
 }
 
+.step-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 3px;
+  color: var(--color-text);
+}
+
+.step-icon[data-step='ai'] {
+  border-color: transparent;
+  border-radius: 50%;
+  background: var(--color-text);
+  color: var(--color-accent);
+}
+
+/* On a dark surface the circle is the light part, so it takes the lime. */
+:root[data-theme='dark'] .step-icon[data-step='ai'] {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
+
+.step-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
 .step-card-heading .step-menu {
   margin-inline-end: -6px;
 }
