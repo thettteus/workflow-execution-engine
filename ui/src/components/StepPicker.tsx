@@ -2,6 +2,7 @@ import { Command } from 'cmdk'
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 
+import { workflowLabel } from '../core/labels'
 import { useEscape, useReturnFocus } from '../core/keyboard'
 import { closeStepPicker, useStepPicker, type PickerPlace } from '../core/stepPicker'
 import { stepActions } from '../core/steps'
@@ -60,11 +61,12 @@ function OpenPicker({ place, onAskAI }: { place: PickerPlace; onAskAI?: () => vo
           <p className="step-picker-place">
             {place.before ? (
               <>
-                Between <b>{after}</b> and <b>{place.before}</b>
+                Between <b>{workflowLabel(after)}</b> and{' '}
+                <b>{workflowLabel(place.before)}</b>
               </>
             ) : (
               <>
-                After <b>{after}</b>
+                After <b>{workflowLabel(after)}</b>
               </>
             )}
           </p>

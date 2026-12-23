@@ -15,7 +15,7 @@ describe('steps', () => {
     const say = (toolName: string, input: Record<string, unknown>) =>
       describeStep({ id: 's', tool: { toolName, input } })
     expect(say('filesystem', { op: 'read', path: 'a.txt' })).toEqual({ does: 'Read a.txt' })
-    expect(say('filesystem', { op: 'write', path: '${pick.path}' }).does).toBe('Write path from pick')
+    expect(say('filesystem', { op: 'write', path: '${pick.path}' }).does).toBe('Write path from Pick')
     expect(say('terminal', { command: 'npm', args: ['test'] }).does).toBe('npm test')
     expect(say('http', { method: 'GET', url: 'https://api.test/x' }).does).toBe('Get api.test/x')
     expect(say('git', { op: 'commit' }).needs).toBe('Write the message')

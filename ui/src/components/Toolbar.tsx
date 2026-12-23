@@ -27,7 +27,7 @@ import { describeStep, notAllowed } from '../core/steps'
 import { useToolAccess } from '../toolAccess'
 import { Menu } from './Menu'
 import { RunInputsModal } from './RunInputsModal'
-import { documentName, inputLabel } from '../core/labels'
+import { workflowLabel, documentName, inputLabel } from '../core/labels'
 
 // Toolbar is the Editor's single header row: what is open on the left, what you
 // can do with it on the right (REQ-UI-45). It also owns starting a run
@@ -264,7 +264,7 @@ export function Toolbar({
       </span>
     ) : blocked ? (
       <span className="workflow-run-warning" role="status">
-        <mark>{blocked.id} is not ready</mark>: {blocked.why}
+        <mark>{workflowLabel(blocked.id)} is not ready</mark>: {blocked.why}
         <button
           type="button"
           onClick={() => useWorkspace.getState().selectNode(blocked.id)}

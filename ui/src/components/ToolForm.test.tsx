@@ -58,7 +58,7 @@ describe('ToolForm (REQ-UI-42)', () => {
     ])
     fireEvent.change(pick, { target: { value: '${read.content}' } })
     expect(step('save').tool?.input.content).toBe('${read.content}')
-    expect(screen.getByText('content from read')).toBeInTheDocument()
+    expect(screen.getByText('content from Read')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove the value of Content' }))
     expect(step('save').tool?.input.content).toBe('')
   })

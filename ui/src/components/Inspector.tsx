@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { useState } from 'react'
 
+import { workflowLabel } from '../core/labels'
 import type { Audit } from '../core/audit'
 import {
   contextHashesFor,
@@ -87,7 +88,7 @@ export function Inspector({
         <span className="step-title" title={selected?.id}>
           {look && <StepIcon name={look.icon} />}
           <span className="min-w-0">
-            <span className="block truncate">{selected?.id ?? 'Workflow'}</span>
+            <span className="block truncate">{selected ? workflowLabel(selected.id) : 'Workflow'}</span>
             {look && <small>{look.label}</small>}
           </span>
         </span>
@@ -251,7 +252,7 @@ function WorkflowInspector({
                   onClick={() => useWorkspace.getState().selectNode(node.id)}
                 >
                   <StepIcon name={stepLook(node).icon} />
-                  <strong>{node.id}</strong>
+                  <strong title={node.id}>{workflowLabel(node.id)}</strong>
                   <small>{stepLook(node).label}</small>
                 </button>
               </li>

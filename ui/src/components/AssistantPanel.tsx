@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
+import { workflowLabel } from '../core/labels'
 import { useEscape } from '../core/keyboard'
 import {
   acceptDraft,
@@ -203,7 +204,7 @@ export function AssistantPanel({
           text: description,
           stepId: step?.id,
           target: step
-            ? `${step.id} in ${workflow?.name}`
+            ? `${workflowLabel(step.id)} in ${workflow?.name}`
             : libraryId
               ? (workflow?.name ?? '')
               : 'New workflow',
@@ -402,7 +403,7 @@ export function AssistantPanel({
               {!libraryId
                 ? 'What should the workflow do?'
                 : step
-                  ? `What should change in ${step.id}?`
+                  ? `What should change in ${workflowLabel(step.id)}?`
                   : `What should change in ${workflow?.name}?`}
             </h3>
             <p>
@@ -651,7 +652,9 @@ function Target({
             <>
               Changes{' '}
               <strong>
-                {scope === 'step' ? workflow?.step?.id : workflow?.name}
+                {scope === 'step' && workflow?.step
+                  ? workflowLabel(workflow.step.id)
+                  : workflow?.name}
               </strong>
             </>
           )}
@@ -712,10 +715,11 @@ function grouped(result: AuthorDraft) {
   for (const c of result.changes ?? []) {
     let title = c.target[0].toUpperCase() + c.target.slice(1)
     if (c.target === 'edges') title = 'Order of the steps'
-    if (c.target.startsWith('node ')) title = c.target.slice(5)
+    if (c.target.startsWith('node ')) title = workflowLabel(c.target.slice(5))
     if (c.target.startsWith('worker ')) {
       const ref = c.target.slice(7)
-      title = nodes.find((n) => n.worker === ref)?.id ?? ref
+      const step = nodes.find((n) => n.worker === ref)
+      title = step ? workflowLabel(step.id) : ref
     }
     groups.set(title, [...(groups.get(title) ?? []), c])
   }
@@ -765,7 +769,7 @@ function Reply({
   const problems = result.problems ?? []
   // The step is a request to the model, not a limit WEE can enforce.
   const beyond = stepId
-    ? groups.map(([title]) => title).filter((title) => title !== stepId)
+    ? groups.map(([title]) => title).filter((title) => title !== workflowLabel(stepId))
     : []
   return (
     <div className="assistant-review">
@@ -790,7 +794,7 @@ function Reply({
         <div className="assistant-draft">
           {beyond.length > 0 && (
             <p className="permission assistant-beyond">
-              You asked about {stepId}. This draft also changes:{' '}
+              You asked about {workflowLabel(stepId!)}. This draft also changes:{' '}
               {beyond.join(', ')}.
             </p>
           )}

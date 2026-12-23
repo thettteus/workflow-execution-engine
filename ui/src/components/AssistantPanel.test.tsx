@@ -106,7 +106,7 @@ describe('AssistantPanel', () => {
     const call = vi.spyOn(liveClient, 'draftWorkflow').mockResolvedValue(draft)
     const { onClearStep, rerender } = open({ workflow: { ...triage, step: { id: 'classify', icon: 'ai' } } })
     const target = screen.getByRole('group', { name: 'What this request changes' })
-    expect(target).toHaveTextContent('Changes classifyOne step of Triage.')
+    expect(target).toHaveTextContent('Changes ClassifyOne step of Triage.')
     fireEvent.click(screen.getByRole('radio', { name: 'Whole workflow' }))
     expect(onClearStep).toHaveBeenCalled()
     fireEvent.click(screen.getByRole('radio', { name: 'New workflow' }))
@@ -114,9 +114,9 @@ describe('AssistantPanel', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'This step' }))
 
     ask('Tighten it.')
-    expect(await screen.findByText('classify in Triage')).toBeInTheDocument()
+    expect(await screen.findByText('Classify in Triage')).toBeInTheDocument()
     // The step is only asked for, so a draft that goes further says so.
-    expect(await screen.findByText(/This draft also changes: save/)).toBeInTheDocument()
+    expect(await screen.findByText(/This draft also changes: Save/)).toBeInTheDocument()
     expect(call.mock.calls[0][1]).toMatchObject({ libraryId: 'triage' })
 
     rerender({ workflow: { name: 'Sketch' } })

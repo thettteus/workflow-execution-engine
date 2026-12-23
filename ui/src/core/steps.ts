@@ -1,3 +1,4 @@
+import { workflowLabel } from './labels'
 import { nodeKind, type Node as WFNode, type Worker } from './model'
 
 // Everything the editor says about a step in plain words: what kinds there
@@ -169,7 +170,8 @@ export function readReference(value: string): string | null {
     return `environment variable ${inner.slice(4).split(':-')[0]}`
   if (inner.startsWith('connection:')) return `connection ${inner.slice(11)}`
   const [step, ...path] = inner.split('.')
-  return path.length > 0 ? `${path.join('.')} from ${step}` : `result of ${step}`
+  const name = workflowLabel(step)
+  return path.length > 0 ? `${path.join('.')} from ${name}` : `result of ${name}`
 }
 
 const shown = (value: string) => readReference(value) ?? value

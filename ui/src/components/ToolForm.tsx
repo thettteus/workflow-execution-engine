@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
+import { workflowLabel } from '../core/labels'
 import type { Node as WFNode } from '../core/model'
 import {
   joinCommand,
@@ -373,7 +374,7 @@ function useValueChoices(id: string): ValueChoice[] {
         outputsOf(node, workers[i]).map((field) => ({
           value: `\${${node.id}.${field}}`,
           label: field,
-          from: `From ${node.id}`,
+          from: `From ${workflowLabel(node.id)}`,
         })),
       ),
       ...(inputs ?? []).map(({ name }) => ({
