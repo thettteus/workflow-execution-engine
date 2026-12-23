@@ -422,7 +422,16 @@ its connections and offer to undo. The UI shall let the person change an AI step
 saved as REQ-UI-34 describes.
 - **Rationale:** adding steps only through the command palette and deleting them only with a key press leaves
   the two most basic edits undiscoverable.
-- **Planned for:** M2.18.
+- **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`, `store.test.ts`.
+
+### REQ-UI-50 — Find a step by what it does
+Every control that adds a step shall open one searchable list of actions in plain words (for example "Read a
+file" or "Run a command"), grouped as AI, Files, Commands and web, and Git. A person shall be able to add a
+step after another step, or inside a connection, which keeps the connection's condition. The new step shall
+be selected, in view, and named after its action, and adding it shall undo as one edit.
+- **Rationale:** a person knows what should happen next, not which tool ID and action name do it.
+- **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`, `core/steps.test.ts`, `store.test.ts`.
+
 
 ### REQ-UI-38 — Step settings panel
 The step settings panel shall group its fields under clear headings with each label above its field, keep the

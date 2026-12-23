@@ -94,7 +94,7 @@ describe('App', () => {
   it('saves the credential-free first step and runs it only when requested', async () => {
     const entry = {
       id: 'list-files',
-      name: 'Files',
+      name: 'List a folder',
       path: 'workflows/list-files/workflow.yaml',
       workflowId: 'list-files',
       version: '0.1.0',
@@ -108,7 +108,7 @@ describe('App', () => {
     const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
     try {
       render(<App />)
-      fireEvent.click(screen.getByRole('button', { name: /^Files/ }))
+      fireEvent.click(screen.getByRole('button', { name: /^List a folder/ }))
       const runButton = await screen.findByRole('button', { name: 'Run' })
       expect(create).toHaveBeenCalledWith(
         expect.any(String),
@@ -219,14 +219,14 @@ describe('App', () => {
     fireEvent.keyDown(window, { key: 't', metaKey: true })
 
     expect(useWorkspace.getState().workflow().nodes).toEqual([
-      { id: 'worker-1', worker: 'worker-1@1.0.0' },
-      { id: 'terminal-1', tool: { toolName: 'terminal', input: {} } },
+      { id: 'ai-step', worker: 'ai-step@1.0.0' },
+      { id: 'run-command', tool: { toolName: 'terminal', input: {} } },
     ])
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
     expect(useWorkspace.getState().workflow().nodes).toEqual([
-      { id: 'worker-1', worker: 'worker-1@1.0.0' },
+      { id: 'ai-step', worker: 'ai-step@1.0.0' },
     ])
   })
 

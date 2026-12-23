@@ -183,14 +183,14 @@ export function CommandPalette({
             <Item
               icon="W"
               hint="node"
-              onSelect={() => run(() => addStep('worker'))}
+              onSelect={() => run(() => addStep({ name: 'ai-step' }))}
             >
               Add AI step
             </Item>
             <Item
               icon="T"
               hint="node"
-              onSelect={() => run(() => addStep('tool'))}
+              onSelect={() => run(() => addStep({ name: 'run-command', tool: { toolName: 'terminal', input: {} } }))}
             >
               Add tool step
             </Item>

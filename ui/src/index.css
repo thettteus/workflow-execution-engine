@@ -1636,9 +1636,11 @@ select:not([multiple]):not([size]) {
 }
 
 .welcome-canvas {
+  --grid-dot: 16%;
   height: 100%;
   overflow: auto;
-  padding: clamp(20px, 6vw, 88px);
+  padding: max(var(--header-space), clamp(20px, 6vw, 88px)) clamp(20px, 6vw, 88px)
+    calc(var(--dock-bottom) + 64px) max(var(--dock-left) + 20px, clamp(20px, 6vw, 88px));
   align-content: safe center;
 }
 
@@ -4303,7 +4305,8 @@ html:has(.workspace-dialog[open]) {
   background-image:
     radial-gradient(
       circle,
-      color-mix(in srgb, var(--color-text-subtle) 30%, transparent) 1px,
+      color-mix(in srgb, var(--color-text-subtle) var(--grid-dot, 30%), transparent)
+        1px,
       transparent 1px
     ),
     linear-gradient(
@@ -4316,6 +4319,26 @@ html:has(.workspace-dialog[open]) {
     100% 100%;
 }
 
+/* The shell draws the dots, so they run under everything that floats. */
+.canvas-grid .canvas-grid {
+  background: none;
+}
+
+.canvas-grid:has(.welcome-canvas) {
+  --grid-dot: 16%;
+}
+
+.canvas-actions {
+  position: absolute;
+  z-index: 10;
+  top: var(--header-space);
+  right: 12px;
+}
+
+:has(> .wee-flow) {
+  container: canvas / inline-size;
+}
+
 .wee-flow .react-flow__controls {
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -4326,7 +4349,8 @@ html:has(.workspace-dialog[open]) {
 .wee-flow .react-flow__controls-button {
   width: 32px;
   height: 32px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 0;
+  --xy-controls-button-border-color: var(--color-border);
   background: var(--color-surface);
   color: var(--color-text-muted);
   fill: currentColor;
@@ -4338,7 +4362,7 @@ html:has(.workspace-dialog[open]) {
 }
 
 .wee-flow .react-flow__controls-button:last-child {
-  border-bottom: 0;
+  border-right: 0;
 }
 
 .wee-flow .react-flow__controls-button svg {
@@ -4828,6 +4852,170 @@ html:has(.workspace-dialog[open]) {
 .step-icon svg {
   width: 16px;
   height: 16px;
+}
+
+/* A step goes after the last card, or in the middle of a connection. */
+.step-add {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: pointer;
+  pointer-events: all;
+  transition:
+    opacity var(--motion-fast),
+    background-color var(--motion-fast),
+    scale var(--motion-fast);
+}
+
+/* A larger target than the mark. */
+.step-add::after {
+  position: absolute;
+  inset: -8px;
+  content: '';
+}
+
+.step-add svg {
+  width: 14px;
+  height: 14px;
+}
+
+.step-add:hover {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  scale: 1.12;
+}
+
+.step-add[data-on='right'] {
+  top: calc(50% - 12px);
+  left: calc(100% + 14px);
+}
+
+.step-add[data-on='left'] {
+  top: calc(50% - 12px);
+  right: calc(100% + 14px);
+}
+
+.step-add[data-on='bottom'] {
+  top: calc(100% + 12px);
+  left: calc(50% - 12px);
+}
+
+.step-add[data-on='edge'] {
+  top: 0;
+  left: 0;
+}
+
+@media (hover: hover) {
+  .step-add[data-on='edge']:not([data-over='true'], :focus-visible) {
+    opacity: 0;
+  }
+}
+
+.step-picker {
+  position: fixed;
+  z-index: 60;
+  width: min(360px, calc(100vw - 24px));
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text);
+  font-size: 13px;
+  animation: pop-in 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+:is(.step-picker, .palette) [cmdk-input] {
+  width: 100%;
+  padding: 13px 16px 12px;
+  border-block-end: 1px solid var(--color-border);
+  background: transparent;
+  font-size: 14px;
+  outline: none;
+}
+
+:is(.step-picker, .palette) [cmdk-input]::placeholder {
+  color: var(--color-text-subtle);
+}
+
+.step-picker-place {
+  overflow: hidden;
+  padding: 9px 16px 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-picker-place b {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+:is(.step-picker, .palette) [cmdk-list] {
+  max-height: min(360px, calc(100dvh - 140px));
+  padding: 4px 6px 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+:is(.step-picker, .palette) [cmdk-group-heading] {
+  padding: 8px 10px 3px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+:is(.step-picker, .palette) [cmdk-item],
+.step-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  text-align: start;
+  cursor: pointer;
+}
+
+:is(.step-picker, .palette) [cmdk-item][data-selected='true'],
+.step-row:hover {
+  background: var(--color-surface-muted);
+}
+
+:is(.step-picker, .palette) strong,
+.step-row strong {
+  flex: none;
+  font-weight: 600;
+}
+
+:is(.step-picker, .palette) small,
+.step-row small {
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.step-picker, .palette) [cmdk-empty] {
+  padding: 14px 10px 8px;
+  color: var(--color-text-muted);
+}
+
+@media (width < 45rem) {
+  .step-picker {
+    top: auto !important;
+    bottom: calc(var(--dock-bottom) + 4px) !important;
+    left: 12px !important;
+  }
 }
 
 .step-card-heading .step-menu {
@@ -5491,7 +5679,7 @@ html:has(.workspace-dialog[open]) {
 /* Add step sits at the bottom center of the canvas, clear of the zoom controls. */
 .step-dock {
   position: absolute;
-  bottom: 16px;
+  bottom: var(--canvas-bottom);
   left: 50%;
   z-index: 20;
   display: grid;
@@ -5511,31 +5699,9 @@ html:has(.workspace-dialog[open]) {
   font-size: 13px;
 }
 
-.step-dock-toggle span {
-  font-size: 16px;
-  line-height: 1;
-}
-
-.step-dock-menu {
-  display: grid;
-  gap: 2px;
-  width: 280px;
-  padding: 6px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-md);
-}
-
-.step-dock-note {
-  padding: 4px 10px 6px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.step-dock-note span {
-  color: var(--color-text);
-  font-family: var(--font-mono, ui-monospace, monospace);
+.step-dock-toggle svg {
+  width: 14px;
+  height: 14px;
 }
 
 .step-choices button {

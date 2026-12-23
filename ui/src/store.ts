@@ -30,7 +30,7 @@ import {
   PREVIEW_HEIGHT,
   STEP_WIDTH,
 } from './core/layout'
-import type { Node as WFNode, Workflow } from './core/model'
+import type { Node as WFNode, ToolCall, Workflow } from './core/model'
 import {
   type Format,
   formatForPath,
@@ -106,8 +106,13 @@ export interface WorkspaceState {
   markSaved: () => void
   relayout: () => void
   undo: () => void
-  /** addStep adds a fresh AI step, or a tool step for the named tool, and selects it. */
-  addStep: (kind: 'worker' | 'tool', toolName?: string, input?: Record<string, unknown>) => void
+  /** addStep adds an AI step, or a tool step for the given call, and selects
+   *  it. It follows `after`, else the selected step, else the last one; with
+   *  `before` too it goes into that connection. */
+  addStep: (
+    step: { name: string; tool?: ToolCall },
+    place?: { after?: string; before?: string },
+  ) => void
   /** removeNodes deletes steps with their connections as one undoable edit. */
   removeNodes: (ids: string[]) => void
   /** The steps the last delete removed, with the history entry that restores
@@ -189,7 +194,11 @@ export function stepToFollow(nodes: CanvasNode[], edges: CanvasEdge[]) {
 // positionAfter places a step right of its source, or in the next free grid
 // slot when that spot is taken.
 function positionAfter(source: CanvasNode, nodes: CanvasNode[]) {
-  const spot = { x: source.position.x + STEP_WIDTH + 80, y: source.position.y }
+  const { x, y } = source.position
+  const spot =
+    source.sourcePosition === 'bottom'
+      ? { x, y: y + (source.data.compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT) + 28 }
+      : { x: x + STEP_WIDTH + 80, y }
   const taken = nodes.some(
     (n) =>
       Math.abs(n.position.x - spot.x) < STEP_WIDTH + 28 &&
@@ -448,44 +457,59 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         ...applyCurrentDocument(next, dirty),
       }
     }),
-  addStep: (kind, toolName = 'terminal', input = {}) =>
+  addStep: (step, place) =>
     set((state) => {
       const taken = new Set(state.nodes.map((n) => n.id))
-      const base = kind === 'worker' ? 'worker' : toolName
-      let i = 1
-      while (taken.has(`${base}-${i}`)) i++
-      const id = `${base}-${i}`
-      const node: WFNode =
-        kind === 'worker'
-          ? { id, worker: `${id}@1.0.0` }
-          : { id, tool: { toolName, input } }
+      let id = step.name
+      for (let i = 2; taken.has(id); i++) id = `${step.name}-${i}`
+      const node: WFNode = step.tool
+        ? { id, tool: step.tool }
+        : { id, worker: `${id}@1.0.0` }
       // A step with no connection fails validation once a workflow has two
       // steps, so a new step follows the selected step, or the last one.
-      const from = state.selectedNodeId ?? stepToFollow(state.nodes, state.edges)
+      const from =
+        place?.after ??
+        state.selectedNodeId ??
+        stepToFollow(state.nodes, state.edges)
       const source = state.nodes.find((n) => n.id === from)
-      const next = {
-        ...state,
-        nodes: [
-          ...state.nodes,
-          {
-            id,
-            position: source
-              ? positionAfter(source, state.nodes)
-              : nextNodePosition(state.nodes),
-            data: { node },
-          },
-        ],
-        edges: source
-          ? addEdge(
-              { source: source.id, target: id, sourceHandle: null, targetHandle: null },
-              state.edges,
-            )
-          : state.edges,
-        selectedNodeId: id,
-      }
+      const split = state.edges.find(
+        (e) => e.source === from && e.target === place?.before,
+      )
+      const connect = (source: string, target: string, edges: CanvasEdge[]) =>
+        addEdge(
+          { source, target, sourceHandle: null, targetHandle: null },
+          edges,
+        )
+      let nodes: CanvasNode[] = [
+        ...state.nodes,
+        {
+          id,
+          position: source
+            ? positionAfter(source, state.nodes)
+            : nextNodePosition(state.nodes),
+          ...(source && {
+            sourcePosition: source.sourcePosition,
+            targetPosition: source.targetPosition,
+          }),
+          data: { node, compact: source?.data.compact },
+        },
+      ]
+      let edges = state.edges
+      if (split) {
+        // The first half keeps the condition: it reads the source's output.
+        edges = connect(
+          id,
+          split.target,
+          edges.map((e) =>
+            e === split ? { ...e, id: `${e.source}->${id}`, target: id } : e,
+          ),
+        )
+        nodes = arrangeGraph(nodes, edges)
+      } else if (source) edges = connect(source.id, id, edges)
+      const next = { ...state, nodes, edges, selectedNodeId: id }
       return {
-        nodes: next.nodes,
-        edges: next.edges,
+        nodes,
+        edges,
         selectedNodeId: id,
         history: pushHistory(state),
         ...applyCurrentDocument(next),

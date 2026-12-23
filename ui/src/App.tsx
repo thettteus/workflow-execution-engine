@@ -122,7 +122,13 @@ export default function App() {
       }
       if (key === 'w' || key === 't') {
         e.preventDefault()
-        useWorkspace.getState().addStep(key === 'w' ? 'worker' : 'tool')
+        useWorkspace
+          .getState()
+          .addStep(
+            key === 'w'
+              ? { name: 'ai-step' }
+              : { name: 'run-command', tool: { toolName: 'terminal', input: {} } },
+          )
       }
     }
     window.addEventListener('keydown', onKey)

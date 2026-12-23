@@ -139,7 +139,7 @@ describe('Canvas', () => {
 
     useLive.setState({ serverUrl: 'http://setup-none' })
     const first = render(<Canvas onOpenSettings={onOpenSettings} />)
-    expect(screen.getByRole('button', { name: /^Files/ })).toBeEnabled()
+    expect(screen.getByRole('button', { name: /^List a folder/ })).toBeEnabled()
     fireEvent.click(
       await screen.findByRole('button', { name: 'Set up a model' }),
     )
@@ -167,23 +167,23 @@ describe('Canvas', () => {
   it('adds a step from the dock and undoes a delete from its notice', () => {
     render(<Canvas />)
     fireEvent.click(screen.getByRole('button', { name: /Add step/ }))
-    fireEvent.click(screen.getByRole('button', { name: /HTTP request/ }))
+    fireEvent.click(screen.getByRole('option', { name: /Get from a URL/ }))
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
       'a',
-      'http-1',
+      'get-url',
     ])
 
     // React Flow hides unmeasured nodes in jsdom, so find by label, not role.
-    fireEvent.click(screen.getByLabelText('Actions for step http-1'))
+    fireEvent.click(screen.getByLabelText('Actions for step get-url'))
     fireEvent.click(screen.getByText('Delete step'))
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['a'])
-    expect(screen.getByRole('status')).toHaveTextContent('Deleted http-1')
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted get-url')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
       'a',
-      'http-1',
+      'get-url',
     ])
-    expect(screen.queryByText('Deleted http-1')).not.toBeInTheDocument()
+    expect(screen.queryByText('Deleted get-url')).not.toBeInTheDocument()
   })
 
   it('saves a model picked on the step as a new step version', async () => {
