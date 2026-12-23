@@ -10,8 +10,8 @@
 package author
 
 import (
-	_ "embed"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -210,7 +210,7 @@ func defaultLists(b *Bundle) {
 	}
 }
 
-const example = `{"workflow":{"id":"issue-triage","version":"0.1.0","nodes":[{"id":"read-issue","tool":{"toolName":"filesystem","input":{"op":"read","path":"${input:issueFile}"}}},{"id":"classify","worker":"issue-classifier@0.1.0"},{"id":"save-label","tool":{"toolName":"filesystem","input":{"op":"write","path":"triage-label.txt","content":"${classify.label}"}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"save-label"}],"inputs":[{"name":"issueFile","required":true}],"budget":{"maxCostUsd":0.05,"maxTokens":8000,"maxDurationMs":60000,"maxRetriesPerNode":1}},"workers":[{"id":"issue-classifier","version":"0.1.0","objective":"Classify the issue in the preceding step's output.","constraints":["Return exactly one label."],"tools":[],"contextPolicy":{"mode":"parent-only"},"contract":{"goal":"Return the issue classification.","rules":[],"outputSchema":{"type":"object","additionalProperties":false,"required":["label"],"properties":{"label":{"type":"string","enum":["bug","feature","docs","other"]}}},"successCriteria":[],"maxRetries":1},"model":{"provider":"openai","model":"gpt-4.1-mini"}}]}`
+const example = `{"workflow":{"id":"issue-triage","version":"0.1.0","nodes":[{"id":"read-issue","tool":{"toolName":"filesystem","input":{"op":"read","path":"${input:issueFile}"}}},{"id":"classify","worker":"issue-classifier@0.1.0"},{"id":"save-label","tool":{"toolName":"filesystem","input":{"op":"write","path":"triage-label.txt","content":"${classify.label}"}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"save-label"}],"inputs":[{"name":"issueFile","required":true}],"budget":{"maxCostUsd":0.05,"maxTokens":8000,"maxDurationMs":60000,"maxRetriesPerNode":1}},"workers":[{"id":"issue-classifier","version":"0.1.0","objective":"Classify the issue in the preceding step's output.","constraints":["Return exactly one label."],"tools":[],"contextPolicy":{"mode":"parent-only"},"contract":{"goal":"Return the issue classification.","rules":["Use other when the issue fits none of the labels."],"outputSchema":{"type":"object","additionalProperties":false,"required":["label"],"properties":{"label":{"type":"string","enum":["bug","feature","docs","other"]}}},"successCriteria":["The label matches the main request in the issue, not a side comment."],"maxRetries":1},"model":{"provider":"openai","model":"gpt-4.1-mini"}}]}`
 
 // authorWorker is the authoring role. It exists only in memory: it is never
 // registered, cached or run by the engine.
@@ -235,6 +235,7 @@ func authorWorker(req Request) (domain.Worker, error) {
 		"Reference a workflow input as ${input:name} and declare it in workflow.inputs. Reference a field of an earlier step's output as ${nodeId.field}; that field must be in the producing Worker's outputSchema, and an edge must go from that step to this one.",
 		"Every edge connects existing node ids, and the graph has no cycle.",
 		"Each Worker has a contract.outputSchema: a JSON Schema object with required fields.",
+		"Give every new Worker a specific objective, the rules its output must follow, and at least one success criterion a person can check by reading the output. Do not restate the outputSchema.",
 		fmt.Sprintf("Set workflow.budget sized to the process: at least %d maxTokens per AI step.", minTokensPerAIStep),
 		"Do not add approval steps. WEE asks a person to approve every step that writes files, runs a command or sends a request before it runs.",
 		"Never write credentials. Reference a secret as ${env:NAME}.",
