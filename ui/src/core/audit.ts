@@ -92,19 +92,23 @@ export interface ExecutionSummary {
   /** Set on a failed run; the reason is a label shared by similar failures. */
   failedStep?: string
   failureReason?: string
-  /** Set when a branch watch started the run (core/server.RunTrigger). */
+  /** Set when a watch started the run (core/server.RunTrigger). */
   trigger?: RunTrigger
 }
+
+/** What a watch reacts to (REQ-ROUTE-12, REQ-ROUTE-16). */
+export type WatchEvent = 'merge' | 'pull_request' | 'issue' | 'workflow_failure'
 
 /** RunTrigger mirrors core/server.RunTrigger. */
 export interface RunTrigger {
   watch: string
-  event?: 'merge' | 'pull_request'
+  event?: WatchEvent
   repo: string
-  branch: string
-  commit: string
-  base: string
+  branch?: string
+  commit?: string
+  base?: string
   number?: number
+  key?: string
   url?: string
 }
 
@@ -142,8 +146,8 @@ export interface WatchRecord {
 export interface BranchWatch {
   id: string
   repo: string
-  event?: 'merge' | 'pull_request'
-  branch: string
+  event?: WatchEvent
+  branch?: string
   workflow: string
   input: string
   connection?: string

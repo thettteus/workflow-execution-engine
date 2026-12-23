@@ -6,6 +6,7 @@ import type {
   LibraryEntry,
   WatchRecord,
 } from '../core/audit'
+import { watchSubject } from '../core/labels'
 import type { InputDecl } from '../core/model'
 import {
   checkWatch,
@@ -30,18 +31,28 @@ function ago(iso?: string): string {
   return `checked ${Math.round(s / 3600)} h ago`
 }
 
+// The last part of an event's URL names it: an issue, a pull request, or a CI run.
+const eventName = (r: WatchRecord) =>
+  r.url
+    ? `${/\/actions\//.test(r.url) ? 'CI run ' : '#'}${r.url.split('/').pop()}`
+    : short(r.commit)
+
 function describeRecord(r: WatchRecord): string {
   switch (r.kind) {
     case 'baseline':
-      return `Started watching at ${short(r.commit)}`
+      return r.commit
+        ? `Started watching at ${short(r.commit)}`
+        : 'Started watching'
     case 'started':
-      return `Run started for ${short(r.base)}…${short(r.commit)}`
+      return r.base
+        ? `Run started for ${short(r.base)}…${short(r.commit)}`
+        : `Run started for ${eventName(r)}`
     case 'exploration':
-      return `Exploration run started for ${short(r.commit)}`
+      return `Exploration run started for ${eventName(r)}`
     case 'skipped':
-      return `Skipped ${short(r.commit)}: ${r.reason ?? ''}`
+      return `Skipped ${eventName(r)}: ${r.reason ?? ''}`
     case 'failed':
-      return `Could not start ${short(r.commit)}: ${r.reason ?? ''}`
+      return `Could not start ${eventName(r)}: ${r.reason ?? ''}`
   }
 }
 
@@ -133,7 +144,7 @@ export function BranchWatches({
                     <div className="watch-item-head">
                       <div>
                         <strong>
-                          {w.repo} · {w.branch}
+                          {w.repo} · {watchSubject(w)}
                         </strong>
                         <p className="token-muted text-xs">
                           Runs {workflowName(w.workflow)} with{' '}
@@ -171,10 +182,10 @@ export function BranchWatches({
                     {records.length > 0 && (
                       <ol
                         className="watch-records text-xs"
-                        aria-label={`Recent activity for ${w.repo} ${w.branch}`}
+                        aria-label={`Recent activity for ${w.repo} ${watchSubject(w)}`}
                       >
                         {records.map((r) => (
-                          <li key={`${r.at}-${r.kind}-${r.commit}`}>
+                          <li key={`${r.at}-${r.kind}-${r.key ?? r.commit}`}>
                             <span>{describeRecord(r)}</span>
                             {r.executionId && (
                               <button
@@ -192,7 +203,7 @@ export function BranchWatches({
                     <div
                       className="watch-actions"
                       role="group"
-                      aria-label={`Actions for ${w.repo} ${w.branch}`}
+                      aria-label={`Actions for ${w.repo} ${watchSubject(w)}`}
                     >
                       <button
                         type="button"
@@ -223,7 +234,7 @@ export function BranchWatches({
                         onClick={() => {
                           if (
                             window.confirm(
-                              `Stop watching ${w.repo} ${w.branch}? Runs it started are kept.`,
+                              `Stop watching ${w.repo} ${watchSubject(w)}? Runs it started are kept.`,
                             )
                           ) {
                             void act(w.id, () => deleteWatch(baseUrl, w.id))
