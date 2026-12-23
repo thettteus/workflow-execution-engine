@@ -3,6 +3,7 @@ import { type EvalReport, type EvalAnnotation, type EvalRow } from '../../liveCl
 import {
   type Group,
   answer,
+  shortAnswer,
   candidateOf,
   caseLabel,
   caseSource,
@@ -120,7 +121,7 @@ export function Cases({
   onSaveAnnotation,
   onOpenSourceRun,
   initialGroup = 'differ',
-  reviewNextNonce = 0,
+  request,
   title = 'Case by case',
 }: {
   id?: string
@@ -133,15 +134,18 @@ export function Cases({
   onSaveAnnotation?: (annotation: EvalAnnotation) => Promise<void>
   onOpenSourceRun: (id: string) => Promise<boolean>
   initialGroup?: Group
-  reviewNextNonce?: number
+  /** A new nonce shows this group again, for every model. */
+  request?: { group: Group; nonce: number }
   title?: string
 }) {
-  const [filter, setFilter] = useState<{ group: Group; candidate: string; review: number }>(
-    { group: initialGroup, candidate: '', review: reviewNextNonce },
+  const nonce = request?.nonce ?? 0
+  const [filter, setFilter] = useState<{ group: Group; candidate: string; nonce: number }>(
+    { group: initialGroup, candidate: '', nonce },
   )
-  const currentFilter = filter.review === reviewNextNonce
-    ? filter
-    : { group: 'needs-review' as const, candidate: '', review: reviewNextNonce }
+  const currentFilter =
+    request && filter.nonce !== nonce
+      ? { group: request.group, candidate: '', nonce }
+      : filter
   const { group, candidate } = currentFilter
   const [reviewConfirmation, setReviewConfirmation] = useState('')
   const candidates = useMemo(() => [...new Set(rows.map(candidateOf))], [rows])
@@ -160,7 +164,7 @@ export function Cases({
         {title}
       </h3>
       <div className="eval-toolbar">
-        <div role="group" aria-label="Show cases" className="eval-tabs">
+        <div role="group" aria-label="Show cases" className="eval-tabs" data-arrows="x">
           {groups.map((g) => (
             <button
               key={g.id}
@@ -196,7 +200,8 @@ export function Cases({
       {byCase.size === 0 ? (
         <p className="eval-help">No cases in this group.</p>
       ) : (
-        [...byCase].map(([id, caseRows]) => {
+        <div className="eval-case-list" data-arrows="y">
+        {[...byCase].map(([id, caseRows]) => {
           const label = caseLabel(runs?.[id])
           const source = caseSource(runs?.[id])
           const ref = caseRows[0]
@@ -204,71 +209,48 @@ export function Cases({
             (a) => a.executionId === id && a.node === ref.node,
           )
           return (
-            <article
-              key={id}
-              className="eval-case"
-              aria-label={label?.text ?? id}
-            >
-              <header className="eval-case-head">
-                {source ? (
-                  <a className="eval-source-chip" href={source.href} target="_blank" rel="noreferrer">
-                    <span>{source.kind}</span>
-                    <strong>{source.label}</strong>
-                  </a>
-                ) : label?.href ? (
-                  <a href={label.href} target="_blank" rel="noreferrer">{label.text}</a>
-                ) : (
-                  <strong>{label?.text ?? id}</strong>
-                )}
-                <button
-                  type="button"
-                  className="eval-run-link"
-                  onClick={() => void onOpenSourceRun(id)}
-                  aria-label={`Open recorded run ${id}`}
-                >
-                  recorded run
-                </button>
-              </header>
-              <div className="eval-case-snapshot" aria-label="Case summary">
-                <div className="eval-case-chips">
-                  <span className="eval-chip eval-chip-reference">
-                    <small>Reference</small>
-                    <strong>{answer(ref.referenceValues)}</strong>
+            <article key={id} aria-label={label?.text ?? id}>
+              {/* One name for all, so opening a case closes the one before it. */}
+              <details className="eval-case" data-case={id} name="eval-case">
+                <summary>
+                  <strong>{source?.label ?? label?.text ?? id}</strong>
+                  <span className="eval-case-chips">
+                    {ref.referenceValues && (
+                      <span className="eval-chip">
+                        <small>{modelName(reference)}</small>
+                        {answer(ref.referenceValues)}
+                      </span>
+                    )}
+                    {caseRows.map((r) => (
+                      <span
+                        key={candidateOf(r)}
+                        className="eval-chip"
+                        data-kind={
+                          r.status !== 'passed' ? 'fail' : r.agree ? 'ok' : 'wait'
+                        }
+                      >
+                        <small>{modelName(candidateOf(r))}</small>
+                        {shortAnswer(r)}
+                      </span>
+                    ))}
                   </span>
-                {caseRows.map((r) => (
-                  <span
-                    key={candidateOf(r)}
-                    className={`eval-chip ${
-                      r.status !== 'passed'
-                        ? 'eval-chip-error'
-                        : r.agree
-                          ? 'eval-chip-agree'
-                          : 'eval-chip-different'
-                    }`}
+                  {annotation && <small>Reviewed</small>}
+                </summary>
+                <p className="eval-case-links">
+                  {(source ?? label)?.href && (
+                    <a href={(source ?? label)?.href} target="_blank" rel="noreferrer">
+                      Open {source?.label ?? label?.text}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="eval-run-link"
+                    onClick={() => void onOpenSourceRun(id)}
+                    aria-label={`Open recorded run ${id}`}
                   >
-                    <small>{modelName(candidateOf(r))}</small>
-                    <strong>
-                      {r.status === 'passed'
-                        ? answer(r.values)
-                        : r.status === 'error'
-                          ? 'Call failed'
-                          : 'Invalid output'}
-                    </strong>
-                  </span>
-                ))}
-                </div>
-              </div>
-              <details className="eval-case-details">
-                <summary>Details, cost, and full diff</summary>
-                <div className="eval-case-stats" aria-label="Case metrics">
-                  {caseRows.map((r) => (
-                    <div key={candidateOf(r)} className="eval-stat">
-                      <small>{modelName(candidateOf(r))}</small>
-                      <strong>{usd(r.costUsd)}</strong>
-                      <span>{secs(r.latencyMs)}</span>
-                    </div>
-                  ))}
-                </div>
+                    Open the recorded run
+                  </button>
+                </p>
                 <div className="eval-case-columns">
                   <section className="eval-column">
                     <h4>
@@ -317,7 +299,6 @@ export function Cases({
                     </section>
                   ))}
                 </div>
-              </details>
               {onSaveAnnotation && (
                 <AnnotationEditor
                   annotation={annotation}
@@ -343,9 +324,11 @@ export function Cases({
                   }}
                 />
               )}
+              </details>
             </article>
           )
-        })
+        })}
+        </div>
       )}
     </section>
   )

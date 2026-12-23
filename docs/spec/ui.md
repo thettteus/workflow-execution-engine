@@ -472,6 +472,13 @@ on the step that failed.
   or where the time went.
 - **Verified by:** `Timeline.test.tsx`, `runSteps.test.ts`, `App.live.test.tsx`.
 
+### REQ-UI-48 — An evaluation report that shows the disagreements
+An evaluation report shall open with its verdict, then each model's agreement with its interval and
+threshold, then every case against every model, the cases that differ first. Selecting a case shall show the
+answers side by side. The report shall not convey a match by color alone.
+- **Rationale:** the share of matching answers does not say which cases to read.
+- **Verified by:** `CaseMap.test.tsx`, `EvalRuns.test.tsx`.
+
 ### REQ-UI-41 — Evaluations view follows report production
 The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation
 report (REQ-ROUTE-14). The report viewer of REQ-UI-25 is kept and returns with it.

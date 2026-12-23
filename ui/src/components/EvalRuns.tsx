@@ -9,6 +9,8 @@ import {
   type EvalReportSummary,
   type EvalSource,
 } from '../liveClient'
+import { useEscape } from '../core/keyboard'
+import { transition } from '../core/transition'
 import { useLive } from '../liveStore'
 import { JobView } from './eval/JobView'
 import { ListView } from './eval/ListView'
@@ -88,12 +90,14 @@ export function EvalRuns({
     return () => window.clearInterval(timer)
   }, [baseUrl, runningId, reload])
 
+  const open = (next: View) => transition(() => setView(next), 'forward')
+
   useEffect(() => {
     const canStart = (sources ?? []).some((s) => s.fields.length > 0)
     if (view.kind === 'list' && canStart && !running && onRegisterPrimaryAction) {
       onRegisterPrimaryAction({
         label: 'New evaluation',
-        onClick: () => setView({ kind: 'new' }),
+        onClick: () => transition(() => setView({ kind: 'new' }), 'forward'),
       })
     } else {
       onRegisterPrimaryAction?.(null)
@@ -101,7 +105,19 @@ export function EvalRuns({
     return () => onRegisterPrimaryAction?.(null)
   }, [onRegisterPrimaryAction, running, sources, view.kind])
 
-  const back = () => setView({ kind: 'list' })
+  function back() {
+    const from = view.kind === 'report' || view.kind === 'job' ? view.id : ''
+    transition(() => setView({ kind: 'list' }), 'back')
+    // Return to the card that was opened, also for the keyboard.
+    window.setTimeout(
+      () =>
+        document
+          .querySelector<HTMLElement>(`[data-evaluation="${CSS.escape(from)}"] .btn`)
+          ?.focus(),
+      50,
+    )
+  }
+  useEscape(view.kind === 'report' || view.kind === 'job', back)
 
   return (
     <div className="evaluation-content eval-page">
@@ -125,8 +141,8 @@ export function EvalRuns({
           sources={sources}
           jobs={jobs}
           reports={reports}
-          onNew={() => setView({ kind: 'new' })}
-          onOpen={setView}
+          onNew={() => open({ kind: 'new' })}
+          onOpen={open}
           onOpenEditor={onOpenEditor}
         />
       )}
@@ -177,26 +193,25 @@ function RunningBanner({
   onCancel: () => void
 }) {
   return (
-    <section className="eval-running" aria-label="Evaluation in progress">
-      <div>
-        <span className="eval-running-kicker">Evaluation in progress</span>
-        <strong>
+    <section className="eval-card" aria-label="Evaluation in progress">
+      <header>
+        <h3>
           Trying {job.request.candidates.map(modelName).join(', ')} on{' '}
           {job.request.worker}
-        </strong>
-        <p>
-          {job.done} of {job.total || '…'} answers · {usd(job.spentUsd)} spent
-          of a US$ {job.request.maxCostUsd.toFixed(2)} limit
-        </p>
-        <progress
-          max={job.total || 1}
-          value={job.done}
-          aria-label="Answers received"
-        />
-      </div>
-      <button type="button" className="btn" onClick={onCancel}>
-        Stop
-      </button>
+        </h3>
+        <button type="button" className="btn" onClick={onCancel}>
+          Stop
+        </button>
+      </header>
+      <progress
+        max={job.total || 1}
+        value={job.done}
+        aria-label="Answers received"
+      />
+      <p className="eval-help">
+        {job.done} of {job.total || '…'} answers, {usd(job.spentUsd)} spent of
+        a ${job.request.maxCostUsd.toFixed(2)} limit
+      </p>
     </section>
   )
 }

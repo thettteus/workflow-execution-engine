@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { downloadText } from '../../download'
 import {
   fetchEvalLabeledReport,
@@ -8,8 +9,13 @@ import {
   type EvalAnnotation,
 } from '../../liveClient'
 import { useLive } from '../../liveStore'
+import { BackLink } from '../BackLink'
+import { Menu } from '../Menu'
+import { Agreement, Verdict } from './Card'
+import { CaseMap } from './CaseMap'
 import { Cases } from './Cases'
 import {
+  type Group,
   MIN_DISAGREEMENTS_REVIEWED,
   MIN_REFERENCE_CASES,
   candidateOf,
@@ -53,9 +59,7 @@ export function ReportLoader({
   }, [baseUrl, id])
   return (
     <section aria-label="Evaluation results">
-      <button type="button" className="eval-back" onClick={onBack}>
-        ← Evaluations
-      </button>
+      <BackLink onBack={onBack}>Evaluations</BackLink>
       {error && (
         <p className="evaluation-error" role="alert">
           {error}
@@ -78,12 +82,39 @@ export function ReportLoader({
   )
 }
 
-function ProofItem({ done, children }: { done: boolean; children: ReactNode }) {
+/** ProofItem is one thing the evaluation still needs, with how far along it is. */
+function ProofItem({
+  done,
+  value,
+  goal,
+  children,
+}: {
+  done: boolean
+  value?: number
+  goal?: number
+  children: ReactNode
+}) {
   return (
     <li data-done={done}>
-      <span aria-hidden="true">{done ? '✓' : '○'}</span>
-      <span className="eval-sr-only">{done ? 'Done: ' : 'To do: '}</span>
-      <strong>{children}</strong>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path
+          d={
+            done
+              ? 'M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5zM5.5 8.2l1.8 1.8 3.3-3.7'
+              : 'M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5z'
+          }
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="sr-only">{done ? 'Done: ' : 'To do: '}</span>
+      <span>{children}</span>
+      {goal !== undefined && (
+        <progress max={goal} value={value} aria-hidden="true" />
+      )}
     </li>
   )
 }
@@ -102,7 +133,10 @@ function ReportView({
   onOpenDataset?: OpenDataset
 }) {
   const fields = report.agree.join(' and ')
-  const proposed = report.recommendation.startsWith('Proposed')
+  // An earlier version could propose a switch without enough cases.
+  const proposed =
+    report.recommendation.startsWith('Proposed') &&
+    report.scores.some((s) => s.agreementLow >= report.minAgreement)
   const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`
   const reviewedCaseKeys = new Set(
     (report.annotations ?? []).map((a) => `${a.executionId}\x00${a.node}`),
@@ -121,7 +155,8 @@ function ReportView({
   const enoughCases = report.cases >= MIN_REFERENCE_CASES
   const completed = !report.partial && !report.cancelled
   const enoughReviewed = reviewedDisagreements >= MIN_DISAGREEMENTS_REVIEWED
-  const [reviewNextNonce, setReviewNextNonce] = useState(0)
+  // What the case list shows: the next one to review, or one picked in the map.
+  const [request, setRequest] = useState<{ group: Group; nonce: number }>()
   const [actionStatus, setActionStatus] = useState('')
   const [downloadingLabeled, setDownloadingLabeled] = useState(false)
   const [showLabeledLink, setShowLabeledLink] = useState(false)
@@ -162,73 +197,95 @@ function ReportView({
     }
   }
   const evidenceMarkdown = `# Evaluation evidence\n\nReport: ${report.id}\nWorker: ${report.worker}\nReference: ${report.reference}\nCases: ${report.cases}\nReference cost: US$ ${(report.referenceCostUsd ?? 0).toFixed(4)}\nCandidate spend: US$ ${report.spentUsd.toFixed(4)}\nReviewed cases: ${reviewedCases}\n\n| Candidate | Contract pass rate | Agreement | 95% interval | Mean cost |\n|---|---:|---:|---:|---:|\n${report.scores.map((score) => `| ${score.provider}:${score.model} | ${pct(score.passRate)} | ${pct(score.agreement)} | ${pct(score.agreementLow)}–${pct(score.agreementHigh)} | ${usd(score.meanCostUsd)} |`).join('\n')}\n\nAgreement is not correctness; independent ground truth is recorded separately.`
+  const best = report.scores.find((score) => score.agreementLow >= report.minAgreement)
+
+  function showCases(group: Group, executionId?: string) {
+    flushSync(() => setRequest({ group, nonce: (request?.nonce ?? 0) + 1 }))
+    const card = document.querySelector<HTMLDetailsElement>(
+      executionId
+        ? `#eval-review-cases details[data-case="${CSS.escape(executionId)}"]`
+        : '#eval-review-cases details',
+    )
+    if (!card) return
+    card.open = true
+    card.querySelector('summary')?.focus({ preventScroll: true })
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+  }
+
   return (
     <>
-      <div className="eval-report-heading">
+      <header className="run-heading">
         <div>
-          <h2 className="eval-page-title">Results for {report.worker}</h2>
-          <p className="eval-help">Report <code>{report.id}</code> · {reviewedCases} reviewed</p>
-        </div>
-        <div className="eval-report-actions" role="group" aria-label="Report actions">
-          {onOpenDataset && reviewedCases > 0 && (
+          <h2 data-state={proposed ? 'succeeded' : undefined}>
+            {proposed && best
+              ? `Evidence supports trying ${best.model}`
+              : 'Not enough evidence to switch'}
+          </h2>
+          <div className="eval-report-actions" role="group" aria-label="Report actions">
+            {onOpenDataset && reviewedCases > 0 && (
+              <button
+                type="button"
+                className="btn"
+                disabled={openingDataset}
+                onClick={() => void openDataset()}
+              >
+                {openingDataset ? 'Opening dataset…' : 'Open dataset'}
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
-              disabled={openingDataset}
-              onClick={() => void openDataset()}
+              disabled={reviewTarget === 0}
+              onClick={() => showCases('needs-review')}
             >
-              {openingDataset ? 'Opening dataset…' : 'Open dataset'}
+              Review next ({reviewTarget})
             </button>
-          )}
-          <button
-            type="button"
-            className="btn"
-            onClick={() =>
-              void copyText(report.id).then(
-                () => setActionStatus('Report ID copied.'),
-                () => setActionStatus(`Clipboard unavailable. Report ID: ${report.id}`),
-              )
-            }
-          >
-            Copy report ID
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={() =>
-              void copyText(evidenceMarkdown).then(
-                () => setActionStatus('Evidence copied as Markdown.'),
-                () => {
-                  downloadText(evidenceMarkdown, `${report.id}-evidence.md`)
-                  setActionStatus('Clipboard unavailable. Evidence downloaded as a Markdown file.')
+            <Menu
+              label="Report options"
+              items={[
+                {
+                  label: 'Copy report ID',
+                  onSelect: () =>
+                    void copyText(report.id).then(
+                      () => setActionStatus('Report ID copied.'),
+                      () => setActionStatus(`Clipboard unavailable. Report ID: ${report.id}`),
+                    ),
                 },
-              )
-            }
-          >
-            Copy evidence
-          </button>
-          <button
-            type="button"
-            className="btn"
-            disabled={reviewedCases === 0 || downloadingLabeled}
-            title={reviewedCases === 0 ? 'Record at least one verdict first' : undefined}
-            onClick={() => void downloadLabeled()}
-          >
-            {downloadingLabeled ? 'Preparing download…' : 'Download labeled report'}
-          </button>
+                {
+                  label: 'Copy evidence',
+                  onSelect: () =>
+                    void copyText(evidenceMarkdown).then(
+                      () => setActionStatus('Evidence copied as Markdown.'),
+                      () => {
+                        downloadText(evidenceMarkdown, `${report.id}-evidence.md`)
+                        setActionStatus('Clipboard unavailable. Evidence downloaded as a Markdown file.')
+                      },
+                    ),
+                },
+                {
+                  label: downloadingLabeled
+                    ? 'Preparing download…'
+                    : reviewedCases === 0
+                      ? 'Download labeled report (record a verdict first)'
+                      : 'Download labeled report',
+                  disabled: reviewedCases === 0 || downloadingLabeled,
+                  onSelect: () => void downloadLabeled(),
+                },
+              ]}
+            />
+          </div>
         </div>
-      </div>
-      <p className="eval-help" role="status">
-        {actionStatus}
-        {showLabeledLink && <> <a href={labeledUrl} target="_blank" rel="noreferrer">Open direct download</a></>}
-      </p>
-      <p className="eval-subtitle">
-        {cases(report.cases)}. Each one is an input{' '}
-        <strong title={report.reference}>{modelName(report.reference)}</strong>{' '}
-        already answered, sent again to the models below. Two answers count as
-        the same when their <code>{fields}</code> match. ·{' '}
-        {when(report.createdAt)}
-      </p>
+        <p>
+          {report.worker} · {cases(report.cases)} already answered by{' '}
+          <span title={report.reference}>{modelName(report.reference)}</span>,
+          sent again to {report.scores.length === 1 ? 'one model' : `${report.scores.length} models`} · {when(report.createdAt)}
+        </p>
+        <p role="status">
+          {actionStatus}
+          {showLabeledLink && <> <a href={labeledUrl} target="_blank" rel="noreferrer">Open direct download</a></>}
+        </p>
+      </header>
       {(report.partial || report.cancelled) && (
         <p className="eval-warning">
           {report.cancelled
@@ -246,94 +303,16 @@ function ReportView({
         </p>
       )}
 
-      <section className="eval-report-overview" aria-label="Evaluation summary">
-        <div className="eval-overview-decision">
-          <span className="eval-overview-label">Decision</span>
-          <strong>
-            {proposed
-              ? 'Evidence supports trying a different model'
-              : 'Not enough evidence to switch.'}
-          </strong>
-          <p>{report.recommendation}</p>
-        </div>
-        <dl className="eval-overview-stats">
-          <div>
-            <dt>Cases</dt>
-            <dd>{report.cases}</dd>
-          </div>
-          <div>
-            <dt>Models compared</dt>
-            <dd>{report.scores.length}</dd>
-          </div>
-          <div>
-            <dt>Spent</dt>
-            <dd>{usd(report.spentUsd)}</dd>
-          </div>
-          <div>
-            <dt>Reference cost</dt>
-            <dd>{usd(report.referenceCostUsd ?? 0)}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section className="eval-review-banner" aria-label="Ground truth review">
-        <div>
-          <strong>Review ground truth</strong>
+      <div className="run-charts dash">
+      <section aria-labelledby="eval-models-title" className="run-each">
+        <div className="run-charts-heading">
+          <h3 id="eval-models-title">How often each model gave the same {fields}</h3>
           <p>
-            Model agreement is not correctness. Read each disagreement and
-            record your independent verdict with a reason.
+            The dot is the share that matched. The band is where the real share
+            likely is: more cases make it narrower.
           </p>
         </div>
-        <div className="eval-review-progress">
-          <strong>{reviewedCases} / {report.cases}</strong>
-          <span>cases reviewed</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setReviewNextNonce((nonce) => nonce + 1)
-              const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-              document.getElementById('eval-review-cases')?.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth' })
-            }}
-          >
-            Review next ({reviewTarget})
-          </button>
-        </div>
-      </section>
-
-      <section className="eval-proof-checklist" aria-label="Proof progress">
-        <div className="eval-proof-heading">
-          <div>
-            <strong>Proof progress</strong>
-            <p>Evidence needed to close this evaluation.</p>
-          </div>
-          <span className={`eval-chip ${enoughReviewed ? 'eval-chip-agree' : 'eval-chip-reference'}`}>
-            {enoughReviewed ? 'Ready for evidence' : 'Review in progress'}
-          </span>
-        </div>
-        <ol>
-          <ProofItem done={enoughCases}>
-            {Math.min(report.cases, MIN_REFERENCE_CASES)} / {MIN_REFERENCE_CASES} reference cases recorded
-          </ProofItem>
-          <ProofItem done={completed}>Evaluation completed within cap</ProofItem>
-          <ProofItem done={enoughReviewed}>
-            {Math.min(reviewedDisagreements, MIN_DISAGREEMENTS_REVIEWED)} / {MIN_DISAGREEMENTS_REVIEWED} disagreements reviewed
-          </ProofItem>
-          <ProofItem done={reviewedCases > 0}>Labeled evidence saved</ProofItem>
-        </ol>
-      </section>
-
-      <div className="eval-section-heading">
-        <div>
-          <h3 className="eval-section-title">Candidate comparison</h3>
-          <p className="eval-help">
-            Candidates are compared with <strong>{modelName(report.reference)}</strong> on <strong>{fields}</strong>.
-            Reference spend is shown separately from evaluation spend.
-          </p>
-        </div>
-      </div>
-
-      <div className="eval-cards">
+        <div className="run-cells" data-row="pair">
         {report.scores.map((s) => {
           const name = `${s.provider}:${s.model}`
           const mine = report.rows.filter((r) => candidateOf(r) === name)
@@ -355,19 +334,28 @@ function ReportView({
             return annotation && verdictLabel(r.values?.[0]) === annotation.expected
           }).length
           return (
-            <article key={name} className="eval-card" aria-label={name}>
-              <div className="eval-card-heading">
-                <h3 title={name}>
-                  {modelName(name)} <small>{providerOf(name)}</small>
-                </h3>
-                <span className={`eval-chip ${s.agreementLow >= report.minAgreement ? 'eval-chip-agree' : 'eval-chip-different'}`}>
-                  {s.agreementLow >= report.minAgreement ? 'Meets threshold' : 'Needs review'}
-                </span>
-              </div>
+            <article key={name} className="eval-model" aria-label={name}>
+              <header>
+                <h3 title={name}>{modelName(name)}</h3>
+                <span>{providerOf(name)}</span>
+              </header>
+              {answered > 0 && (
+                <p className="run-figure">
+                  {pct(mine.length ? agreed / mine.length : 0)}
+                  <small> {agreed} of {mine.length} answers match</small>
+                </p>
+              )}
+              {answered > 0 && (
+                <Verdict tone={s.agreementLow >= report.minAgreement ? 'go' : 'wait'}>
+                  {s.agreementLow >= report.minAgreement
+                    ? 'Meets threshold'
+                    : 'Not enough evidence yet'}
+                </Verdict>
+              )}
               {answered === 0 ? (
                 <>
-                  <p className="eval-big eval-bad">No answers</p>
-                  <p>
+                  <Verdict tone="stop">No answers</Verdict>
+                  <p className="eval-help">
                     All {failed.length} {failed.length === 1 ? 'call' : 'calls'}{' '}
                     failed, so nothing was compared.
                   </p>
@@ -381,12 +369,19 @@ function ReportView({
                 </>
               ) : (
                 <>
-                  <p className="eval-big">
-                    {pct(mine.length ? agreed / mine.length : 0)}
-                  </p>
-                  <p>
-                    {agreed} of {mine.length} cases matched on {fields}
-                  </p>
+                  <Agreement
+                    named={false}
+                    goal={report.minAgreement}
+                    candidates={[
+                      {
+                        name,
+                        cases: mine.length,
+                        agreed,
+                        low: s.agreementLow,
+                        high: s.agreementHigh,
+                      },
+                    ]}
+                  />
                   {(failed.length > 0 || invalid > 0) && (
                     <p className="eval-error-text">
                       {[
@@ -408,14 +403,6 @@ function ReportView({
                       <dt>Time per case</dt>
                       <dd>{secs(s.meanLatencyMs)}</dd>
                     </div>
-                    {s.n >= 10 && (
-                      <div>
-                        <dt>Same answer, likely</dt>
-                        <dd>
-                          {pct(s.agreementLow)}–{pct(s.agreementHigh)}
-                        </dd>
-                      </div>
-                    )}
                     {reviewed.length > 0 && (
                       <div>
                         <dt>Human-reviewed</dt>
@@ -429,12 +416,64 @@ function ReportView({
           )
         })}
       </div>
+      </section>
 
-      <p className="eval-verdict">
-        Nothing was changed; you decide. The same answer as{' '}
-        {modelName(report.reference)} is not proof of a correct one: read the
-        evidence below.
-      </p>
+      <CaseMap report={report} onOpenCase={(id) => showCases('all', id)} />
+
+      <div className="run-cells" data-row="pair">
+        <section className="eval-proof" aria-label="Proof progress">
+          <header>
+            <h3>Proof progress</h3>
+            <span>
+              {enoughReviewed ? 'Ready for evidence' : 'Review in progress'}
+            </span>
+          </header>
+          <ol>
+            <ProofItem
+              done={enoughCases}
+              value={report.cases}
+              goal={MIN_REFERENCE_CASES}
+            >
+              {Math.min(report.cases, MIN_REFERENCE_CASES)} /{' '}
+              {MIN_REFERENCE_CASES} reference cases recorded
+            </ProofItem>
+            <ProofItem
+              done={enoughReviewed}
+              value={reviewedDisagreements}
+              goal={MIN_DISAGREEMENTS_REVIEWED}
+            >
+              {Math.min(reviewedDisagreements, MIN_DISAGREEMENTS_REVIEWED)} /{' '}
+              {MIN_DISAGREEMENTS_REVIEWED} disagreements reviewed
+            </ProofItem>
+            <ProofItem done={completed}>
+              Evaluation completed within cap
+            </ProofItem>
+            <ProofItem done={reviewedCases > 0}>
+              Labeled evidence saved
+            </ProofItem>
+          </ol>
+        </section>
+        <section aria-label="Evaluation summary">
+          <h3>What this means</h3>
+          <p>{report.recommendation}</p>
+          <p>
+            The same answer as {modelName(report.reference)} is not proof of a
+            correct one. Read each disagreement and record your own verdict.
+            Nothing was changed: you decide.
+          </p>
+          <dl className="eval-facts">
+            <div>
+              <dt>Spent here</dt>
+              <dd>{usd(report.spentUsd)}</dd>
+            </div>
+            <div>
+              <dt>{modelName(report.reference)} cost for the same cases</dt>
+              <dd>{report.referenceCostUsd ? usd(report.referenceCostUsd) : 'Not recorded'}</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+      </div>
 
       <Cases
         id="eval-review-cases"
@@ -446,7 +485,7 @@ function ReportView({
         annotations={report.annotations}
         onSaveAnnotation={onSaveAnnotation}
         onOpenSourceRun={onOpenSourceRun}
-        reviewNextNonce={reviewNextNonce}
+        request={request}
         title="Evidence by case"
       />
 
@@ -462,7 +501,7 @@ function ReportView({
           <div>
             <dt>Spent</dt>
             <dd>
-              {usd(report.spentUsd)} of a US$ {report.maxCostUsd.toFixed(2)}{' '}
+              {usd(report.spentUsd)} of a ${report.maxCostUsd.toFixed(2)}{' '}
               limit
             </dd>
           </div>

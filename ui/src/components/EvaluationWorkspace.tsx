@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Activity, useEffect, useRef, useState, type ChangeEvent } from 'react'
 
+import { useEscape } from '../core/keyboard'
+import { transition } from '../core/transition'
 import {
   amount,
   bucket,
@@ -116,6 +118,15 @@ export function EvaluationWorkspace({
     setLoaded({ report, savedReportId: id, sources, fileName: `${id}.labeled.json`, version: 1 })
   }
 
+  function leaveReport() {
+    transition(() => {
+      setResumeReportId(loaded?.savedReportId)
+      setLoaded(null)
+      setError('')
+    }, 'back')
+  }
+  useEscape(visible && loaded !== null, leaveReport)
+
   return (
     <main
       hidden={!visible}
@@ -149,11 +160,7 @@ export function EvaluationWorkspace({
           </div>
           <div className="orchestrator-row-actions" role="group" aria-label="Evaluation actions">
             {loaded && (
-              <button type="button" className="btn" onClick={() => {
-                setResumeReportId(loaded.savedReportId)
-                setLoaded(null)
-                setError('')
-              }}>
+              <button type="button" className="btn" title="Back (Esc)" onClick={leaveReport}>
                 {loaded.savedReportId ? 'Back to results' : 'Back to evaluations'}
               </button>
             )}
@@ -187,7 +194,7 @@ export function EvaluationWorkspace({
             sources={loaded.sources}
           />
         ) : (
-          visible && (
+          <Activity mode={visible ? 'visible' : 'hidden'}>
             <EvalRuns
               onOpenSourceRun={onOpenSourceRun}
               onOpenSettings={onOpenSettings}
@@ -196,7 +203,7 @@ export function EvaluationWorkspace({
               onOpenDataset={openSavedDataset}
               initialReportId={resumeReportId}
             />
-          )
+          </Activity>
         )}
       </div>
     </main>
@@ -220,7 +227,7 @@ function EvaluationReportView({
   )
   return (
     <div className="evaluation-report">
-      <nav className="evaluation-tabs" aria-label="Report views">
+      <nav data-arrows="xy" className="evaluation-tabs" aria-label="Report views">
         {availableViews.map((item) => (
           <button
             key={item}
