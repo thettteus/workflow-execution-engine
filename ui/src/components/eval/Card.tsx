@@ -54,8 +54,12 @@ export interface Candidate {
   costUsd?: number
 }
 
-/** Agreement places each model on one 0–100% scale: a dot for the answers that
- *  matched, a band for how sure that is, and a line at the share needed. */
+const TICKS = 40
+
+/** Agreement places each model on one 0–100% ruler. Solid ticks go up to the
+ *  low end of the 95% interval, lighter ones up to its high end, and the marker
+ *  is the share that matched. A model has enough evidence when the solid part
+ *  reaches the line. */
 export function Agreement({
   candidates,
   goal,
@@ -95,25 +99,41 @@ export function Agreement({
               </div>}
               <div
                 className="eval-scale-track"
-                data-met={c.cases > 0 && low >= goal}
-                aria-hidden="true"
+                data-kind={low >= goal ? 'ok' : 'wait'}
+                role="img"
+                aria-label={
+                  c.cases > 0
+                    ? `${pct(share)} matched. The real share is likely ${pct(low)} to ${pct(high)}. ${pct(goal)} is needed.`
+                    : 'No answers to compare'
+                }
               >
-                {c.cases > 0 && (
-                  <>
-                    <span
-                      className="eval-scale-band"
-                      style={{ left: `${low * 100}%`, right: `${100 - high * 100}%` }}
+                <span className="eval-ticks">
+                  {Array.from({ length: TICKS }, (_, i) => (
+                    <i
+                      key={i}
+                      data-on={
+                        c.cases === 0
+                          ? undefined
+                          : // Whole ticks only, so the solid part never passes the line early.
+                            (i + 1) / TICKS <= low + 1e-9
+                            ? 'sure'
+                            : i / TICKS < high
+                              ? 'likely'
+                              : undefined
+                      }
                     />
-                    <span
-                      className="eval-scale-dot"
-                      style={{ left: `${share * 100}%` }}
-                    />
-                  </>
-                )}
+                  ))}
+                </span>
                 <span
                   className="eval-scale-goal"
                   style={{ left: `${goal * 100}%` }}
                 />
+                {c.cases > 0 && (
+                  <span
+                    className="eval-scale-mark"
+                    style={{ left: `${share * 100}%` }}
+                  />
+                )}
               </div>
             </li>
           )
@@ -124,6 +144,39 @@ export function Agreement({
         <span style={{ left: `${goal * 100}%` }}>{pct(goal)} needed</span>
       </div>
     </div>
+  )
+}
+
+/** Segments counts towards a total, one capsule for each until there are too
+ *  many to tell apart. Without a label it only repeats the text beside it. */
+export function Segments({
+  value,
+  total,
+  label,
+}: {
+  value: number
+  total: number
+  label?: string
+}) {
+  const count = Math.min(Math.max(total, 1), TICKS)
+  const on = Math.floor((value / Math.max(total, 1)) * count)
+  return (
+    <span
+      className="eval-segments"
+      {...(label
+        ? {
+            role: 'progressbar',
+            'aria-label': label,
+            'aria-valuemin': 0,
+            'aria-valuemax': total,
+            'aria-valuenow': value,
+          }
+        : { 'aria-hidden': true })}
+    >
+      {Array.from({ length: count }, (_, i) => (
+        <i key={i} data-on={i < on} />
+      ))}
+    </span>
   )
 }
 
@@ -199,11 +252,7 @@ export function JobCard({ job, onOpen }: { job: EvalJob; onOpen: () => void }) {
           ? `Interrupted after ${job.done} of ${job.total || '?'} answers`
           : `Failed: ${job.error ?? 'unknown error'}`}
       </Verdict>
-      <progress
-        max={job.total || 1}
-        value={job.done}
-        aria-label="Answers received"
-      />
+      <Segments value={job.done} total={job.total} label="Answers received" />
       <footer>
         <p>
           Against{' '}

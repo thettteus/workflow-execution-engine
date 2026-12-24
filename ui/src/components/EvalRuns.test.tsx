@@ -299,7 +299,8 @@ describe('EvalRuns', () => {
     const card = await screen.findByRole('article', {
       name: 'openai:gpt-4o-mini',
     })
-    expect(within(card).getByText('50%')).toBeInTheDocument()
+    expect(within(card).getByText('1 of 2 answers match')).toBeInTheDocument()
+    expect(within(card).getByRole('img', { name: /^50% matched\. The real share is likely / })).toBeInTheDocument()
     // Two cases cannot conclude anything, and the screen says so.
     expect(
       screen.getByText(/2 cases is too few to conclude anything/),
@@ -313,23 +314,28 @@ describe('EvalRuns', () => {
     ).toHaveAttribute('aria-pressed', 'true')
     // Both full answers side by side, each issue with the code it points at.
     const differ = screen.getByRole('article', { name: 'acme/app#12' })
-    expect(within(differ).getAllByText('request-changes').length).toBeGreaterThan(0)
-    expect(within(differ).getAllByText('approve').length).toBeGreaterThan(0)
+    expect(
+      within(differ).getByText('gpt-4.1 would request changes. gpt-4o-mini would approve.'),
+    ).toBeInTheDocument()
+    expect(
+      within(within(differ).getByRole('region', { name: 'gpt-4.1' })).getByText('Request changes'),
+    ).toBeInTheDocument()
     expect(within(differ).getByText('Different verdict')).toBeInTheDocument()
     expect(
       within(differ).getByText('An empty token is accepted.'),
     ).toBeInTheDocument()
     expect(within(differ).getByText(/if token == ""/)).toBeInTheDocument()
-    expect(within(differ).getByText('auth.go')).toBeInTheDocument()
+    expect(within(differ).getByText('auth.go Line 12')).toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: /acme\/app#13/ }),
+      screen.queryByRole('article', { name: 'acme/app#13' }),
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'All (2)' }))
-    expect(screen.getByRole('link', { name: /acme\/app#13/ })).toHaveAttribute(
-      'href',
-      'https://github.com/acme/app/pull/13',
-    )
+    expect(
+      within(screen.getByRole('article', { name: 'acme/app#13' })).getByRole('link', {
+        name: 'Read the change on github.com',
+      }),
+    ).toHaveAttribute('href', 'https://github.com/acme/app/pull/13/files')
     fireEvent.click(
       screen.getByRole('button', { name: 'Open recorded run pr-review-b' }),
     )
@@ -399,18 +405,32 @@ describe('EvalRuns', () => {
       async (_base, _reportId, annotation) => [annotation],
     )
     const card = screen.getByRole('article', { name: 'acme/app#12' })
-    fireEvent.click(within(card).getByRole('button', { name: 'Approve (A)' }))
-    fireEvent.change(within(card).getByRole('textbox', { name: 'Ground truth reason' }), {
+    // Each choice says which model made it, and its letter chooses it.
+    expect(within(card).getByRole('button', { name: /^Approve\s*gpt-4o-mini/ })).toBeInTheDocument()
+    expect(within(card).getByRole('button', { name: /^Comment\s*No model said this/ })).toBeInTheDocument()
+    fireEvent.keyDown(card.querySelector('summary')!, { key: 'a' })
+    const why = within(card).getByRole('textbox', { name: 'Why this verdict is right' })
+    expect(within(card).getByRole('button', { name: 'Save verdict' })).toBeDisabled()
+    fireEvent.change(why, {
       target: { value: 'The full context confirms this verdict.' },
     })
-    fireEvent.click(within(card).getByRole('button', { name: 'Save ground truth' }))
-    expect(await screen.findByText('Ground truth saved for acme/app#12.')).toBeInTheDocument()
+    fireEvent.keyDown(why, { key: 'Enter', metaKey: true })
+    expect(await screen.findByText('Verdict saved for acme/app#12.')).toBeInTheDocument()
+    expect(saveAnnotation).toHaveBeenCalledWith(
+      base,
+      report.id,
+      expect.objectContaining({
+        expected: 'A',
+        reason: 'The full context confirms this verdict.',
+        observed: { 'openai:gpt-4o-mini': 'A' },
+      }),
+    )
     expect(screen.queryByRole('article', { name: 'acme/app#12' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Reviewed (1)' }))
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled()
-    expect(screen.getByText('Ground truth saved.')).toBeInTheDocument()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Ground truth reason' }), {
+    expect(screen.getByText('Verdict saved.')).toBeInTheDocument()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Why this verdict is right' }), {
       target: { value: 'Edited reason.' },
     })
     expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()

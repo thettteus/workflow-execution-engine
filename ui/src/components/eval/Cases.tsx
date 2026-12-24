@@ -1,114 +1,22 @@
 import { useMemo, useState } from 'react'
 import { type EvalReport, type EvalAnnotation, type EvalRow } from '../../liveClient'
+import { Compare } from './Compare'
+import { YourVerdict } from './YourVerdict'
 import {
   type Group,
-  answer,
+  type VerdictLabel,
+  answerWords,
   shortAnswer,
   candidateOf,
   caseLabel,
   caseSource,
   groups,
   inGroup,
-  message,
   modelName,
-  secs,
-  usd,
+  needsVerdict,
+  openCase,
   verdictLabel,
 } from './shared'
-
-const isLong = (key: string, v: string) =>
-  key === 'snippet' || v.includes('\n') || v.length > 80
-
-/** Answer shows one model's full answer: single values first, then each list
- * item on its own, with quoted code kept as code. */
-function Answer({
-  output,
-  agree,
-  fallback,
-}: {
-  output: unknown
-  agree: string[]
-  fallback?: unknown[]
-}) {
-  if (output === null || typeof output !== 'object' || Array.isArray(output)) {
-    return <p>{answer(fallback)}</p>
-  }
-  const entries = Object.entries(output as Record<string, unknown>)
-  const single = entries.filter(([, v]) => v === null || typeof v !== 'object')
-  const lists = entries.filter(([, v]) => v !== null && typeof v === 'object')
-  return (
-    <div className="eval-answer">
-      <dl className="eval-answer-values">
-        {single.map(([k, v]) => (
-          <div key={k} data-compared={agree.includes(k) || undefined}>
-            <dt>{k}</dt>
-            <dd>{String(v)}</dd>
-          </div>
-        ))}
-      </dl>
-      {lists.map(([k, v]) => {
-        const items = Array.isArray(v) ? v : [v]
-        return (
-          <div key={k}>
-            <p className="eval-answer-list-title">
-              {k} ({items.length})
-            </p>
-            {items.length === 0 ? (
-              <p className="eval-help">none</p>
-            ) : (
-              <ol className="eval-items">
-                {items.map((item, i) => (
-                  <li key={i}>
-                    <Item item={item} />
-                  </li>
-                ))}
-              </ol>
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function Item({ item }: { item: unknown }) {
-  if (item === null || typeof item !== 'object') return <>{String(item)}</>
-  // Severity leads the heading; a message always reads as prose and code as code.
-  const e = Object.entries(item as Record<string, unknown>).sort(
-    ([a], [b]) => Number(b === 'severity') - Number(a === 'severity'),
-  )
-  const prose = (k: string, v: unknown) =>
-    k === 'message' || isLong(k, String(v))
-  const short = e.filter(([k, v]) => !prose(k, v))
-  const long = e
-    .filter(([k, v]) => prose(k, v))
-    .sort(([a], [b]) => Number(a === 'snippet') - Number(b === 'snippet'))
-  const severity = (item as Record<string, unknown>).severity
-  return (
-    <>
-      <p className="eval-item-head">
-        {short.map(([k, v]) => (
-          <span
-            key={k}
-            data-severity={k === 'severity' ? String(severity) : undefined}
-            title={k}
-          >
-            {k === 'line' ? `line ${String(v)}` : String(v)}
-          </span>
-        ))}
-      </p>
-      {long.map(([k, v]) =>
-        k === 'snippet' || String(v).includes('\n') ? (
-          <pre key={k} className="eval-snippet">
-            <code>{String(v)}</code>
-          </pre>
-        ) : (
-          <p key={k}>{String(v)}</p>
-        ),
-      )}
-    </>
-  )
-}
 
 export function Cases({
   id,
@@ -158,13 +66,22 @@ export function Cases({
   const byCase = new Map<string, EvalRow[]>()
   for (const r of shown)
     byCase.set(r.executionId, [...(byCase.get(r.executionId) ?? []), r])
+  const differing = rows.filter(needsVerdict)
+  const toReview = [...new Set(differing.map((r) => r.executionId))]
+  const waits = (key: string) =>
+    differing.some((r) => r.executionId === key && !reviewed(r))
+  const pending = [...byCase.keys()].filter(waits)
+  // A saved verdict is one of approve, comment or request changes. Asking for
+  // one makes no sense when the models answered something else.
+  const known = rows.flatMap((r) => [r.values?.[0], r.referenceValues?.[0]]).filter((v) => v != null)
+  const takesVerdicts = known.length === 0 || known.some((value) => verdictLabel(value))
   return (
     <section id={id} aria-labelledby="eval-cases-title">
       <h3 id="eval-cases-title" className="eval-section-title">
         {title}
       </h3>
       <div className="eval-toolbar">
-        <div role="group" aria-label="Show cases" className="eval-tabs" data-arrows="x">
+        <div role="group" aria-label="Show cases" className="segmented" data-arrows="x">
           {groups.map((g) => (
             <button
               key={g.id}
@@ -197,14 +114,28 @@ export function Cases({
       {group === 'needs-review' && (
         <p className="eval-annotation-selection" role="status">{reviewConfirmation}</p>
       )}
+      {onSaveAnnotation && !takesVerdicts && (
+        <p className="eval-help">
+          You can record your own verdict only when a step answers approve,
+          comment or request changes.
+        </p>
+      )}
       {byCase.size === 0 ? (
-        <p className="eval-help">No cases in this group.</p>
+        <p className="eval-help">
+          {group === 'needs-review' && toReview.length > 0
+            ? 'Every disagreement has your verdict.'
+            : 'No cases in this group.'}
+        </p>
       ) : (
         <div className="eval-case-list" data-arrows="y">
         {[...byCase].map(([id, caseRows]) => {
           const label = caseLabel(runs?.[id])
           const source = caseSource(runs?.[id])
+          const link = source ?? label
+          const name = link ? ('label' in link ? link.label : link.text) : id
           const ref = caseRows[0]
+          const at = pending.indexOf(id)
+          const next = pending[at + 1] ?? pending.find((other) => other !== id)
           const annotation = annotations.find(
             (a) => a.executionId === id && a.node === ref.node,
           )
@@ -213,12 +144,12 @@ export function Cases({
               {/* One name for all, so opening a case closes the one before it. */}
               <details className="eval-case" data-case={id} name="eval-case">
                 <summary>
-                  <strong>{source?.label ?? label?.text ?? id}</strong>
+                  <strong>{name}</strong>
                   <span className="eval-case-chips">
                     {ref.referenceValues && (
                       <span className="eval-chip">
                         <small>{modelName(reference)}</small>
-                        {answer(ref.referenceValues)}
+                        {answerWords(ref.referenceValues)}
                       </span>
                     )}
                     {caseRows.map((r) => (
@@ -236,94 +167,72 @@ export function Cases({
                   </span>
                   {annotation && <small>Reviewed</small>}
                 </summary>
+                <Compare
+                  agree={agree}
+                  sides={[
+                    {
+                      model: reference,
+                      output: outputs?.[ref.referenceHash],
+                      values: ref.referenceValues,
+                    },
+                    ...caseRows.map((row) => ({
+                      model: candidateOf(row),
+                      output: row.outputHash ? outputs?.[row.outputHash] : undefined,
+                      values: row.values,
+                      row,
+                    })),
+                  ]}
+                />
                 <p className="eval-case-links">
-                  {(source ?? label)?.href && (
-                    <a href={(source ?? label)?.href} target="_blank" rel="noreferrer">
-                      Open {source?.label ?? label?.text}
+                  {link?.href && (
+                    <a
+                      className="btn"
+                      href={source?.kind === 'PR' ? `${link.href}/files` : link.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Read {source?.kind === 'PR' ? 'the change' : 'the source'} on{' '}
+                      {new URL(link.href).hostname}
                     </a>
                   )}
                   <button
                     type="button"
-                    className="eval-run-link"
+                    className="btn"
                     onClick={() => void onOpenSourceRun(id)}
                     aria-label={`Open recorded run ${id}`}
                   >
                     Open the recorded run
                   </button>
                 </p>
-                <div className="eval-case-columns">
-                  <section className="eval-column">
-                    <h4>
-                      {modelName(reference)} <small>reference</small>
-                    </h4>
-                    <Answer
-                      output={outputs?.[ref.referenceHash]}
-                      agree={agree}
-                      fallback={ref.referenceValues}
-                    />
-                  </section>
-                  {caseRows.map((r) => (
-                    <section key={candidateOf(r)} className="eval-column">
-                      <h4 title={candidateOf(r)}>
-                        {modelName(candidateOf(r))}{' '}
-                        <span
-                          className={
-                            r.agree ? 'eval-match eval-match-yes' : 'eval-match'
-                          }
-                        >
-                          {r.status === 'error'
-                            ? 'Call failed'
-                            : r.status === 'contract_violation'
-                              ? 'Invalid output'
-                              : r.agree
-                                ? `Same ${agree.join(' · ')}`
-                                : `Different ${agree.join(' · ')}`}
-                        </span>
-                      </h4>
-                      {r.status === 'passed' ? (
-                        <Answer
-                          output={
-                            r.outputHash ? outputs?.[r.outputHash] : undefined
-                          }
-                          agree={agree}
-                          fallback={r.values}
-                        />
-                      ) : (
-                        <p className="eval-error-text">
-                          {r.error ?? 'No answer.'}
-                        </p>
-                      )}
-                      <p className="eval-help">
-                        {secs(r.latencyMs)} · {usd(r.costUsd)}
-                      </p>
-                    </section>
-                  ))}
-                </div>
-              {onSaveAnnotation && (
-                <AnnotationEditor
-                  annotation={annotation}
-                  onSave={async (expected, reason) => {
-                    await onSaveAnnotation({
-                      executionId: id,
-                      node: ref.node,
-                      group: 'pr-review',
-                      cohort: 'test',
-                      expected,
-                      source: 'human',
-                      reason,
-                      observed: Object.fromEntries(
-                        caseRows.flatMap((row) => {
-                          const label = verdictLabel(row.values?.[0])
-                          return label ? [[candidateOf(row), label]] : []
-                        }),
-                      ),
-                    })
-                    if (group === 'needs-review') {
-                      setReviewConfirmation(`Ground truth saved for ${source?.label ?? label?.text ?? id}.`)
-                    }
-                  }}
-                />
-              )}
+                {onSaveAnnotation && takesVerdicts && (
+                  <YourVerdict
+                    annotation={annotation}
+                    saidBy={saidBy(reference, caseRows)}
+                    progress={`${toReview.filter((key) => !waits(key)).length} of ${toReview.length} disagreements reviewed`}
+                    hasNext={next !== undefined}
+                    onSave={async (expected, reason) => {
+                      await onSaveAnnotation({
+                        executionId: id,
+                        node: ref.node,
+                        group: 'pr-review',
+                        cohort: 'test',
+                        expected,
+                        source: 'human',
+                        reason,
+                        observed: Object.fromEntries(
+                          caseRows.flatMap((row) => {
+                            const label = verdictLabel(row.values?.[0])
+                            return label ? [[candidateOf(row), label]] : []
+                          }),
+                        ),
+                      })
+                      if (group === 'needs-review')
+                        setReviewConfirmation(`Verdict saved for ${name}.`)
+                      if (!annotation && next)
+                        requestAnimationFrame(() => openCase(next))
+                    }}
+                  />
+                )}
               </details>
             </article>
           )
@@ -334,79 +243,15 @@ export function Cases({
   )
 }
 
-function AnnotationEditor({
-  annotation,
-  onSave,
-}: {
-  annotation?: EvalAnnotation
-  onSave: (expected: EvalAnnotation['expected'], reason: string) => Promise<void>
-}) {
-  const [reason, setReason] = useState(annotation?.reason ?? '')
-  const [selected, setSelected] = useState<EvalAnnotation['expected'] | undefined>(
-    annotation?.expected,
-  )
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const trimmedReason = reason.trim()
-  const isSaved = annotation?.expected === selected && annotation?.reason.trim() === trimmedReason
-  const save = async () => {
-    if (!selected || !trimmedReason || isSaved || saving) return
-    setSaving(true)
-    setError(null)
-    try {
-      await onSave(selected, trimmedReason)
-    } catch (e) {
-      setError(message(e))
-    } finally {
-      setSaving(false)
-    }
+/** Which models gave each verdict on a case. */
+function saidBy(reference: string, rows: EvalRow[]) {
+  const result: Record<VerdictLabel, string[]> = { A: [], B: [], C: [] }
+  for (const [model, value] of [
+    [reference, rows[0].referenceValues?.[0]],
+    ...rows.map((row) => [candidateOf(row), row.values?.[0]]),
+  ] as [string, unknown][]) {
+    const label = verdictLabel(value)
+    if (label) result[label].push(modelName(model))
   }
-  return (
-    <section className="eval-annotation" aria-label="Independent ground truth">
-      <strong>Independent ground truth</strong>
-      <span className="eval-help">This does not change the workflow or model outputs.</span>
-      <div className="eval-annotation-actions" role="group" aria-label="Choose ground truth">
-        {(['A', 'B', 'C'] as const).map((label) => (
-          <button
-            key={label}
-            type="button"
-            className={`btn ${selected === label ? 'btn-primary eval-annotation-selected' : ''}`}
-            disabled={saving}
-            aria-pressed={selected === label}
-            onClick={() => {
-              setSelected(label)
-              setError(null)
-            }}
-          >
-            {label === 'A' ? 'Approve (A)' : label === 'B' ? 'Comment (B)' : 'Request changes (C)'}
-          </button>
-        ))}
-      </div>
-      <p className="eval-annotation-selection" role="status">
-        {isSaved ? 'Ground truth saved.' : annotation ? 'Unsaved changes.' : null}
-      </p>
-      <textarea
-        className="workspace-input eval-annotation-reason"
-        rows={4}
-        value={reason}
-        disabled={saving}
-        onChange={(e) => {
-          setReason(e.target.value)
-          setError(null)
-        }}
-        placeholder="Why is this verdict correct?"
-        aria-label="Ground truth reason"
-      />
-      <button
-        type="button"
-        className="btn btn-primary"
-        disabled={!selected || !trimmedReason || saving || isSaved}
-        onClick={() => void save()}
-      >
-        {saving ? 'Saving…' : isSaved ? 'Saved' : annotation ? 'Save changes' : 'Save ground truth'}
-      </button>
-      {annotation && <small className="eval-help">Saved annotation source: {annotation.source}</small>}
-      {error && <p className="evaluation-error" role="alert">{error}</p>}
-    </section>
-  )
+  return result
 }

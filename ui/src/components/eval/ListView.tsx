@@ -105,8 +105,9 @@ export function ListView({
             </h2>
             {reports.length > 0 && (
               <p className="eval-help">
-                Each dot is the share of answers that matched. The band is
-                where the real share likely is: more cases make it narrower.
+                The marker is the share of answers that matched. The solid part
+                is what the evidence supports so far: a model is ready to try
+                when it reaches the line.
               </p>
             )}
           </div>

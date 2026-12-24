@@ -12,6 +12,7 @@ import {
 import { useEscape } from '../core/keyboard'
 import { transition } from '../core/transition'
 import { useLive } from '../liveStore'
+import { Segments } from './eval/Card'
 import { JobView } from './eval/JobView'
 import { ListView } from './eval/ListView'
 import { NewEvaluation } from './eval/NewEvaluation'
@@ -203,11 +204,7 @@ function RunningBanner({
           Stop
         </button>
       </header>
-      <progress
-        max={job.total || 1}
-        value={job.done}
-        aria-label="Answers received"
-      />
+      <Segments value={job.done} total={job.total} label="Answers received" />
       <p className="eval-help">
         {job.done} of {job.total || '…'} answers, {usd(job.spentUsd)} spent of
         a ${job.request.maxCostUsd.toFixed(2)} limit

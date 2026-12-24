@@ -1,5 +1,6 @@
 import { type EvalJob } from '../../liveClient'
 import { BackLink } from '../BackLink'
+import { Segments } from './Card'
 import { Cases } from './Cases'
 import { modelName, usd } from './shared'
 
@@ -53,10 +54,10 @@ export function JobView({
                 </h3>
                 <span>{usd(job.spentUsd)} spent</span>
               </header>
-              <progress
-                max={job.total || 1}
+              <Segments
                 value={job.done}
-                aria-label="Answers received"
+                total={job.total}
+                label="Answers received"
               />
               {job.rows?.length ? (
                 <p className="eval-help">

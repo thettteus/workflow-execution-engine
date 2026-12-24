@@ -227,7 +227,7 @@ function EvaluationReportView({
   )
   return (
     <div className="evaluation-report">
-      <nav data-arrows="xy" className="evaluation-tabs" aria-label="Report views">
+      <nav data-arrows="xy" className="segmented evaluation-tabs" aria-label="Report views">
         {availableViews.map((item) => (
           <button
             key={item}

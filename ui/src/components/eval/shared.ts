@@ -82,6 +82,12 @@ export const answer = (vs?: unknown[]) =>
     ? vs.map((v) => (v == null ? 'no answer' : String(v))).join(' · ')
     : 'no answer'
 
+/** The same answer as a person would write it: "Request changes". */
+export const answerWords = (vs?: unknown[]) => {
+  const label = vs?.length === 1 ? verdictLabel(vs[0]) : undefined
+  return label ? verdicts[label].name : answer(vs)
+}
+
 /** A model's answer in a few words. Older reports recorded only the match. */
 export const shortAnswer = (r: EvalRow) =>
   r.status === 'error'
@@ -89,14 +95,23 @@ export const shortAnswer = (r: EvalRow) =>
     : r.status !== 'passed'
       ? 'Invalid output'
       : r.values
-        ? answer(r.values)
+        ? answerWords(r.values)
         : r.agree
           ? 'Same answer'
           : 'Different answer'
 
 export const candidateOf = (r: EvalRow) => `${r.provider}:${r.model}`
 
-export function verdictLabel(value: unknown): 'A' | 'B' | 'C' | undefined {
+export type VerdictLabel = 'A' | 'B' | 'C'
+
+/** The verdicts of a review, by the labels a saved verdict uses. */
+export const verdicts: Record<VerdictLabel, { name: string; does: string }> = {
+  A: { name: 'Approve', does: 'approve' },
+  B: { name: 'Comment', does: 'comment' },
+  C: { name: 'Request changes', does: 'request changes' },
+}
+
+export function verdictLabel(value: unknown): VerdictLabel | undefined {
   const normalized = String(value ?? '').toLowerCase().replace('_', '-')
   if (normalized === 'a' || normalized === 'approve') return 'A'
   if (normalized === 'b' || normalized === 'comment') return 'B'
@@ -169,6 +184,20 @@ export function inGroup(r: EvalRow, g: Group, reviewed: boolean): boolean {
   if (g === 'invalid') return r.status !== 'passed'
   if (g === 'reviewed') return reviewed
   return true
+}
+
+/** Opens one case, or the first, and brings it into view. */
+export function openCase(executionId?: string) {
+  const card = document.querySelector<HTMLDetailsElement>(
+    executionId
+      ? `.eval-case-list details[data-case="${CSS.escape(executionId)}"]`
+      : '.eval-case-list details',
+  )
+  if (!card) return
+  card.open = true
+  card.querySelector('summary')?.focus({ preventScroll: true })
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
 
 export type View =

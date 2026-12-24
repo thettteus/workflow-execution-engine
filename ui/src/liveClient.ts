@@ -567,7 +567,23 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
  *  before any answer, leaves out. */
 export async function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
   const report = await requestJSON<EvalReport>(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
-  const rows = report.rows ?? []
+  // Earlier versions recorded only whether the answers matched. The answers
+  // themselves say what each model chose.
+  const chosen = (hash?: string) => {
+    const output = hash ? report.outputs?.[hash] : undefined
+    const values = (report.agree ?? []).map((path) =>
+      path.split('.').reduce<unknown>(
+        (value, key) => (value as Record<string, unknown> | null | undefined)?.[key],
+        output,
+      ),
+    )
+    return values.some((value) => value === undefined) || values.length === 0 ? undefined : values
+  }
+  const rows = (report.rows ?? []).map((row) => ({
+    ...row,
+    referenceValues: row.referenceValues ?? chosen(row.referenceHash),
+    values: row.values ?? chosen(row.outputHash),
+  }))
   return {
     ...report,
     rows,
