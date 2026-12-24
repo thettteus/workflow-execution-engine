@@ -58,10 +58,9 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.18 awaits owner review** (2026-12-23). The owner cut its scope on 2026-12-23: the recorded demo, the
-  action-driven tour, step test runs and the tool listing moved to the
-  [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone. The rest
-  of Workflow Library & Guided Product is built.
+- **M2.18 is delivered** (2026-12-23, owner approval): Workflow Library & Guided Product. The owner cut its scope
+  the same day: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
+  [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone.
 - **M2.17 is delivered** (2026-12-22, owner approval), limited to GitHub issue triage.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
   shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
