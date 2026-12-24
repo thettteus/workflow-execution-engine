@@ -46,6 +46,9 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(command).toHaveValue('npm run "my test" ')
     expect(step('run').tool?.input).toEqual({ command: 'npm', args: ['run', 'my test'] })
     expect(screen.getByText(/may not run npm yet/)).toBeInTheDocument()
+    // jsdom has no clipboard, like a page opened over plain HTTP.
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByText('Could not copy')).toBeInTheDocument()
     expect(screen.getByText(/allow: \[go, npm\]/)).toBeInTheDocument()
     expect(screen.getByText('/repo/wee.yaml')).toBeInTheDocument()
   })

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
 import { workflowLabel } from '../core/labels'
@@ -8,13 +8,15 @@ import {
   notAllowed,
   outputsOf,
   splitCommand,
+  stepLook,
   type ValueChoice,
 } from '../core/steps'
 import type { ToolAccess } from '../liveClient'
 import { useWorkspace } from '../store'
 import { useToolAccess } from '../toolAccess'
 import { useKnownWorkers } from '../workerModels'
-import { Field, ListField, TypedField, ValueField, ValueSelect } from './fields'
+import { CopyButton } from './CopyButton'
+import { Field, ListField, Part, Row, Switch, TypedField, ValueField, ValueSelect } from './fields'
 
 type Input = Record<string, unknown>
 
@@ -30,7 +32,16 @@ function put(input: Input, changes: Input): Input {
 
 /** ToolForm sets up a tool step by what it should do, in place of raw JSON
  *  (REQ-UI-42). A tool the editor does not know keeps the JSON alone. */
-export function ToolForm({ node, onChange }: { node: WFNode; onChange: (node: WFNode) => void }) {
+export function ToolForm({
+  node,
+  onChange,
+  children,
+}: {
+  node: WFNode
+  onChange: (node: WFNode) => void
+  /** What every step has, listed after the options of this tool. */
+  children?: ReactNode
+}) {
   const choices = useValueChoices(node.id)
   const access = useToolAccess()
   const toolName = node.tool?.toolName ?? ''
@@ -39,23 +50,23 @@ export function ToolForm({ node, onChange }: { node: WFNode; onChange: (node: WF
     onChange({ ...node, tool: { toolName, input: put(input, changes) } })
   const form = { input, set, choices }
 
-  if (toolName === 'filesystem') return <FilesForm {...form} root={access?.workspaceRoot} />
-  if (toolName === 'terminal')
-    return (
-      <>
-        <CommandForm {...form} />
+  const Form = forms[toolName]
+  return (
+    <>
+      {Form ? (
+        <Form {...form} root={access?.workspaceRoot} />
+      ) : (
+        <p className="field-hint">Set this tool up as JSON under Advanced.</p>
+      )}
+      {(toolName === 'terminal' || toolName === 'http') && (
         <Permission node={node} access={access} />
-      </>
-    )
-  if (toolName === 'http')
-    return (
-      <>
-        <WebForm {...form} />
-        <Permission node={node} access={access} />
-      </>
-    )
-  if (toolName === 'git') return <GitForm {...form} root={access?.workspaceRoot} />
-  return <p className="field-hint">Set this tool up as JSON under More settings.</p>
+      )}
+      <div className="rows">
+        {toolName === 'http' && <WebOptions input={input} set={set} />}
+        {children}
+      </div>
+    </>
+  )
 }
 
 interface FormProps {
@@ -93,13 +104,13 @@ function Choice({
 
 const WorksIn = ({ root }: { root?: string }): ReactNode => (
   <>
-    Inside the workspace folder
-    {root && (
-      <>
-        {' '}
-        <code>{root}</code>
-      </>
+    Works inside{' '}
+    {root ? (
+      <code title={root}>{root.split('/').filter(Boolean).at(-1) ?? root}</code>
+    ) : (
+      'the workspace folder'
     )}
+    .
   </>
 )
 
@@ -150,7 +161,7 @@ function CommandForm({ input, set, choices }: FormProps) {
       hint="One program and its arguments. Pipes and && do not work here; put them in a script."
       action={
         <ValueSelect
-          label="Use a value for Command"
+          label="Insert data for Command"
           choices={choices}
           onPick={(value) => set({ args: [...args, value] })}
         />
@@ -228,30 +239,42 @@ function WebForm({ input, set, choices }: FormProps) {
           onChange={set}
         />
       )}
-      <TypedField
-        label="Headers"
-        rows={2}
-        value={(input.headers ?? {}) as Record<string, string>}
-        read={readHeaders}
-        write={writeHeaders}
-        placeholder="Accept: application/json"
-        hint={
-          <>
-            One on each line. For a secret, use <code>{'${env:NAME}'}</code>.
-          </>
-        }
-        onChange={(headers) =>
-          set({ headers: Object.keys(headers).length > 0 ? headers : undefined })
-        }
-      />
-      <label className="field-check">
-        <input
-          type="checkbox"
-          checked={input.failOnStatus === true}
-          onChange={(e) => set({ failOnStatus: e.target.checked || undefined })}
+    </>
+  )
+}
+
+function WebOptions({ input, set }: Pick<FormProps, 'input' | 'set'>) {
+  const headers = (input.headers ?? {}) as Record<string, string>
+  return (
+    <>
+      <Row label="Stop on a server error" help="Off: the next step gets the error as an answer.">
+        {(field) => (
+          <Switch
+            {...field}
+            checked={input.failOnStatus === true}
+            onChange={(on) => set({ failOnStatus: on || undefined })}
+          />
+        )}
+      </Row>
+      <Part label="Headers" value={Object.keys(headers).join(', ') || 'None'}>
+        <TypedField
+          label="Headers"
+          hideLabel
+          rows={2}
+          value={headers}
+          read={readHeaders}
+          write={writeHeaders}
+          placeholder="Accept: application/json"
+          hint={
+            <>
+              One on each line. For a secret, use <code>{'${env:NAME}'}</code>.
+            </>
+          }
+          onChange={(headers) =>
+            set({ headers: Object.keys(headers).length > 0 ? headers : undefined })
+          }
         />
-        Fail the step when the server answers with an error
-      </label>
+      </Part>
     </>
   )
 }
@@ -281,7 +304,7 @@ function GitForm({ input, set, choices, root }: FormProps) {
           hint="One on each line. Use . for every change."
           action={
             <ValueSelect
-              label="Use a value for Files"
+              label="Insert data for Files"
               choices={choices}
               onPick={(value) => set({ paths: [...paths, value] })}
             />
@@ -313,10 +336,16 @@ function GitForm({ input, set, choices, root }: FormProps) {
   )
 }
 
+const forms: Record<string, (props: FormProps) => ReactNode> = {
+  filesystem: FilesForm,
+  terminal: CommandForm,
+  http: WebForm,
+  git: GitForm,
+}
+
 /** Permission says what the workflow lets this step use, and exactly what to
  *  add when a run would refuse it. The person grants it in their own file. */
 function Permission({ node, access }: { node: WFNode; access?: ToolAccess }) {
-  const [copied, setCopied] = useState(false)
   if (!access) return null
   const isCommand = node.tool?.toolName === 'terminal'
   const allowed = isCommand ? access.commands : access.hosts
@@ -340,18 +369,7 @@ function Permission({ node, access }: { node: WFNode; access?: ToolAccess }) {
         , so this step would fail. To allow it, put this in <code>{access.configFile}</code>:
       </p>
       <pre>{rule}</pre>
-      <button
-        type="button"
-        className="btn"
-        onClick={() =>
-          void navigator.clipboard.writeText(rule).then(
-            () => setCopied(true),
-            () => {},
-          )
-        }
-      >
-        {copied ? 'Copied' : 'Copy'}
-      </button>
+      <CopyButton text={rule} />
     </div>
   )
 }
@@ -375,6 +393,7 @@ function useValueChoices(id: string): ValueChoice[] {
           value: `\${${node.id}.${field}}`,
           label: field,
           from: `From ${workflowLabel(node.id)}`,
+          icon: stepLook(node).icon,
         })),
       ),
       ...(inputs ?? []).map(({ name }) => ({

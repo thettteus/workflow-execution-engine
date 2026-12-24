@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
 
+import { useShallow } from 'zustand/react/shallow'
 import { downloadText } from '../download'
 import { nodeKind } from '../core/model'
 import type { RunState } from '../core/live'
@@ -21,7 +22,12 @@ import {
 } from '../workspacePersistence'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { useDeclaredModelNames, useDeclaredProviders } from '../workerModels'
+import {
+  unsavedKeyOf,
+  useDeclaredModelNames,
+  useDeclaredProviders,
+  useUnsavedSteps,
+} from '../workerModels'
 import { useProviderKeys } from '../setupStatus'
 import { describeStep, notAllowed } from '../core/steps'
 import { useToolAccess } from '../toolAccess'
@@ -97,6 +103,9 @@ export function Toolbar({
   const selectedModel = useWorkflowModel()
   const chooseModel = useModelPreferences((s) => s.choose)
   const providerKeys = useProviderKeys(serverUrl)
+  const unsavedKeys = useUnsavedSteps(
+    useShallow((s) => Object.keys(s).filter((key) => s[key])),
+  )
 
   // What Run will need, said before the press instead of after a failure.
   const runModel = selectedModel?.model ?? declaredModels.join(', ')
@@ -253,11 +262,27 @@ export function Toolbar({
       }
     })
     .find(({ why }) => why)
+  const unsaved = aiNodes.find(({ data: { node } }) =>
+    unsavedKeys.includes(
+      unsavedKeyOf(serverUrl, { fileName, activeDocumentId: activeId }, node),
+    ),
+  )
   const beforeRun =
     hasWorkflow && !fileName ? (
       'To run this draft, export it into the server’s workflow folder and import that file.'
     ) : hasWorkflow && !hasServerAddress ? (
       'Set the server address in Settings before starting a run.'
+    ) : unsaved ? (
+      <span className="workflow-run-warning" role="status">
+        <mark>{workflowLabel(unsaved.id)} has unsaved changes</mark>. A run uses
+        its last saved version.
+        <button
+          type="button"
+          onClick={() => useWorkspace.getState().selectNode(unsaved.id)}
+        >
+          Open step
+        </button>
+      </span>
     ) : missingKeys.length > 0 ? (
       <span className="workflow-run-warning" role="status">
         <mark>

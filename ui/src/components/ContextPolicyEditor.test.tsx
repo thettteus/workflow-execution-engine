@@ -1,83 +1,61 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { ContextPolicy } from '../core/model'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 
+function show(policy?: ContextPolicy, workerDefault?: ContextPolicy, before = ['fetch-diff']) {
+  const onChange = vi.fn()
+  render(
+    <ContextPolicyEditor
+      policy={policy}
+      workerDefault={workerDefault}
+      before={before}
+      onChange={onChange}
+    />,
+  )
+  return onChange
+}
+const mode = () => screen.getByLabelText<HTMLSelectElement>('What this step can read')
+const shown = () => mode().selectedOptions[0].textContent
+
 describe('ContextPolicyEditor', () => {
-  it('shows the Worker default read-only and no mode select when the node has no override', () => {
-    render(
-      <ContextPolicyEditor
-        policy={undefined}
-        workerDefault={{ mode: 'diff-only' }}
-        availableNodeIds={['fetch-diff']}
-        onChange={() => {}}
-      />,
-    )
-    expect(screen.getByText('Only code changes (diffs)')).toBeInTheDocument()
-    expect(screen.queryByLabelText('What this step can read')).not.toBeInTheDocument()
+  it('shows what the AI step definition says until the person picks another', () => {
+    const onChange = show(undefined, { mode: 'diff-only' })
+    expect(shown()).toBe('Only code changes (diffs)')
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+    fireEvent.change(mode(), { target: { value: 'none' } })
+    expect(onChange).toHaveBeenCalledWith({ mode: 'none' })
   })
 
-  it('clicking "Change" starts the override from the Worker default', () => {
-    const onChange = vi.fn()
-    render(
-      <ContextPolicyEditor policy={undefined} workerDefault={{ mode: 'diff-only' }} availableNodeIds={[]} onChange={onChange} />,
-    )
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    expect(onChange).toHaveBeenCalledWith({ mode: 'diff-only' })
+  it('names a mode it cannot offer instead of showing another one', () => {
+    show({ mode: 'summary' })
+    expect(shown()).toBe('summary')
   })
 
-  it('override carries over the Worker default\'s params.artifacts too, not just its mode', () => {
-    const onChange = vi.fn()
-    render(
-      <ContextPolicyEditor
-        policy={undefined}
-        workerDefault={{ mode: 'artifacts', params: { artifacts: ['fetch-diff'] } }}
-        availableNodeIds={['fetch-diff']}
-        onChange={onChange}
-      />,
+  it("lists the connected steps, starting from the definition's own choice", () => {
+    const onChange = show(
+      undefined,
+      { mode: 'artifacts', params: { artifacts: ['fetch-diff'] } },
+      ['fetch-diff', 'fetch-pr'],
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }))
-    expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: ['fetch-diff'] } })
+    expect(screen.getByLabelText('Fetch Diff')).toBeChecked()
+    fireEvent.click(screen.getByLabelText('Fetch PR'))
+    expect(onChange).toHaveBeenCalledWith({
+      mode: 'artifacts',
+      params: { artifacts: ['fetch-diff', 'fetch-pr'] },
+    })
   })
 
-  it('switching to "artifacts" mode reveals the node picker', () => {
-    const onChange = vi.fn()
-    render(
-      <ContextPolicyEditor policy={{ mode: 'diff-only' }} workerDefault={undefined} availableNodeIds={['fetch-diff']} onChange={onChange} />,
-    )
-    fireEvent.change(screen.getByLabelText('What this step can read'), { target: { value: 'artifacts' } })
+  it('lets a chosen step that is no longer connected be taken out', () => {
+    const onChange = show({ mode: 'artifacts', params: { artifacts: ['gone'] } })
+    fireEvent.click(screen.getByLabelText('Gone'))
     expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: [] } })
   })
 
-  it('toggling a checkbox adds/removes that node from params.artifacts', () => {
-    const onChange = vi.fn()
-    const { rerender } = render(
-      <ContextPolicyEditor
-        policy={{ mode: 'artifacts', params: { artifacts: [] } }}
-        workerDefault={undefined}
-        availableNodeIds={['fetch-diff', 'reviewer-a']}
-        onChange={onChange}
-      />,
-    )
-
-    fireEvent.click(screen.getByLabelText('fetch-diff'))
-    expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: ['fetch-diff'] } })
-
-    rerender(
-      <ContextPolicyEditor
-        policy={{ mode: 'artifacts', params: { artifacts: ['fetch-diff'] } }}
-        workerDefault={undefined}
-        availableNodeIds={['fetch-diff', 'reviewer-a']}
-        onChange={onChange}
-      />,
-    )
-    fireEvent.click(screen.getByLabelText('fetch-diff'))
-    expect(onChange).toHaveBeenLastCalledWith({ mode: 'artifacts', params: { artifacts: [] } })
-  })
-
-  it('"Reset" removes the node-level override entirely', () => {
-    const onChange = vi.fn()
-    render(<ContextPolicyEditor policy={{ mode: 'full' }} workerDefault={{ mode: 'diff-only' }} availableNodeIds={[]} onChange={onChange} />)
+  it('"Reset" removes the override of the step', () => {
+    const onChange = show({ mode: 'full' }, { mode: 'diff-only' })
+    expect(shown()).toBe('Every step connected before it')
     fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
     expect(onChange).toHaveBeenCalledWith(undefined)
   })

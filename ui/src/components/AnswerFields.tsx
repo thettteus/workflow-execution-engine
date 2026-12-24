@@ -53,7 +53,7 @@ export function AnswerFields({
   if (!parsed)
     return (
       <p className="field-hint">
-        This answer is described as JSON only. Edit it under More settings.
+        This answer is described as JSON only. Edit it under Advanced.
       </p>
     )
   const { schema, fields } = parsed
@@ -105,7 +105,7 @@ export function AnswerFields({
               ))}
               {!kind && (
                 <option value="other" disabled>
-                  Other (JSON)
+                  Custom
                 </option>
               )}
             </select>
