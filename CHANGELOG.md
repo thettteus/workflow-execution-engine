@@ -37,6 +37,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Tool steps have forms with a field for each value, which can come from a workflow input or an earlier
   step. Terminal and web steps say when the workflow is not allowed to use a command or host, with the text
   to add to `wee.yaml`. `GET /api/workflows/{id}` reports those permissions as `access`.
+- **Run from the terminal** shows the `wee run` command for a run, before it starts or after, with the same
+  inputs, cost limit, cache mode and model (`POST /api/run/command`, `GET /api/executions/{id}/command`).
+- Duplicate or delete a saved workflow from the Orchestrator. Recorded runs stay, and WEE says when a GitHub
+  watch uses the workflow.
+- Fill an AI step's instructions, rules or criteria from a Markdown file.
+- A step's output opens with the step's name, type, time and AI cost, ready to copy or download.
 
 ### Changed
 
@@ -47,16 +53,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   its connections forward. Steps have readable names, and every workflow reads from left to right.
 - Zoom, arrange and add step share one bar. A workflow opens whole when it stays readable, and is framed again
   when Run activity opens.
-- AI steps and tool steps differ in shape, depth and icon on the canvas. Each card says what the step does,
+- Steps stand out from the canvas. An AI step takes the opposite tone of the theme, dark on light and light on
+  dark, and a tool step has an icon colored by what it does. Each card says what the step does,
   or what it still needs.
-- Step settings show the fields most steps need, with the rest under **More settings**. An AI step's answer
-  is a list of named fields instead of JSON Schema, which remains available.
+- Step settings open on what the step does. Model, what it reads, rules, answer, success criteria and retries
+  are one line each, with the current value, and open in place. A run's output moved to a **Result** tab, the
+  name is edited in the title, and each rule has its own box. An AI step's answer is a list of named fields
+  instead of JSON Schema, which remains available under **Advanced**.
+- The Editor says when an AI step has unsaved changes, because a run uses its last saved version.
 - Renaming a step updates the references to it in other steps.
 - The command palette uses the same icons and step list as the canvas, and shows the shortcut of an action
   that has one.
 - Evaluations use one card for saved, running and per-model results. It states the verdict and places each
   model on a 0–100% scale with its 95% interval and the share needed to switch. `GET /api/evals` reports
-  that interval, the threshold, and the time and cost per case.
+  that interval, the threshold, and the time and cost per case. The scale is solid as far as the evidence
+  goes, so a model is ready to try when the solid part reaches the share needed. A report also says how much
+  less or more each model costs per case than the reference.
 - A run's page opens with its outcome and places every step on the run's time, with waiting for approval
   apart from work. A failed run opens on the step that failed.
 - An evaluation report opens with its verdict and shows every case against every model, so the answers
@@ -70,6 +82,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
   run never appears under another workflow's canvas.
 - A run's **Metrics** tab leads with cost, time, tokens and reused results, then shows cost by step, the
   slowest steps, and retries, format errors and failures, above the table of every step.
+- The Orchestrator opens with the share of runs that succeeded and the result of each one. Each chart leads
+  with what it shows: the reason behind most failures, the cost of a successful run, the step that costs most.
+  Its charts, a run's metrics and the evaluations share the same cards, marks and colors.
+- Comparing two answers in an evaluation starts with what each model decided. Findings on the same line are
+  together, and the ones more than one model flags come first. Recording your own verdict takes a letter, one
+  sentence and Ctrl/⌘ + Enter, which opens the next disagreement.
+- Docs shows one page at a time, with a search over every section, an index of the commands and calls in each
+  reference, and code that is highlighted and ready to copy.
+- **Prepare run** is one column that starts at its first input, ready to paste into. It names the pull request a
+  link points to, and says next to **Run** what is still missing.
+- Notifications show what happened by icon and open the run they are about. The pop-up leaves on Esc, on a
+  click elsewhere, or after a few seconds; one that waits for your review stays. The list closes the same ways.
+- Settings, GitHub watches, templates, Datasets, Help and the new evaluation use the same controls: switches,
+  grouped rows, option cards and tabs. Settings shows each connection on one line that opens to its fields, and
+  the Orchestrator opens it on the section you pick.
+- Deleting a workflow, removing a watch and closing a workflow with unsaved edits ask in a dialog that opens
+  on **Cancel**, instead of the browser's own.
+- History lists the newest run first, with when it started.
 - The dark theme is lighter, with softer text and clearer borders.
 
 ### Fixed
@@ -77,10 +107,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Saving a workflow to the library no longer fails when `wee serve` runs with a relative `--workspace`,
   which is the default.
 - Evaluation reports saved before the reference model was recorded open instead of failing.
+- Evaluation reports saved before each model's choice was recorded show it, and count it against your verdicts.
+- An evaluation of something other than a review no longer asks for an approve or request changes verdict.
 - Opening an old run no longer sends a "Run finished" notification. A run that still waits for a review does.
 - Opening a saved workflow from the Orchestrator shows its steps instead of leaving them off screen.
 - Step settings show the text of a new AI step version saved elsewhere, instead of the previous text
   under the new version number. Unsaved edits are kept.
+- A removed notification no longer comes back when its run reports something new. Turning on browser alerts from
+  the list also saves the setting, and a changed notification setting applies without a reload.
+- Closing Settings saves a key that was typed but not saved, instead of dropping it.
+- Datasets show dates in local time instead of UTC.
 
 ## [0.1.0] - 2026-12-20
 

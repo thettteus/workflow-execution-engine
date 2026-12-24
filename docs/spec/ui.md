@@ -196,7 +196,8 @@ never color alone.
 ### REQ-UI-14 — Guided first-run onboarding
 When the workspace is empty, the UI shall guide a first-time user from empty state to a first successful run
 — a clear path to import or pick a template, configure inputs/provider/budget, and run — and shall keep the
-first-encounter concept explainers (Contract, Context Policy, Artifact, Node Cache) reachable in context.
+first-encounter concept explainers (Contract, Context Policy, Artifact, Node Cache) reachable in context. Since
+M2.18 the step panel explains them in a line beside the fields they name, and Help lists them.
 - **Rationale:** the owner's ask that the UX invite and guide the user; the inventory found empty states but
   no proactive first-run path.
 - **Delivered by:** M2.10. **Verified by:** empty-state onboarding in `Canvas.tsx`, in-app help in
@@ -226,8 +227,18 @@ select: **Model providers**, **Change sources**, and a **Notifications** section
 channels. Each category exposes its own add buttons so provider/source/notification choices are visually
 scannable before anything is added.
 - **Delivered by:** M2.10/M2.11. **Verified by:** `SettingsModal.test.tsx` confirms separate Model
-  providers, Change sources, and Notifications accordions and no global connection preset select;
+  providers, Change sources, and Notifications sections and no global connection preset select;
   `pnpm --dir ui test -- SettingsModal`.
+
+#### M2.18 visual refinement
+Settings shall show one section at a time, chosen from a list that names all of them. Each connection shall be
+one line with its name, address, and whether its key is set, and open to its fields when selected; one just
+added shall start open. An on/off setting shall be a switch, and a setting that depends on another shall show
+only while that one is on. The Orchestrator shall open Settings on the section the user picked. Closing Settings
+shall save what was edited, a typed key included. When something cannot be saved, Settings shall stay open and
+say what.
+- **Delivered by:** M2.18. **Verified by:** `SettingsModal.test.tsx`, `WorkspaceDialog.test.tsx`,
+  `Orchestrator.test.tsx`.
 
 ### REQ-UI-17 — Per-node model/deterministic transparency on the canvas
 The UI shall show, for every node on the canvas, whether it is model-backed (a Worker) or deterministic (a
@@ -235,9 +246,10 @@ Tool node), using the centralized status/signal module (color **and** icon **and
 per NFR-UI-01), so the model/deterministic boundary is legible without opening a node.
 - **Rationale:** the owner's ask that it be evident whether a node uses a model; derived structurally from
   `Node.Worker` vs `Node.Tool` (REQ-WORKER-01/04), no new event type.
-- **Delivered by:** M2.12; shape, depth, icon and label since M2.18: an AI step is a round, raised card
-  with a filled icon and its model, and a tool step is a square, flat block with an outlined icon that says what it does
-  or what it still needs. **Verified by:** `App.live.test.tsx` canvas kind-label case; `core/steps.test.ts`.
+- **Delivered by:** M2.12; card, shape, icon and label since M2.18. An AI step is a rounder card in the
+  opposite tone of the theme, dark on light and light on dark, with a round icon and its model. A tool step is a
+  card in the tone of the panels, with a square icon colored by kind of tool, and says what it does or what it
+  still needs. Steps shall stand out from the canvas in both themes. **Verified by:** `App.live.test.tsx` canvas kind-label case; `core/steps.test.ts`.
 
 ### REQ-UI-18 — Model identity in the Inspector
 When a model-backed node is selected, the Inspector shall show the Worker's name (`id`), `version`, and
@@ -291,6 +303,7 @@ When a previous run is opened, run activity shall display the recorded workflow'
 The UI shall explain where recorded events can be retrieved and expose the execution bundle download.
 - **Delivered by:** M2.15. **Verified by:** `HistoryTable.test.tsx`, `Timeline.test.tsx`, `RunControls.test.tsx`,
   `core/server.TestListAndAudit`, and the container recreation proof in the execution plan.
+- History shall list the newest run first, with when it started, and open a run from anywhere on its row.
 
 ### REQ-UI-25 — Local evaluation report inspection
 When the user opens a compatible local evaluation report, the UI shall compare candidates on labeled
@@ -309,7 +322,7 @@ and be operable by keyboard and screen reader. It shall never perform the step's
 - **Rationale:** REQ-UI-23's tour describes controls in a dialog; a first-time user still has to find them.
   Anchoring and advancing on observed workspace state is application logic either way, so the tour is built
   on the existing store without a tour dependency.
-- **Planned for:** M2.18. **Acceptance:** a new user completes template → run → result from the tour alone
+- **Planned for:** the backlog (UX1.2). **Acceptance:** a new user completes template → run → result from the tour alone
   in a desktop and a mobile browser, with keyboard only, in both themes.
 
 ### REQ-UI-27 — Recorded demo run without credentials
@@ -320,7 +333,7 @@ call. A demo execution shall pass event-log verification, carry no secret, and b
 evaluation cohorts, and dataset exports.
 - **Rationale:** the fastest path to understanding the product should not require an API key or spend.
   Replay of recorded executions already exists in the engine; the demo reuses it.
-- **Planned for:** M2.18. **Acceptance:** on a fresh workspace with no connections, the demo plays to
+- **Planned for:** the backlog (UX1.1). **Acceptance:** on a fresh workspace with no connections, the demo plays to
   completion, its log verifies, and no outbound request is made.
 
 ### REQ-UI-28 — Workflow library
@@ -331,21 +344,29 @@ never discarded without confirmation. Deleting a workflow shall not delete its r
 - The Orchestrator shall show saved workflows alongside recent executions and workspace settings.
   For a saved workflow, it shall show the next-run model and saved input count. Editing the workflow or
   saving its run setup shall persist those changes without starting an execution.
-- The Editor shall open on startup. The Orchestrator shall show current activity and seven days of
-  recorded runs and usage. Dashboard cards shall support pointer and keyboard reordering, with order
+- The Editor shall open on startup. The Orchestrator shall show current activity and the
+  latest finished runs (REQ-UI-44). Dashboard cards shall support pointer and keyboard reordering, with order
   saved in the browser for the current workspace.
-- **Planned for:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
-  same volumes, and reopen the workflow and its history unchanged.
+- Before a delete, the UI shall say when GitHub watches use the workflow. A deleted workflow's open tab closes.
+- **Delivered by:** M2.18. **Acceptance:** edit a workflow, reload the page, recreate the container with the
+  same volumes, and reopen the workflow and its history unchanged. **Verified by:** `Orchestrator.test.tsx`,
+  `App.test.tsx`, `TestLibraryLifecycleSurvivesRestart`.
 
 ### REQ-UI-29 — CLI and SDK reference in the product
 A Docs view in the main navigation shall show the CLI and SDK references, built with the UI from the
 repository's reference pages so they match the running binary (REQ-UI-15). When the user prepares a run or
 inspects an execution, the UI shall offer the equivalent `wee` command to copy.
+The view shall open on what WEE is and show one page at a time. One list shall hold the pages, the sections of
+the open page, and a search over every section, and mark the section in view. A reference page shall start with
+its commands or calls and what each one does.
 - **Rationale:** experienced users move between the workspace, the terminal, and CI; the same action should
   be one copy away.
-- **Planned for:** M2.18. **Acceptance:** every `wee` command and flag and every exported SDK name appears in
+- The service builds the command, because it knows the file paths and the cost limit and cache mode in effect.
+  The command runs the workflow as saved now. A run started from the terminal has no command to repeat.
+- **Delivered by:** M2.18. **Acceptance:** every `wee` command and flag and every exported SDK name appears in
   its reference page (`cli/cmd/docs_test.go`, `sdk/docs_test.go`); a copied run command reproduces the run's
-  inputs, budget, and cache mode from a terminal.
+  inputs, budget, and cache mode from a terminal (`TestServeCommandRepeatsTheRun`); pages, links, and search
+  (`core/docs.test.ts`, `DocsView.test.tsx`).
 
 ### REQ-UI-30 — Approval review
 When an execution pauses at an approval checkpoint, the UI shall open run activity, mark the paused node on
@@ -406,7 +427,9 @@ When a person changes the model of a saved workflow or an AI step, the UI shall 
 
 ### REQ-UI-35 — Guided run setup
 When a person prepares a run, the UI shall show available local models, required inputs, and advice when a small model may struggle with the workflow.
-- **Delivered by:** M2.21.
+The dialog shall open with the first input ready to type in, ask for inputs before anything else, name the pull request a
+pasted link points to, and say next to **Run** what is still missing.
+- **Delivered by:** M2.21; one column with the input first in M2.18.
 - **Verified by:** `RunInputsModal.test.tsx`.
 
 ### REQ-UI-36 — Clear workspace tabs and curated templates
@@ -462,31 +485,46 @@ shall have readable names wherever the app shows them, with the ID one hover awa
 - **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`.
 
 ### REQ-UI-38 — Step settings panel
-The step settings panel shall group its fields under clear headings with each label above its field, keep the
-step name and its actions in view while the panel scrolls, let every long text field expand, and fill a text
-field from a local Markdown file read in the browser. It shall show only the fields most steps need and keep
-the rest under one "More settings".
-- **Delivered by:** M2.18, except filling a field from a Markdown file. **Verified by:**
-  `Inspector.test.tsx`, `WorkerEditor.test.tsx`, `AnswerFields.test.tsx`.
+The step settings panel shall open on what the step does: the instructions of an AI step, or the action and
+values of a tool step. Each other group of settings (model, what it reads, rules, answer, success criteria,
+retries) shall be one line that says its current value and opens in place, and a group with something missing
+shall say what and start open. What few steps need shall be under one "Advanced".
+- The panel shall keep the step name, its actions, and Save in view while it scrolls. The name shall be edited
+  in the title and stored as an ID that `${step.field}` references can use.
+- A list, such as the rules, shall show each item in its own box. Every long text shall expand, and take its
+  text from a local Markdown file read in the browser.
+- When the run on screen includes the step, its outcome, output, model, and events shall be under **Result**,
+  apart from **Setup**. The setup of a step that failed shall say so and open the reason.
+- While an AI step has unsaved changes, the Editor shall say that a run uses its last saved version. The changes
+  belong to that step only, even when another step uses the same definition, and stay with it when it is renamed.
+- **Rationale:** the panel showed every field and the last run's output at once, so setting up a step meant
+  finding the one field that mattered.
+- **Delivered by:** M2.18. A file fills the text in the expanded editor; it counts once applied. **Verified by:**
+  `Inspector.test.tsx`, `WorkerEditor.test.tsx`, `AnswerFields.test.tsx`, `ContextPolicyEditor.test.tsx`,
+  `App.test.tsx`.
 
 ### REQ-UI-39 — Step output viewer
 When a step has an output, the step shall offer to open it in a dialog that names the step and shows the
-output type, cost, and duration. The dialog shall render Markdown, format JSON, show diffs, and offer copy
+output type, the cost of an AI step, and duration. The dialog shall render Markdown, format JSON, show diffs, and offer copy
 and download.
-- **Planned for:** M2.18.
+- **Delivered by:** M2.18. **Verified by:** `NodeArtifactPreview.test.tsx`, `ArtifactViewer.test.tsx`.
 
 ### REQ-UI-40 — Data-first home
 The Orchestrator home shall lead with run totals for the last seven days, each compared with the seven days
 before, and an "Active now" list of running runs, runs awaiting approval, and watched branches, each with a
 direct action. Saved workflows shall follow below them.
-- **Planned for:** M2.18.
+- **Replaced by:** REQ-UI-44 (owner decision, 2026-12-23). The home leads with the last 30 finished runs instead
+  of seven-day totals.
 
 ### REQ-UI-44 — Run charts
-The Orchestrator shall chart the most recent finished runs. One flow shall follow them from workflow to
-result and, for failed runs, to the reason, measured in runs, spend, or working time. Beside it, the UI shall
-show the spend and time of each run, the spend by step, the time split between AI steps, tools, and waiting
-for approval, and the share of money and time spent on failed runs. Each workflow shall show how many runs
-succeeded, the typical working time, the spend, and the outcome of each run. Selecting a workflow shall
+The Orchestrator shall chart the most recent finished runs. It shall open with the share that succeeded and
+the result of each run in order. One flow shall follow them from workflow to
+result or, for failed runs, to the reason, measured in runs, spend, or working time. Beside it, the UI shall
+show the spend and time of each run, the cost of a successful run, the spend by step, the time split between
+AI steps, tools, and waiting for approval, and the share of money and time spent on failed runs. Each workflow
+shall have one line with the outcome of each run, how many succeeded, the typical working time, and the spend.
+A chart shall lead with what it shows, such as the reason behind most failures, and name a reason or a
+workflow only when it stands out. Selecting a workflow shall
 narrow the numbers. Each run in a chart shall open that run, no chart shall convey a result by color alone,
 and the failure reasons shall remain readable as a list.
 - **Rationale:** totals alone do not say whether runs work or what to fix. Counting runs instead of days
@@ -507,10 +545,11 @@ started from a workflow shall stay under its canvas. Run activity shall appear o
 ### REQ-UI-46 — One evaluation card
 The UI shall show every evaluation, saved, running, or a single candidate's result, on the same card: its
 verdict in words, then the evidence. Each candidate shall appear on one 0–100% scale with its agreement, the
-95% interval around it, and the share needed to propose a switch. An evaluation with too few cases shall say
-so in place of a result.
+95% interval around it, and the share needed to propose a switch. The scale shall be solid up to the low end
+of the interval, so a model has enough evidence when the solid part reaches the share needed. An evaluation
+with too few cases shall say so in place of a result.
 - **Rationale:** "2 of 2" reads as proof. The interval and the threshold show that it is not.
-- **Verified by:** `EvalRuns.test.tsx`, `server.TestEvalJobFromTheWorkspace`.
+- **Verified by:** `Card.test.tsx`, `EvalRuns.test.tsx`, `server.TestEvalJobFromTheWorkspace`.
 
 ### REQ-UI-47 — A run on its own page
 A run that fills the Editor shall open with its outcome in words, when it ran, how long it took and how long
@@ -524,26 +563,36 @@ on the step that failed.
 
 ### REQ-UI-48 — An evaluation report that shows the disagreements
 An evaluation report shall open with its verdict, then each model's agreement with its interval and
-threshold, then every case against every model, the cases that differ first. Selecting a case shall show the
-answers side by side. The report shall not convey a match by color alone.
-- **Rationale:** the share of matching answers does not say which cases to read.
-- **Verified by:** `CaseMap.test.tsx`, `EvalRuns.test.tsx`.
+threshold, then every case against every model, the cases that differ first. The report shall not convey a
+match by color alone. Selecting a case shall say in one sentence what each model decided, then show the
+answers side by side. Findings on the same line shall appear together, and the ones that more than one model
+flags, within three lines, shall come first and say so.
+On the same screen a person shall record their own verdict on a review: approve, comment, or request changes,
+and one sentence of why. The screen shall show which models gave each verdict and how many disagreements are
+reviewed, work from the keyboard, and open the next disagreement after saving. It shall not ask for a review
+verdict when the models answered something else.
+- **Rationale:** the share of matching answers does not say which cases to read, and reading many of them is
+  only realistic when each one is quick to compare and to decide.
+- **Verified by:** `CaseMap.test.tsx`, `Cases.test.tsx`, `core/findings.test.ts`, `EvalRuns.test.tsx`.
 
 ### REQ-UI-49 — Keyboard, Esc, and movement
 Every control shall work with a mouse or a keyboard. Esc shall leave a field, then close or go back one level
 at a time, returning focus to what opened the level; it shall not discard typed text. Arrow keys, Home, and
 End shall move inside tabs, lists, and charts, and Alt/Option with 1 to 5 shall open a view. Help shall list
-the shortcuts. Changing screens shall animate in the direction of the move without delaying input; with
+the shortcuts. Before an action that loses work and cannot be undone, such as deleting a workflow, removing a
+watch, or closing a workflow with unsaved edits, the UI shall ask in a dialog that names the action and opens on
+**Cancel**. Changing screens shall animate in the direction of the move without delaying input; with
 reduced motion requested, screens shall only fade.
 - **Rationale:** a person who opens many runs and reports in a row should not have to aim for each one, or
   lose their place on the way back.
-- **Verified by:** `keyboard.test.tsx`, `App.test.tsx`, `Timeline.test.tsx`.
+- **Verified by:** `keyboard.test.tsx`, `App.test.tsx`, `Timeline.test.tsx`, `Orchestrator.test.tsx`,
+  `BranchWatches.test.tsx`, `WorkspaceTabs.test.tsx`.
 
 ### REQ-UI-41 — Evaluations view follows report production
 The UI shall keep the Evaluations view out of the navigation until the product can produce an evaluation
 report (REQ-ROUTE-14). The report viewer of REQ-UI-25 is kept and returns with it.
 - **Rationale:** a view that only opens a file the product cannot make yet reads as a dead end.
-- **Planned for:** M2.18.
+- **Satisfied by:** `wee eval` and the evaluations started in the app (M2.16), so the view stays visible.
 
 ### REQ-UI-42 — Tool step forms and permissions
 The step settings shall edit a tool step through a form instead of raw JSON, keeping raw JSON as an option,
@@ -561,4 +610,4 @@ The step settings shall offer Test step, which starts a step test (REQ-CTRL-10) 
 will use: workflow inputs, the source of the upstream outputs, and, for an AI step, the model and the step's
 cost limit. When the test finishes, the UI shall show its output in the step output viewer (REQ-UI-39) and
 link to its record.
-- **Planned for:** M2.18, after ADR 0022 is accepted.
+- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted.
