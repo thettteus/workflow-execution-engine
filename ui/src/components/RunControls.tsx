@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 
-import { bundleUrl } from '../liveClient'
+import { bundleUrl, fetchRunCommand } from '../liveClient'
 import { useLive } from '../liveStore'
+import { CommandDialog } from './CommandDialog'
 import { Menu } from './Menu'
 
 // RunControls is the durable control plane made visible (M2.2, REQ-CTRL-03): it
@@ -26,6 +27,7 @@ export function RunControls() {
     run: string
     state: 'clearing' | 'cleared'
   } | null>(null)
+  const [commandFor, setCommandFor] = useState<string | null>(null)
   const execId = live.executionId || audit?.executionId || null
 
   // Tick while running so the "idle Ns" liveness readout advances between
@@ -120,9 +122,20 @@ export function RunControls() {
                 },
               ]
             : []),
+          {
+            label: 'Run from the terminal',
+            onSelect: () => setCommandFor(execId),
+          },
           { label: 'Download bundle', href: bundleUrl(serverUrl, execId) },
         ]}
       />
+      {commandFor && (
+        <CommandDialog
+          description="Runs the saved workflow with this run’s inputs, cost limit, cache and model."
+          load={() => fetchRunCommand(serverUrl, commandFor)}
+          onClose={() => setCommandFor(null)}
+        />
+      )}
     </div>
   )
 }

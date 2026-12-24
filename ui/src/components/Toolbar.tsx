@@ -4,7 +4,7 @@ import type { ReactNode, RefObject } from 'react'
 import { downloadText } from '../download'
 import { nodeKind } from '../core/model'
 import type { RunState } from '../core/live'
-import type { RunModel } from '../liveClient'
+import { fetchCommand, type RunModel } from '../liveClient'
 import {
   modelPreferenceKey,
   useLocalModels,
@@ -172,6 +172,23 @@ export function Toolbar({
     }
   }
 
+  /** The document as saved on the server, or why it is not saved there. */
+  function savedDocument(id: string) {
+    if (useLive.getState().serverUrl !== serverUrl)
+      throw new Error('The workspace server changed. Reopen run setup.')
+    const doc = useWorkspace
+      .getState()
+      .documents.find((item) => item.id === id)
+    if (!doc) return
+    checkStepSaves(serverUrl, doc)
+    if (!doc.libraryId && doc.dirty) {
+      throw new Error(
+        'Export this edited workflow to its original file and import it again before running.',
+      )
+    }
+    return doc
+  }
+
   async function startRun(
     path: string,
     id: string,
@@ -188,18 +205,8 @@ export function Toolbar({
           persistDocument(serverUrl, id),
         )
       }
-      if (useLive.getState().serverUrl !== serverUrl)
-        throw new Error('The workspace server changed. Reopen run setup.')
-      const doc = useWorkspace
-        .getState()
-        .documents.find((item) => item.id === id)
+      const doc = savedDocument(id)
       if (!doc) return
-      checkStepSaves(serverUrl, doc)
-      if (!doc.libraryId && doc.dirty) {
-        throw new Error(
-          'Export this edited workflow to its original file and import it again before running.',
-        )
-      }
       const nodeIds = doc.nodes.map((node) => node.id)
       if (model) await run(path, nodeIds, values, model)
       else if (values) await run(path, nodeIds, values)
@@ -419,6 +426,13 @@ export function Toolbar({
           onSubmit={(values, model) =>
             void startRun(fileName, activeId, values, model)
           }
+          onCommand={async (values, model) => {
+            await queueDocumentEdit(serverUrl, activeId, () =>
+              persistDocument(serverUrl, activeId),
+            )
+            savedDocument(activeId)
+            return fetchCommand(serverUrl, fileName, values, model)
+          }}
           busy={starting}
           error={runError}
         />

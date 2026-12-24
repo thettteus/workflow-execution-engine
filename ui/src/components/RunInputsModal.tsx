@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
 
 import type { Connection } from '../core/audit'
-import { inputLabel } from '../core/labels'
+import { focusOnOpen } from '../core/keyboard'
+import { inputLabel, workflowLabel } from '../core/labels'
 import type { InputDecl } from '../core/model'
 import {
   fetchConnectionModels,
@@ -16,12 +17,15 @@ import {
   modelQualityNote,
   refreshLocalModels,
 } from '../modelSelection'
+import { CommandDialog } from './CommandDialog'
+import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const stepModels = 'steps'
 const manualModel = 'manual'
 const githubPullRequest =
   /^(https:\/\/(?:github\.com\/[^/]+\/[^/]+\/pull|api\.github\.com\/repos\/[^/]+\/[^/]+\/pulls)\/[0-9]+)(?:[/?#].*)?$/
+const pullRequestParts = /([^/]+\/[^/]+)\/pulls?\/(\d+)$/
 const pullRequestExample = 'https://github.com/owner/repo/pull/42'
 
 export function RunInputsModal({
@@ -39,6 +43,7 @@ export function RunInputsModal({
   onSourceSettings = onSettings,
   onCancel,
   onSubmit,
+  onCommand,
   busy = false,
   error,
 }: {
@@ -62,6 +67,11 @@ export function RunInputsModal({
   onSourceSettings?: () => void
   onCancel: () => void
   onSubmit: (values: Record<string, string>, model?: RunModel) => void
+  /** The terminal command for this same run. */
+  onCommand?: (
+    values: Record<string, string>,
+    model?: RunModel,
+  ) => Promise<string>
   busy?: boolean
   error?: string | null
 }) {
@@ -76,6 +86,7 @@ export function RunInputsModal({
   const [model, setModel] = useState<RunModel | null>(savedModel ?? null)
   const [manual, setManual] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [showCommand, setShowCommand] = useState(false)
   const [savingSetup, setSavingSetup] = useState(false)
   const [saveFeedback, setSaveFeedback] = useState<{
     text: string
@@ -169,6 +180,7 @@ export function RunInputsModal({
     inputs.some((input) => input.name === 'prUrl')
   const prUrl = values.prUrl?.trim() ?? ''
   const canonicalPrUrl = githubPullRequest.exec(prUrl)?.[1] ?? ''
+  const [, repository, prNumber] = pullRequestParts.exec(canonicalPrUrl) ?? []
   const invalidPR = Boolean(expectsGitHubPR && prUrl && !canonicalPrUrl)
   const validModel =
     !model || Boolean(model.model.trim() && model.provider.trim())
@@ -240,6 +252,15 @@ export function RunInputsModal({
     }
   }
 
+  const footerNote =
+    saveFeedback && !saveFeedback.failed
+      ? saveFeedback.text
+      : missing.length === 1
+        ? `Enter ${inputLabel(missing[0].name)} to run.`
+        : missing.length
+          ? `Fill in ${missing.length} required inputs.`
+          : ''
+
   return (
     <WorkspaceDialog
       title="Prepare run"
@@ -248,7 +269,7 @@ export function RunInputsModal({
     >
       <form
         id={formId}
-        className="dialog-content run-inputs prepare-run"
+        className="dialog-content prepare-run"
         onSubmit={(event) => {
           event.preventDefault()
           if (!canRun || busy || savingSetup) return
@@ -257,145 +278,63 @@ export function RunInputsModal({
           onSubmit(inputs, selection ?? undefined)
         }}
       >
-        <div className="prepare-main">
-          {autofix && (
-            <div className="prepare-approval-info">
-              <strong>Changes need approval</strong>
-              <p>
-                The run reviews the PR and proposes a fix before it asks to
-                modify files or publish to GitHub.
-              </p>
-              <details>
-                <summary>Setup for applying and publishing a fix</summary>
-                <ul>
-                  <li>
-                    Start WEE with <code>WEE_WORKSPACE_ROOT</code> pointing to a
-                    disposable checkout of the target Go repository.
-                  </li>
-                  <li>
-                    To publish, configure a GitHub connection with write access
-                    to the target repository.
-                  </li>
-                </ul>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={onSourceSettings}
-                >
-                  Configure GitHub
-                </button>
-              </details>
-            </div>
-          )}
-          {inputs.length > 0 && (
-            <fieldset className="prepare-inputs">
-              <legend>Workflow inputs</legend>
-              {inputs.map((d, index) => {
-                const fieldId = `${formId}-${index}`
-                const isPRLink = expectsGitHubPR && d.name === 'prUrl'
-                const hint = isPRLink
-                  ? 'Paste the pull request link from GitHub or its API.'
-                  : d.description
-                return (
-                  <div className="prepare-field" key={d.name}>
-                    <div className="prepare-field-heading">
-                      <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
-                      {d.required && (
-                        <span className="token-muted">Required</span>
-                      )}
-                    </div>
-                    {hint && (
-                      <p id={`${fieldId}-hint`} className="token-muted">
-                        {hint}
-                      </p>
-                    )}
-                    <input
-                      id={fieldId}
-                      type={/url$/i.test(d.name) ? 'url' : 'text'}
-                      required={d.required}
-                      autoFocus={index === 0}
-                      aria-invalid={isPRLink && invalidPR ? true : undefined}
-                      aria-describedby={
-                        isPRLink && invalidPR
-                          ? `${fieldId}-error`
-                          : hint
-                            ? `${fieldId}-hint`
-                            : undefined
-                      }
-                      value={values[d.name] ?? ''}
-                      onChange={(e) =>
-                        setValues((v) => ({ ...v, [d.name]: e.target.value }))
-                      }
-                      placeholder={isPRLink ? pullRequestExample : d.default}
-                      className="workspace-input"
-                    />
-                    {isPRLink && invalidPR && (
-                      <p
-                        id={`${fieldId}-error`}
-                        className="prepare-field-error"
-                      >
-                        Enter a GitHub pull request URL with its PR number.
-                      </p>
-                    )}
+        {inputs.length > 0 && (
+          <fieldset className="prepare-inputs">
+            <legend className="sr-only">Workflow inputs</legend>
+            {inputs.map((d, index) => {
+              const fieldId = `${formId}-${index}`
+              const isPRLink = expectsGitHubPR && d.name === 'prUrl'
+              const invalid = isPRLink && invalidPR
+              const note = invalid
+                ? 'Enter a GitHub pull request URL with its PR number.'
+                : isPRLink && prNumber
+                  ? `Pull request #${prNumber} in ${repository}`
+                  : isPRLink
+                    ? 'Paste the pull request link from GitHub or its API.'
+                    : d.description
+              return (
+                <div className="prepare-field" key={d.name}>
+                  <div className="prepare-field-heading">
+                    <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
+                    {!d.required && <span>Optional</span>}
                   </div>
-                )
-              })}
-            </fieldset>
-          )}
-          {saveFeedback && (
-            <div
-              className={
-                saveFeedback.failed
-                  ? 'dialog-message dialog-error'
-                  : 'prepare-save-feedback'
-              }
-              role={saveFeedback.failed ? 'alert' : 'status'}
-            >
-              {saveFeedback.text}
-            </div>
-          )}
-          {error && (
-            <div className="dialog-message dialog-error" role="alert">
-              {error}
-            </div>
-          )}
-        </div>
+                  <input
+                    id={fieldId}
+                    type={/url$/i.test(d.name) ? 'url' : 'text'}
+                    required={d.required}
+                    ref={index === 0 ? focusOnOpen : undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={note ? `${fieldId}-note` : undefined}
+                    value={values[d.name] ?? ''}
+                    onChange={(e) => {
+                      setValues((v) => ({ ...v, [d.name]: e.target.value }))
+                      setSaveFeedback((now) => (now?.failed ? now : null))
+                    }}
+                    placeholder={isPRLink ? pullRequestExample : d.default}
+                    className="workspace-input"
+                  />
+                  {note && (
+                    <p
+                      id={`${fieldId}-note`}
+                      data-state={
+                        invalid ? 'error' : isPRLink && prNumber ? 'ok' : undefined
+                      }
+                    >
+                      {note}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </fieldset>
+        )}
         {aiSteps.length > 0 && (
-          <div className="prepare-model">
-            <div className="prepare-model-heading">
+          <div className="prepare-field">
+            <div className="prepare-field-heading">
               <label htmlFor={`${formId}-model`}>Model</label>
-              <div className="prepare-discovery">
-                <span
-                  className="model-online"
-                  data-online={localCount > 0}
-                  role="status"
-                >
-                  {discovery.status === 'searching'
-                    ? 'Detecting local servers…'
-                    : discovery.status === 'error'
-                      ? 'Model discovery unavailable'
-                      : localCount
-                        ? `${localCount} local ${localCount === 1 ? 'model' : 'models'} available`
-                        : discovery.servers.length
-                          ? 'Server found · load a model'
-                          : 'No local servers detected'}
-                </span>
-                <button
-                  type="button"
-                  className="btn"
-                  disabled={refreshing}
-                  onClick={async () => {
-                    setRefreshing(true)
-                    try {
-                      await refreshLocalModels(serverUrl)
-                    } finally {
-                      setRefreshing(false)
-                    }
-                  }}
-                >
-                  {refreshing ? 'Checking…' : 'Refresh'}
-                </button>
-              </div>
+              <button type="button" className="text-button" onClick={onSettings}>
+                Manage connections
+              </button>
             </div>
             <select
               id={`${formId}-model`}
@@ -461,13 +400,48 @@ export function RunInputsModal({
                 </label>
               </div>
             )}
-            <p className="prepare-model-scope token-muted">
-              {model
-                ? `Applies to ${aiSteps.length === 1 ? aiSteps[0] : `all ${aiSteps.length} AI steps`}.`
-                : defaultModels.length > 0
-                  ? defaultModels.join(' · ')
-                  : 'Choose one model for every AI step.'}
-            </p>
+            <div className="prepare-model-line">
+              <p>
+                {model
+                  ? `Applies to ${aiSteps.length === 1 ? workflowLabel(aiSteps[0]) : `all ${aiSteps.length} AI steps`}`
+                  : defaultModels.length > 0
+                    ? defaultModels.join(', ')
+                    : 'Choose one model for every AI step.'}
+              </p>
+              <div>
+                <span
+                  className="model-online"
+                  data-online={localCount > 0}
+                  role="status"
+                >
+                  {discovery.status === 'searching'
+                    ? 'Looking for local models…'
+                    : discovery.status === 'error'
+                      ? 'Could not look for local models'
+                      : localCount
+                        ? `${localCount} local ${localCount === 1 ? 'model' : 'models'} available`
+                        : discovery.servers.length
+                          ? 'Server found, load a model'
+                          : 'No local models found'}
+                </span>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label="Refresh local models"
+                  disabled={refreshing}
+                  onClick={async () => {
+                    setRefreshing(true)
+                    try {
+                      await refreshLocalModels(serverUrl)
+                    } finally {
+                      setRefreshing(false)
+                    }
+                  }}
+                >
+                  {refreshing ? 'Checking…' : 'Refresh'}
+                </button>
+              </div>
+            </div>
             {unavailable && (
               <div className="prepare-notice" role="alert">
                 The saved local model is unavailable. Start its server or pick
@@ -487,54 +461,95 @@ export function RunInputsModal({
                 </span>
               </div>
             )}
-            <div className="prepare-model-actions">
-              <button type="button" className="btn" onClick={onSettings}>
-                Manage connections
-              </button>
+          </div>
+        )}
+        {autofix && (
+          <div className="prepare-approval">
+            <StepIcon name="person" />
+            <div>
+              <strong>Changes need approval</strong>
+              <p>
+                The run reviews the PR and proposes a fix. It asks you before it
+                changes files or publishes to GitHub.
+              </p>
+              <details>
+                <summary>What it needs to apply and publish a fix</summary>
+                <ul>
+                  <li>
+                    To apply it, start WEE with <code>WEE_WORKSPACE_ROOT</code>{' '}
+                    set to a disposable checkout of the target Go repository.
+                  </li>
+                  <li>
+                    To publish it, set up a GitHub connection that can write to
+                    that repository.
+                  </li>
+                </ul>
+                <button type="button" className="btn" onClick={onSourceSettings}>
+                  Configure GitHub
+                </button>
+              </details>
             </div>
           </div>
         )}
+        {saveFeedback?.failed && (
+          <div className="dialog-message dialog-error" role="alert">
+            {saveFeedback.text}
+          </div>
+        )}
+        {error && (
+          <div className="dialog-message dialog-error" role="alert">
+            {error}
+          </div>
+        )}
       </form>
-      <div className="dialog-footer">
-        <p className="token-muted text-xs" aria-live="polite">
-          {missing.length
-            ? missing.length === 1
-              ? `Enter ${inputLabel(missing[0].name)} to run.`
-              : `Fill in ${missing.length} required inputs.`
-            : invalidPR
-              ? 'Check the PR URL.'
-              : autofix
-                ? 'Writes require approval.'
-                : ''}
-        </p>
-        <div className="prepare-footer-actions">
-          {onSaveSetup && (inputs.length > 0 || aiSteps.length > 0) && (
-            <button
-              type="button"
-              className="btn"
-              disabled={busy || savingSetup || invalidPR || !validModel}
-              onClick={() => {
-                const { selection, inputs } = currentSetup()
-                void save(
-                  () => onSaveSetup(inputs, selection),
-                  'Run setup saved to workspace.',
-                  true,
-                )
-              }}
-            >
-              Save setup
-            </button>
-          )}
+      <div className="dialog-footer prepare-footer">
+        {onCommand && (
           <button
-            type="submit"
-            form={formId}
-            className="btn btn-primary"
+            type="button"
+            className="text-button"
             disabled={!canRun || busy || savingSetup}
+            onClick={() => setShowCommand(true)}
           >
-            {busy ? 'Starting…' : 'Run'}
+            Run from the terminal
           </button>
-        </div>
+        )}
+        {onSaveSetup && (inputs.length > 0 || aiSteps.length > 0) && (
+          <button
+            type="button"
+            className="text-button"
+            disabled={busy || savingSetup || invalidPR || !validModel}
+            onClick={() => {
+              const { selection, inputs } = currentSetup()
+              void save(
+                () => onSaveSetup(inputs, selection),
+                'Run setup saved to workspace.',
+                true,
+              )
+            }}
+          >
+            Save setup
+          </button>
+        )}
+        <p aria-live="polite">{footerNote}</p>
+        <button
+          type="submit"
+          form={formId}
+          className="btn btn-primary"
+          disabled={!canRun || busy || savingSetup}
+        >
+          {busy ? 'Starting…' : 'Run'}
+        </button>
       </div>
+      {showCommand && onCommand && (
+        <CommandDialog
+          description="Runs this workflow with these inputs and this model."
+          load={() => {
+            const { selection, inputs } = currentSetup()
+            return onCommand(inputs, selection ?? undefined)
+          }}
+          onClose={() => setShowCommand(false)}
+        />
+      )}
     </WorkspaceDialog>
   )
 }
