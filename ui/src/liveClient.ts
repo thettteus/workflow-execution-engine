@@ -87,6 +87,36 @@ export async function startRun(
   return data.executionId
 }
 
+/** fetchCommand asks for the `wee run` command equal to this run, without
+ *  starting it. */
+export async function fetchCommand(
+  baseUrl: string,
+  workflow: string,
+  inputs: Record<string, string>,
+  model?: RunModel,
+): Promise<string> {
+  const data = await requestJSON<{ command: string }>(
+    baseUrl,
+    'POST',
+    '/api/run/command',
+    { workflow, inputs, model },
+  )
+  return data.command
+}
+
+/** fetchRunCommand asks for the `wee run` command that repeats a recorded run. */
+export async function fetchRunCommand(
+  baseUrl: string,
+  executionId: string,
+): Promise<string> {
+  const data = await requestJSON<{ command: string }>(
+    baseUrl,
+    'GET',
+    `/api/executions/${encodeURIComponent(executionId)}/command`,
+  )
+  return data.command
+}
+
 export interface LocalModelServer {
   id: string
   label: string

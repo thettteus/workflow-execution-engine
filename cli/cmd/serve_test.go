@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +18,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
 	"github.com/thettteus/workflow-execution-engine/core/server"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
 func TestServeCommandRegistered(t *testing.T) {
@@ -107,6 +111,24 @@ func writeFile(t *testing.T, path, content string) {
 	}
 }
 
+func waitSucceeded(t *testing.T, log *eventlog.Log, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		events, _ := log.ReadAll(id)
+		if n := len(events); n > 0 && events[n-1].Type == domain.ExecutionFinished {
+			if st, _ := events[n-1].Payload["state"].(string); st != "succeeded" {
+				t.Fatalf("%s finished %q", id, st)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not finish", id)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // TestServeRecordsTheRunModelAndReappliesIt is REQ-MODEL-07 through the real
 // serve wiring: a run that names a model calls it, a re-run assembled from the
 // recorded run parameters calls it again, and an unknown provider is refused
@@ -136,34 +158,16 @@ func TestServeRecordsTheRunModelAndReappliesIt(t *testing.T) {
 		_ = json.NewDecoder(resp.Body).Decode(&out)
 		return resp.StatusCode, out.ExecutionID
 	}
-	finished := func(id string) {
-		t.Helper()
-		deadline := time.Now().Add(5 * time.Second)
-		for {
-			events, _ := log.ReadAll(id)
-			if n := len(events); n > 0 && events[n-1].Type == domain.ExecutionFinished {
-				if st, _ := events[n-1].Payload["state"].(string); st != "succeeded" {
-					t.Fatalf("%s finished %q", id, st)
-				}
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s did not finish", id)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-
 	code, id := post("/api/run", `{"workflow":"wf.yaml","model":{"provider":" local ","model":"qwen3:4b"}}`)
 	if code != http.StatusOK {
 		t.Fatalf("run status %d", code)
 	}
-	finished(id)
+	waitSucceeded(t, log, id)
 	code, again := post("/api/executions/"+id+"/reexecute", "")
 	if code != http.StatusOK {
 		t.Fatalf("re-run status %d", code)
 	}
-	finished(again)
+	waitSucceeded(t, log, again)
 	if got := calls(); strings.Join(got, ",") != "qwen3:4b,qwen3:4b" {
 		t.Fatalf("models called = %v, want qwen3:4b for the run and the re-run", got)
 	}
@@ -173,5 +177,77 @@ func TestServeRecordsTheRunModelAndReappliesIt(t *testing.T) {
 	}
 	if got := calls(); len(got) != 2 {
 		t.Errorf("an unknown provider still called a model: %v", got)
+	}
+}
+
+// TestServeCommandRepeatsTheRun is REQ-UI-29: the command the app offers, split
+// by a real shell and read by the real flags, runs with the inputs, cost limit,
+// cache mode and model of the recorded run.
+func TestServeCommandRepeatsTheRun(t *testing.T) {
+	setupToolRun(t, strings.Replace(inputWorkflow, "    required: true", "    required: true\n  - name: url", 1))
+	dir, _ := os.Getwd()
+	workspace := filepath.Join(dir, "it's here")
+	if err := settings.New(workspace).Save(settings.Settings{CacheMode: "readonly"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(server.Config{
+		Workspace: workspace, Assemble: runAssembler(dir, workspace), NewID: runner.NewExecutionID, Dir: dir,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	call := func(method, path, body string, want int) map[string]string {
+		t.Helper()
+		req, _ := http.NewRequest(method, ts.URL+path, strings.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Fatalf("%s %s = %d, want %d", method, path, resp.StatusCode, want)
+		}
+		out := map[string]string{}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out
+	}
+
+	body := `{"workflow":"wf.yaml","budgetUsd":0.25,"allowMutationsWithoutApproval":true,
+		"model":{"provider":"openai","model":"some:model"},
+		"inputs":{"msg":"it's $HOME, \"ok\"\nline two","url":"https://x.test/?a=1,2&b=\"3\""}}`
+	id := call("POST", "/api/run", body, http.StatusOK)["executionId"]
+	log := eventlog.New(workspace)
+	waitSucceeded(t, log, id)
+	command := call("GET", "/api/executions/"+id+"/command", "", http.StatusOK)["command"]
+	if prepared := call("POST", "/api/run/command", body, http.StatusOK)["command"]; prepared != command {
+		t.Errorf("before the run: %s\nafter the run:  %s", prepared, command)
+	}
+	call("GET", "/api/executions/unknown/command", "", http.StatusNotFound)
+
+	split, err := exec.Command("sh", "-c", `wee() { printf '%s\0' "$@"; }; `+command).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := strings.Split(strings.TrimSuffix(string(split), "\x00"), "\x00")
+	if !strings.Contains(command, "--cache readonly") {
+		t.Errorf("command does not keep the cache mode: %s", command)
+	}
+	out, err := execCLI(t, append(args, "--json")...)
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", command, err, out)
+	}
+	var first domain.Event
+	if err := json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	var was, now engine.Snapshot
+	if err := errors.Join(log.ReadSnapshot(id, &was), log.ReadSnapshot(first.ExecutionID, &now)); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(was.Inputs, now.Inputs) || was.Budget != now.Budget ||
+		was.AllowUnattendedMutations != now.AllowUnattendedMutations {
+		t.Errorf("the command ran with\n%+v %+v\nwant\n%+v %+v", now.Inputs, now.Budget, was.Inputs, was.Budget)
+	}
+	if was.Budget.MaxCostUSD != 0.25 || len(was.Inputs) != 2 {
+		t.Errorf("recorded run lost its settings: %+v %+v", was.Budget, was.Inputs)
 	}
 }
