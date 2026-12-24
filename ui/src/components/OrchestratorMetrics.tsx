@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import type { ExecutionSummary } from '../core/audit'
 import {
   duration,
@@ -11,7 +11,7 @@ import {
   type FlowLink,
 } from '../core/chartData'
 import { workflowLabel } from '../core/labels'
-import { Donut, Flow, Legend, type FlowNode } from './charts'
+import { Bars, Flow, Legend, type FlowNode } from './charts'
 
 const dateTime = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -27,25 +27,45 @@ const maxNodes = 6
 const maxSteps = 4
 
 const measures = {
-  runs: { name: 'Runs', of: () => 1, total: 'runs', format: String },
+  runs: { name: 'Runs', of: () => 1, format: String },
   spend: {
     name: 'AI spend',
     of: (run: ExecutionSummary) => run.spentCostUsd,
-    total: 'AI spend',
     format: money,
   },
   time: {
     name: 'Working time',
     of: workingMs,
-    total: 'working time',
     format: duration,
   },
 }
 
+const times = [
+  {
+    label: 'AI steps',
+    phrase: 'in AI steps',
+    kind: 'ai',
+    of: (run: ExecutionSummary) => run.aiMs ?? 0,
+  },
+  {
+    label: 'Tools',
+    phrase: 'in tools',
+    kind: 'tool',
+    of: (run: ExecutionSummary) => run.toolMs ?? 0,
+  },
+  {
+    label: 'Waiting for approval',
+    phrase: 'waiting for approval',
+    kind: 'wait',
+    of: (run: ExecutionSummary) => run.waitMs ?? 0,
+  },
+] as const
+
 type Kind = 'ok' | 'fail' | 'ai' | 'tool' | 'wait' | 'none'
 
-// OrchestratorMetrics follows the last finished runs from workflow to result
-// and cause, then shows what they cost and how each workflow does (REQ-UI-44).
+// OrchestratorMetrics says whether the last finished runs worked, why the others
+// failed, what they cost and how each workflow does (REQ-UI-44). Each chart
+// leads with what it shows, and gray is left to what needs no attention.
 export function OrchestratorMetrics({
   runs,
   loading,
@@ -127,22 +147,22 @@ export function OrchestratorMetrics({
     maxSteps,
     'Other steps',
   )
-  const time = [
-    { label: 'AI steps', kind: 'ai', of: (run: ExecutionSummary) => run.aiMs ?? 0 },
-    { label: 'Tools', kind: 'tool', of: (run: ExecutionSummary) => run.toolMs ?? 0 },
-    {
-      label: 'Waiting for approval',
-      kind: 'wait',
-      of: (run: ExecutionSummary) => run.waitMs ?? 0,
-    },
-  ] as const
-  const totalTime = sum(time.map(({ of }) => sum(shown, of)), (value) => value)
+  const totalCost = sum(costs, ([, cost]) => cost)
+  const time = times.map((part) => ({ ...part, total: sum(shown, part.of) }))
+  const totalTime = sum(time, ({ total }) => total)
+  const longest = time.reduce((a, b) => (b.total > a.total ? b : a))
   const flow = flowOf(finished, titleOf, measures[measure].of)
 
   return (
     <div className="run-charts">
-      <header>
+      <header className="run-hero">
         <div>
+          {shown.length > 1 && (
+            <p className="run-figure">
+              {Math.round((succeeded / shown.length) * 100)}
+              <span>%</span>
+            </p>
+          )}
           <h3 className="run-charts-answer">
             {shown.length === 0
               ? 'No finished runs yet'
@@ -157,6 +177,14 @@ export function OrchestratorMetrics({
               `${failed.length === 1 ? 'The one that failed' : `The ${failed.length} that failed`} used ${failedShares.join(' and ')}.`}
           </p>
         </div>
+        {shown.length > 1 && (
+          <RunBars
+            label="Result of each run, oldest first"
+            runs={shown}
+            titleOf={titleOf}
+            onOpenRun={onOpenRun}
+          />
+        )}
         <ul className="run-now">
           {running > 0 && <li data-state="running">{running} running</li>}
           {waiting > 0 && (
@@ -174,10 +202,10 @@ export function OrchestratorMetrics({
 
       {finished.length > 0 && (
         <>
-          <section aria-labelledby="run-flow-title">
+          <section aria-label="From workflow to result" className="run-card">
             <div className="run-charts-heading">
-              <h3 id="run-flow-title">From workflow to result</h3>
-              <div className="run-measure" role="group" aria-label="Measure by" data-arrows="x">
+              <h3>{failureStory(finished)}</h3>
+              <div className="segmented" role="group" aria-label="Measure by" data-arrows="x">
                 {(Object.keys(measures) as (keyof typeof measures)[]).map(
                   (name) => (
                     <button
@@ -192,30 +220,20 @@ export function OrchestratorMetrics({
                 )}
               </div>
             </div>
-            {flow.total > 0 ? (
+            {flow.workflows.length > 0 ? (
               <Flow
                 label={`${measures[measure].name} by workflow, result and cause`}
-                columns={[
-                  [
-                    {
-                      id: 'all',
-                      label: measures[measure].total,
-                      value: flow.total,
-                    },
-                  ],
-                  flow.workflows.map(
-                    (node): FlowNode =>
-                      byWorkflow.has(node.label)
-                        ? {
-                            ...node,
-                            selected: workflow === node.label,
-                            onSelect: () => select(node.label),
-                          }
-                        : node,
-                  ),
-                  flow.results,
-                  flow.reasons,
-                ].filter((column) => column.length > 0)}
+                sources={flow.workflows.map(
+                  (node): FlowNode =>
+                    byWorkflow.has(node.label)
+                      ? {
+                          ...node,
+                          selected: workflow === node.label,
+                          onSelect: () => select(node.label),
+                        }
+                      : node,
+                )}
+                outcomes={flow.outcomes}
                 links={flow.links}
                 active={workflow ? flow.idOf(workflow) : undefined}
                 format={measures[measure].format}
@@ -230,10 +248,11 @@ export function OrchestratorMetrics({
             {flow.reasons.length > 0 && (
               <div className="run-reasons">
                 <h4 id="run-reasons-title">Why runs fail</h4>
-                <Legend
+                <Bars
                   labelledBy="run-reasons-title"
                   rows={flow.reasons.map(({ label, value }) => ({
                     label,
+                    amount: value,
                     value: measures[measure].format(value),
                     kind: 'fail',
                   }))}
@@ -245,13 +264,16 @@ export function OrchestratorMetrics({
           <div className="run-cells" data-row="totals">
             <section aria-labelledby="run-spend-title">
               <h3 id="run-spend-title">AI spend</h3>
-              <p className="run-figure">{money(spend)}</p>
+              <p className="run-figure">
+                {money(succeeded > 0 ? spend / succeeded : spend)}
+                <small>
+                  {succeeded > 0 ? ' per successful run' : ' and no run succeeded'}
+                </small>
+              </p>
               <p>
                 {spend === 0
                   ? 'These runs cost nothing.'
-                  : succeeded === 0
-                    ? 'No run succeeded yet.'
-                    : `${money(spend / succeeded)} per successful run, failed runs included`}
+                  : `${money(spend)} in total, failed runs included`}
               </p>
               {spend > 0 && (
                 <RunBars
@@ -266,25 +288,42 @@ export function OrchestratorMetrics({
             <section aria-labelledby="run-steps-title">
               <h3 id="run-steps-title">AI spend by step</h3>
               {costs.length > 0 ? (
-                <Donut parts={costs} format={money} />
+                <>
+                  <p className="run-figure">
+                    {percent(costs[0][1] / totalCost)}
+                    <small> goes to {costs[0][0]}</small>
+                  </p>
+                  <Bars
+                    rows={costs.map(([label, amount]) => ({
+                      label,
+                      amount,
+                      value: money(amount),
+                      kind: 'ai',
+                    }))}
+                  />
+                </>
               ) : (
                 <p>No AI step has cost anything.</p>
               )}
             </section>
             <section aria-labelledby="run-time-title">
               <h3 id="run-time-title">Time</h3>
-              <p className="run-figure">
-                {totalTime > 0 ? duration(totalTime) : 'Not recorded'}
-              </p>
-              {totalTime > 0 && (
+              {totalTime > 0 ? (
                 <>
+                  <p className="run-figure">
+                    {percent(longest.total / totalTime)}
+                    <small> {longest.phrase}</small>
+                  </p>
+                  <p>{duration(totalTime)} in total</p>
+                  <div className="run-split" aria-hidden="true">
+                    {time
+                      .filter(({ total }) => total > 0)
+                      .map(({ kind, total }) => (
+                        <i key={kind} data-kind={kind} style={{ flexGrow: total / totalTime }} />
+                      ))}
+                  </div>
                   <Legend
                     rows={time
-                      .map(({ label, kind, of }) => ({
-                        label,
-                        kind,
-                        total: sum(shown, of),
-                      }))
                       .filter(({ total }) => total > 0)
                       .map(({ label, kind, total }) => ({
                         label,
@@ -296,53 +335,52 @@ export function OrchestratorMetrics({
                     label="Time of each run, oldest first"
                     runs={shown}
                     titleOf={titleOf}
-                    parts={(run) => time.map(({ kind, of }) => [kind, of(run)])}
+                    parts={(run) => times.map(({ kind, of }) => [kind, of(run)])}
                     onOpenRun={onOpenRun}
                   />
                 </>
+              ) : (
+                <p>Not recorded</p>
               )}
             </section>
           </div>
 
-          <section aria-labelledby="run-workflows-title" className="run-each">
+          <section aria-label="Each workflow" className="run-card">
             <div className="run-charts-heading">
-              <h3 id="run-workflows-title">Each workflow</h3>
+              <h3>{workflowStory(workflows)}</h3>
               <p className="run-key">
                 <i data-kind="ok" /> Succeeded, above the line
-                <i data-kind="fail" /> Failed, below it. Taller bars worked
-                longer.
+                <i data-kind="fail" /> Failed, below it
               </p>
             </div>
-            <ul className="run-cells">
+            <ul className="run-workflows">
               {(showAll ? workflows : workflows.slice(0, maxTiles)).map(
                 ([title, own]) => (
                   <li key={title} data-dimmed={Boolean(workflow) && workflow !== title}>
-                    <h4>{title}</h4>
-                    <p className="run-figure">
-                      {own.filter(isSuccess).length}
-                      <small> of {own.length} succeeded</small>
-                    </p>
-                    <p>
-                      {duration(median(own.map(workingMs)))} typical ·{' '}
-                      {money(sum(own, (run) => run.spentCostUsd))}
-                    </p>
+                    <h4>
+                      <button
+                        type="button"
+                        aria-pressed={workflow === title}
+                        title={workflow === title ? 'Show every workflow' : `Show only ${title}`}
+                        onClick={() => select(title)}
+                      >
+                        {title}
+                      </button>
+                    </h4>
                     <RunBars
                       label={`Runs of ${title}, oldest first`}
                       runs={own}
                       titleOf={titleOf}
-                      parts={(run) => [
-                        [
-                          isSuccess(run)
-                            ? 'ok'
-                            : run.state === 'failed'
-                              ? 'fail'
-                              : 'none',
-                          workingMs(run),
-                        ],
-                      ]}
-                      byResult
                       onOpenRun={onOpenRun}
                     />
+                    <p>
+                      <strong>
+                        {own.filter(isSuccess).length} of {own.length}
+                      </strong>{' '}
+                      succeeded
+                    </p>
+                    <p>{duration(median(own.map(workingMs)))} typical</p>
+                    <p>{money(sum(own, (run) => run.spentCostUsd))}</p>
                   </li>
                 ),
               )}
@@ -365,43 +403,39 @@ export function OrchestratorMetrics({
   )
 }
 
-/** One bar per run. `byResult` puts failed runs below the line, so the result
- *  reads without color. Tab reaches the latest run and the arrows the others. */
+/** One bar per run, in as many places as the charts can hold, so every chart has
+ *  the same grid. Without `parts` it shows results: a run that failed goes below
+ *  the line, so the result reads without color. Tab reaches the latest run and
+ *  the arrows the others. */
 function RunBars({
   label,
   runs,
   titleOf,
   parts,
-  byResult,
   onOpenRun,
 }: {
   label: string
   runs: ExecutionSummary[]
   titleOf: (run: ExecutionSummary) => string
-  parts: (run: ExecutionSummary) => [Kind, number][]
-  byResult?: boolean
+  parts?: (run: ExecutionSummary) => [Kind, number][]
   onOpenRun: (id: string) => void
 }) {
-  const below = (run: ExecutionSummary) =>
-    Boolean(byResult) && run.state === 'failed'
-  const size = (run: ExecutionSummary) => sum(parts(run), ([, value]) => value)
-  const up = Math.max(0, ...runs.filter((run) => !below(run)).map(size))
-  const down = Math.max(0, ...runs.filter(below).map(size))
-  // A run too short to measure still shows, on its own side of the line.
-  const room = Math.max(up + down, 1e-9)
-  const line = runs.every(below)
-    ? 0
-    : runs.some(below)
-      ? Math.min(Math.max(up / room, 0.12), 0.88)
-      : 1
+  const size = (run: ExecutionSummary) => sum(parts?.(run) ?? [], ([, value]) => value)
+  const peak = Math.max(...runs.map(size), 1e-9)
+  /** Too thin a part would only be noise on the bar. The details name it. */
+  const drawn = (run: ExecutionSummary): [Kind, number][] => {
+    const seen = parts?.(run).filter(([, value]) => value > peak * 0.03) ?? []
+    const whole = sum(seen, ([, value]) => value)
+    return seen.length > 0
+      ? seen.map(([kind, value]) => [kind, value / whole])
+      : [[parts ? 'none' : kindOf(run), 1]]
+  }
   const first = dayOf(runs[0])
   const last = dayOf(runs[runs.length - 1])
   return (
     <div className="run-bars">
-      <ol aria-label={label} data-arrows="x" style={{ '--line': line } as CSSProperties}>
+      <ol aria-label={label} data-arrows="x" data-results={!parts}>
         {runs.map((run, index) => {
-          const isBelow = below(run)
-          const peak = isBelow ? down : up
           const details = [
             titleOf(run),
             run.state === 'failed'
@@ -420,20 +454,16 @@ function RunBars({
               >
                 <span
                   className="run-bar"
-                  data-below={isBelow}
-                  style={{
-                    height: `${(isBelow ? 1 - line : line) * (peak > 0 ? size(run) / peak : 0) * 100}%`,
-                  }}
+                  data-below={!parts && run.state === 'failed'}
+                  style={{ height: parts && `${(size(run) / peak) * 100}%` }}
                 >
-                  {parts(run)
-                    .filter(([, value]) => value > 0 || byResult)
-                    .map(([kind, value]) => (
-                      <i key={kind} data-kind={kind} style={{ flexGrow: value / size(run) || 1 }} />
-                    ))}
+                  {drawn(run).map(([kind, value]) => (
+                    <i key={kind} data-kind={kind} style={{ flexGrow: value }} />
+                  ))}
                 </span>
                 <span
                   className="run-tip"
-                  data-side={index < runs.length / 2 ? 'start' : 'end'}
+                  data-side={index < maxRuns / 2 ? 'start' : 'end'}
                   aria-hidden="true"
                 >
                   {details.map((text) => (
@@ -444,18 +474,45 @@ function RunBars({
             </li>
           )
         })}
+        {Array.from({ length: maxRuns - runs.length }, (_, index) => (
+          <li key={index} aria-hidden="true" />
+        ))}
       </ol>
-      {first && (
-        <p>
-          <span>{first}</span>
-          {last !== first && <span>{last}</span>}
-        </p>
-      )}
+      {first && <p>{last === first ? first : `${first} – ${last}`}</p>}
     </div>
   )
 }
 
-/** Adds the runs up along their path: all, workflow, result, and why it failed. */
+/** The reason behind most failures, when one stands out. */
+function failureStory(runs: ExecutionSummary[]) {
+  const failed = runs.filter((run) => run.state === 'failed')
+  const reasons = tally(failed.map((run) => [reasonOf(run), 1]))
+  if (reasons.length === 0)
+    return runs.every(isSuccess) ? 'Every run succeeded' : 'No run failed'
+  const [[reason, count], next] = reasons
+  if (reasons.length === 1)
+    return `${failed.length === 1 ? 'The one failure' : `All ${failed.length} failures`}: ${reason}`
+  return count > next[1]
+    ? `${count} of ${failed.length} failures: ${reason}`
+    : `${failed.length} runs failed, for ${reasons.length} reasons`
+}
+
+/** The workflow that fails most, when one stands out. */
+function workflowStory(workflows: [string, ExecutionSummary[]][]) {
+  const [first, second] = workflows
+    .map(([title, runs]) => ({
+      title,
+      runs: runs.length,
+      failed: runs.filter((run) => run.state === 'failed').length,
+    }))
+    .sort((a, b) => b.failed - a.failed)
+  return second && first.failed > second.failed
+    ? `${first.title} fails most: ${first.failed} of ${first.runs} runs`
+    : 'Each workflow'
+}
+
+/** Adds the runs up by workflow and by how they ended: a result, or for a failed
+ *  run the reason. */
 function flowOf(
   runs: ExecutionSummary[],
   titleOf: (run: ExecutionSummary) => string,
@@ -481,16 +538,11 @@ function flowOf(
   for (const run of runs) {
     const value = measure(run)
     const title = titles.of(titleOf(run))
-    const result = resultOf(run)
-    add('all', value)
+    const end =
+      run.state === 'failed' ? `reason:${causes.of(reasonOf(run))}` : `result:${resultOf(run)}`
     add(`workflow:${title}`, value)
-    add(`result:${result}`, value)
-    add(`${title}>${result}`, value)
-    if (result === 'Failed') {
-      const reason = causes.of(reasonOf(run))
-      add(`reason:${reason}`, value)
-      add(`${title}>${reason}`, value)
-    }
+    add(end, value)
+    add(`workflow:${title}>${end}`, value)
   }
   const nodes = (kind: string, labels: string[], tone?: FlowNode['tone']) =>
     labels
@@ -503,38 +555,35 @@ function flowOf(
         }),
       )
       .filter(({ value }) => value > 0)
-  const results = [
+  const workflows = nodes('workflow', titles.order)
+  const reasons = nodes('reason', causes.order, 'fail')
+  const outcomes = [
     ...nodes('result', ['Succeeded'], 'ok'),
     ...nodes('result', ['Cancelled']),
-    ...nodes('result', ['Failed'], 'fail'),
+    ...reasons,
   ]
-  const reasons = nodes('reason', causes.order, 'fail')
-  const workflows = nodes('workflow', titles.order)
-  const between = (to: FlowNode[], from?: string): FlowLink[] =>
-    to.flatMap((node) =>
-      workflows.map(({ id, label }) => ({
-        from: from ?? id,
-        to: node.id,
-        key: id,
-        value: totals.get(`${label}>${node.label}`) ?? 0,
-      })),
-    )
   return {
-    total: totals.get('all') ?? 0,
     workflows,
-    results,
     reasons,
+    outcomes,
     idOf: (title: string) => `workflow:${titles.of(title)}`,
-    links: [
-      ...workflows.map(({ id, value }) => ({ from: 'all', to: id, key: id, value })),
-      ...between(results),
-      ...between(reasons, 'result:Failed'),
-    ],
+    links: outcomes.flatMap(({ id: to }) =>
+      workflows.map(({ id: from }): FlowLink => ({
+        from,
+        to,
+        value: totals.get(`${from}>${to}`) ?? 0,
+      })),
+    ),
   }
 }
 
 function isSuccess(run: ExecutionSummary) {
   return run.state === 'succeeded' || run.state === 'completed'
+}
+
+function kindOf(run: ExecutionSummary): Kind {
+  if (isSuccess(run)) return 'ok'
+  return run.state === 'failed' ? 'fail' : 'none'
 }
 
 function resultOf(run: ExecutionSummary) {

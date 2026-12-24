@@ -15,13 +15,13 @@ it('places every flow node on one scale, inside the chart, without overlap', () 
     ],
   ]
   const links = [
-    { from: 'all', to: 'a', key: 'a', value: 28 },
-    { from: 'all', to: 'b', key: 'b', value: 1 },
-    { from: 'all', to: 'c', key: 'c', value: 1 },
-    { from: 'a', to: 'ok', key: 'a', value: 18 },
-    { from: 'a', to: 'bad', key: 'a', value: 10 },
-    { from: 'b', to: 'ok', key: 'b', value: 1 },
-    { from: 'c', to: 'ok', key: 'c', value: 1 },
+    { from: 'all', to: 'a', value: 28 },
+    { from: 'all', to: 'b', value: 1 },
+    { from: 'all', to: 'c', value: 1 },
+    { from: 'a', to: 'ok', value: 18 },
+    { from: 'a', to: 'bad', value: 10 },
+    { from: 'b', to: 'ok', value: 1 },
+    { from: 'c', to: 'ok', value: 1 },
   ]
   const { nodes, ribbons } = layoutFlow(columns, links, 240)
   const at = (id: string) => nodes.get(id)!
@@ -40,7 +40,7 @@ it('places every flow node on one scale, inside the chart, without overlap', () 
 it('lays out nothing when nothing was measured', () => {
   const { ribbons } = layoutFlow(
     [[{ id: 'all', value: 0 }], [{ id: 'a', value: 0 }]],
-    [{ from: 'all', to: 'a', key: 'a', value: 0 }],
+    [{ from: 'all', to: 'a', value: 0 }],
     200,
   )
   expect(ribbons).toEqual([])

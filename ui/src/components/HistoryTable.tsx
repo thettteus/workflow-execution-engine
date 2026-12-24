@@ -4,9 +4,15 @@ import { duration, exactMoney } from '../core/chartData'
 import { watchSubject, workflowLabel } from '../core/labels'
 import { signal, type SignalKey } from '../core/status'
 import { useLive } from '../liveStore'
+import { RunMark } from './RunMark'
 
-type SortKey = 'workflow' | 'state' | 'spentCostUsd' | 'durationMs'
+type SortKey = 'workflow' | 'state' | 'startedAt' | 'spentCostUsd' | 'durationMs'
 type SortDir = 'asc' | 'desc'
+
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
 
 // HistoryTable is the Timeline area's History tab (M1.14, "cross-execution
 // history table, sortable columns for cost/duration/status"): every recorded
@@ -19,7 +25,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
   const executionsError = useLive((s) => s.executionsError)
   const loadExecutions = useLive((s) => s.loadExecutions)
   const loadHistorical = useLive((s) => s.loadHistorical)
-  const [sortKey, setSortKey] = useState<SortKey>('workflow')
+  const [sortKey, setSortKey] = useState<SortKey>('startedAt')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
 
   useEffect(() => {
@@ -40,7 +46,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
     const av = a[sortKey]
     const bv = b[sortKey]
     if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
-    return String(av).localeCompare(String(bv)) * dir
+    return String(av ?? '').localeCompare(String(bv ?? '')) * dir
   })
 
   async function openRun(id: string) {
@@ -50,7 +56,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
 
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between">
+      <div className="activity-toolbar">
         <span className="token-muted">{executions.length} recorded runs</span>
         <button
           type="button"
@@ -61,7 +67,7 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
         </button>
       </div>
       {executionsError && (
-        <p role="alert" className="mb-1.5">
+        <p role="alert" className="dialog-message dialog-error">
           Could not load run history. Check the server address in Settings and
           refresh. {executionsError}
         </p>
@@ -72,41 +78,45 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
             <tr>
               <SortableHeader label="Workflow" sortKey="workflow" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Status" sortKey="state" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <SortableHeader label="Started" sortKey="startedAt" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Cost" sortKey="spentCostUsd" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Duration" sortKey="durationMs" active={sortKey} dir={sortDir} onSort={toggleSort} />
-              <th scope="col">Run</th>
             </tr>
           </thead>
           <tbody data-arrows="y">
             {sorted.map((e) => (
               <tr key={e.id}>
                 <th scope="row">
-                  {workflowLabel(e.workflow)} <small>{e.version}</small>
-                  {e.trigger && (
-                    <small title={`Started by a watch on ${e.trigger.repo}`}>
-                      {' '}
-                      · {watchSubject(e.trigger)}
-                      {e.trigger.commit && ` @ ${e.trigger.commit.slice(0, 7)}`}
-                    </small>
-                  )}
+                  <button
+                    type="button"
+                    className="history-run"
+                    onClick={() => void openRun(e.id)}
+                    title="Open recorded run"
+                  >
+                    <RunMark state={e.state} />
+                    <span>
+                      <strong>{workflowLabel(e.workflow)}</strong>{' '}
+                      <small>{e.version}</small>
+                      <br />
+                      <small>{e.id}</small>
+                      {e.trigger && (
+                        <small title={`Started by a watch on ${e.trigger.repo}`}>
+                          {' '}
+                          · {watchSubject(e.trigger)}
+                          {e.trigger.commit && ` @ ${e.trigger.commit.slice(0, 7)}`}
+                        </small>
+                      )}
+                    </span>
+                  </button>
                 </th>
                 <td>
                   <span className="run-state" data-state={e.state}>
                     {workflowLabel(signal(e.state as SignalKey).label)}
                   </span>
                 </td>
+                <td>{e.startedAt ? dateTime.format(new Date(e.startedAt)) : '—'}</td>
                 <td>{exactMoney(e.spentCostUsd)}</td>
                 <td>{e.durationMs > 0 ? duration(e.durationMs) : '—'}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="history-run-link"
-                    onClick={() => void openRun(e.id)}
-                    title="Open recorded run"
-                  >
-                    {e.id}
-                  </button>
-                </td>
               </tr>
             ))}
             {sorted.length === 0 && (

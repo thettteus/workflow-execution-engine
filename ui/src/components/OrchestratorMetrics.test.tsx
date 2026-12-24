@@ -40,10 +40,11 @@ const items = (list: HTMLElement) =>
   texts(within(list).getAllByRole('listitem'))
 const reasons = () => items(screen.getByRole('list', { name: 'Why runs fail' }))
 const flow = () => screen.getByRole('group', { name: /by workflow, result/ })
-const tiles = () =>
-  screen
-    .getAllByRole('heading', { level: 4 })
-    .filter((heading) => heading.textContent !== 'Why runs fail')
+const lines = () =>
+  within(screen.getByRole('region', { name: 'Each workflow' })).getAllByRole(
+    'heading',
+    { level: 4 },
+  )
 
 const runs = [
   run('live', 'running'),
@@ -82,19 +83,22 @@ it('follows runs from workflow to result and cause, then what they cost', () => 
   expect(screen.getByText('1 waiting for approval')).toBeInTheDocument()
 
   for (const node of [
-    '3 runs',
-    '2 review',
-    '1 triage',
+    'review 2',
+    'triage 1',
     '1 Succeeded',
-    '2 Failed',
     '1 Missing input',
     '1 File not found',
   ])
     expect(flow()).toHaveTextContent(node)
   expect(reasons()).toEqual(['File not found1', 'Missing input1'])
+  // No reason stands out, so the title does not name one.
+  expect(
+    screen.getByRole('heading', { name: '2 runs failed, for 2 reasons' }),
+  ).toBeInTheDocument()
 
   const spend = screen.getByRole('region', { name: 'AI spend' })
   expect(spend).toHaveTextContent('$0.75 per successful run')
+  expect(screen.getByText('goes to Write Fix')).toBeInTheDocument()
   expect(
     items(
       within(screen.getByRole('region', { name: 'AI spend by step' })).getByRole(
@@ -123,22 +127,22 @@ it('follows runs from workflow to result and cause, then what they cost', () => 
 it('measures the same flow in runs, money or time', () => {
   show(runs)
   fireEvent.click(screen.getByRole('button', { name: 'AI spend' }))
-  expect(flow()).toHaveTextContent('$0.75 AI spend')
-  expect(flow()).toHaveTextContent('$0.25 Failed')
+  expect(flow()).toHaveTextContent('review $0.75')
+  expect(flow()).toHaveTextContent('$0.25 Missing input')
   expect(flow()).not.toHaveTextContent('triage')
   fireEvent.click(screen.getByRole('button', { name: 'Working time' }))
-  expect(flow()).toHaveTextContent('1m 3s working time')
-  expect(flow()).toHaveTextContent('2s triage')
+  expect(flow()).toHaveTextContent('review 1m 1s')
+  expect(flow()).toHaveTextContent('triage 2s')
 })
 
 it('narrows the numbers to one workflow and back, keeping the whole flow', () => {
   show(runs)
-  fireEvent.click(within(flow()).getByRole('button', { name: '2 review' }))
+  fireEvent.click(within(flow()).getByRole('button', { name: 'review 2' }))
   expect(
     screen.getByRole('heading', { name: '1 of the last 2 runs succeeded' }),
   ).toBeInTheDocument()
-  expect(flow()).toHaveTextContent('1 triage')
-  expect(tiles()).toHaveLength(2)
+  expect(flow()).toHaveTextContent('triage 1')
+  expect(lines()).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'Show every workflow' }))
   expect(
     screen.getByRole('heading', { name: '1 of the last 3 runs succeeded' }),
@@ -159,10 +163,30 @@ it('folds small reasons and extra workflows, and keeps to the last 30 runs', () 
   ).toBeInTheDocument()
   expect(reasons()).toHaveLength(6)
   expect(reasons()[5]).toBe('Other reasons10')
-  expect(flow()).toHaveTextContent('10 Other workflows')
-  expect(tiles()).toHaveLength(6)
+  expect(flow()).toHaveTextContent('Other workflows 10')
+  expect(lines()).toHaveLength(6)
   fireEvent.click(screen.getByRole('button', { name: 'Show 2 more' }))
-  expect(tiles()).toHaveLength(8)
+  expect(lines()).toHaveLength(8)
+})
+
+it('names the reason and the workflow behind most failures', () => {
+  show([
+    run('a', 'succeeded'),
+    run('b', 'failed', { failureReason: 'File not found' }),
+    run('c', 'failed', { failureReason: 'File not found' }),
+    run('d', 'failed', { workflow: 'triage', failureReason: 'Missing input' }),
+  ])
+  expect(
+    screen.getByRole('heading', { name: '2 of 3 failures: File not found' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.getByRole('heading', { name: 'review fails most: 2 of 3 runs' }),
+  ).toBeInTheDocument()
+  // Choosing the line narrows the page, as choosing it in the flow does.
+  fireEvent.click(within(lines()[1]).getByRole('button', { name: 'triage' }))
+  expect(
+    screen.getByRole('heading', { name: 'The last run did not succeed' }),
+  ).toBeInTheDocument()
 })
 
 it('explains itself before the first run', () => {

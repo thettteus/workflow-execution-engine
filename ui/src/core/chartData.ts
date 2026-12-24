@@ -66,8 +66,6 @@ export function duration(ms: number) {
 export interface FlowLink {
   from: string
   to: string
-  /** What the ribbon belongs to, so one path can be followed end to end. */
-  key: string
   value: number
 }
 

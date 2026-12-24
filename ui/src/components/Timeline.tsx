@@ -115,7 +115,7 @@ export function Timeline({
             )
           ) : (
             <div
-              className="flex flex-wrap items-center gap-1"
+              className="segmented"
               role="group"
               aria-label="Activity view"
               data-arrows="x"
@@ -304,7 +304,7 @@ function ActivityContent({
       <ReviewPanel />
       {shown && (
         <div className="run-notice" data-tone={shown.tone} role="status">
-          <div className="font-medium">{shown.title}</div>
+          <strong>{shown.title}</strong>
           <div>{shown.body}</div>
         </div>
       )}

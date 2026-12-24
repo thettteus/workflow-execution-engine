@@ -59,6 +59,27 @@ describe('HistoryTable', () => {
     expect(screen.getByText(/No runs recorded yet/)).toBeInTheDocument()
   })
 
+  it('lists the newest run first', () => {
+    const run = {
+      workflow: 'demo',
+      version: '1.0.0',
+      state: 'succeeded',
+      spentCostUsd: 0,
+      spentTokens: 0,
+      durationMs: 1,
+    } as const
+    useLive.setState({
+      executions: [
+        { ...run, id: 'old', startedAt: '2026-12-20T10:00:00Z' },
+        { ...run, id: 'new', startedAt: '2026-12-22T10:00:00Z' },
+      ],
+    })
+    render(<HistoryTable />)
+    const [first, second] = screen.getAllByRole('row').slice(1)
+    expect(first).toHaveTextContent('new')
+    expect(second).toHaveTextContent('old')
+  })
+
   it('sorts by a clicked column, toggling direction on a second click', () => {
     useLive.setState({
       executions: [
