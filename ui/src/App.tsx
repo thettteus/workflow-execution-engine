@@ -8,13 +8,15 @@ import { EvaluationWorkspace } from './components/EvaluationWorkspace'
 import { BranchWatches } from './components/BranchWatches'
 import { DatasetView } from './components/DatasetView'
 import { DocsView } from './components/DocsView'
+import type { StepIconName } from './core/steps'
+import { StepIcon } from './components/StepIcon'
 import { WorkspaceDialog } from './components/WorkspaceDialog'
 import { CrossIcon } from './components/fields'
 import { Inspector } from './components/Inspector'
 import { NotificationCenter } from './components/NotificationCenter'
 import { Orchestrator } from './components/Orchestrator'
 import { ResizeHandle } from './components/ResizeHandle'
-import { SettingsModal } from './components/SettingsModal'
+import { SettingsModal, type SettingsPane } from './components/SettingsModal'
 import { TabBar } from './components/TabBar'
 import { TemplateGallery } from './components/TemplateGallery'
 import { Timeline, type ActivityView } from './components/Timeline'
@@ -46,7 +48,7 @@ export default function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [galleryOpen, setGalleryOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<'models' | 'sources'>(
+  const [settingsSection, setSettingsSection] = useState<SettingsPane>(
     'models',
   )
   const [helpOpen, setHelpOpen] = useState(false)
@@ -92,8 +94,8 @@ export default function App() {
   )
   const [inspectorWidth, setInspectorWidth] = usePersistedSize(
     'wee.inspectorWidth',
-    320,
-    240,
+    360,
+    280,
     640,
   )
   const [timelineHeight, setTimelineHeight] = usePersistedSize(
@@ -320,6 +322,13 @@ export default function App() {
   return (
     <div
       className={`app-shell token-shell${workspaceView === 'workflow' && !runOnly ? ' canvas-grid' : ''}`}
+      style={
+        {
+          '--inspector-width': inspectorMaximized
+            ? '70vw'
+            : `min(${inspectorWidth}px, 55vw)`,
+        } as CSSProperties
+      }
     >
       <div
         className={
@@ -393,7 +402,10 @@ export default function App() {
           onBrowse={() => setGalleryOpen(true)}
           onOpenWorkflow={openSavedWorkflow}
           onOpenRun={openSourceRun}
-          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenSettings={(section) => {
+            setSettingsSection(section)
+            setSettingsOpen(true)
+          }}
           onOpenWatches={() => setWatchesOpen(true)}
           onOpenDrafts={() => {
             const workspace = useWorkspace.getState()
@@ -445,13 +457,6 @@ export default function App() {
           id="workflow-details"
           className="inspector-dock"
           hidden={!detailsOpen}
-          style={
-            {
-              '--inspector-width': inspectorMaximized
-                ? '70vw'
-                : `min(${inspectorWidth}px, 55vw)`,
-            } as CSSProperties
-          }
         >
           {detailsOpen && (
             <Inspector
@@ -690,49 +695,42 @@ function HelpModal({
 }) {
   return (
     <WorkspaceDialog title="Workspace help" onClose={onClose}>
-      <div className="dialog-content help-sections help-grid">
-        <section>
-          <h3>Run a workflow</h3>
-          <ol>
-            <li>
-              Browse templates or import a YAML or JSON workflow from the
-              server’s workflow folder.
-            </li>
-            <li>
-              To use a hosted or custom model, add its connection under Settings
-              → Model providers.
-            </li>
-            <li>
-              Choose Run and fill in any required inputs. Select a canvas step
-              to view its output.
-            </li>
-          </ol>
-        </section>
-        <section>
-          <h3>Read an execution</h3>
-          <p>
-            Timeline shows when each step ran. Logs show recorded events,
-            Metrics shows usage and cost, and History opens previous runs.
-          </p>
-          <p>
-            A Contract describes the expected output. Context Policy controls
-            which earlier outputs a step can read. A cache hit reuses a recorded
-            output.
-          </p>
-        </section>
+      <div className="dialog-content help-grid">
+        <div>
+          <section>
+            <h3>Run a workflow</h3>
+            <ol className="rows">
+              {helpSteps.map((step, i) => (
+                <li key={step}>
+                  <span className="step-number">{i + 1}</span>
+                  <p>{step}</p>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <section>
+            <h3>Read an execution</h3>
+            <dl className="rows">
+              {helpTerms.map(([term, what]) => (
+                <div key={term}>
+                  <dt>{term}</dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        </div>
         <section>
           <h3>Keyboard shortcuts</h3>
-          <p>
-            WEE works without a mouse. Tab moves between controls, and Enter
-            uses them.
-          </p>
-          <dl className="help-keys">
-            {shortcuts.map(([keys, what]) => (
-              <div key={keys}>
-                <dt>
-                  <kbd>{keys}</kbd>
-                </dt>
-                <dd>{what}</dd>
+          <dl className="rows help-keys">
+            {shortcuts.map(([what, ...keys]) => (
+              <div key={what}>
+                <dt>{what}</dt>
+                <dd>
+                  {keys.map((key) => (
+                    <kbd key={key}>{key}</kbd>
+                  ))}
+                </dd>
               </div>
             ))}
           </dl>
@@ -747,15 +745,32 @@ function HelpModal({
   )
 }
 
+const helpSteps = [
+  'Browse templates, or import a YAML or JSON workflow from the server’s workflow folder.',
+  'To use a hosted or custom model, add its connection under Settings → Model providers.',
+  'Choose Run and fill in any required inputs. Select a canvas step to view its output.',
+]
+
+const helpTerms = [
+  ['Timeline', 'When each step ran'],
+  ['Logs', 'Every recorded event'],
+  ['Metrics', 'Usage and cost'],
+  ['History', 'Previous runs'],
+  ['Contract', 'The output a step must return'],
+  ['Context policy', 'Which earlier outputs a step can read'],
+  ['Cache hit', 'A recorded output was used again'],
+]
+
 const shortcuts = [
-  ['Cmd/Ctrl + K', 'Open commands'],
-  ['Alt/Option + 1 to 5', 'Editor, Orchestrator, Evaluations, Datasets, Docs'],
-  ['A', 'Add a step in the Editor'],
-  ['Alt/Option + A', 'Show or hide the AI assistant'],
-  ['Arrows, Home, End', 'Move inside tabs, lists and charts'],
-  ['Esc', 'Leave a field, then close or go back one level at a time'],
-  ['Cmd/Ctrl + Z', 'Undo a change to the workflow'],
-  ['?', 'Open this help'],
+  ['Open commands', 'Cmd/Ctrl', 'K'],
+  ['Go to Editor, Orchestrator, Evaluations, Datasets or Docs', 'Alt/Option', '1 to 5'],
+  ['Add a step in the Editor', 'A'],
+  ['Show or hide the AI assistant', 'Alt/Option', 'A'],
+  ['Undo a change to the workflow', 'Cmd/Ctrl', 'Z'],
+  ['Move between controls, and use one', 'Tab', 'Enter'],
+  ['Move inside tabs, lists and charts', 'Arrows', 'Home', 'End'],
+  ['Leave a field, then close or go back one level', 'Esc'],
+  ['Open this help', '?'],
 ]
 
 const tourStops = [
@@ -763,18 +778,21 @@ const tourStops = [
     title: 'Choose a workflow',
     body: 'Start in Templates. Each option shows the task, what data you’ll need, and whether it can write changes.',
     action: 'Browse templates',
+    icon: 'app',
   },
   {
     title: 'Connect the services it needs',
     body: 'Click Run, choose a detected model, and supply the file or URL the workflow asks for. Use Connections to add a hosted model or a custom server.',
     action: 'Prepare run',
+    icon: 'ai',
   },
   {
     title: 'Find the result',
     body: 'While a run is active, Timeline shows the steps and Logs shows recorded events. Open a past execution from History and select a step to see its output.',
     action: 'Open run history',
+    icon: 'files',
   },
-]
+] satisfies { title: string; body: string; action: string; icon: StepIconName }[]
 
 function GuidedTour({
   step,
@@ -802,13 +820,14 @@ function GuidedTour({
                 aria-current={i === step ? 'step' : undefined}
                 onClick={() => onStep(i)}
               >
-                <span className="tour-step-number">{i + 1}</span>
+                <span className="step-number">{i + 1}</span>
                 {s.title}
               </button>
             </li>
           ))}
         </ol>
         <section className="tour-stop" aria-live="polite">
+          <StepIcon name={stop.icon} />
           <p className="token-muted">
             Step {step + 1} of {tourStops.length}
           </p>

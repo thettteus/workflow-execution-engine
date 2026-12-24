@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import * as client from './liveClient'
 import { reduceAll } from './core/live'
+import type { Worker } from './core/model'
 import { useLive } from './liveStore'
 import { useWorkspace } from './store'
+import { unsavedKeyOf, useUnsavedSteps } from './workerModels'
 
 function resetWorkspace() {
   localStorage.clear()
@@ -220,7 +222,7 @@ describe('App', () => {
 
     fireEvent.keyDown(document.body, { key: '?', shiftKey: true })
     const help = await screen.findByRole('dialog', { name: 'Workspace help' })
-    expect(within(help).getByText('Alt/Option + 1 to 5')).toBeInTheDocument()
+    expect(within(help).getByText('1 to 5')).toBeInTheDocument()
     fireEvent(help, new Event('cancel', { cancelable: true }))
     await waitFor(() => expect(help).not.toBeInTheDocument())
   })
@@ -315,6 +317,25 @@ describe('App', () => {
     fireEvent.click(details)
     expect(screen.getByText('Limits of a run')).toBeInTheDocument()
     expect(details).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('says that a run leaves out the unsaved changes of an AI step', () => {
+    useWorkspace
+      .getState()
+      .importText(
+        'id: demo\nversion: 1.0.0\nnodes:\n  - id: a\n    worker: wa@1.0.0\nedges: []\nbudget:\n  maxCostUsd: 1\n  maxTokens: 1\n  maxDurationMs: 1\n  maxRetriesPerNode: 0\n',
+        'yaml',
+        'demo.yaml',
+      )
+    render(<App />)
+    openEditor()
+    expect(screen.queryByText(/has unsaved changes/)).not.toBeInTheDocument()
+    const key = unsavedKeyOf(useLive.getState().serverUrl, useWorkspace.getState(), { id: 'a', worker: 'wa@1.0.0' })
+    act(() => useUnsavedSteps.setState({ [key]: { draft: {} as Worker, schemaText: '' } }))
+    const warning = screen.getByText('A has unsaved changes').parentElement!
+    expect(warning).toHaveTextContent('A run uses its last saved version.')
+    act(() => useUnsavedSteps.setState({}, true))
+    expect(warning).not.toBeInTheDocument()
   })
 
   it('adds nodes and undoes authoring actions with keyboard shortcuts', () => {
