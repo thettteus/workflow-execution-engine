@@ -33,7 +33,7 @@ describe('ArtifactViewer', () => {
       <ArtifactViewer record={record('json', '{"count":90,"items":[]}')} />,
     )
     expect(screen.getByText('count:')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'raw' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Raw' }))
     expect(screen.getByText(/"count": 90/)).toBeInTheDocument()
   })
 
@@ -112,7 +112,7 @@ describe('ArtifactViewer', () => {
       'download',
       'pkg/widget_test.go',
     )
-    expect(screen.getByText(/1 lines/)).toBeInTheDocument()
+    expect(screen.getByText(/1 line ·/)).toBeInTheDocument()
   })
 
   it('lets code artifacts change language and wrapping without raw JSON', () => {
@@ -245,7 +245,7 @@ describe('ArtifactViewer', () => {
 
   it('renders a File artifact as a download link', () => {
     render(<ArtifactViewer record={record('file', 'binary-ish content')} />)
-    const link = screen.getByRole('link', { name: 'download' })
+    const link = screen.getByRole('link', { name: 'Download' })
     expect(link).toHaveAttribute('download', 'abc123')
     expect(link.getAttribute('href')).toMatch(
       /^data:application\/octet-stream;base64,/,

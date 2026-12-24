@@ -12,8 +12,22 @@ import {
   reviewResult,
   riskReport,
 } from '../core/artifactPresentation'
+import { duration, exactMoney } from '../core/chartData'
+import { workflowLabel } from '../core/labels'
 import { ArtifactViewer } from './ArtifactViewer'
+import { CopyButton } from './CopyButton'
 import { WorkspaceDialog } from './WorkspaceDialog'
+
+const extensions: Record<string, string> = {
+  json: 'json',
+  metrics: 'json',
+  'test-result': 'json',
+  markdown: 'md',
+  report: 'md',
+  diff: 'diff',
+  image: 'png',
+  file: 'bin',
+}
 
 // NodeArtifactPreview is the canvas card's own view of what a node produced
 // (M1.14b) — a few truncated lines (or an image thumbnail) right on the
@@ -22,19 +36,50 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 // ArtifactViewer the Inspector uses, full-size, in a modal — one rendering
 // path, shown two ways, never a second implementation to keep in sync.
 export function NodeArtifactPreview({
+  stepId,
   record,
+  ai,
+  ms,
   compact,
 }: {
+  stepId: string
   record: NodeRecord | undefined
+  /** An AI step has a cost to show. */
+  ai?: boolean
+  ms?: number
   compact?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
   if (!record?.hash) return null
+  const text =
+    record.type === 'image' || record.type === 'file'
+      ? undefined
+      : contentText(record)
 
   const dialog = expanded && (
-    <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
+    <WorkspaceDialog
+      title={`${workflowLabel(stepId)} output`}
+      description={[
+        record.type,
+        ms !== undefined && `took ${duration(ms)}`,
+        ai && `AI cost ${exactMoney(record.costUsd ?? 0)}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      onClose={() => setExpanded(false)}
+    >
       <div className="dialog-content">
         <ArtifactViewer record={record} />
+      </div>
+      <div className="dialog-footer">
+        {text !== undefined && <CopyButton text={text} label="Copy output" />}
+        <a
+          className="btn"
+          href={contentDataURL(record)}
+          download={`${stepId}.${extensions[record.type ?? ''] ?? 'txt'}`}
+        >
+          Download
+        </a>
       </div>
     </WorkspaceDialog>
   )
@@ -64,7 +109,7 @@ export function NodeArtifactPreview({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="flex items-center justify-between">
-        <span className="text-[11px] text-neutral-400">
+        <span className="text-xs text-neutral-400">
           Output
           {record.type && (
             <span className="ml-1 font-normal">· {record.type}</span>
@@ -115,7 +160,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   const text = contentText(record)
   if (!text)
     return (
-      <p className="mt-1 text-[10px] text-neutral-400">
+      <p className="mt-1 text-xs text-neutral-400">
         (binary or undecodable content)
       </p>
     )
@@ -124,7 +169,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   const review = reviewResult(parsed)
   if (review) {
     return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
+      <div className="mt-1 h-14 overflow-hidden text-xs text-neutral-600">
         <div className="flex items-center gap-2">
           <span
             className={`font-semibold ${review.verdict === 'request-changes' ? 'text-red-700' : review.verdict === 'approve' ? 'text-emerald-700' : 'text-amber-700'}`}
@@ -149,7 +194,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   const response = httpResult(parsed)
   if (response) {
     return (
-      <div className="mt-1 flex h-10 items-start gap-2 text-[10px] text-neutral-600">
+      <div className="mt-1 flex h-10 items-start gap-2 text-xs text-neutral-600">
         <span
           className={
             response.status >= 200 && response.status < 300
@@ -160,7 +205,7 @@ function Snippet({ record }: { record: NodeRecord }) {
           HTTP {response.status}
         </span>
         <span>{formatBytes(response.body)}</span>
-        <span>{lineCount(response.body)} lines</span>
+        <span>{lineCount(response.body)}</span>
       </div>
     )
   }
@@ -168,7 +213,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   const generated = generatedCodeResult(parsed)
   if (generated) {
     return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
+      <div className="mt-1 h-14 overflow-hidden text-xs text-neutral-600">
         <div className="flex items-center gap-2">
           <span className="font-semibold text-neutral-800">
             {generated.language}
@@ -185,7 +230,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   const risk = riskReport(parsed)
   if (risk) {
     return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
+      <div className="mt-1 h-14 overflow-hidden text-xs text-neutral-600">
         <div className="flex items-center gap-2">
           <span
             className={`font-semibold ${risk.score >= 75 ? 'text-red-700' : risk.score >= 50 ? 'text-orange-700' : risk.score >= 25 ? 'text-amber-700' : 'text-emerald-700'}`}
@@ -206,7 +251,7 @@ function Snippet({ record }: { record: NodeRecord }) {
   }
 
   return (
-    <pre className="mt-1 h-14 overflow-hidden whitespace-pre-wrap break-words font-mono text-[10px] leading-tight text-neutral-600">
+    <pre className="mt-1 h-14 overflow-hidden whitespace-pre-wrap break-words font-mono text-xs leading-tight text-neutral-600">
       {compactText(text, 220)}
     </pre>
   )

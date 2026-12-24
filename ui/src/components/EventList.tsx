@@ -46,15 +46,15 @@ export function EventList({
   return (
     <div>
       {!fixedNodeId && (
-        <div className="mb-2 flex flex-wrap items-center gap-2">
+        <div className="activity-toolbar">
           {nodeOptions && nodeOptions.length > 0 && (
             <select
               value={nodeFilter}
               onChange={(e) => setNodeFilter(e.target.value)}
               aria-label="filter by node"
-              className="rounded border border-neutral-300 px-1 py-0.5 font-mono text-[11px] text-neutral-600"
+              className="workspace-input"
             >
-              <option value="">all nodes</option>
+              <option value="">All steps</option>
               {nodeOptions.map((id) => (
                 <option key={id} value={id}>
                   {id}
@@ -66,9 +66,9 @@ export function EventList({
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value)}
             aria-label="filter by event type"
-            className="rounded border border-neutral-300 px-1 py-0.5 font-mono text-[11px] text-neutral-600"
+            className="workspace-input"
           >
-            <option value="">all types</option>
+            <option value="">All events</option>
             {types.map((t) => (
               <option key={t} value={t}>
                 {t}
@@ -80,40 +80,36 @@ export function EventList({
           </span>
         </div>
       )}
-      <ul className="space-y-0.5 font-mono text-[11px]">
+      <ul className="rows event-list">
         {rows.map(({ e, i }) => (
           <li key={i}>
             <button
               type="button"
               onClick={() => toggle(i)}
               aria-expanded={expanded.has(i)}
-              className="flex w-full flex-wrap items-center gap-x-2 py-1 text-left hover:bg-neutral-50"
+              className="event-row"
+              disabled={!e.payload}
             >
-              <span className="text-neutral-400">
+              <time dateTime={e.timestamp}>
                 {new Date(e.timestamp).toLocaleTimeString()}
-              </span>
-              <span className="text-neutral-900">{e.type}</span>
-              {e.nodeId && <span className="text-neutral-500">{e.nodeId}</span>}
+              </time>
+              <span>{e.type}</span>
+              {e.nodeId && <small>{e.nodeId}</small>}
               {e.type === 'ModelEscalated' && (
-                <span className="text-orange-700">
+                <small className="text-[var(--color-warning)]">
                   {escalationSummary(e.payload)}
-                </span>
-              )}
-              {e.payload && (
-                <span className="ml-auto text-neutral-300">
-                  {expanded.has(i) ? '▾' : '▸'}
-                </span>
+                </small>
               )}
             </button>
             {expanded.has(i) && e.payload && (
-              <pre className="ml-4 max-h-48 overflow-auto rounded bg-neutral-50 p-1.5 text-[10px] text-neutral-600">
+              <pre className="max-h-48">
                 {JSON.stringify(e.payload, null, 2)}
               </pre>
             )}
           </li>
         ))}
         {rows.length === 0 && (
-          <li className="token-muted">
+          <li className="event-none">
             {events.length > 0
               ? 'No events match these filters.'
               : 'No events recorded yet.'}

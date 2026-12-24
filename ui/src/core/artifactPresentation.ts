@@ -142,9 +142,9 @@ export function formatBytes(text: string): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function lineCount(text: string): number {
-  if (text.length === 0) return 0
-  return text.split('\n').length
+export function lineCount(text: string): string {
+  const count = text.length === 0 ? 0 : text.split('\n').length
+  return `${count} ${count === 1 ? 'line' : 'lines'}`
 }
 
 export function compactText(text: string, max = 180): string {

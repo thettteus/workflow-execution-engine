@@ -11,6 +11,7 @@ import {
 import { fetchApprovals, type ApprovalInfo } from '../liveClient'
 import { useLive } from '../liveStore'
 import { DiffContent } from './ArtifactViewer'
+import { RunMark } from './RunMark'
 
 const MAX_FEEDBACK = 4000
 const MAX_REASON = 1000
@@ -128,9 +129,10 @@ function ReviewCard({
   return (
     <section className="review-panel" aria-label="Review required">
       <header className="review-panel-header">
+        <RunMark state="paused" />
         <div className="min-w-0">
+          <p className="review-panel-state">Waiting for your review</p>
           <h3 className="review-panel-title">{pending.summary}</h3>
-          <span className="review-panel-state">Waiting for your review</span>
           <p className="review-panel-meta" aria-label="Step and operation">
             <span className="font-mono">{pending.nodeId}</span>
             {pending.operation && <span>{pending.operation}</span>}
@@ -182,6 +184,9 @@ function ReviewCard({
 
       {mode === 'decide' ? (
         <div className="review-panel-footer">
+          <p className="review-panel-hint">
+            <span>Approval applies to this step only.</span> {reviseHint}
+          </p>
           <div
             className="review-panel-actions"
             role="group"
@@ -189,11 +194,11 @@ function ReviewCard({
           >
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-danger"
               disabled={disabled}
-              onClick={() => void decide(() => approve(pending.id))}
+              onClick={() => setMode('reject')}
             >
-              {busy ? 'Saving decision…' : 'Approve this step'}
+              Reject
             </button>
             <button
               type="button"
@@ -206,17 +211,13 @@ function ReviewCard({
             </button>
             <button
               type="button"
-              className="btn review-panel-reject"
+              className="btn btn-primary"
               disabled={disabled}
-              onClick={() => setMode('reject')}
+              onClick={() => void decide(() => approve(pending.id))}
             >
-              Reject
+              {busy ? 'Saving decision…' : 'Approve this step'}
             </button>
           </div>
-          <p className="review-panel-hint">
-            Approval applies to this step only.
-          </p>
-          {reviseHint && <p className="review-panel-hint">{reviseHint}</p>}
         </div>
       ) : (
         <form className="review-panel-form" onSubmit={submit}>
@@ -240,19 +241,6 @@ function ReviewCard({
             aria-label="Submit review decision"
           >
             <button
-              type="submit"
-              className={
-                mode === 'changes'
-                  ? 'btn btn-primary'
-                  : 'btn review-panel-reject'
-              }
-              disabled={disabled || (mode === 'changes' && !note.trim())}
-            >
-              {mode === 'changes'
-                ? `Send to ${info?.revise ?? 'the step'}`
-                : 'Reject and stop run'}
-            </button>
-            <button
               type="button"
               className="btn"
               onClick={() => {
@@ -261,6 +249,19 @@ function ReviewCard({
               }}
             >
               Back
+            </button>
+            <button
+              type="submit"
+              className={
+                mode === 'changes'
+                  ? 'btn btn-primary'
+                  : 'btn btn-danger'
+              }
+              disabled={disabled || (mode === 'changes' && !note.trim())}
+            >
+              {mode === 'changes'
+                ? `Send to ${info?.revise ?? 'the step'}`
+                : 'Reject and stop run'}
             </button>
           </div>
         </form>
@@ -278,32 +279,37 @@ export function DecisionHistory() {
   return (
     <section className="decision-history" aria-label="Review decisions">
       <h3 className="decision-history-title">Review decisions</h3>
-      <ol>
+      <ol className="rows">
         {entries.map((entry, i) => (
           <li
             key={`${entry.checkpointId}:${entry.kind}:${i}`}
-            data-kind={entry.kind}
           >
-            <div className="decision-history-row">
-              <span className="decision-history-kind">
-                {decisionLabel(entry)}
-              </span>
-              <span className="min-w-0 truncate">
-                <span className="font-mono">{entry.nodeId}</span>
+            <RunMark state={decisionMarks[entry.kind]} />
+            <div className="row-text">
+              <strong>{decisionLabel(entry)}</strong>
+              <small>
+                {entry.nodeId}
                 {entry.operation && ` · ${entry.operation}`}
-              </span>
-              <time dateTime={entry.at}>
-                {new Date(entry.at).toLocaleTimeString()}
-              </time>
+              </small>
+              {entry.note && (
+                <p className="decision-history-note">{entry.note}</p>
+              )}
             </div>
-            {entry.note && (
-              <p className="decision-history-note">{entry.note}</p>
-            )}
+            <time dateTime={entry.at}>
+              {new Date(entry.at).toLocaleTimeString()}
+            </time>
           </li>
         ))}
       </ol>
     </section>
   )
+}
+
+const decisionMarks: Record<DecisionEntry['kind'], string> = {
+  requested: 'paused',
+  granted: 'succeeded',
+  rejected: 'failed',
+  'changes-requested': 'changes',
 }
 
 function decisionLabel(entry: DecisionEntry): string {

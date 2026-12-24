@@ -3,7 +3,6 @@ import { marked } from 'marked'
 import { useEffect, useState } from 'react'
 import { Diff, Hunk, parseDiff } from 'react-diff-view'
 import 'react-diff-view/style/index.css'
-import type { HighlighterCore } from 'shiki'
 
 import type { NodeRecord } from '../core/audit'
 import { contentDataURL, contentText } from '../core/audit'
@@ -19,6 +18,7 @@ import {
   type ReviewResult,
   type RiskReport,
 } from '../core/artifactPresentation'
+import { loadHighlighter } from '../highlighter'
 
 // ArtifactViewer renders a node's recorded artifact by type (REQ-UI-04): Diff,
 // Markdown, JSON, Code, TestResult, Report, Image, and a generic File download
@@ -54,7 +54,7 @@ export function ArtifactViewer({ record }: { record: NodeRecord | undefined }) {
 
 function Meta({ record }: { record: NodeRecord }) {
   return (
-    <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] text-neutral-400">
+    <div className="mb-1.5 flex items-center gap-2 font-mono text-xs text-neutral-400">
       <span className="">
         {record.type ?? 'unknown'}
       </span>
@@ -68,7 +68,7 @@ function RawView({ record }: { record: NodeRecord }) {
   return (
     <div>
       <Meta record={record} />
-      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {text}
       </pre>
     </div>
@@ -99,11 +99,11 @@ function JSONView({ record }: { record: NodeRecord }) {
       <div className="mb-1.5 flex items-center justify-between">
         <Meta record={record} />
         <button type="button" className="btn" onClick={() => setRaw((r) => !r)}>
-          {raw ? 'tree' : 'raw'}
+          {raw ? 'Tree' : 'Raw'}
         </button>
       </div>
       {raw || parsed === undefined ? (
-        <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+        <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
           {pretty}
         </pre>
       ) : (
@@ -120,7 +120,7 @@ function GeneratedCodeView({ result }: { result: GeneratedCodeResult }) {
     <div>
       <div className="mb-2 border-b border-neutral-200 pb-2">
         <div className="flex items-center gap-2">
-          <span className="rounded bg-neutral-900 px-2 py-1 text-xs font-semibold text-white">
+          <span className="rounded-full bg-neutral-900 px-3 py-1 text-xs font-semibold text-white">
             {result.language}
           </span>
           <span
@@ -172,7 +172,7 @@ function RiskReportView({ report }: { report: RiskReport }) {
                   {dimension.score}
                 </span>
               </div>
-              <div className="h-2 overflow-hidden rounded bg-neutral-100">
+              <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
                 <div
                   className={`h-full ${dimensionTone.bar}`}
                   style={{ width: `${clampScore(dimension.score)}%` }}
@@ -289,7 +289,7 @@ function ReviewView({ result }: { result: ReviewResult }) {
               className="grid grid-cols-[auto_auto_1fr] gap-2 py-2.5 text-sm"
             >
               <span
-                className={`mt-0.5 text-[11px] font-semibold ${issue.severity === 'critical' || issue.severity === 'major' ? 'text-red-700' : issue.severity === 'minor' ? 'text-amber-700' : 'text-neutral-500'}`}
+                className={`mt-0.5 text-xs font-semibold ${issue.severity === 'critical' || issue.severity === 'major' ? 'text-red-700' : issue.severity === 'minor' ? 'text-amber-700' : 'text-neutral-500'}`}
               >
                 {issue.severity}
               </span>
@@ -320,7 +320,7 @@ function HTTPResponseView({ status, body }: { status: number; body: string }) {
         </span>
         <span className="text-xs text-neutral-500">{formatBytes(body)}</span>
         <span className="text-xs text-neutral-500">
-          {lineCount(body)} lines
+          {lineCount(body)}
         </span>
         <button
           type="button"
@@ -335,7 +335,7 @@ function HTTPResponseView({ status, body }: { status: number; body: string }) {
           {looksLikeDiff(body) ? (
             <DiffContent text={body} />
           ) : (
-            <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+            <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
               {body}
             </pre>
           )}
@@ -352,7 +352,7 @@ function JSONTree({ value, depth = 0 }: { value: unknown; depth?: number }) {
   // text instead; short strings keep the compact quoted form.
   if (typeof value === 'string' && value.includes('\n')) {
     return (
-      <pre className="mt-0.5 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-1.5 font-mono text-xs text-neutral-700">
+      <pre className="mt-0.5 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {value}
       </pre>
     )
@@ -395,7 +395,7 @@ function MarkdownView({ record }: { record: NodeRecord }) {
           coaxed into emitting a script tag must not execute in the user's
           browser (XSS via artifact content). */}
       <div
-        className="prose prose-sm max-h-[52vh] max-w-none overflow-auto rounded bg-neutral-50 p-2 text-neutral-800"
+        className="prose prose-sm max-h-[52vh] max-w-none overflow-auto rounded-lg bg-[var(--fill)] p-4 text-neutral-800"
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </div>
@@ -426,7 +426,7 @@ export function DiffContent({ text }: { text: string }) {
   }
   if (files.length === 0) {
     return (
-      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {text}
       </pre>
     )
@@ -444,7 +444,7 @@ export function DiffContent({ text }: { text: string }) {
             setViewType((v) => (v === 'unified' ? 'split' : 'unified'))
           }
         >
-          {viewType === 'unified' ? 'split' : 'unified'}
+          {viewType === 'unified' ? 'Split view' : 'Unified view'}
         </button>
       </div>
       <div className="max-h-[52vh] overflow-auto">
@@ -464,37 +464,6 @@ export function DiffContent({ text }: { text: string }) {
       </div>
     </div>
   )
-}
-
-// codeHighlighter is a lazily-created, module-level singleton (shiki's
-// createHighlighterCore is expensive) — every CodeView shares it rather than
-// re-loading the WASM grammar engine per artifact. A small, fixed lang set
-// keeps this a fine-grained bundle, not shiki's full ~100-language default.
-let highlighterPromise: Promise<HighlighterCore> | null = null
-const CODE_THEME = 'github-light'
-
-function loadHighlighter(): Promise<HighlighterCore> {
-  if (!highlighterPromise) {
-    highlighterPromise = (async () => {
-      const { createHighlighterCore } = await import('shiki/core')
-      const { createOnigurumaEngine } = await import('shiki/engine/oniguruma')
-      const wasm = await import('shiki/wasm')
-      return createHighlighterCore({
-        themes: [import('@shikijs/themes/github-light')],
-        langs: [
-          import('@shikijs/langs/go'),
-          import('@shikijs/langs/typescript'),
-          import('@shikijs/langs/javascript'),
-          import('@shikijs/langs/json'),
-          import('@shikijs/langs/yaml'),
-          import('@shikijs/langs/bash'),
-          import('@shikijs/langs/markdown'),
-        ],
-        engine: createOnigurumaEngine(wasm),
-      })
-    })()
-  }
-  return highlighterPromise
 }
 
 function CodeView({ record }: { record: NodeRecord }) {
@@ -539,7 +508,7 @@ function CodeBlock({
           value={selectedLanguage}
           onChange={(e) => setSelectedLanguage(e.target.value)}
           aria-label="code language"
-          className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-[11px] text-neutral-600"
+          className="workspace-input viewer-filter"
         >
           {SUPPORTED_LANGUAGES.map((lang) => (
             <option key={lang} value={lang}>
@@ -566,8 +535,8 @@ function CodeBlock({
         >
           Download
         </a>
-        <span className="ml-auto font-mono text-[11px] text-neutral-400">
-          {lineCount(text)} lines · {formatBytes(text)}
+        <span className="ml-auto font-mono text-xs text-neutral-400">
+          {lineCount(text)} · {formatBytes(text)}
         </span>
       </div>
       <HighlightedCode text={text} language={selectedLanguage} wrap={wrap} />
@@ -592,7 +561,7 @@ function HighlightedCode({
     loadHighlighter()
       .then((hl) => {
         if (cancelled) return
-        setHtml(hl.codeToHtml(text, { lang, theme: CODE_THEME }))
+        setHtml(hl.codeToHtml(text, { lang, theme: 'github-light' }))
       })
       .catch(() => {
         if (!cancelled) setHtml(null)
@@ -609,7 +578,7 @@ function HighlightedCode({
     />
   ) : (
     <pre
-      className={`max-h-[52vh] overflow-auto rounded bg-neutral-50 p-3 font-mono text-xs text-neutral-700 ${wrap ? 'whitespace-pre-wrap break-words' : ''}`}
+      className={`max-h-[52vh] overflow-auto rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700 ${wrap ? 'whitespace-pre-wrap break-words' : ''}`}
     >
       {text}
     </pre>
@@ -693,7 +662,7 @@ function TestResultView({ record }: { record: NodeRecord }) {
       {parsed?.summary && (
         <p className="mb-1.5 text-xs text-neutral-700">{parsed.summary}</p>
       )}
-      <pre className="max-h-[52vh] overflow-auto rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+      <pre className="max-h-[52vh] overflow-auto rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {parsed?.output ?? text}
       </pre>
     </div>
@@ -723,7 +692,7 @@ function FileView({ record }: { record: NodeRecord }) {
       <Meta record={record} />
       {url && (
         <a href={url} download={record.hash} className="btn inline-block">
-          download
+          Download
         </a>
       )}
     </div>

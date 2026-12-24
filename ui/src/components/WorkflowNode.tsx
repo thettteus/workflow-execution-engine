@@ -195,7 +195,7 @@ export function WorkflowNode({
                 </span>
               )
             )}
-            {data.compact && <NodeArtifactPreview record={record} compact />}
+            {data.compact && <NodeArtifactPreview stepId={id} record={record} compact />}
           </div>
           {error && !data.compact && (
             <div className="step-card-error overflow-hidden" title={error}>
@@ -204,7 +204,7 @@ export function WorkflowNode({
           )}
         </div>
       )}
-      {!data.compact && <NodeArtifactPreview record={record} />}
+      {!data.compact && <NodeArtifactPreview stepId={id} record={record} />}
       <Handle
         type="source"
         position={Position.Right}
