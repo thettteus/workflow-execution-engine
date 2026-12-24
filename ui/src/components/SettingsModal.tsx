@@ -13,6 +13,9 @@ import {
 } from '../liveClient'
 import { useLocalModels } from '../modelSelection'
 import { useLive } from '../liveStore'
+import type { StepIconName } from '../core/steps'
+import { Row, Switch } from './fields'
+import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const CONNECTION_PRESETS = [
@@ -90,20 +93,21 @@ const CONNECTION_PRESETS = [
   },
 ] satisfies Connection[]
 
-type SettingsPane = 'models' | 'sources' | 'run' | 'notifications' | 'server'
+export type SettingsPane = 'models' | 'sources' | 'run' | 'notifications' | 'server'
 
 // Panes are only hidden, not unmounted, so a half-typed key or address
 // survives a switch.
 const SETTINGS_PANES: {
   id: SettingsPane
   label: string
+  icon: StepIconName
   kind?: Connection['kind']
 }[] = [
-  { id: 'models', label: 'Model providers', kind: 'model-provider' },
-  { id: 'sources', label: 'Change sources', kind: 'change-source' },
-  { id: 'run', label: 'Run defaults' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'server', label: 'WEE server' },
+  { id: 'models', label: 'Model providers', icon: 'ai', kind: 'model-provider' },
+  { id: 'sources', label: 'Change sources', icon: 'git', kind: 'change-source' },
+  { id: 'run', label: 'Run defaults', icon: 'limit' },
+  { id: 'notifications', label: 'Notifications', icon: 'bell' },
+  { id: 'server', label: 'WEE server', icon: 'http' },
 ]
 
 // SettingsModal is the M2.9 Connections surface. Secret values are write-only:
@@ -141,6 +145,8 @@ export function SettingsModal({
   const [settingsLoadedFor, setSettingsLoadedFor] = useState<string | null>(null)
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null)
   const [settingsReload, setSettingsReload] = useState(0)
+  // The connections whose details are showing: the ones just added, at first.
+  const [opened, setOpened] = useState<string[]>([])
   const [settingsBusy, setSettingsBusy] = useState(false)
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
   const savedSettings = useRef<Settings | null>(null)
@@ -245,6 +251,7 @@ export function SettingsModal({
     const preset = CONNECTION_PRESETS.find((p) => p.id === presetId)
     if (!preset) return
     setSettingsFeedback('Unsaved changes.')
+    setOpened((ids) => [...ids, preset.id])
     setSettings((s) => {
       const existing = s.connections ?? []
       if (existing.some((c) => c.id === preset.id)) return s
@@ -268,23 +275,31 @@ export function SettingsModal({
     setError(null)
   }
 
-  function close() {
-    if (settingsBusy) return
-    if (settingsLoadedFor === serverUrl && settings !== savedSettings.current) {
-      void saveDurable().then((saved) => {
-        if (!saved) return
-        resetSecrets()
-        onOpenChange(false)
-      })
-      return
+  /** Saves the settings and every key typed beside them. */
+  async function saveAll(force = false) {
+    if (!(await saveDurable(force))) return false
+    for (const { id, label, secretEnv } of connections) {
+      if (!secretEnv || (await save(secretEnv))) continue
+      setSettingsFeedback(`Save failed: the key of ${label || id} was not saved.`)
+      return false
     }
+    return true
+  }
+
+  // Stays open when something could not be saved, with the reason in it.
+  async function close() {
+    const unsaved =
+      settings !== savedSettings.current ||
+      Object.values(drafts).some((draft) => draft.trim())
+    if (settingsLoadedFor === serverUrl && unsaved && !(await saveAll())) return
     resetSecrets()
     onOpenChange(false)
   }
 
+  /** False when the server did not take the key. */
   async function save(name: string) {
     const value = normalizeSecretValue(name, drafts[name] ?? '')
-    if (!value) return
+    if (!value) return true
     secretsStatusLoadSeq.current += 1
     setLoading(false)
     setBusy(name)
@@ -295,9 +310,11 @@ export function SettingsModal({
       setStatus((s) => ({ ...s, [name]: true }))
       setDrafts((d) => ({ ...d, [name]: '' }))
       setFieldFeedback((f) => ({ ...f, [name]: 'Saved.' }))
+      return true
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setFieldFeedback((f) => ({ ...f, [name]: `Save failed: ${message}` }))
+      return false
     } finally {
       setBusy(null)
     }
@@ -327,65 +344,109 @@ export function SettingsModal({
   }
 
   const notifications = mergeNotificationSettings(settings.notifications)
+  const { quietHours } = notifications
 
   const connections = settings.connections ?? []
 
   function renderConnection(c: Connection) {
+    const secretSet = Boolean(c.secretEnv && status[c.secretEnv])
     return (
-      <article
+      <details
         key={c.id}
         className="settings-connection"
+        role="group"
         aria-label={c.label || c.id}
+        open={opened.includes(c.id)}
+        onToggle={(e) => {
+          const { open: isOpen } = e.currentTarget
+          setOpened((ids) =>
+            isOpen ? [...new Set([...ids, c.id])] : ids.filter((id) => id !== c.id),
+          )
+        }}
       >
-        <div className="settings-connection-heading">
-          <div className="min-w-0">
-            <h4>{c.label || c.id}</h4>
-            <p className="token-muted">{c.id}</p>
-          </div>
-          <button
-            type="button"
-            className="btn"
-            aria-label={`Remove ${c.label || c.id}`}
-            onClick={() => removeConnection(c.id)}
-          >
-            Remove
-          </button>
-        </div>
-        <div className="settings-field-grid">
-          <label className="settings-field">
-            <span>Display name</span>
-            <input
-              aria-label={`${c.id} label`}
-              value={c.label}
-              onChange={(e) => patchConnection(c.id, { label: e.target.value })}
-              className="workspace-input"
-            />
-          </label>
-          <label className="settings-field">
-            <span>Connection ID</span>
-            <input
-              aria-label={`${c.id} id`}
-              defaultValue={c.id}
-              onBlur={(e) => {
-                const id = e.target.value.trim()
-                if (
-                  !id ||
-                  (id !== c.id &&
-                    settings.connections?.some((entry) => entry.id === id))
-                ) {
-                  e.target.value = c.id
-                  return
-                }
-                if (id !== c.id) patchConnection(c.id, { id })
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-              }}
-              className="workspace-input"
-            />
-          </label>
-        </div>
-        <div className="settings-endpoint">
+        <summary>
+          <StepIcon name={connectionIcon(c)} />
+          <span className="row-text">
+            <strong>{c.label || c.id}</strong>
+            <small>{c.baseUrl ?? c.id}</small>
+          </span>
+          {c.secretEnv && (
+            <span
+              className="settings-credential-badge"
+              data-set={secretSet}
+            >
+              {secretSet ? 'Key set' : 'Key missing'}
+            </span>
+          )}
+        </summary>
+        <div className="settings-connection-body">
+          {c.secretEnv && (
+            <div className="settings-field">
+              <label htmlFor={`credential-${c.id}`}>
+                {c.kind === 'model-provider' ? 'API key' : 'Access token'}
+              </label>
+              <div className="settings-credential-controls">
+                <input
+                  id={`credential-${c.id}`}
+                  type="password"
+                  aria-label={`${c.label} secret`}
+                  value={drafts[c.secretEnv] ?? ''}
+                  onChange={(e) =>
+                    setDrafts((d) => ({
+                      ...d,
+                      [c.secretEnv ?? '']: e.target.value,
+                    }))
+                  }
+                  placeholder={
+                    secretSet ? 'Enter a replacement' : c.secretEnv
+                  }
+                  className="workspace-input"
+                />
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={
+                    busy === c.secretEnv || !(drafts[c.secretEnv] ?? '').trim()
+                  }
+                  onClick={() => void save(c.secretEnv ?? '')}
+                >
+                  {busy === c.secretEnv
+                    ? 'Saving'
+                    : secretSet
+                      ? 'Update'
+                      : 'Save'}
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={
+                    busy === c.secretEnv ||
+                    (!secretSet && !drafts[c.secretEnv])
+                  }
+                  onClick={() => void clear(c.secretEnv ?? '')}
+                >
+                  Clear
+                </button>
+              </div>
+              {fieldFeedback[c.secretEnv] ? (
+                <p
+                  className="settings-field-help"
+                  data-state={
+                    fieldFeedback[c.secretEnv].includes('failed')
+                      ? 'error'
+                      : undefined
+                  }
+                  role="status"
+                >
+                  {fieldFeedback[c.secretEnv]}
+                </p>
+              ) : (
+                <p className="settings-field-help">
+                  Kept until the WEE server restarts. It is never written to disk.
+                </p>
+              )}
+            </div>
+          )}
           <label className="settings-field">
             <span>API base URL</span>
             <input
@@ -412,81 +473,53 @@ export function SettingsModal({
               }
             />
           )}
-        </div>
-        {c.secretEnv && (
-          <div className="settings-credentials">
-            <div className="settings-credential-heading">
-              <label htmlFor={`credential-${c.id}`}>
-                {c.kind === 'model-provider' ? 'API key' : 'Access token'}
-              </label>
-              <span
-                className="settings-credential-badge"
-                data-set={Boolean(status[c.secretEnv])}
-              >
-                {status[c.secretEnv] ? 'Configured' : 'Not configured'}
-              </span>
-            </div>
-            <div className="settings-credential-controls">
+          <div className="settings-field-grid">
+            <label className="settings-field">
+              <span>Display name</span>
               <input
-                id={`credential-${c.id}`}
-                type="password"
-                aria-label={`${c.label} secret`}
-                value={drafts[c.secretEnv] ?? ''}
-                onChange={(e) =>
-                  setDrafts((d) => ({
-                    ...d,
-                    [c.secretEnv ?? '']: e.target.value,
-                  }))
-                }
-                placeholder={
-                  status[c.secretEnv] ? 'Enter a replacement' : c.secretEnv
-                }
+                aria-label={`${c.id} label`}
+                value={c.label}
+                onChange={(e) => patchConnection(c.id, { label: e.target.value })}
                 className="workspace-input"
               />
-              <button
-                type="button"
-                className="btn"
-                disabled={
-                  busy === c.secretEnv || !(drafts[c.secretEnv] ?? '').trim()
-                }
-                onClick={() => void save(c.secretEnv ?? '')}
-              >
-                {busy === c.secretEnv
-                  ? 'Saving'
-                  : status[c.secretEnv]
-                    ? 'Update'
-                    : 'Save'}
-              </button>
-              <button
-                type="button"
-                className="btn"
-                disabled={
-                  busy === c.secretEnv ||
-                  (!status[c.secretEnv] && !drafts[c.secretEnv])
-                }
-                onClick={() => void clear(c.secretEnv ?? '')}
-              >
-                Clear
-              </button>
-            </div>
-            <p className="token-muted text-[11px]">
-              Credentials entered here work until the WEE server restarts.
-            </p>
-            {fieldFeedback[c.secretEnv] && (
-              <div
-                className={`mt-1 text-[11px] ${
-                  fieldFeedback[c.secretEnv].includes('failed')
-                    ? 'text-red-700'
-                    : 'text-neutral-500'
-                }`}
-                role="status"
-              >
-                {fieldFeedback[c.secretEnv]}
-              </div>
-            )}
+            </label>
+            <label className="settings-field">
+              <span>Connection ID</span>
+              <input
+                aria-label={`${c.id} id`}
+                defaultValue={c.id}
+                onBlur={(e) => {
+                  const id = e.target.value.trim()
+                  if (
+                    !id ||
+                    (id !== c.id &&
+                      settings.connections?.some((entry) => entry.id === id))
+                  ) {
+                    e.target.value = c.id
+                    return
+                  }
+                  if (id !== c.id) {
+                    setOpened((ids) => [...ids, id])
+                    patchConnection(c.id, { id })
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur()
+                }}
+                className="workspace-input"
+              />
+            </label>
           </div>
-        )}
-      </article>
+          <button
+            type="button"
+            className="btn btn-danger"
+            aria-label={`Remove ${c.label || c.id}`}
+            onClick={() => removeConnection(c.id)}
+          >
+            Remove connection
+          </button>
+        </div>
+      </details>
     )
   }
 
@@ -505,6 +538,7 @@ export function SettingsModal({
                 aria-current={pane === p.id ? 'page' : undefined}
                 onClick={() => setPane(p.id)}
               >
+                <StepIcon name={p.icon} />
                 {p.label}
                 {count > 0 && (
                   <span className="settings-category-count">{count}</span>
@@ -520,15 +554,11 @@ export function SettingsModal({
               <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>Retry</button>
             </div>
           )}
-          {loading && (
-            <div className="rounded border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs text-neutral-500">
-              Checking credentials…
-            </div>
-          )}
+          {loading && <p className="settings-empty">Checking credentials…</p>}
           {error && (
-            <div className="rounded border border-red-200 bg-red-50 px-2 py-1 text-xs text-red-700">
-              <div className="font-medium">Settings need attention</div>
-              <div>{error}</div>
+            <div className="dialog-message dialog-error">
+              <strong>Settings need attention</strong>
+              <p>{error}</p>
             </div>
           )}
 
@@ -536,7 +566,7 @@ export function SettingsModal({
             id="settings-models"
             hidden={pane !== 'models'}
             title="Model providers"
-            description="Use a detected server or add a provider."
+            description="Where AI steps run. Use a model server on this machine or add a provider."
             presets={CONNECTION_PRESETS.filter(
               (c) => c.kind === 'model-provider',
             )}
@@ -545,49 +575,51 @@ export function SettingsModal({
             detected={
               local.servers.length > 0 && (
                 <section
-                  className="settings-local-models"
+                  className="settings-group"
                   aria-label="Detected model servers"
                 >
-                  <h3>Detected model servers</h3>
-                  {local.servers.map((server) => (
-                    <details key={server.id}>
-                      <summary>
-                        <span className="model-online" data-online={true}>
-                          {server.label}
-                        </span>
-                        <span className="token-muted">
-                          {server.models.length}{' '}
-                          {server.models.length === 1 ? 'model' : 'models'}
-                        </span>
-                      </summary>
-                      <ul>
-                        {server.models.map((model) => (
-                          <li key={model}>{model}</li>
-                        ))}
-                      </ul>
-                      {server.models.length === 0 && (
-                        <p className="token-muted">
-                          Load a model to use it in Run.
-                        </p>
-                      )}
-                    </details>
-                  ))}
+                  <h4>Detected model servers</h4>
+                  <div className="rows">
+                    {local.servers.map((server) => (
+                      <details key={server.id} className="settings-connection">
+                        <summary>
+                          <span className="model-online" data-online={true}>
+                            {server.label}
+                          </span>
+                          <small className="token-muted">
+                            {server.models.length}{' '}
+                            {server.models.length === 1 ? 'model' : 'models'}
+                          </small>
+                        </summary>
+                        <ul className="settings-models">
+                          {server.models.map((model) => (
+                            <li key={model}>{model}</li>
+                          ))}
+                          {server.models.length === 0 && (
+                            <li>Load a model to use it in Run.</li>
+                          )}
+                        </ul>
+                      </details>
+                    ))}
+                  </div>
                 </section>
               )
+            }
+            empty={
+              connections.length === 0 &&
+              local.servers.length === 0 &&
+              'No connections configured yet.'
             }
           >
             {connections
               .filter((c) => c.kind === 'model-provider')
               .map(renderConnection)}
-            {connections.length === 0 && local.servers.length === 0 && (
-              <p className="settings-empty">No connections configured yet.</p>
-            )}
           </ConnectionCategory>
           <ConnectionCategory
             id="settings-sources"
             hidden={pane !== 'sources'}
             title="Change sources"
-            description="Connect a repository or a source for PRs and patches."
+            description="Where pull requests and patches come from."
             presets={CONNECTION_PRESETS.filter(
               (c) => c.kind === 'change-source',
             )}
@@ -612,7 +644,7 @@ export function SettingsModal({
               key={serverUrl}
               current={serverUrl}
               onApply={async (address) => {
-                if (settingsLoadedFor === serverUrl && !(await saveDurable())) return
+                if (settingsLoadedFor === serverUrl && !(await saveAll())) return
                 resetSecrets()
                 setStatus({})
                 setSettings({})
@@ -632,82 +664,65 @@ export function SettingsModal({
           >
             <h3 id="settings-run-defaults">Run defaults</h3>
             <p className="token-muted">
-              Choose a default cost limit and cache mode for this workspace.
+              What every run in this workspace starts with.
             </p>
-            <div className="settings-fields">
-              <div>
-                <label className="block text-[11px] font-medium text-neutral-700" htmlFor="settings-workspace-root">
-                  Workspace root
-                </label>
-                <input
-                  id="settings-workspace-root"
-                  type="text"
-                  aria-describedby="settings-workspace-root-help"
-                  value={settings.workspaceRoot ?? ''}
-                  onChange={(e) => {
-                    setSettingsFeedback('Unsaved changes.')
-                    setSettings((s) => ({
-                      ...s,
-                      workspaceRoot: e.target.value || undefined,
-                    }))
-                  }}
-                  placeholder="/path/to/local/repo-checkout"
-                  className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                />
-                <span id="settings-workspace-root-help" className="settings-field-help">
-                  Saved as a workspace preference. Workflows configure their tool checkout in <code>wee.yaml</code>.
-                </span>
-              </div>
-              <div className="settings-field-grid">
-                <label className="flex-1">
-                  <span className="text-[11px] font-medium text-neutral-700">
-                    Default cost limit (USD)
-                  </span>
-                  <input
+            <div className="rows">
+              <Row label="Default cost limit (USD)" help="0 uses the workflow’s limit.">
+                {(field) => (
+                  <input {...field}
                     type="number"
                     min={0}
                     step={0.01}
                     value={settings.defaultBudgetUsd ?? ''}
-                    onChange={(e) => {
-                      setSettingsFeedback('Unsaved changes.')
-                      setSettings((s) => ({
-                        ...s,
-                        defaultBudgetUsd:
-                          e.target.value === ''
-                            ? undefined
-                            : Number(e.target.value),
-                      }))
-                    }}
+                    onChange={(e) =>
+                      patchSettings({ defaultBudgetUsd: numberOrNone(e.target.value) })
+                    }
                     placeholder="0"
-                    className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                    className="workspace-input"
                   />
-                  <span className="settings-field-help">
-                    0 uses the workflow’s limit.
-                  </span>
-                </label>
-                <label className="flex-1">
-                  <span className="text-[11px] font-medium text-neutral-700">
-                    Cache mode
-                  </span>
-                  <select
+                )}
+              </Row>
+              <Row
+                label="Cache mode"
+                help="A step with the same inputs can reuse its last result."
+              >
+                {(field) => (
+                  <select {...field}
                     value={settings.cacheMode ?? ''}
-                    onChange={(e) => {
-                      setSettingsFeedback('Unsaved changes.')
-                      setSettings((s) => ({
-                        ...s,
-                        cacheMode: e.target.value || undefined,
-                      }))
-                    }}
-                    className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                    aria-label="Cache mode"
+                    onChange={(e) =>
+                      patchSettings({ cacheMode: e.target.value || undefined })
+                    }
+                    className="workspace-input"
                   >
                     <option value="">Default (on)</option>
                     <option value="on">On</option>
                     <option value="readonly">Read-only</option>
                     <option value="off">Off</option>
                   </select>
-                </label>
-              </div>
+                )}
+              </Row>
+              <Row
+                wide
+                label="Workspace root"
+                help={
+                  <>
+                    Saved as a workspace preference. Workflows configure their
+                    tool checkout in <code>wee.yaml</code>.
+                  </>
+                }
+              >
+                {(field) => (
+                  <input {...field}
+                    type="text"
+                    value={settings.workspaceRoot ?? ''}
+                    onChange={(e) =>
+                      patchSettings({ workspaceRoot: e.target.value || undefined })
+                    }
+                    placeholder="/path/to/local/repo-checkout"
+                    className="workspace-input"
+                  />
+                )}
+              </Row>
             </div>
           </section>
           <section
@@ -716,206 +731,192 @@ export function SettingsModal({
             hidden={pane !== 'notifications'}
           >
             <h3 id="settings-notifications">Notifications</h3>
-            <div className="settings-fields">
-              <fieldset className="settings-fieldset">
-                <legend>Delivery</legend>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={notifications.enabled}
-                    onChange={(e) =>
-                      patchNotifications({ enabled: e.target.checked })
+            <p className="token-muted">
+              What tells you that a run needs you or has ended.
+            </p>
+            <div className="rows">
+              <Row label="In-app notifications">
+                {(field) => (
+                  <Switch {...field}
+                    checked={notifications.enabled ?? true}
+                    onChange={(enabled) => patchNotifications({ enabled })}
+                  />
+                )}
+              </Row>
+              <Row
+                label="Browser notifications"
+                help="Shown while this tab is in the background. Your browser asks for permission first."
+              >
+                {(field) => (
+                  <Switch {...field}
+                    checked={notifications.browserEnabled ?? false}
+                    onChange={(browserEnabled) =>
+                      patchNotifications({ browserEnabled })
                     }
                   />
-                  In-app notifications
-                </label>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={notifications.browserEnabled}
-                    onChange={(e) =>
-                      patchNotifications({
-                        browserEnabled: e.target.checked,
-                      })
-                    }
-                  />
-                  Browser notifications after permission
-                </label>
-              </fieldset>
-              <fieldset className="settings-fieldset">
-                <legend>Notify me about</legend>
-                <div className="settings-event-list">
-                  {(
-                    [
-                      ['finished', 'finished'],
-                      ['failed', 'failed'],
-                      ['cancelled', 'cancelled'],
-                      ['budget-warning', 'budget warning'],
-                      ['budget-exceeded', 'budget exceeded'],
-                      ['contract-violation', 'contract violation'],
-                    ] satisfies Array<[NotificationEventKey, string]>
-                  ).map(([key, label]) => (
-                    <label key={key} className="flex items-center gap-2">
-                      <input
-                        type="checkbox"
+                )}
+              </Row>
+            </div>
+            <fieldset className="settings-group">
+              <legend>Notify me about</legend>
+              <div className="rows" data-columns="2">
+                {NOTIFICATION_EVENTS.map(([key, label]) => (
+                  <Row key={key} label={label}>
+                    {(field) => (
+                      <Switch {...field}
                         checked={notifications.events?.[key] !== false}
-                        onChange={(e) =>
+                        onChange={(on) =>
                           patchNotifications({
-                            events: {
-                              ...notifications.events,
-                              [key]: e.target.checked,
-                            },
+                            events: { ...notifications.events, [key]: on },
                           })
                         }
                       />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
-              <fieldset className="settings-fieldset">
-                <legend>Filters</legend>
-                <div className="settings-field-grid">
-                  <label>
-                    <span className="text-[11px] font-medium text-neutral-700">
-                      Minimum cost (USD)
-                    </span>
-                    <input
+                    )}
+                  </Row>
+                ))}
+              </div>
+            </fieldset>
+            <fieldset className="settings-group">
+              <legend>Only when</legend>
+              <div className="rows">
+                <Row label="The run failed">
+                  {(field) => (
+                    <Switch {...field}
+                      checked={notifications.thresholds?.onFailureOnly ?? false}
+                      onChange={(onFailureOnly) =>
+                        patchNotifications({
+                          thresholds: { ...notifications.thresholds, onFailureOnly },
+                        })
+                      }
+                    />
+                  )}
+                </Row>
+                <Row label="It cost at least (USD)">
+                  {(field) => (
+                    <input {...field}
                       type="number"
                       min={0}
                       step={0.01}
+                      placeholder="0"
                       value={notifications.thresholds?.minCostUsd ?? ''}
                       onChange={(e) =>
                         patchNotifications({
                           thresholds: {
                             ...notifications.thresholds,
-                            minCostUsd:
-                              e.target.value === ''
-                                ? undefined
-                                : Number(e.target.value),
+                            minCostUsd: numberOrNone(e.target.value),
                           },
                         })
                       }
-                      className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                      className="workspace-input"
                     />
-                  </label>
-                  <label>
-                    <span className="text-[11px] font-medium text-neutral-700">
-                      Minimum duration (s)
-                    </span>
-                    <input
+                  )}
+                </Row>
+                <Row label="It took at least (seconds)">
+                  {(field) => (
+                    <input {...field}
                       type="number"
                       min={0}
+                      placeholder="0"
                       value={notifications.thresholds?.minDurationSec ?? ''}
                       onChange={(e) =>
                         patchNotifications({
                           thresholds: {
                             ...notifications.thresholds,
-                            minDurationSec:
-                              e.target.value === ''
-                                ? undefined
-                                : Number(e.target.value),
+                            minDurationSec: numberOrNone(e.target.value),
                           },
                         })
                       }
-                      className="mt-0.5 w-full rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
+                      className="workspace-input"
                     />
-                  </label>
-                </div>
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={notifications.thresholds?.onFailureOnly ?? false}
-                    onChange={(e) =>
-                      patchNotifications({
-                        thresholds: {
-                          ...notifications.thresholds,
-                          onFailureOnly: e.target.checked,
-                        },
-                      })
+                  )}
+                </Row>
+              </div>
+            </fieldset>
+            <div className="rows">
+              <Row label="Quiet hours" help="No notifications between these times.">
+                {(field) => (
+                  <Switch {...field}
+                    checked={quietHours?.enabled ?? false}
+                    onChange={(enabled) =>
+                      patchNotifications({ quietHours: { ...quietHours, enabled } })
                     }
                   />
-                  Failures only
-                </label>
-              </fieldset>
-              <fieldset className="settings-fieldset">
-                <legend>Quiet hours</legend>
-                <div className="settings-quiet-hours">
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={notifications.quietHours?.enabled ?? false}
-                      onChange={(e) =>
-                        patchNotifications({
-                          quietHours: {
-                            ...notifications.quietHours,
-                            enabled: e.target.checked,
-                          },
-                        })
-                      }
-                    />
-                    Enabled
-                  </label>
-                  <input
-                    aria-label="Quiet hours start"
-                    type="time"
-                    value={notifications.quietHours?.start ?? '22:00'}
-                    onChange={(e) =>
-                      patchNotifications({
-                        quietHours: {
-                          ...notifications.quietHours,
-                          start: e.target.value,
-                        },
-                      })
-                    }
-                    className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                  />
-                  <input
-                    aria-label="Quiet hours end"
-                    type="time"
-                    value={notifications.quietHours?.end ?? '07:00'}
-                    onChange={(e) =>
-                      patchNotifications({
-                        quietHours: {
-                          ...notifications.quietHours,
-                          end: e.target.value,
-                        },
-                      })
-                    }
-                    className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-xs"
-                  />
-                </div>
-              </fieldset>
+                )}
+              </Row>
+              {quietHours?.enabled && (
+                <>
+                  <Row label="From">
+                    {(field) => (
+                      <input {...field}
+                        aria-label="Quiet hours start"
+                        type="time"
+                        value={quietHours.start ?? '22:00'}
+                        onChange={(e) =>
+                          patchNotifications({
+                            quietHours: { ...quietHours, start: e.target.value },
+                          })
+                        }
+                        className="workspace-input"
+                      />
+                    )}
+                  </Row>
+                  <Row label="To">
+                    {(field) => (
+                      <input {...field}
+                        aria-label="Quiet hours end"
+                        type="time"
+                        value={quietHours.end ?? '07:00'}
+                        onChange={(e) =>
+                          patchNotifications({
+                            quietHours: { ...quietHours, end: e.target.value },
+                          })
+                        }
+                        className="workspace-input"
+                      />
+                    )}
+                  </Row>
+                </>
+              )}
             </div>
           </section>
         </div>
       </div>
       <div className="dialog-footer settings-footer">
-        {settingsFeedback && (
+        {settingsFeedback ? (
           <span
-            className={`text-[11px] ${
+            className="settings-feedback"
+            data-state={
               settingsFeedback.includes('failed')
-                ? 'text-red-700'
+                ? 'error'
                 : settingsFeedback.includes('Unsaved')
-                  ? 'text-amber-700'
-                  : 'text-emerald-600'
-            }`}
+                  ? 'pending'
+                  : 'ok'
+            }
             role="status"
           >
             {settingsFeedback}
+          </span>
+        ) : (
+          <span className="settings-feedback">
+            Closing Settings also saves your changes.
           </span>
         )}
         <button
           type="button"
           className="btn btn-primary"
           disabled={settingsBusy || settingsLoadedFor !== serverUrl}
-          onClick={() => void saveDurable(true)}
+          onClick={() => void saveAll(true)}
         >
           {settingsBusy ? 'Saving settings' : 'Save settings'}
         </button>
       </div>
     </WorkspaceDialog>
   )
+
+  function patchSettings(patch: Partial<Settings>) {
+    setSettingsFeedback('Unsaved changes.')
+    setSettings((s) => ({ ...s, ...patch }))
+  }
 
   function patchNotifications(patch: NonNullable<Settings['notifications']>) {
     setSettingsFeedback('Unsaved changes.')
@@ -927,6 +928,25 @@ export function SettingsModal({
       },
     }))
   }
+}
+
+const NOTIFICATION_EVENTS: [NotificationEventKey, string][] = [
+  ['finished', 'Run finished'],
+  ['failed', 'Run failed'],
+  ['cancelled', 'Run cancelled'],
+  ['budget-warning', 'Close to the cost limit'],
+  ['budget-exceeded', 'Cost limit reached'],
+  ['contract-violation', 'Wrong output format'],
+]
+
+function numberOrNone(text: string) {
+  return text === '' ? undefined : Number(text)
+}
+
+function connectionIcon({ kind, type }: Connection): StepIconName {
+  if (kind === 'model-provider') return 'ai'
+  if (type === 'local-repository') return 'files'
+  return type === 'patch-url' ? 'http' : 'git'
 }
 
 // ModelCheck asks a saved OpenAI-compatible connection's server which models
@@ -964,7 +984,7 @@ function ModelCheck({
   }
 
   return (
-    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+    <div className="settings-check">
       <button
         type="button"
         className="btn"
@@ -977,12 +997,13 @@ function ModelCheck({
       {result ? (
         <span
           role="status"
-          className={`min-w-0 break-all font-mono ${result.ok ? 'text-emerald-700' : 'text-red-700'}`}
+          className="settings-field-help"
+          data-state={result.ok ? 'ok' : 'error'}
         >
           {result.text}
         </span>
       ) : (
-        <span className="token-muted">
+        <span className="settings-field-help">
           {unsaved
             ? 'Save settings, then check the server.'
             : 'In Docker, a server on this machine is http://host.docker.internal:<port>/v1.'}
@@ -997,7 +1018,7 @@ function ServerAddress({ current, onApply }: { current: string; onApply: (addres
 
   return (
     <form
-      className="mt-2 space-y-2"
+      className="settings-server"
       onSubmit={(event) => {
         event.preventDefault()
         const input = event.currentTarget.elements.namedItem(
@@ -1023,9 +1044,8 @@ function ServerAddress({ current, onApply }: { current: string; onApply: (addres
         if (normalized !== current) void onApply(normalized)
       }}
     >
-      <label className="block" htmlFor="server-address">
-        wee serve address
-      </label>
+      <label htmlFor="server-address">wee serve address</label>
+      <div>
       <input
         id="server-address"
         name="address"
@@ -1045,9 +1065,8 @@ function ServerAddress({ current, onApply }: { current: string; onApply: (addres
       >
         Use this server
       </button>
-      {address.trim() === current && (
-        <p className="token-muted text-xs">This browser remembers the server address.</p>
-      )}
+      </div>
+      <p className="settings-field-help">This browser remembers the server address.</p>
     </form>
   )
 }
@@ -1068,6 +1087,7 @@ function ConnectionCategory({
   connections,
   onAdd,
   detected,
+  empty,
   children,
 }: {
   id: string
@@ -1078,36 +1098,32 @@ function ConnectionCategory({
   connections: Connection[]
   onAdd: (id: string) => void
   detected?: ReactNode
+  empty?: ReactNode
   children: ReactNode
 }) {
   const configured = new Set(connections.map((c) => c.id))
+  const addable = presets.filter((preset) => !configured.has(preset.id))
   return (
     <section className="settings-section" aria-labelledby={id} hidden={hidden}>
       <h3 id={id}>{title}</h3>
       <p className="token-muted">{description}</p>
+      {connections.length > 0 && <div className="rows">{children}</div>}
       {detected}
-      <div
-        className="action-cluster settings-add-actions"
-        role="group"
-        aria-label={`Add ${title.toLowerCase()}`}
-      >
-        {presets.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className="btn"
-            onClick={() => onAdd(preset.id)}
-            disabled={configured.has(preset.id)}
-          >
-            {configured.has(preset.id)
-              ? `${preset.label} added`
-              : preset.id === 'local'
-                ? 'Add custom server'
-                : `Add ${preset.label}`}
-          </button>
-        ))}
-      </div>
-      {children}
+      {empty && <p className="settings-empty">{empty}</p>}
+      {addable.length > 0 && (
+        <div
+          className="settings-group settings-add"
+          role="group"
+          aria-label={`Add ${title.toLowerCase()}`}
+        >
+          {addable.map((preset) => (
+            <button key={preset.id} type="button" onClick={() => onAdd(preset.id)}>
+              <StepIcon name={connectionIcon(preset)} />
+              {preset.id === 'local' ? 'Add custom server' : `Add ${preset.label}`}
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
