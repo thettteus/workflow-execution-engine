@@ -2,7 +2,12 @@ import { useEffect, useState } from 'react'
 
 import type { ExecutionSummary, LibraryEntry, Settings } from '../core/audit'
 import { workflowLabel } from '../core/labels'
-import { fetchLibrary, fetchSettings } from '../liveClient'
+import {
+  duplicateLibraryWorkflow,
+  fetchLibrary,
+  fetchSettings,
+  fetchWatches,
+} from '../liveClient'
 import { useLive } from '../liveStore'
 import {
   modelPreferenceKey,
@@ -10,9 +15,19 @@ import {
   useModelPreferences,
 } from '../modelSelection'
 import { useWorkspace } from '../store'
-import { useSaveFeedback } from '../workspacePersistence'
+import {
+  deleteLibraryDocument,
+  libraryChanged,
+  useSaveFeedback,
+} from '../workspacePersistence'
+import type { StepIconName } from '../core/steps'
+import { ConfirmDialog } from './ConfirmDialog'
+import { Menu } from './Menu'
 import { OrchestratorBoard } from './OrchestratorBoard'
 import { OrchestratorMetrics } from './OrchestratorMetrics'
+import { RunMark } from './RunMark'
+import type { SettingsPane } from './SettingsModal'
+import { StepIcon } from './StepIcon'
 
 type Result<T> = { server: string; data: T; error?: string }
 
@@ -22,7 +37,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 })
 const states: Record<string, string> = {
   running: 'Running',
-  paused: 'Needs approval',
+  paused: 'Needs review',
   completed: 'Completed',
   succeeded: 'Succeeded',
   failed: 'Failed',
@@ -40,7 +55,7 @@ export function Orchestrator({
   onBrowse: () => void
   onOpenWorkflow: (id: string, prepare: boolean) => Promise<void>
   onOpenRun: (id: string) => Promise<boolean>
-  onOpenSettings: () => void
+  onOpenSettings: (section: SettingsPane) => void
   onOpenWatches: () => void
   onOpenDrafts: () => void
 }) {
@@ -65,6 +80,10 @@ export function Orchestrator({
   const [reload, setReload] = useState(0)
   const [action, setAction] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<{
+    entry: LibraryEntry
+    watches: number
+  } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -182,6 +201,13 @@ export function Orchestrator({
     })
   }
 
+  async function askToDelete(entry: LibraryEntry) {
+    const watches = (await fetchWatches(server).catch(() => [])).filter(
+      (watch) => watch.workflow === entry.id,
+    ).length
+    setDeleting({ entry, watches })
+  }
+
   const workflows = (
     <>
       <div className="orchestrator-workflow-body">
@@ -229,58 +255,76 @@ export function Orchestrator({
               const last = lastByPath.get(entry.path)
               return (
                 <li className="orchestrator-workflow" key={entry.id}>
-                  <div className="orchestrator-workflow-heading">
-                    <div className="orchestrator-workflow-name">
-                      <h3>{name}</h3>
-                      <span className="token-muted">
-                        v{entry.version} · Updated {formatDate(entry.updatedAt)}
-                        {duplicate && ` · ${entry.id}`}
-                      </span>
-                    </div>
-                    <div className="orchestrator-row-actions">
-                      <button
-                        className="btn"
-                        type="button"
-                        disabled={action !== null}
-                        aria-label={`Open ${actionName}`}
-                        onClick={() =>
-                          void act(entry.id, () =>
-                            onOpenWorkflow(entry.id, false),
-                          )
-                        }
-                      >
-                        {action === entry.id ? 'Opening…' : 'Open'}
-                      </button>
-                      <button
-                        className="btn btn-primary"
-                        type="button"
-                        disabled={action !== null}
-                        aria-label={`Prepare run for ${actionName}`}
-                        onClick={() =>
-                          void act(`run:${entry.id}`, () =>
-                            onOpenWorkflow(entry.id, true),
-                          )
-                        }
-                      >
-                        {action === `run:${entry.id}`
-                          ? 'Opening…'
-                          : 'Prepare run'}
-                      </button>
-                    </div>
+                  <div className="orchestrator-workflow-name">
+                    <h3>{name}</h3>
+                    <small>
+                      v{entry.version} · Updated {formatDate(entry.updatedAt)}
+                      {duplicate && ` · ${entry.id}`}
+                    </small>
+                  </div>
+                  <div className="orchestrator-row-actions">
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={action !== null}
+                      aria-label={`Open ${actionName}`}
+                      onClick={() =>
+                        void act(entry.id, () => onOpenWorkflow(entry.id, false))
+                      }
+                    >
+                      {action === entry.id ? 'Opening…' : 'Open'}
+                    </button>
+                    <button
+                      className="btn"
+                      type="button"
+                      disabled={action !== null}
+                      aria-label={`Prepare run for ${actionName}`}
+                      onClick={() =>
+                        void act(`run:${entry.id}`, () =>
+                          onOpenWorkflow(entry.id, true),
+                        )
+                      }
+                    >
+                      <svg viewBox="0 0 16 16" aria-hidden="true">
+                        <path d="M5 3.4 12.4 8 5 12.6z" />
+                      </svg>
+                      {action === `run:${entry.id}` ? 'Opening…' : 'Prepare run'}
+                    </button>
+                    <Menu
+                      label={`More actions for ${actionName}`}
+                      items={[
+                        {
+                          label: 'Duplicate',
+                          disabled: action !== null,
+                          onSelect: () =>
+                            void act(entry.id, async () => {
+                              await duplicateLibraryWorkflow(
+                                server,
+                                entry.id,
+                                `${name} copy`,
+                              )
+                              libraryChanged()
+                            }),
+                        },
+                        {
+                          label: 'Delete',
+                          danger: true,
+                          disabled: action !== null,
+                          onSelect: () =>
+                            void act(`delete:${entry.id}`, () =>
+                              askToDelete(entry),
+                            ),
+                        },
+                      ]}
+                    />
                   </div>
                   <dl className="orchestrator-workflow-facts">
                     <div>
-                      <dt>Next run setup</dt>
-                      <dd
-                        className="orchestrator-next-setup"
-                        title={model?.provider}
-                      >
+                      <dt>Runs with</dt>
+                      <dd title={model?.provider}>
                         {model?.model ?? 'Workflow defaults'}
-                        {inputs > 0 && (
-                          <span className="token-muted">
-                            {inputs} saved {inputs === 1 ? 'input' : 'inputs'}
-                          </span>
-                        )}
+                        {inputs > 0 &&
+                          `, ${inputs} saved ${inputs === 1 ? 'input' : 'inputs'}`}
                       </dd>
                     </div>
                     <div>
@@ -294,16 +338,14 @@ export function Orchestrator({
                             aria-label={`View last run for ${actionName}`}
                             onClick={() => showRun(last.id)}
                           >
-                            <RunBadge state={last.state} />
+                            <RunState state={last.state} />
                           </button>
+                        ) : executionsError ? (
+                          'Unavailable'
+                        ) : runsLoading ? (
+                          'Loading…'
                         ) : (
-                          <span className="token-muted">
-                            {executionsError
-                              ? 'Unavailable'
-                              : runsLoading
-                                ? 'Loading…'
-                                : 'No runs recorded'}
-                          </span>
+                          'None yet'
                         )}
                       </dd>
                     </div>
@@ -355,24 +397,24 @@ export function Orchestrator({
       {activity.length > 0 && (
         <ul className="orchestrator-list orchestrator-scroll" data-arrows="y">
           {activity.map((run) => (
-            <li className="orchestrator-activity" key={run.id}>
-              <div>
-                <strong>{runTitle(run)}</strong>
-                {run.startedAt && (
-                  <time className="token-muted" dateTime={run.startedAt}>
-                    {formatDate(run.startedAt)}
-                  </time>
-                )}
-              </div>
-              <RunBadge state={run.state} />
+            <li key={run.id}>
               <button
-                className="btn"
+                className="row-link"
                 type="button"
                 title={run.id}
                 disabled={action !== null}
                 onClick={() => showRun(run.id)}
               >
-                {run.state === 'paused' ? 'Review' : 'View run'}
+                <RunMark state={run.state} />
+                <span className="row-text">
+                  <strong>{runTitle(run)}</strong>
+                  {run.startedAt && (
+                    <time dateTime={run.startedAt}>
+                      {formatDate(run.startedAt)}
+                    </time>
+                  )}
+                </span>
+                <RunState state={run.state} />
               </button>
             </li>
           ))}
@@ -381,104 +423,102 @@ export function Orchestrator({
     </>
   )
 
+  const names = (kind: string) =>
+    !configuration
+      ? 'Loading…'
+      : configuration.error
+        ? 'Unavailable'
+        : connections
+            .filter((connection) => connection.kind === kind)
+            .map((connection) => connection.label || connection.id)
+            .join(', ') || 'None yet'
+  const local =
+    discovery.status === 'searching'
+      ? 'Checking for local models…'
+      : discovery.status === 'error'
+        ? 'Could not look for local models'
+        : discovery.servers
+            .map(
+              ({ label, models }) =>
+                `${label} (${models.length} ${models.length === 1 ? 'model' : 'models'})`,
+            )
+            .join(', ') || 'No local server detected'
+  const setup: {
+    icon: StepIconName
+    name: string
+    value: string
+    onOpen: () => void
+  }[] = [
+    {
+      icon: 'ai',
+      name: 'Model providers',
+      value: `${names('model-provider')} · ${local}`,
+      onOpen: () => onOpenSettings('models'),
+    },
+    {
+      icon: 'git',
+      name: 'Change sources',
+      value: names('change-source'),
+      onOpen: () => onOpenSettings('sources'),
+    },
+    {
+      icon: 'limit',
+      name: 'Run defaults',
+      value: [
+        defaultCost > 0
+          ? `$${defaultCost.toFixed(2)} cost limit`
+          : 'Cost limit of each workflow',
+        `cache ${(cacheMode || 'on').toLowerCase()}`,
+      ].join(' · '),
+      onOpen: () => onOpenSettings('run'),
+    },
+    {
+      icon: 'http',
+      name: 'WEE server',
+      value: server,
+      onOpen: () => onOpenSettings('server'),
+    },
+    {
+      icon: 'bell',
+      name: 'GitHub watches',
+      value: 'Start runs from commits, pull requests, issues or CI failures',
+      onOpen: onOpenWatches,
+    },
+  ]
   const workspaceSetup = (
-    <>
-      <dl className="orchestrator-configuration">
-        <div>
-          <dt>Server</dt>
-          <dd>{server}</dd>
-        </div>
-        <div>
-          <dt>Saved connections</dt>
-          <dd>
-            {!configuration ? (
-              'Loading…'
-            ) : configuration.error ? (
-              'Unavailable'
-            ) : connections.length === 0 ? (
-              'None configured'
-            ) : (
-              <ul>
-                {connections.map((connection) => (
-                  <li key={connection.id}>
-                    {connection.label || connection.id}
-                    <span className="token-muted">
-                      {connection.kind === 'model-provider'
-                        ? 'Model provider'
-                        : 'Change source'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>Detected local models</dt>
-          <dd>
-            {discovery.status === 'searching' ? (
-              'Checking…'
-            ) : discovery.status === 'error' ? (
-              'Discovery unavailable'
-            ) : discovery.servers.length === 0 ? (
-              'No local server detected'
-            ) : (
-              <ul>
-                {discovery.servers.map((local) => (
-                  <li key={local.id}>
-                    {local.label}
-                    <span className="token-muted">
-                      {local.models.length}{' '}
-                      {local.models.length === 1 ? 'model' : 'models'}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </dd>
-        </div>
-        {(defaultCost > 0 || cacheMode) && (
-          <div>
-            <dt>Run defaults</dt>
-            <dd>
-              <ul>
-                {defaultCost > 0 && (
-                  <li>
-                    Cost limit{' '}
-                    <span className="token-muted">
-                      ${defaultCost.toFixed(2)}
-                    </span>
-                  </li>
-                )}
-                {cacheMode && (
-                  <li>
-                    Cache{' '}
-                    <span className="token-muted">
-                      {workflowLabel(cacheMode)}
-                    </span>
-                  </li>
-                )}
-              </ul>
-            </dd>
-          </div>
-        )}
-      </dl>
-      <div className="orchestrator-watches">
-        <div>
-          <h3>GitHub watches</h3>
-          <p className="token-muted">
-            Runs started by commits, pull requests, issues, or CI failures.
-          </p>
-        </div>
-        <button className="btn" type="button" onClick={onOpenWatches}>
-          Manage
-        </button>
-      </div>
-    </>
+    <ul className="orchestrator-list orchestrator-setup" data-arrows="xy">
+      {setup.map(({ icon, name, value, onOpen }) => (
+        <li key={name}>
+          <button className="row-link" type="button" onClick={onOpen}>
+            <StepIcon name={icon} />
+            <span className="row-text">
+              <strong>{name}</strong>
+              <small>{value}</small>
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 
   return (
     <main className="orchestrator" aria-labelledby="orchestrator-title">
+      {deleting && (
+        <ConfirmDialog
+          title={`Delete “${displayName(deleting.entry)}”?`}
+          action="Delete workflow"
+          onConfirm={() =>
+            void act(`delete:${deleting.entry.id}`, () =>
+              deleteLibraryDocument(server, deleting.entry.id),
+            )
+          }
+          onClose={() => setDeleting(null)}
+        >
+          {deleting.watches > 0 &&
+            `${deleting.watches === 1 ? 'A GitHub watch uses' : `${deleting.watches} GitHub watches use`} it and will not start new runs. `}
+          Its recorded runs stay. You cannot undo this.
+        </ConfirmDialog>
+      )}
       <OrchestratorBoard
         key={server}
         server={server}
@@ -545,11 +585,6 @@ export function Orchestrator({
           {
             id: 'setup',
             title: 'Workspace setup',
-            actions: (
-              <button className="btn" type="button" onClick={onOpenSettings}>
-                Settings
-              </button>
-            ),
             content: workspaceSetup,
           },
         ]}
@@ -578,7 +613,7 @@ function isInProgress(run: ExecutionSummary) {
   return run.state === 'running' || run.state === 'paused'
 }
 
-function RunBadge({ state }: { state: string }) {
+function RunState({ state }: { state: string }) {
   return (
     <span className="orchestrator-run-state" data-state={state}>
       {states[state] ?? workflowLabel(state)}

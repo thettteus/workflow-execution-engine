@@ -9,6 +9,7 @@ import type {
 import type { WFEvent } from './core/live'
 import type { Worker } from './core/model'
 import {
+  fetchEvalReport,
   bundleUrl,
   cancelExecution,
   clearCache,
@@ -276,6 +277,38 @@ describe('fetchAudit', () => {
     await expect(
       fetchAudit('http://127.0.0.1:7676', 'missing'),
     ).rejects.toThrow('unknown execution')
+  })
+})
+
+describe('fetchEvalReport', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads what each model chose from its answer when an older report left it out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            agree: ['review.verdict'],
+            rows: [
+              { referenceHash: 'r', outputHash: 'c' },
+              { referenceHash: 'r', outputHash: 'gone', values: ['comment'] },
+              { referenceHash: 'r', outputHash: 'gone' },
+            ],
+            outputs: { r: { review: { verdict: 'approve' } }, c: { review: { verdict: 'comment' } } },
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    const { rows } = await fetchEvalReport('http://localhost:7676', 'old')
+    expect(rows.map(({ referenceValues, values }) => [referenceValues, values])).toEqual([
+      [['approve'], ['comment']],
+      [['approve'], ['comment']],
+      [['approve'], undefined],
+    ])
   })
 })
 

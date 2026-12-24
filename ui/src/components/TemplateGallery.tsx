@@ -9,6 +9,8 @@ import { inputLabel, workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { libraryChanged, openLibraryDocument } from '../workspacePersistence'
+import { toolIcon, type StepIconName } from '../core/steps'
+import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const starterOrder: Record<string, number> = {
@@ -164,13 +166,12 @@ export function TemplateGallery({
     >
       <div className="dialog-content workflow-picker">
         <div
-          className="workflow-picker-nav"
+          className="segmented"
           role="group"
           aria-label="Workflow library"
         >
           <button
             type="button"
-            className="btn"
             aria-pressed={view === 'templates' && !showAdvanced}
             onClick={() => setView('templates')}
           >
@@ -179,7 +180,6 @@ export function TemplateGallery({
           {advanced.length > 0 && (
             <button
               type="button"
-              className="btn"
               aria-pressed={view !== 'saved' && showAdvanced}
               onClick={() => setView('advanced')}
             >
@@ -188,7 +188,6 @@ export function TemplateGallery({
           )}
           <button
             type="button"
-            className="btn"
             aria-pressed={view === 'saved'}
             onClick={() => setView('saved')}
           >
@@ -244,24 +243,31 @@ export function TemplateGallery({
                 {savedMatches.length === 0 && (
                   <p className="token-muted">No workflows match this name.</p>
                 )}
-                {savedMatches.map((entry) => (
-                  <button
-                    type="button"
-                    className="btn"
-                    key={entry.id}
-                    onClick={() => openSaved(entry)}
-                    disabled={action !== null}
-                  >
-                    <span>{workflowLabel(entry.name)}</span>
-                    <small>
-                      {action === `saved:${entry.id}`
-                        ? 'Opening…'
-                        : entry.id === entry.workflowId
-                          ? `v${entry.version}`
-                          : entry.id}
-                    </small>
-                  </button>
-                ))}
+                {savedMatches.length > 0 && (
+                  <div className="rows" data-arrows="y">
+                    {savedMatches.map((entry) => (
+                      <button
+                        type="button"
+                        className="row-link"
+                        key={entry.id}
+                        onClick={() => openSaved(entry)}
+                        disabled={action !== null}
+                      >
+                        <span className="row-text">
+                          <strong>{workflowLabel(entry.name)}</strong>
+                          {entry.id !== entry.workflowId && (
+                            <small>{entry.id}</small>
+                          )}
+                        </span>
+                        <small>
+                          {action === `saved:${entry.id}`
+                            ? 'Opening…'
+                            : `v${entry.version}`}
+                        </small>
+                      </button>
+                    ))}
+                  </div>
+                )}
               </>
             )}
           </section>
@@ -286,6 +292,7 @@ export function TemplateGallery({
                 aria-label="Read-only starters"
               >
                 <h3>Read-only starters</h3>
+                <p>They read, then report. Nothing is changed.</p>
                 <div className="template-list">
                   {starters.map((template) => (
                     <TemplateCard
@@ -304,6 +311,7 @@ export function TemplateGallery({
                 aria-label="Advanced workflows"
               >
                 <h3>Advanced workflows</h3>
+                <p>They can write changes, after you approve them.</p>
                 <div className="template-list">
                   {advanced.map((template) => (
                     <TemplateCard
@@ -336,16 +344,21 @@ function TemplateCard({
   const { name, writeCapable } = template
   const inputs = template.inputs ?? []
   const tools = template.tools ?? []
+  // What it works with: a model, then one mark for each kind of tool.
+  const marks = new Set<StepIconName>(['ai', ...tools.map(toolIcon)])
   return (
-    <article className="template-option" data-advanced={writeCapable}>
-      <div className="template-heading">
-        <h4 id={id} className="template-name">
-          {workflowLabel(name)}
-        </h4>
+    <article className="template-option">
+      <span className="template-marks">
+        {[...marks].map((icon) => (
+          <StepIcon key={icon} name={icon} />
+        ))}
         {writeCapable && (
           <span className="template-approval-badge">Approval required</span>
         )}
-      </div>
+      </span>
+      <h4 id={id} className="template-name">
+        {workflowLabel(name)}
+      </h4>
       {templateDescriptions[template.workflowId] && (
         <p className="template-description">
           {templateDescriptions[template.workflowId]}
@@ -373,7 +386,9 @@ function TemplateCard({
       )}
       <div className="template-card-footer">
         <p className="template-facts">
-          {template.nodeCount} {template.nodeCount === 1 ? 'step' : 'steps'}
+          <span>
+            {template.nodeCount} {template.nodeCount === 1 ? 'step' : 'steps'}
+          </span>
           {template.expectedCostUsd > 0 && (
             <span>Cost cap ${template.expectedCostUsd.toFixed(2)}</span>
           )}

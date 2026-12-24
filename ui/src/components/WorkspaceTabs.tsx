@@ -1,6 +1,9 @@
+import { useState } from 'react'
+
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
 import { workflowLabel } from '../core/labels'
+import { ConfirmDialog } from './ConfirmDialog'
 import { TabItem } from './TabItem'
 import { persistDocument, queueDocumentEdit, renameDocument } from '../workspacePersistence'
 
@@ -20,6 +23,7 @@ export function WorkspaceTabs({
   const server = useLive((s) => s.serverUrl)
   const newDocument = useWorkspace((s) => s.newDocument)
   const hasRuns = useLive((s) => s.tabs.length > 0)
+  const [asking, setAsking] = useState<string | null>(null)
 
   async function requestClose(id: string) {
     const doc = documents.find((d) => d.id === id)
@@ -32,19 +36,28 @@ export function WorkspaceTabs({
       }
     }
     if (useLive.getState().serverUrl !== server) return
-    const current = useWorkspace.getState()
-    if (
-      current.documents.find((item) => item.id === id)?.dirty &&
-      !window.confirm('Close this workflow? Unsaved edits will be discarded.')
-    ) {
-      return
-    }
+    const { documents: now } = useWorkspace.getState()
+    if (now.find((item) => item.id === id)?.dirty) setAsking(id)
+    else close(id)
+  }
+
+  function close(id: string) {
     closeDocument(id)
-    if (current.documents.length === 1 && hasRuns) onOpenRun()
+    if (useWorkspace.getState().documents.length === 0 && hasRuns) onOpenRun()
   }
 
   return (
     <>
+      {asking && (
+        <ConfirmDialog
+          title="Close this workflow?"
+          action="Discard and close"
+          onConfirm={() => close(asking)}
+          onClose={() => setAsking(null)}
+        >
+          Your unsaved edits will be lost.
+        </ConfirmDialog>
+      )}
       {documents.map((doc) => {
         const active = !runShown && doc.id === activeDocumentId
         return (

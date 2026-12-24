@@ -351,6 +351,15 @@ export function renameLibraryWorkflow(baseUrl: string, id: string, name: string)
   return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/rename`, { name })
 }
 
+export function duplicateLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/duplicate`, { name })
+}
+
+/** deleteLibraryWorkflow removes the saved workflow. Its recorded runs stay. */
+export function deleteLibraryWorkflow(baseUrl: string, id: string): Promise<void> {
+  return requestJSON(baseUrl, 'DELETE', `/api/workflows/${encodeURIComponent(id)}`)
+}
+
 export function saveLibraryRunSetup(baseUrl: string, id: string, setup: LibraryRunSetup): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'PUT', `/api/workflows/${encodeURIComponent(id)}/run-setup`, setup)
 }

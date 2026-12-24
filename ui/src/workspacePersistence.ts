@@ -6,6 +6,7 @@ import {
   createLibraryWorkflow,
   fetchLibraryWorkflow,
   fetchWorkerVersions,
+  deleteLibraryWorkflow,
   renameLibraryWorkflow,
   saveLibraryRunSetup,
   saveLibraryWorkflow,
@@ -191,6 +192,21 @@ export async function renameDocument(
         })
     }
   })
+}
+
+/** Deletes a saved workflow and closes its tab, which could no longer save. */
+export async function deleteLibraryDocument(server: string, libraryId: string) {
+  const open = useWorkspace
+    .getState()
+    .documents.find((doc) => doc.libraryId === libraryId)
+  const remove = async () => {
+    await deleteLibraryWorkflow(server, libraryId)
+    if (useLive.getState().serverUrl !== server) return
+    if (open) useWorkspace.getState().closeDocument(open.id)
+    libraryChanged()
+  }
+  // After a save already on its way, so the two never cross.
+  await (open ? queueDocumentEdit(server, open.id, remove) : remove())
 }
 
 export function persistRunSetup(
