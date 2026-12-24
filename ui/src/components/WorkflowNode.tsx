@@ -27,9 +27,9 @@ import { PlusIcon } from './StepEdge'
 import { StepIcon } from './StepIcon'
 import { StepMenu } from './StepMenu'
 
-// WorkflowNode renders one graph node. An AI step is a round, raised card
-// with a filled icon and its model; a tool step is a square, flat block that says
-// what it does, so the two kinds differ in shape, depth and icon. Handles on left/right let
+// WorkflowNode renders one graph node. An AI step is a round card in the other
+// theme's colors with its model; a tool step is a squarer card that says what it
+// does under an icon colored by tool, so the kinds differ in shape and tone. Handles on left/right let
 // the user draw dependency edges. While a `wee serve` execution is being watched (liveStore), the node's border and a
 // small status pill reflect that node's live state — a pure rendering overlay,
 // never written back into the canonical graph (graph.ts stays untouched).
@@ -73,6 +73,19 @@ export function WorkflowNode({
     isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
   const effective = actual ?? preference ?? declared
   const smallModel = Boolean(effective?.model && isSmallModel(effective.model))
+  const preview = (
+    <NodeArtifactPreview
+      stepId={id}
+      record={record}
+      ai={kind === 'ai'}
+      ms={
+        liveNode?.startedAt !== undefined && liveNode.endedAt !== undefined
+          ? liveNode.endedAt - liveNode.startedAt
+          : undefined
+      }
+      compact={data.compact}
+    />
+  )
 
   return (
     <div
@@ -195,7 +208,7 @@ export function WorkflowNode({
                 </span>
               )
             )}
-            {data.compact && <NodeArtifactPreview stepId={id} record={record} compact />}
+            {data.compact && preview}
           </div>
           {error && !data.compact && (
             <div className="step-card-error overflow-hidden" title={error}>
@@ -204,7 +217,7 @@ export function WorkflowNode({
           )}
         </div>
       )}
-      {!data.compact && <NodeArtifactPreview stepId={id} record={record} />}
+      {!data.compact && preview}
       <Handle
         type="source"
         position={Position.Right}

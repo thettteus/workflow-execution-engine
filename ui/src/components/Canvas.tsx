@@ -162,7 +162,7 @@ export function Canvas({
         color:
           run === 'taken' || linked
             ? 'var(--color-text)'
-            : 'var(--color-border-strong)',
+            : 'var(--color-wire)',
       },
       animated: started && liveNodes[e.target]?.status === 'running',
     }
@@ -477,11 +477,11 @@ function Overview() {
       zoomable
       className="wee-flow-minimap"
       style={{ width: 168, height: 108 }}
-      maskColor="color-mix(in srgb, var(--color-bg) 72%, transparent)"
+      maskColor="color-mix(in srgb, var(--color-canvas) 72%, transparent)"
       nodeColor={(n: CanvasNode) =>
         stepLook(n.data.node).kind === 'ai'
-          ? 'var(--color-text-subtle)'
-          : 'var(--color-border)'
+          ? 'var(--color-ai)'
+          : 'var(--color-border-strong)'
       }
       nodeBorderRadius={12}
     />

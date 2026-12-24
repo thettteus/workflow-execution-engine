@@ -22,7 +22,7 @@ interface Link {
 
 /** Distance from a card's top to where lines meet it, so cards in one row
  *  connect with a straight line whatever their heights. */
-export const PORT_Y = 28
+export const PORT_Y = 30
 const CLEAR = 14
 const TRACK = 8
 const TRACKS = 4

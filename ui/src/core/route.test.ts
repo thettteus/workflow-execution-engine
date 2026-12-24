@@ -11,7 +11,7 @@ const link = (source: string, target: string) => ({ id: `${source}-${target}`, s
 describe('connection routes', () => {
   it('joins cards in a row with a straight line, whatever their heights', () => {
     const boxes = new Map([['a', card(0, 0, 80)], ['b', card(280, 0, 200)]])
-    expect(routeEdges(boxes, [link('a', 'b')]).get('a-b')!.path).toBe('M200,28 L280,28')
+    expect(routeEdges(boxes, [link('a', 'b')]).get('a-b')!.path).toBe('M200,30 L280,30')
   })
 
   it('runs a connection that skips a card around it', () => {
@@ -25,7 +25,7 @@ describe('connection routes', () => {
   it('runs straight ahead, then into the target, when the way is free', () => {
     const boxes = new Map([['a', card(0, 0)], ['b', card(280, 160)], ['c', card(560, 160)]])
     const { path } = routeEdges(boxes, [link('a', 'c')]).get('a-c')!
-    expect(path).toMatch(/^M200,28 L530,28 /)
+    expect(path).toMatch(/^M200,30 L530,30 /)
     expect(behind(path, boxes.get('b')!)).toBe(false)
   })
 
