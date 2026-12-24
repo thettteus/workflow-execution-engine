@@ -11,6 +11,7 @@ import * as liveClient from '../liveClient'
 import type { DatasetExample, DatasetVersion } from '../liveClient'
 import { useLive } from '../liveStore'
 import { DatasetView } from './DatasetView'
+import { when } from './eval/shared'
 
 const base = 'http://127.0.0.1:7676'
 const b64 = (text: string) => btoa(text)
@@ -167,7 +168,8 @@ describe('DatasetView', () => {
 
     fireEvent.click(
       await screen.findByRole('button', {
-        name: /v1 · 2026-12-20 10:00 · 0 train · 0 validation · 1 test/,
+        // In local time, as everywhere else in the app.
+        name: `v1 · ${when(version.createdAt)}0 train · 0 validation · 1 test`,
       }),
     )
     const manifest = screen.getByLabelText('Manifest v1')

@@ -7,8 +7,9 @@ import type {
   WatchEvent,
   WatchRecord,
 } from '../core/audit'
-import { watchSubject } from '../core/labels'
+import { watchSubject, workflowLabel } from '../core/labels'
 import type { InputDecl } from '../core/model'
+import type { StepIconName } from '../core/steps'
 import {
   checkWatch,
   createWatch,
@@ -20,6 +21,9 @@ import {
   updateWatch,
 } from '../liveClient'
 import { useLive } from '../liveStore'
+import { ConfirmDialog } from './ConfirmDialog'
+import { Row, Switch } from './fields'
+import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 const short = (sha?: string) => (sha ? sha.slice(0, 7) : '')
@@ -61,10 +65,17 @@ function describeRecord(r: WatchRecord): string {
 // workflow usually names the input that takes the event's URL.
 const watchKinds: Record<
   WatchEvent,
-  { label: string; starter?: string; input: RegExp; explains: string }
+  {
+    label: string
+    icon: StepIconName
+    starter?: string
+    input: RegExp
+    explains: string
+  }
 > = {
   merge: {
     label: 'New commits on a branch',
+    icon: 'git',
     starter: 'change-risk',
     input: /compare/i,
     explains:
@@ -72,6 +83,7 @@ const watchKinds: Record<
   },
   pull_request: {
     label: 'Pull requests, opened or updated',
+    icon: 'http',
     starter: 'pr-review',
     input: /^pr|pull/i,
     explains:
@@ -79,6 +91,7 @@ const watchKinds: Record<
   },
   issue: {
     label: 'New issues',
+    icon: 'files',
     starter: 'issue-triage',
     input: /issue/i,
     explains:
@@ -86,6 +99,7 @@ const watchKinds: Record<
   },
   workflow_failure: {
     label: 'Failed CI runs',
+    icon: 'terminal',
     input: /run/i,
     explains:
       'The first check records the runs that already failed. Each later failure starts the workflow once with the URL of the GitHub Actions run.',
@@ -109,6 +123,7 @@ export function BranchWatches({
   const [connections, setConnections] = useState<Connection[]>([])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [removing, setRemoving] = useState<BranchWatch | null>(null)
 
   const reload = useCallback(
     () =>
@@ -152,7 +167,7 @@ export function BranchWatches({
   }
 
   const workflowName = (id: string) =>
-    library.find((e) => e.id === id)?.name ?? id
+    workflowLabel(library.find((e) => e.id === id)?.name ?? id)
 
   return (
     <WorkspaceDialog
@@ -160,7 +175,20 @@ export function BranchWatches({
       description="Start a run when a GitHub repository gets new commits, pull requests, issues, or CI failures."
       onClose={onClose}
     >
-      <div className="dialog-content help-sections">
+      <div className="dialog-content watches">
+        {removing && (
+          <ConfirmDialog
+            title="Remove this watch?"
+            action="Remove watch"
+            onConfirm={() =>
+              void act(removing.id, () => deleteWatch(baseUrl, removing.id))
+            }
+            onClose={() => setRemoving(null)}
+          >
+            WEE stops watching {removing.repo} {watchSubject(removing)}. The
+            runs it started stay.
+          </ConfirmDialog>
+        )}
         {error && (
           <p role="alert" className="dialog-message dialog-error">
             {error}
@@ -178,17 +206,23 @@ export function BranchWatches({
                 return (
                   <li key={w.id} className="watch-item">
                     <div className="watch-item-head">
-                      <div>
+                      <StepIcon name={watchKinds[w.event ?? 'merge'].icon} />
+                      <div className="row-text">
                         <strong>
                           {w.repo} · {watchSubject(w)}
                         </strong>
-                        <p className="token-muted text-xs">
+                        <small>
                           Runs {workflowName(w.workflow)} with{' '}
                           <code>{w.input}</code>
                           {w.dailyBudgetUsd
                             ? ` · up to $${w.dailyBudgetUsd} a day`
                             : ''}
-                        </p>
+                        </small>
+                        <small>
+                          {w.state.head ? `Head ${short(w.state.head)} · ` : ''}
+                          {ago(w.state.lastCheckedAt)} · every{' '}
+                          {Math.round(w.checkEverySeconds / 60)} min
+                        </small>
                       </div>
                       <span
                         className="watch-status"
@@ -207,17 +241,12 @@ export function BranchWatches({
                             : 'Watching'}
                       </span>
                     </div>
-                    <p className="text-xs">
-                      {w.state.head ? `Head ${short(w.state.head)} · ` : ''}
-                      {ago(w.state.lastCheckedAt)} · every{' '}
-                      {Math.round(w.checkEverySeconds / 60)} min
-                    </p>
                     {w.state.lastError && (
-                      <p className="watch-error text-xs">{w.state.lastError}</p>
+                      <p className="watch-error">{w.state.lastError}</p>
                     )}
                     {records.length > 0 && (
                       <ol
-                        className="watch-records text-xs"
+                        className="watch-records"
                         aria-label={`Recent activity for ${w.repo} ${watchSubject(w)}`}
                       >
                         {records.map((r) => (
@@ -226,7 +255,7 @@ export function BranchWatches({
                             {r.executionId && (
                               <button
                                 type="button"
-                                className="link-button"
+                                className="text-button"
                                 onClick={() => onOpenRun(r.executionId!)}
                               >
                                 Open run
@@ -267,15 +296,7 @@ export function BranchWatches({
                         type="button"
                         className="btn"
                         disabled={busy === w.id}
-                        onClick={() => {
-                          if (
-                            window.confirm(
-                              `Stop watching ${w.repo} ${watchSubject(w)}? Runs it started are kept.`,
-                            )
-                          ) {
-                            void act(w.id, () => deleteWatch(baseUrl, w.id))
-                          }
-                        }}
+                        onClick={() => setRemoving(w)}
                       >
                         Remove
                       </button>
@@ -395,100 +416,109 @@ function NewWatchForm({
       }}
     >
       <h3 id={`${id}-title`}>New watch</h3>
-      <p className="token-muted text-xs">
-        {kind.explains} WEE only reads from GitHub.
-      </p>
-      <fieldset className="settings-fieldset">
-        <legend>GitHub source</legend>
-        <div className="watch-form-grid">
-          <label>
-            <span>Start a run for</span>
-            <select
-              className="workspace-input"
-              value={event}
-              onChange={(e) => {
-                setEvent(e.target.value as WatchEvent)
-                setWorkflow('')
-                setInput('')
-              }}
-            >
-              {Object.entries(watchKinds).map(([value, k]) => (
-                <option key={value} value={value}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            <span>Repository</span>
+      <fieldset>
+        <legend>Start a run for</legend>
+        <div className="choices">
+          {(Object.keys(watchKinds) as WatchEvent[]).map((value) => (
+            <label key={value}>
+              <StepIcon name={watchKinds[value].icon} />
+              <span>{watchKinds[value].label}</span>
+              <input
+                type="radio"
+                name={`${id}-event`}
+                value={value}
+                checked={event === value}
+                onChange={() => {
+                  setEvent(value)
+                  setWorkflow('')
+                  setInput('')
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <p className="settings-field-help">
+          {kind.explains} WEE only reads from GitHub.
+        </p>
+      </fieldset>
+      <div className="rows">
+        <Row label="Repository">
+          {(field) => (
             <input
+              {...field}
               className="workspace-input"
               value={repo}
               onChange={(e) => setRepo(e.target.value)}
               placeholder="owner/name"
               required
             />
-          </label>
-          {event === 'merge' && (
-            <label>
-              <span>Branch</span>
+          )}
+        </Row>
+        {event === 'merge' ? (
+          <Row label="Branch">
+            {(field) => (
               <input
+                {...field}
                 className="workspace-input"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
                 required
               />
-            </label>
-          )}
-          <label>
-            <span>GitHub token</span>
+            )}
+          </Row>
+        ) : (
+          <Row label="Skip events from bots">
+            {(field) => (
+              <Switch {...field} checked={skipBots} onChange={setSkipBots} />
+            )}
+          </Row>
+        )}
+        <Row label="GitHub token" help="A private repository needs one.">
+          {(field) => (
             <select
+              {...field}
               className="workspace-input"
               value={connection}
               onChange={(e) => setConnection(e.target.value)}
             >
-              <option value="">
-                None: public repository, checked every 5 min
-              </option>
+              <option value="">None, checked every 5 min</option>
               {connections.map((c) => (
                 <option key={c.id} value={c.id}>
-                  {c.label}: checked every minute
+                  {c.label}, checked every minute
                 </option>
               ))}
             </select>
-          </label>
-        </div>
-        {event !== 'merge' && (
-          <label className="field-check text-xs">
-            <input
-              type="checkbox"
-              checked={skipBots}
-              onChange={(e) => setSkipBots(e.target.checked)}
-            />
-            Skip events from bots
-          </label>
-        )}
-      </fieldset>
-      <fieldset className="settings-fieldset">
-        <legend>Triggered run</legend>
-        <div className="watch-form-grid">
-          <label>
-            <span>Workflow</span>
+          )}
+        </Row>
+      </div>
+      <div className="rows">
+        <Row label="Workflow">
+          {(field) => (
             <select
+              {...field}
               className="workspace-input"
               value={workflow}
               onChange={(e) => setWorkflow(e.target.value)}
             >
               {library.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.name}
+                  {workflowLabel(e.name)}
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            <span>Input that receives the URL</span>
+          )}
+        </Row>
+        <Row
+          label="Input that receives the URL"
+          help={
+            inputs.length > 0 && !expected
+              ? 'No input of this workflow looks made for this event. Check that it accepts the URL described above.'
+              : undefined
+          }
+        >
+          {(field) => (
             <select
+              {...field}
               className="workspace-input"
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -503,10 +533,12 @@ function NewWatchForm({
                 </option>
               ))}
             </select>
-          </label>
-          <label>
-            <span>Daily spend cap (US$)</span>
+          )}
+        </Row>
+        <Row label="Daily spend cap (US$)" help="0 means no cap.">
+          {(field) => (
             <input
+              {...field}
               className="workspace-input"
               type="number"
               min="0"
@@ -514,17 +546,11 @@ function NewWatchForm({
               value={cap}
               onChange={(e) => setCap(e.target.value)}
             />
-          </label>
-        </div>
-        {inputs.length > 0 && !expected && (
-          <p className="token-muted text-xs">
-            No input of this workflow looks made for this event. Check that it
-            accepts the URL described above.
-          </p>
-        )}
-      </fieldset>
+          )}
+        </Row>
+      </div>
       {error && (
-        <p role="alert" className="watch-error text-xs">
+        <p role="alert" className="watch-error">
           {error}
         </p>
       )}

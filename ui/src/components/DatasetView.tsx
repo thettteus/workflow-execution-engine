@@ -14,9 +14,12 @@ import {
 } from '../liveClient'
 import { useLive } from '../liveStore'
 import { ArtifactViewer } from './ArtifactViewer'
+import { CopyButton } from './CopyButton'
+import { message, when } from './eval/shared'
+import { Row } from './fields'
+import { RunMark } from './RunMark'
+import { StepIcon } from './StepIcon'
 
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const when = (iso: string) => iso.replace('T', ' ').slice(0, 16)
 const short = (id: string) => id.slice(0, 12)
 
 const decisionLabel: Record<DatasetDecision, string> = {
@@ -24,6 +27,13 @@ const decisionLabel: Record<DatasetDecision, string> = {
   reject: 'Rejected',
   correct: 'Corrected',
 }
+const decisionMarks: Record<DatasetDecision, string> = {
+  approve: 'succeeded',
+  reject: 'failed',
+  correct: 'changes',
+}
+
+const createCommand = 'wee dataset create <id> --worker <worker@version>'
 
 /** record shows stored content through the run Inspector's ArtifactViewer: a
  *  readable tree for JSON, plain text otherwise. */
@@ -122,9 +132,10 @@ export function DatasetView({
             </p>
           </div>
           {datasets && datasets.length > 0 && (
-            <label className="flex items-center gap-2 text-sm">
+            <label className="dataset-picker">
               Dataset
               <select
+                className="workspace-input"
                 value={selected}
                 onChange={(e) => {
                   setSelected(e.target.value)
@@ -147,23 +158,23 @@ export function DatasetView({
         )}
         {datasets && datasets.length === 0 && (
           <div className="dataset-empty">
+            <StepIcon name="files" />
             <h2>No datasets yet</h2>
             <p>
               A dataset collects the recorded answers of one AI step, so you can
               review them and use them in an evaluation. Create one from the
               terminal:
             </p>
-            <pre>
-              wee dataset create &lt;id&gt; --worker &lt;worker@version&gt;
-            </pre>
+            <div className="dataset-command">
+              <pre>{createCommand}</pre>
+              <CopyButton text={createCommand} />
+            </div>
           </div>
         )}
         {selected && (
           <>
-            <section aria-label="Examples" className="space-y-3">
-              <h2 className="evaluation-section-heading">
-                Examples ({examples.length})
-              </h2>
+            <section aria-label="Examples" className="dataset-section">
+              <h2>Examples ({examples.length})</h2>
               {examples.map((ex) => (
                 <ExampleCard
                   key={ex.id}
@@ -182,63 +193,79 @@ export function DatasetView({
               ))}
             </section>
 
-            <section aria-label="Freeze a version" className="mt-6 space-y-2">
-              <h2 className="evaluation-section-heading">Freeze a version</h2>
-              <p className="text-sm">
+            <section aria-label="Freeze a version" className="dataset-section">
+              <h2>Freeze a version</h2>
+              <p>
                 Approved and corrected examples are frozen; whole groups go to
                 one split, newest groups to test, then validation.
               </p>
-              <div className="flex flex-wrap items-end gap-3">
-                {(['validation', 'test'] as const).map((split) => (
-                  <label key={split} className="flex flex-col text-sm">
-                    {split === 'test' ? 'Test share' : 'Validation share'}
-                    <input
-                      type="number"
-                      min={0}
-                      max={0.99}
-                      step={0.05}
-                      value={ratios[split]}
-                      onChange={(e) =>
-                        setRatios({
-                          ...ratios,
-                          [split]: Number(e.target.value),
-                        })
-                      }
-                    />
-                  </label>
-                ))}
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() =>
-                    void act(() => freezeDataset(baseUrl, selected, ratios))
-                  }
-                >
-                  Freeze version
-                </button>
+              <div className="dataset-card">
+                <div className="rows">
+                  {(['validation', 'test'] as const).map((split) => (
+                    <Row
+                      key={split}
+                      label={split === 'test' ? 'Test share' : 'Validation share'}
+                    >
+                      {(field) => (
+                        <input
+                          {...field}
+                          className="workspace-input"
+                          type="number"
+                          min={0}
+                          max={0.99}
+                          step={0.05}
+                          value={ratios[split]}
+                          onChange={(e) =>
+                            setRatios({
+                              ...ratios,
+                              [split]: Number(e.target.value),
+                            })
+                          }
+                        />
+                      )}
+                    </Row>
+                  ))}
+                </div>
+                <div className="review-panel-actions">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() =>
+                      void act(() => freezeDataset(baseUrl, selected, ratios))
+                    }
+                  >
+                    Freeze version
+                  </button>
+                </div>
               </div>
             </section>
 
-            <section aria-label="Versions" className="mt-6 space-y-2">
-              <h2 className="evaluation-section-heading">Versions</h2>
-              {versions.length === 0 && (
-                <p className="text-sm">No frozen versions yet.</p>
-              )}
-              <ul className="space-y-1">
-                {versions.map((v) => (
-                  <li key={v.version}>
+            <section aria-label="Versions" className="dataset-section">
+              <h2>Versions</h2>
+              {versions.length === 0 ? (
+                <p className="token-muted">No frozen versions yet.</p>
+              ) : (
+                <div className="rows" data-arrows="y">
+                  {versions.map((v) => (
                     <button
+                      key={v.version}
                       type="button"
-                      className="btn"
+                      className="row-link"
                       onClick={() => setOpenVersion(v.version)}
                     >
-                      v{v.version} · {when(v.createdAt)} · {count(v, 'train')}{' '}
-                      train · {count(v, 'validation')} validation ·{' '}
-                      {count(v, 'test')} test
+                      <span className="row-text">
+                        <strong>
+                          v{v.version} · {when(v.createdAt)}
+                        </strong>
+                        <small>
+                          {count(v, 'train')} train · {count(v, 'validation')}{' '}
+                          validation · {count(v, 'test')} test
+                        </small>
+                      </span>
                     </button>
-                  </li>
-                ))}
-              </ul>
+                  ))}
+                </div>
+              )}
               {manifest && (
                 <Manifest
                   version={manifest}
@@ -301,43 +328,46 @@ function ExampleCard({
   return (
     <article
       aria-label={`Example ${short(ex.id)}`}
-      className="rounded border border-neutral-200 p-3"
+      className="dataset-card"
     >
-      <div className="mb-2 flex flex-wrap items-center gap-3 text-sm">
-        <strong>
-          {ex.review ? decisionLabel[ex.review.decision] : 'Not reviewed'}
-        </strong>
-        <span>Group {ex.group}</span>
-        <span>
-          {ex.provider}:{ex.model}
-        </span>
-        {(ex.duplicates?.length ?? 0) > 0 && (
-          <span>Seen {ex.duplicates!.length} more times</span>
-        )}
+      <header>
+        <RunMark state={ex.review ? decisionMarks[ex.review.decision] : 'paused'} />
+        <div className="row-text">
+          <strong>
+            {ex.review ? decisionLabel[ex.review.decision] : 'Not reviewed'}
+          </strong>
+          <span className="dataset-facts">
+            <span>Group {ex.group}</span>
+            <span>
+              {ex.provider}:{ex.model}
+            </span>
+            {(ex.duplicates?.length ?? 0) > 0 && (
+              <span>Seen {ex.duplicates!.length} more times</span>
+            )}
+          </span>
+        </div>
         <button
           type="button"
-          className="btn"
+          className="text-button"
           onClick={() => void onOpenSourceRun(ex.executionId)}
         >
           Open source run {ex.executionId}
         </button>
-      </div>
-      {ex.review?.reason && (
-        <p className="mb-2 text-sm">Reason: {ex.review.reason}</p>
-      )}
+      </header>
+      {ex.review?.reason && <p>Reason: {ex.review.reason}</p>}
       <div className="grid gap-3 md:grid-cols-2">
         <div>
-          <h3 className="text-sm font-semibold">Input</h3>
+          <h3>Input</h3>
           {ex.inputHashes.map((h, i) => (
             <ArtifactViewer key={h} record={record(h, ex.inputContent[i])} />
           ))}
         </div>
         <div>
-          <h3 className="text-sm font-semibold">Recorded output</h3>
+          <h3>Recorded output</h3>
           <ArtifactViewer record={output} />
           {ex.review?.correctedOutputHash && (
             <>
-              <h3 className="mt-2 text-sm font-semibold">Corrected output</h3>
+              <h3 className="mt-3">Corrected output</h3>
               <ArtifactViewer
                 record={record(
                   ex.review.correctedOutputHash,
@@ -348,54 +378,60 @@ function ExampleCard({
           )}
         </div>
       </div>
-      <div
-        className="mt-2 flex flex-wrap gap-2"
-        role="group"
-        aria-label="Review"
-      >
-        <button
-          type="button"
-          className="btn"
-          onClick={() => void onReview('approve')}
+      {mode ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
         >
-          Approve
-        </button>
-        <button type="button" className="btn" onClick={() => setMode('reject')}>
-          Reject
-        </button>
-        <button type="button" className="btn" onClick={startCorrection}>
-          Correct
-        </button>
-      </div>
-      {mode && (
-        <div className="mt-2 space-y-2">
           {mode === 'correct' && (
-            <label className="flex flex-col text-sm">
+            <label>
               Corrected output
               <textarea
-                className="font-mono text-xs"
+                className="workspace-input font-mono"
                 rows={8}
                 value={corrected}
                 onChange={(e) => setCorrected(e.target.value)}
               />
             </label>
           )}
-          <label className="flex flex-col text-sm">
+          <label>
             Reason
-            <input value={reason} onChange={(e) => setReason(e.target.value)} />
+            <input
+              className="workspace-input"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+            />
           </label>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void submit()}
-            >
-              {mode === 'reject' ? 'Save rejection' : 'Save correction'}
-            </button>
+          <div className="review-panel-actions">
             <button type="button" className="btn" onClick={() => setMode(null)}>
               Cancel
             </button>
+            <button type="submit" className="btn btn-primary">
+              {mode === 'reject' ? 'Save rejection' : 'Save correction'}
+            </button>
           </div>
+        </form>
+      ) : (
+        <div className="review-panel-actions" role="group" aria-label="Review">
+          <button
+            type="button"
+            className="btn btn-danger"
+            onClick={() => setMode('reject')}
+          >
+            Reject
+          </button>
+          <button type="button" className="btn" onClick={startCorrection}>
+            Correct
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => void onReview('approve')}
+          >
+            Approve
+          </button>
         </div>
       )}
     </article>
@@ -410,12 +446,12 @@ function Manifest({
   onOpenSourceRun: (id: string) => Promise<boolean>
 }) {
   return (
-    <div aria-label={`Manifest v${v.version}`} className="mt-3 space-y-2">
-      <h3 className="text-sm font-semibold">
+    <div aria-label={`Manifest v${v.version}`} className="dataset-card">
+      <h3>
         {v.datasetId}@v{v.version} · digest{' '}
         <code title={v.digest}>{short(v.digest)}</code>
       </h3>
-      <p className="text-sm">
+      <p>
         Left out: {v.excluded.rejected} rejected, {v.excluded.unreviewed} not
         reviewed.{' '}
         {v.duplicates.length > 0 &&
@@ -448,7 +484,7 @@ function Manifest({
                 <td>
                   <button
                     type="button"
-                    className="btn"
+                    className="text-button"
                     onClick={() => void onOpenSourceRun(r.executionId)}
                   >
                     {r.executionId}
