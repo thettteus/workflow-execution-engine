@@ -38,7 +38,7 @@ export function RunTabs({
           <TabItem
             key={tab.id}
             active={active}
-            maxWidthClassName="max-w-52"
+            maxWidthClassName="max-w-60"
             onSelect={() => {
               switchTab(tab.id)
               onOpenRun()
@@ -50,7 +50,8 @@ export function RunTabs({
                 aria-hidden="true"
               />
             }
-            label={time ? `${name} · ${time}` : name}
+            label={name}
+            detail={time || undefined}
             onClose={() => closeTab(tab.id)}
             closeTitle="Close run tab"
             closeAriaLabel={`Close run ${tab.id}`}

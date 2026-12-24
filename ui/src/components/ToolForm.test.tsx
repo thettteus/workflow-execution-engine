@@ -52,7 +52,7 @@ describe('ToolForm (REQ-UI-42)', () => {
 
   it('fills a field with the result of the step before it, and clears it', () => {
     open({ id: 'save', tool: { toolName: 'filesystem', input: { op: 'write', path: 'b' } } })
-    const pick = screen.getByLabelText('Use a value for Content')
+    const pick = screen.getByLabelText('Insert data for Content')
     expect([...pick.querySelectorAll('option')].map((o) => o.value)).toEqual([
       '', '${read.content}', '${input:url}',
     ])

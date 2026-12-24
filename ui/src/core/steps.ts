@@ -5,6 +5,8 @@ import { nodeKind, type Node as WFNode, type Worker } from './model'
 // are, what each does, and what the next one can use from it.
 
 export type StepIconName = 'ai' | 'files' | 'terminal' | 'http' | 'git' | 'tool'
+  // Used by the docs and Settings only.
+  | 'person' | 'limit' | 'bell' | 'app' | 'code'
 
 export interface StepAction {
   /** Also the name a new step starts with. */
@@ -139,6 +141,8 @@ const tools: Record<string, { label: string; icon: StepIconName; outputs: string
   git: { label: 'Git', icon: 'git', outputs: ['output'] },
 }
 
+export const toolIcon = (name: string): StepIconName => tools[name]?.icon ?? 'tool'
+
 /** stepLook is how a step is drawn and named wherever it appears. */
 export function stepLook(node: WFNode): {
   kind: 'ai' | 'tool' | 'invalid'
@@ -151,7 +155,7 @@ export function stepLook(node: WFNode): {
   const tool = tools[node.tool!.toolName]
   return {
     kind: 'tool',
-    icon: tool?.icon ?? 'tool',
+    icon: toolIcon(node.tool!.toolName),
     label: tool?.label ?? node.tool!.toolName,
   }
 }
@@ -246,6 +250,8 @@ export interface ValueChoice {
   value: string
   label: string
   from: string
+  /** The icon of the step it comes from. */
+  icon?: StepIconName
 }
 
 /** outputsOf names what a finished step hands to the ones after it. */
@@ -259,6 +265,15 @@ export function outputsOf(node: WFNode, worker?: Worker | null): string[] {
     return input.op === 'write' ? ['bytesWritten'] : ['entries']
   return tools[toolName]?.outputs ?? []
 }
+
+/** stepId turns a typed name into an ID that ${step.field} can point to. */
+export const stepId = (name: string) =>
+  name
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, '-')
+    .replace(/^[-_]+|[-_]+$/g, '')
 
 /** renameReferences keeps a workflow whole when a step gets a new name. */
 export function renameReferences(node: WFNode, from: string, to: string): WFNode {

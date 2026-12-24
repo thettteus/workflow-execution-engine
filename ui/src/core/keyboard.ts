@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useLayoutEffect } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, type RefObject } from 'react'
 
 export function isEditableTarget(target: EventTarget | null): boolean {
   return (
@@ -52,6 +52,24 @@ export function useEscape(active: boolean, onEscape: () => void) {
   }, [active])
 }
 
+/** A press anywhere outside the element closes it. It looks before the page
+ *  does, because the canvas keeps presses to itself. */
+export function useOutsidePress(
+  active: boolean,
+  inside: RefObject<HTMLElement | null>,
+  onPress: () => void,
+) {
+  const close = useEffectEvent(onPress)
+  useEffect(() => {
+    if (!active) return
+    function press(e: PointerEvent) {
+      if (!inside.current?.contains(e.target as Node)) close()
+    }
+    document.addEventListener('pointerdown', press, true)
+    return () => document.removeEventListener('pointerdown', press, true)
+  }, [active, inside])
+}
+
 const steps: Record<string, number> = {
   ArrowRight: 1,
   ArrowDown: 1,
@@ -84,6 +102,12 @@ export function moveFocus(e: KeyboardEvent) {
   if (at < 0) return
   e.preventDefault()
   items[Math.min(Math.max(at + step, 0), items.length - 1)].focus()
+}
+
+/** The ref of the field a dialog starts in. React's autoFocus runs before the
+ *  dialog opens, which then focuses Close; the attribute is what it looks for. */
+export function focusOnOpen(field: HTMLElement | null) {
+  field?.setAttribute('autofocus', '')
 }
 
 /** Puts focus back where it was once a dialog is gone, unless what it opened

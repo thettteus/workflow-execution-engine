@@ -7,6 +7,8 @@ interface TabItemProps {
   selectTitle: string
   leading: ReactNode
   label: string
+  /** Follows the label and stays whole when the label is cut. */
+  detail?: string
   labelClassName?: string
   onClose: () => void
   closeTitle: string
@@ -26,6 +28,7 @@ export function TabItem({
   selectTitle,
   leading,
   label,
+  detail,
   labelClassName = '',
   onClose,
   closeTitle,
@@ -57,6 +60,7 @@ export function TabItem({
         >
           {leading}
           <span className={`truncate ${labelClassName}`}>{label}</span>
+          {detail && <span className="whitespace-nowrap">· {detail}</span>}
         </button>
       ) : (
         <input
