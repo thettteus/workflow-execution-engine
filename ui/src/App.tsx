@@ -338,7 +338,8 @@ export default function App() {
         onToggleTheme={theme.toggleTheme}
         notificationsSlot={
           <NotificationCenter
-            onReview={(id) =>
+            reviewShown={dockOpen || runOnly}
+            onOpenRun={(id) =>
               void openSourceRun(id).then(
                 (opened) => opened && setTimelineMaximized(true),
               )

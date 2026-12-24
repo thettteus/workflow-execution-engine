@@ -20,14 +20,20 @@ any notification, heartbeat, or progress entry to the append-only, hash-chained 
 
 ### REQ-NOTIFY-02 — In-app notification center
 When a subscribed condition occurs, the UI shall present it as a transient toast and retain it in a
-persistent, dismissible notification list.
-- **Rationale:** PRIN-02 — a completed or failed run must be noticeable without hunting through the Timeline.
-- **Delivered by:** M2.11. **Verified by:** `NotificationCenter.test.tsx` toast/list retention.
+persistent, dismissible notification list. The toast shall leave on Esc, on a press anywhere outside it, or
+by itself, except that a run waiting for a person keeps its toast until the person acts; its item stays
+unread in the list. While that review is on screen, the UI shall not show the toast that points to it. The list shall close on Esc or on a press outside it. An item shall open its run, and a
+removed item shall not come back.
+- **Rationale:** PRIN-02 — a completed or failed run must be noticeable without hunting through the Timeline,
+  and must not stay in the way of the work.
+- **Delivered by:** M2.11; ways out and opening the run in M2.18. **Verified by:** `NotificationCenter.test.tsx`
+  toast/list retention, ways out, opening a run, a review already on screen, and removal.
 
 ### REQ-NOTIFY-03 — Browser/OS notifications, opt-in
 While the user has granted permission, the UI shall raise a browser/OS notification for subscribed
 conditions when the tab is not focused; absent permission, it shall fall back to the in-app center and shall
-never block on the permission prompt.
+never block on the permission prompt. Turning them on from the list shall ask for permission and save the
+setting, and a changed setting shall apply without reloading the page.
 - **Rationale:** PRIN-06 — useful when backgrounded, but degrades gracefully and is never required.
 - **Delivered by:** M2.11. **Verified by:** `notifications.test.ts` and `NotificationCenter.test.tsx`
   against an injectable fake Notification API.

@@ -2,6 +2,8 @@ import type {
   NotificationEventKey,
   NotificationSettings,
 } from './audit'
+import { money } from './chartData'
+import { workflowLabel } from './labels'
 import type { LiveState, WFEvent } from './live'
 
 export interface AppNotification {
@@ -88,9 +90,11 @@ function notificationFor(
   live: LiveState,
   key: NotificationEventKey,
 ): AppNotification {
-  const workflow = live.workflow ? `${live.workflow}@${live.version ?? ''}` : ev.executionId
-  const metrics = `$${live.totalCostUsd.toFixed(4)} · ${live.totalTokens.toLocaleString('en')} tokens`
-  const node = ev.nodeId ? ` · ${ev.nodeId}` : ''
+  const about = [
+    live.workflow ? workflowLabel(live.workflow) : ev.executionId,
+    ev.nodeId && workflowLabel(ev.nodeId),
+    live.totalCostUsd > 0 && money(live.totalCostUsd),
+  ]
   const titles: Record<NotificationEventKey, string> = {
     finished: 'Run finished',
     failed: 'Run failed',
@@ -104,7 +108,7 @@ function notificationFor(
     id: `${ev.executionId}:${ev.type}:${ev.nodeId ?? ''}:${ev.timestamp}`,
     key,
     title: titles[key],
-    body: `${workflow}${node} · ${metrics}`,
+    body: about.filter(Boolean).join(' · '),
     createdAt: Date.parse(ev.timestamp) || Date.now(),
     executionId: ev.executionId,
     read: false,
