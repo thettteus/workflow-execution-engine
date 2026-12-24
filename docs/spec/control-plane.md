@@ -101,7 +101,7 @@ HTTP hosts, and the timeout. The listing shall be read-only and shall never incl
 - **Rationale:** the editor can only build tool steps the engine will accept if it reads the same schemas
   and allowlists the engine enforces (REQ-TOOL-01, REQ-TOOL-03).
 - **Partly delivered by:** M2.18: `GET /api/workflows/{id}` reports the sandbox as `access`. The tool listing
-  with its schemas is not delivered. **Verified by:** `TestLibraryGetReportsToolAccess`,
+  with its schemas is in the backlog (UX1.4). **Verified by:** `TestLibraryGetReportsToolAccess`,
   `TestToolAccessMatchesWhatARunAllows`.
 
 ### REQ-CTRL-10 — Step test runs
@@ -110,7 +110,7 @@ that step, with its upstream steps treated as finished using outputs from a reco
 workflow version or values the client supplies, as ADR 0022 describes. The execution shall record which
 source it used, keep approval checkpoints and budget limits, and be excluded from run metrics, evaluation
 cohorts, and dataset exports. When no source exists, the service shall refuse with the reason.
-- **Planned for:** M2.18, after ADR 0022 is accepted.
+- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted.
 
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a

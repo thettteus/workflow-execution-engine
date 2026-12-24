@@ -635,6 +635,10 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E2.2 | E2 | P2 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
 | E2.3 | E2 | P2 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |
 | E2.4 | E2 | P2 | Watch/evaluation jobs | E2.1 | server/watch | only if weekly use justifies it; restart/cap tested | M |
+| UX1.1 | Unscheduled | P2 | Recorded demo without credentials (REQ-UI-27) | replay, catalog | UI, server, examples | plays to completion on a fresh workspace, log verifies, no outbound request | M |
+| UX1.2 | Unscheduled | P2 | Action-driven tour (REQ-UI-26) | UX1.1 | UI | template to result from the tour alone, keyboard only, both themes | M |
+| UX1.3 | Unscheduled | P2 | Test one step on its own (REQ-CTRL-10, REQ-UI-43) | ADR 0022 accepted | engine, server, UI | excluded from metrics and datasets; refuses without a source | M |
+| UX1.4 | Unscheduled | P3 | Tool listing with schemas (REQ-CTRL-09) | none | server | matches the schemas the engine enforces; no secrets | S |
 | E5.1 | E5 | P3 | SDK API review | E0.1 | SDK/docs | compare packages/namespaces/builders using real examples | S |
 | E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
 | E5.3 | E5 | P3 | Contribution workflow | E5.2 | CONTRIBUTING/docs | schema, security, testing, docs, and example checklist | S |

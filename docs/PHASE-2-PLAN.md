@@ -58,11 +58,10 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.18 is paused** (2026-12-06, owner decision, after the Docs view): Workflow Library & Guided Product. Done:
-  workflow persistence (REQ-CTRL-08) and most of the presentation pass. The owner added an editor and home
-  pass (REQ-UI-37..41): browser tab and selects, step editing on the canvas, the step settings panel, the
-  step output viewer, a data-first home, and hiding Evaluations until `wee eval` exists. Then: the workflow
-  library screen with restored tabs.
+- **M2.18 awaits owner review** (2026-12-23). The owner cut its scope on 2026-12-23: the recorded demo, the
+  action-driven tour, step test runs and the tool listing moved to the
+  [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone. The rest
+  of Workflow Library & Guided Product is built.
 - **M2.17 is delivered** (2026-12-22, owner approval), limited to GitHub issue triage.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
   shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
@@ -1079,26 +1078,38 @@ Tasks (each its own reviewed commit):
       `/api/workflows`. Template imports create a library entry (`workflows/<id>`, suffixed on collision)
       instead of overwriting `imported-templates/<name>`. Verified with `go test ./... -race`,
       `go vet ./...`, and `make vocab`.
-- [ ] Workflow library (REQ-UI-28): a manager screen with search, last-run status, and the actions above;
-      open tabs restored after reload; unsaved changes guarded.
-- [ ] Recorded demo (REQ-UI-27): ship a verified execution of a catalog template, play its events back on
-      the canvas at recorded pace, label it as recorded, and exclude it from metrics and datasets.
-- [ ] Guided tour (REQ-UI-26): anchored highlights on real controls, advanced by observed workspace state,
-      skippable, resumable, keyboard and screen-reader operable. Built on the existing store, no new
-      dependency.
-- [ ] CLI and SDK in the product (REQ-UI-29): a Docs view in the main navigation with both references,
+- [x] Workflow library (REQ-UI-28): search, last-run status, open, prepare, rename, duplicate, import, export and
+      delete; open tabs restored after reload; unsaved changes guarded. Done 2026-12-23. The list stays in the
+      Orchestrator instead of a screen of its own. Deleting says when a GitHub watch uses the workflow.
+- Moved to the backlog on 2026-12-23: recorded demo (REQ-UI-27, UX1.1).
+- Moved to the backlog on 2026-12-23: action-driven tour (REQ-UI-26, UX1.2). The three-step tour of REQ-UI-23
+      stays.
+- [x] CLI and SDK in the product (REQ-UI-29): a Docs view in the main navigation with both references,
       versioned with the binary; a copyable `wee` command in run preparation and execution details. Bring
       `docs/cli-reference.md` and `docs/sdk-reference.md` up to date with every command and entry point
-      that exists at that time. Docs view done 2026-12-06: it opens on what wee is, shows every page in one
-      scroll that marks the page and section in view, the references ship with the UI build, both are
-      complete, and Go tests fail when a command, flag, or exported SDK name is missing. Remaining: the
-      copyable command.
-- [ ] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
+      that exists at that time. Docs view done 2026-12-06 and reorganized on 2026-12-23: it opens on what wee is,
+      shows one page at a time with search and the page's sections in one list, the references ship with the UI build, both are
+      complete, and Go tests fail when a command, flag, or exported SDK name is missing. The
+      command to copy was done 2026-12-23, in run preparation and in the actions of a run.
+- [x] Presentation pass: typography, spacing, motion, and empty states in the M2.15 visual direction, from
       a browser walkthrough on desktop and mobile in both themes. Done on 2026-12-06: theme-only status
       hues, sentence-case labels and lighter headings, Run activity kept on the Editor, a setup checklist on
       the empty editor, and a before-you-run line naming the model, required inputs, and a missing key.
-      Remaining: the browser walkthrough.
-- [ ] Browser tab and form controls (chore): the page title and icon name WEE; every select draws the same
+      The browser walkthrough
+      ran on 2026-12-23: every view at 1440 and 390 px in both themes, with no page errors and no
+      sideways scroll. The owner then asked for more contrast on the canvas and clearer charts and Docs. Done the
+      same day: AI steps in the opposite tone of the theme, tool icons colored by kind, and the
+      Orchestrator, run metrics and evaluations on the same cards and chart marks. After a second look, also
+      on 2026-12-23: charts that lead with what they show, a flow straight from workflow to result or reason,
+      ranked bars in place of the ring, and a case comparison that groups findings by line and takes the
+      person's verdict from the keyboard (REQ-UI-44, REQ-UI-48). And a Prepare run dialog that starts at its
+      first input, with notifications that leave on Esc or a press outside (REQ-UI-35, REQ-NOTIFY-02).
+      Last, the same day, one set of controls in every view, panel, and dialog: switches, grouped rows,
+      option cards, tabs, and a confirmation dialog in place of the browser's (REQ-UI-16, REQ-UI-49).
+      Checked at 1440 and 390 px in both themes, with body text at 4.5:1 or more. The step panel then got the
+      same treatment: instructions first, every other group on one line with its value, and the result of a
+      run on its own tab (REQ-UI-38).
+- [x] Browser tab and form controls (chore): the page title and icon name WEE; every select draws the same
       arrow, inset like the field's text.
 - [x] Step editing on the canvas (REQ-UI-37): an expandable add-step control that connects the new step,
       delete from a step menu with undo, and the AI step's model chosen on the step. Done 2026-12-06.
@@ -1106,22 +1117,22 @@ Tasks (each its own reviewed commit):
       reuse the canvas step picker, save the selected step as a workspace workflow, and offer a
       read-only filesystem starter that can run without a model. Template browsing remains available.
       Adding a step saves it, and Run starts execution.
-- [ ] Tool catalog and permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
+- [x] Workflow permissions (REQ-CTRL-09): a read-only endpoint with each tool's schemas and the
       workflow's sandbox (workspace root, allowed commands and hosts, timeout). The sandbox part is done
-      (2026-12-22). Remaining: the tool listing.
-- [ ] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
+      (2026-12-22). The tool listing moved to the backlog (UX1.4).
+- [x] Step settings panel (REQ-UI-38, REQ-UI-42): headed groups, labels above fields, name and actions kept
       in view, expandable text fields, Markdown file import, and tool step forms with their permissions.
-      Done on 2026-12-22 except the Markdown file import.
+      Done on 2026-12-22, and the Markdown file import on 2026-12-23.
 - [x] Easier steps (REQ-UI-17, REQ-UI-50, requested by the owner on 2026-12-22): AI steps and tool steps that
       differ in shape, depth and icon, and one searchable list of actions, also inside a connection.
 - [x] Connections and compact steps (REQ-UI-52..53, owner-approved on 2026-12-22): lines in right angles around
       the steps, conditions written on them, the path a run followed, and smaller steps from left to right.
 - [x] Assistant target (REQ-UI-51, requested by the owner on 2026-12-22): the assistant names the step or
       workflow each request changes, and warns when a draft goes beyond the step.
-- [ ] Step test runs (REQ-CTRL-10, REQ-UI-43), once ADR 0022 is accepted: the service endpoint over the
-      engine's precompleted-steps path, then Test step in the step settings.
-- [ ] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
-      formatted JSON, diffs; copy and download.
+- Moved to the backlog on 2026-12-23: step test runs (REQ-CTRL-10, REQ-UI-43, UX1.3), once ADR 0022 is
+      accepted.
+- [x] Step output viewer (REQ-UI-39): a dialog with step, type, cost, and duration; rendered Markdown,
+      formatted JSON, diffs; copy and download. Done 2026-12-23.
 - [x] Run charts (REQ-UI-44, owner-approved on 2026-12-22): results, failure reasons, spend and time for
       the last 30 finished runs, in place of the seven-day card. A run's Metrics tab uses the same charts.
 - [x] Dock and floating header (REQ-UI-45, requested by the owner on 2026-12-22): navigation in a dock at
@@ -1130,16 +1141,16 @@ Tasks (each its own reviewed commit):
       agreement scale with its interval and threshold.
 - [x] Run page, evaluation report, keyboard and movement (REQ-UI-47..49, requested by the owner on
       2026-12-22): details as clear as the charts, Esc and arrows everywhere, animated screen changes.
-- [ ] Data-first home (REQ-UI-40): seven-day totals against the previous seven days, then Active now, then
-      saved workflows.
-- [ ] Evaluations view hidden until `wee eval` can produce a report (REQ-UI-41).
+- Replaced on 2026-12-23: the data-first home (REQ-UI-40) by the run charts of REQ-UI-44.
+- Resolved: hiding the Evaluations view (REQ-UI-41). `wee eval` and the app both produce reports now.
 
 Acceptance:
 
-- [ ] A new user reaches a recorded result through the tour, with a key and with the demo.
-- [ ] A UI-edited workflow survives a reload and a container recreation, with its versions.
-- [ ] A copied `wee` command reproduces the run's inputs, budget, and cache mode.
-- [x] Verification: `go test ./... -race`; `go vet ./...`; `make vocab`; UI lint/typecheck/test/build.
+- [x] A UI-edited workflow survives a reload and a container recreation, with its versions. Checked on
+      2026-12-23 by stopping `wee serve` and starting a new process on the same workspace, not in a container.
+- [x] A copied `wee` command reproduces the run's inputs, budget, and cache mode
+      (`TestServeCommandRepeatsTheRun`).
+- [x] Verification: `go test ./... -race`; `go vet ./...`; UI lint/typecheck/test/build.
 
 ---
 
