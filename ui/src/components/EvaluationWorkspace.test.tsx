@@ -35,6 +35,7 @@ const report: EvaluationReport = {
       cohort: 'normal',
       expected: 'A',
       finding: 'Null guard is missing.',
+      diffHunk: '@@ -7,2 +7,2 @@\n func f() {\n-old()\n+new()',
       trace: {
         executionId: 'exec-fixture',
         nodeId: 'review-triage',
@@ -143,6 +144,10 @@ describe('Evaluation workspace (REQ-UI-25)', () => {
     expect(
       within(inspector).getByText('Null guard is missing.'),
     ).toBeInTheDocument()
+    // The recorded lines read as a diff, with the numbers they have in the file.
+    const removed = inspector.querySelector('.diff-code-delete')!
+    expect(removed).toHaveTextContent('old()')
+    expect(removed.closest('tr')).toHaveTextContent('8')
     fireEvent.click(
       within(inspector).getByRole('button', { name: 'Open source execution' }),
     )

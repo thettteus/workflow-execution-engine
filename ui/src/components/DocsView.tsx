@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 
 // The repository's doc pages, bundled with the UI build so the Docs view always
@@ -7,9 +7,11 @@ import { flushSync } from 'react-dom'
 import overview from '../../../docs/overview.md?raw'
 import cliReference from '../../../docs/cli-reference.md?raw'
 import sdkReference from '../../../docs/sdk-reference.md?raw'
+import { detailOf } from '../browserHistory'
 import { parseDoc, searchDocs, type DocBlock } from '../core/docs'
 import type { StepIconName } from '../core/steps'
 import { loadHighlighter } from '../highlighter'
+import { useKept } from '../kept'
 import { CopyButton } from './CopyButton'
 import { StepIcon } from './StepIcon'
 
@@ -50,7 +52,7 @@ export function DocsView() {
       SOURCES.map((source) => ({ ...source, ...parseDoc(source, [...SOURCES]) })),
     [],
   )
-  const [pageId, setPageId] = useState<PageId>('overview')
+  const [pageId, setPageId] = useKept<PageId>(detailOf('docs'), 'overview')
   const [active, setActive] = useState<string>()
   const [query, setQuery] = useState('')
   // On a narrow screen the page list opens from a button.
@@ -78,6 +80,13 @@ export function DocsView() {
     if (target) target.scrollIntoView?.({ block: 'start' })
     else if (scrollRef.current) scrollRef.current.scrollTop = 0
   }
+
+  // A page the browser goes back to starts at its top too.
+  const drawn = useRef(pageId)
+  useLayoutEffect(() => {
+    if (drawn.current !== pageId && scrollRef.current) scrollRef.current.scrollTop = 0
+    drawn.current = pageId
+  }, [pageId])
 
   useEffect(() => {
     const scroller = scrollRef.current

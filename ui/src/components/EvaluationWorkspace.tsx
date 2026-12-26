@@ -29,6 +29,8 @@ import {
   TrainingEvidence,
   type DatasetSources,
 } from './EvaluationEvidence'
+import { DiffView } from './DiffView'
+import { Icon } from './Icon'
 
 const views = ['Comparison', 'Dataset', 'Training', 'Routing'] as const
 const buckets: DecisionBucket[] = [...decisionLabels, 'unavailable']
@@ -70,7 +72,6 @@ export function EvaluationWorkspace({
     savedReportId?: string
     sources?: DatasetSources
   } | null>(null)
-  const [resumeReportId, setResumeReportId] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [primaryAction, setPrimaryAction] = useState<{
@@ -120,7 +121,6 @@ export function EvaluationWorkspace({
 
   function leaveReport() {
     transition(() => {
-      setResumeReportId(loaded?.savedReportId)
       setLoaded(null)
       setError('')
     }, 'back')
@@ -171,6 +171,7 @@ export function EvaluationWorkspace({
             )}
             {loaded && (
               <button type="button" className="btn" onClick={downloadSchema}>
+                <Icon name="download" />
                 Download report schema
               </button>
             )}
@@ -180,6 +181,7 @@ export function EvaluationWorkspace({
               disabled={busy}
               onClick={() => file.current?.click()}
             >
+              <Icon name="folder" />
               {busy ? 'Checking report…' : loaded ? 'Replace report' : 'Open labeled report'}
             </button>}
           </div>
@@ -201,7 +203,6 @@ export function EvaluationWorkspace({
               onOpenEditor={onOpenEditor}
               onRegisterPrimaryAction={setPrimaryAction}
               onOpenDataset={openSavedDataset}
-              initialReportId={resumeReportId}
             />
           </Activity>
         )}
@@ -713,6 +714,10 @@ function Matrix({
   )
 }
 
+/** A report keeps the lines a finding was about, not the name of their file. */
+const withFile = (hunk: string) =>
+  hunk.startsWith('@@ ') ? `--- a/code\n+++ b/code\n${hunk}` : hunk
+
 function CaseInspector({
   row,
   models,
@@ -807,7 +812,7 @@ function CaseInspector({
           <h4>Recorded input</h4>
           {row.finding && <p>{row.finding}</p>}
           {row.diffHunk && (
-            <pre className="evaluation-hunk">{row.diffHunk}</pre>
+            <DiffView text={withFile(row.diffHunk)} />
           )}
         </>
       ) : (
@@ -857,6 +862,7 @@ function CaseInspector({
           onClick={() => void openRun()}
           disabled={opening}
         >
+          <Icon name="open" />
           {opening ? 'Opening execution…' : 'Open source execution'}
         </button>
       )}

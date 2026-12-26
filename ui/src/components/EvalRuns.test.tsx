@@ -7,6 +7,8 @@ import {
 } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { detailOf } from '../browserHistory'
+import { useKeptValues } from '../kept'
 import * as liveClient from '../liveClient'
 import type { EvalJob, EvalReport } from '../liveClient'
 import { useLive } from '../liveStore'
@@ -262,6 +264,34 @@ describe('EvalRuns', () => {
     expect(cancel).toHaveBeenCalledWith(base, 'eval-1')
   })
 
+  it('shows the results of an evaluation that ended while its page was closed', async () => {
+    const place = { kind: 'job', id: running.id }
+    useKeptValues.setState({ [detailOf('evaluations')]: place })
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
+      jobs: [{ ...running, state: 'done', reportId: report.id }],
+      reports: [],
+    })
+    vi.spyOn(liveClient, 'fetchEvalReport').mockResolvedValue(report)
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
+    expect(
+      await screen.findByRole('article', { name: 'openai:gpt-4o-mini' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Evaluation failed/)).not.toBeInTheDocument()
+    // The same place, so Back leaves it in one step.
+    expect(useKeptValues.getState()[detailOf('evaluations')]).toBe(place)
+  })
+
+  it('says when an evaluation is not on this server', async () => {
+    useKeptValues.setState({
+      [detailOf('evaluations')]: { kind: 'job', id: 'eval-of-another-workspace' },
+    })
+    vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({ jobs: [], reports: [] })
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
+    expect(
+      await screen.findByText('This evaluation is not on this server.'),
+    ).toBeInTheDocument()
+  })
+
   it('opens a saved report, filters its cases, and links each case to its recorded run', async () => {
     vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({
       jobs: [],
@@ -356,7 +386,8 @@ describe('EvalRuns', () => {
       ),
     )
     vi.spyOn(liveClient, 'fetchEvalHistory').mockResolvedValue({ jobs: [], reports: [] })
-    render(<EvalRuns initialReportId={report.id} onOpenSourceRun={async () => true} />)
+    useKeptValues.setState({ 'detail evaluations': { kind: 'report', id: report.id } })
+    render(<EvalRuns onOpenSourceRun={async () => true} />)
     const card = await screen.findByRole('article', { name: 'openai:gpt-4o-mini' })
     expect(within(card).getByText('80% needed')).toBeInTheDocument()
     expect(screen.getByText('Not enough evidence to switch')).toBeInTheDocument()

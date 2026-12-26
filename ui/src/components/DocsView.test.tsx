@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
+import { detailOf } from '../browserHistory'
+import { useKeptValues } from '../kept'
 import { DocsView } from './DocsView'
 
 const pages = () => screen.getByRole('navigation', { name: 'Docs pages' })
@@ -52,5 +54,14 @@ describe('DocsView', () => {
 
     fireEvent.change(search, { target: { value: 'zzz' } })
     expect(screen.getByRole('status')).toHaveTextContent('Nothing about “zzz”.')
+  })
+
+  it('does not count a section of the page on screen as another place to go back to', () => {
+    render(<DocsView />)
+    const sections = within(screen.getByRole('list', { name: /^Sections of/ }))
+    fireEvent.click(sections.getAllByRole('button')[1])
+    expect(useKeptValues.getState()[detailOf('docs')]).toBeUndefined()
+    fireEvent.click(screen.getByRole('button', { name: 'CLI' }))
+    expect(useKeptValues.getState()[detailOf('docs')]).toBe('cli')
   })
 })

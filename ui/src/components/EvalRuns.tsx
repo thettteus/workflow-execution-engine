@@ -9,8 +9,10 @@ import {
   type EvalReportSummary,
   type EvalSource,
 } from '../liveClient'
+import { detailOf } from '../browserHistory'
 import { useEscape } from '../core/keyboard'
 import { transition } from '../core/transition'
+import { useKept } from '../kept'
 import { useLive } from '../liveStore'
 import { Segments } from './eval/Card'
 import { JobView } from './eval/JobView'
@@ -18,6 +20,7 @@ import { ListView } from './eval/ListView'
 import { NewEvaluation } from './eval/NewEvaluation'
 import { ReportLoader, type OpenDataset } from './eval/ReportView'
 import { message, modelName, usd, type View } from './eval/shared'
+import { Icon } from './Icon'
 
 // EvalRuns answers "would another model give the same answers?" from the
 // workspace's recorded runs: start an evaluation, follow it, and read saved
@@ -27,22 +30,18 @@ export function EvalRuns({
   onOpenSettings,
   onOpenEditor,
   onOpenDataset,
-  initialReportId,
   onRegisterPrimaryAction,
 }: {
   onOpenSourceRun: (id: string) => Promise<boolean>
   onOpenSettings?: () => void
   onOpenEditor?: () => void
   onOpenDataset?: OpenDataset
-  initialReportId?: string
   onRegisterPrimaryAction?: (
     action: { label: string; onClick: () => void } | null,
   ) => void
 }) {
   const baseUrl = useLive((s) => s.serverUrl)
-  const [view, setView] = useState<View>(
-    initialReportId ? { kind: 'report', id: initialReportId } : { kind: 'list' },
-  )
+  const [view, setView] = useKept<View>(detailOf('evaluations'), { kind: 'list' })
   const [sources, setSources] = useState<EvalSource[] | null>(null)
   const [jobs, setJobs] = useState<EvalJob[]>([])
   const [reports, setReports] = useState<EvalReportSummary[]>([])
@@ -69,21 +68,20 @@ export function EvalRuns({
   const running = jobs.find((j) => j.state === 'running') ?? null
   const runningId = running?.id
 
-  // Follow the running evaluation; when it ends, show its results to a user
-  // still waiting on it.
+  // The page of an evaluation shows its results once it has any, also to someone
+  // who comes back after it ended. It stays the same place, so Back leaves it.
+  const job =
+    view.kind === 'job' ? jobs.find((j) => j.id === view.id) : undefined
+  const reportId = view.kind === 'report' ? view.id : job?.reportId
+
+  // Follow the running evaluation.
   useEffect(() => {
     if (!runningId) return
     const timer = window.setInterval(() => {
       fetchEvalJob(baseUrl, runningId).then(
         (j) => {
           setJobs((all) => all.map((x) => (x.id === j.id ? j : x)))
-          if (j.state === 'running') return
-          void reload()
-          setView((v) =>
-            v.kind === 'job' && v.id === j.id && j.reportId
-              ? { kind: 'report', id: j.reportId }
-              : v,
-          )
+          if (j.state !== 'running') void reload()
         },
         () => undefined,
       )
@@ -104,10 +102,10 @@ export function EvalRuns({
       onRegisterPrimaryAction?.(null)
     }
     return () => onRegisterPrimaryAction?.(null)
-  }, [onRegisterPrimaryAction, running, sources, view.kind])
+  }, [onRegisterPrimaryAction, running, sources, view.kind, setView])
 
   function back() {
-    const from = view.kind === 'report' || view.kind === 'job' ? view.id : ''
+    const from = reportId ?? (view.kind === 'job' ? view.id : '')
     transition(() => setView({ kind: 'list' }), 'back')
     // Return to the card that was opened, also for the keyboard.
     window.setTimeout(
@@ -160,18 +158,19 @@ export function EvalRuns({
           }}
         />
       )}
-      {view.kind === 'report' && (
+      {reportId && (
         <ReportLoader
-          key={view.id}
-          id={view.id}
+          key={reportId}
+          id={reportId}
           onBack={back}
           onOpenSourceRun={onOpenSourceRun}
           onOpenDataset={onOpenDataset}
         />
       )}
-      {view.kind === 'job' && (
+      {view.kind === 'job' && !reportId && (
         <JobView
-          job={jobs.find((j) => j.id === view.id)}
+          job={job}
+          loading={sources === null}
           onBack={back}
           onOpenSourceRun={onOpenSourceRun}
           onCancel={() => {
@@ -201,6 +200,7 @@ function RunningBanner({
           {job.request.worker}
         </h3>
         <button type="button" className="btn" onClick={onCancel}>
+          <Icon name="stop" />
           Stop
         </button>
       </header>

@@ -28,7 +28,7 @@ const example: DatasetExample = {
   startedAt: '2026-12-01T00:00:00Z',
   group: 'pr-00',
   duplicates: [{ executionId: 'pr-03', node: 'review' }],
-  inputContent: [b64('diff --git a/x b/x')],
+  inputContent: [b64('--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n')],
   outputContent: b64('{"verdict":"approve"}'),
 }
 
@@ -80,9 +80,11 @@ describe('DatasetView', () => {
     expect(within(card).getByText('Not reviewed')).toBeInTheDocument()
     expect(within(card).getByText('openai:gpt-4.1')).toBeInTheDocument()
     expect(within(card).getByText('Seen 1 more times')).toBeInTheDocument()
-    expect(within(card).getByText('diff --git a/x b/x')).toBeInTheDocument()
-    // The JSON output is a readable tree, not raw JSON.
-    expect(within(card).getByText('verdict:')).toBeInTheDocument()
+    expect(
+      within(card).getByRole('img', { name: '1 added, 1 removed' }),
+    ).toBeInTheDocument()
+    // The output reads by its fields, not as raw JSON.
+    expect(within(card).getByText('verdict')).toBeInTheDocument()
     expect(
       within(card).queryByText('{"verdict":"approve"}'),
     ).not.toBeInTheDocument()

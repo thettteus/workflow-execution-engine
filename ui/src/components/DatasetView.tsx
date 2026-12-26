@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 
+import { detailOf } from '../browserHistory'
 import { contentText, type NodeRecord } from '../core/audit'
+import { useKept } from '../kept'
 import {
   fetchDatasetExamples,
   fetchDatasets,
@@ -19,6 +21,7 @@ import { message, when } from './eval/shared'
 import { Row } from './fields'
 import { RunMark } from './RunMark'
 import { StepIcon } from './StepIcon'
+import { Icon } from './Icon'
 
 const short = (id: string) => id.slice(0, 12)
 
@@ -63,7 +66,8 @@ export function DatasetView({
 }) {
   const baseUrl = useLive((s) => s.serverUrl)
   const [datasets, setDatasets] = useState<Dataset[] | null>(null)
-  const [selected, setSelected] = useState('')
+  const [chosen, setChosen] = useKept(detailOf('datasets'), '')
+  const selected = (datasets?.find((d) => d.id === chosen) ?? datasets?.[0])?.id ?? ''
   const [examples, setExamples] = useState<DatasetExample[]>([])
   const [versions, setVersions] = useState<DatasetVersion[]>([])
   const [openVersion, setOpenVersion] = useState<number | null>(null)
@@ -73,10 +77,7 @@ export function DatasetView({
   useEffect(() => {
     if (!visible) return
     fetchDatasets(baseUrl).then(
-      (list) => {
-        setDatasets(list)
-        setSelected((current) => current || list[0]?.id || '')
-      },
+      setDatasets,
       (e) => setError(message(e)),
     )
   }, [visible, baseUrl])
@@ -138,7 +139,7 @@ export function DatasetView({
                 className="workspace-input"
                 value={selected}
                 onChange={(e) => {
-                  setSelected(e.target.value)
+                  setChosen(e.target.value)
                   setOpenVersion(null)
                 }}
               >
@@ -234,6 +235,7 @@ export function DatasetView({
                       void act(() => freezeDataset(baseUrl, selected, ratios))
                     }
                   >
+                    <Icon name="lock" />
                     Freeze version
                   </button>
                 </div>
@@ -409,6 +411,7 @@ function ExampleCard({
               Cancel
             </button>
             <button type="submit" className="btn btn-primary">
+              <Icon name="save" />
               {mode === 'reject' ? 'Save rejection' : 'Save correction'}
             </button>
           </div>
@@ -420,9 +423,11 @@ function ExampleCard({
             className="btn btn-danger"
             onClick={() => setMode('reject')}
           >
+            <Icon name="close" />
             Reject
           </button>
           <button type="button" className="btn" onClick={startCorrection}>
+            <Icon name="edit" />
             Correct
           </button>
           <button
@@ -430,6 +435,7 @@ function ExampleCard({
             className="btn btn-primary"
             onClick={() => void onReview('approve')}
           >
+            <Icon name="check" />
             Approve
           </button>
         </div>

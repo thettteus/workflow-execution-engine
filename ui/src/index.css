@@ -1030,6 +1030,10 @@ details[open] > summary::before {
   white-space: nowrap;
 }
 
+.docs-text td:not(:first-child) code {
+  overflow-wrap: anywhere;
+}
+
 .docs-text td:first-child code {
   background: none;
   padding: 0;
@@ -1270,7 +1274,13 @@ details[open] > summary::before {
   }
 }
 
-@media (max-width: 860px) {
+@container workspace (width < 1100px) {
+  .docs-text td:first-child {
+    white-space: normal;
+  }
+}
+
+@container workspace (width <= 860px) {
   .docs {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
@@ -5814,21 +5824,21 @@ kbd {
   max-height: 20rem;
 }
 
-@media (width < 54rem) {
+@container workspace (width < 54rem) {
   .evaluation-case-grid,
   .evaluation-empty {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (width < 40rem) {
+@container workspace (width < 40rem) {
   .evaluation-matrices,
   .evaluation-ledger {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 
-@media (max-width: 700px) {
+@container workspace (width <= 700px) {
   .welcome-layout {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -9921,7 +9931,8 @@ select.value-select:not([multiple], [size]) {
   }
 
   .flow,
-  .eval-ticks {
+  .eval-ticks,
+  .inspector-dock {
     animation: none;
   }
 
