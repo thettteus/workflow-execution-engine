@@ -1,8 +1,10 @@
 import type { RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AnswerFields } from './AnswerFields'
-import { Field, ListField } from './fields'
+import { ChangesDialog } from './ChangesDialog'
+import { CrossIcon, Field, LinesField, ListField, Part } from './fields'
+import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
 import {
@@ -12,6 +14,9 @@ import {
   saveWorker,
 } from '../liveClient'
 import type { Connection } from '../core/audit'
+import { definitionChanges, withFile } from '../core/definitionChanges'
+import { focusOnOpen } from '../core/keyboard'
+import { countOf } from '../core/labels'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
@@ -23,7 +28,8 @@ import {
   type ProviderOption,
   useLocalModels,
 } from '../modelSelection'
-import { rememberWorker, unsavedSteps } from '../workerModels'
+import { rememberWorker, useUnsavedSteps, useWorker } from '../workerModels'
+import { Icon } from './Icon'
 
 interface LongText {
   title: string
@@ -31,10 +37,14 @@ interface LongText {
   onSave: (value: string) => void
 }
 
-// isEdited is false for a draft unchanged from the version it was loaded from:
-// saving it would make nothing new.
+// isEdited is false for a draft unchanged from the version it was loaded from,
+// or from the empty form of a step with no version yet: saving it would make
+// nothing new.
 function isEdited(draft: Worker, schemaText: string, versions: Worker[] | null) {
-  const loaded = versions?.find((v) => v.version === draft.version)
+  const loaded =
+    versions?.length === 0
+      ? blankWorker(draft.id, draft.version)
+      : versions?.find((v) => v.version === draft.version)
   return (
     !loaded ||
     JSON.stringify(draft) !== JSON.stringify(loaded) ||
@@ -42,9 +52,25 @@ function isEdited(draft: Worker, schemaText: string, versions: Worker[] | null) 
   )
 }
 
-// WorkerEditor sets up an AI step: the model, what to do, the rules, what a
-// good answer has and which fields it returns. The rest waits under More
-// settings (REQ-UI-38).
+/** The draft with the answer fields as they are typed, valid JSON or not. */
+function asTyped(draft: Worker, schemaText: string): Worker {
+  let outputSchema: unknown = schemaText
+  try {
+    outputSchema = JSON.parse(schemaText)
+  } catch {
+    // Shown as the text it is.
+  }
+  return {
+    ...draft,
+    contract: {
+      ...draft.contract,
+      outputSchema: outputSchema as Worker['contract']['outputSchema'],
+    },
+  }
+}
+
+// WorkerEditor sets up an AI step. What it should do comes first; everything
+// else is one line that says its current value and opens in place (REQ-UI-38).
 //
 // Saving never overwrites the file the edit started from: the server always
 // writes a new version, so the version list is also the way back to an older
@@ -57,14 +83,19 @@ export function WorkerEditor({
   workerRef,
   dir,
   serverUrl,
+  unsavedKey,
   onWorkerRefChange,
   onWorkerLoaded,
   persistVersion,
+  onAskAI,
+  reads,
   children,
 }: {
   workerRef: string
   dir: string
   serverUrl: string
+  /** Where what is not saved yet is kept. */
+  unsavedKey: string
   onWorkerRefChange: (newRef: string) => void
   persistVersion?: (
     previous: string,
@@ -74,11 +105,13 @@ export function WorkerEditor({
    *  Context Policy editor, M1.14c) read this Worker's own default policy
    *  without duplicating the fetch. */
   onWorkerLoaded?: (worker: Worker) => void
-  /** What the step itself adds to More settings. */
+  onAskAI?: () => void
+  /** What this step reads: kept in the workflow, not in this definition. */
+  reads?: ReactNode
+  /** What the step itself adds to Advanced. */
   children?: ReactNode
 }) {
   const [id = 'worker', version = '1.0.0'] = workerRef.split('@')
-  const unsavedKey = `${serverUrl}|${dir}|${id}`
   const local = useLocalModels(serverUrl, Boolean(persistVersion))
   const [versions, setVersions] = useState<Worker[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -100,6 +133,8 @@ export function WorkerEditor({
     ),
   ]
   const [expandedEditor, setExpandedEditor] = useState<LongText | null>(null)
+  // The edit itself, or the version to go to, while its changes are on screen.
+  const [reviewing, setReviewing] = useState<'edit' | Worker | null>(null)
 
   // Live, informational schema validation — debounced so typing stays smooth.
   // Two independent checks, mirroring the server (see the header comment):
@@ -143,7 +178,7 @@ export function WorkerEditor({
       const tiers = draft.model.cascade?.length ?? 0
       if (tiers > 0 && tiers > draft.contract.maxRetries) {
         messages.push(
-          `cascade has ${tiers} tier${tiers === 1 ? '' : 's'} but max retries is ${draft.contract.maxRetries}; raise max retries or remove a tier`,
+          `${tiers} fallback model${tiers === 1 ? '' : 's'} need at least ${tiers} max retries, not ${draft.contract.maxRetries}`,
         )
       }
       setEnvelopeErrors(messages)
@@ -162,7 +197,7 @@ export function WorkerEditor({
         const current =
           vs.find((v) => `${v.id}@${v.version}` === workerRef) ??
           vs[vs.length - 1]
-        const unsaved = unsavedSteps.get(unsavedKey)
+        const unsaved = useUnsavedSteps.getState()[unsavedKey]
         loadDraft(current ?? blankWorker(id, version))
         if (unsaved) {
           setDraft(unsaved.draft)
@@ -231,23 +266,31 @@ export function WorkerEditor({
 
   // Looking at another step must not throw away what was typed here.
   useEffect(() => {
-    if (!draft) return
-    if (versions?.length && isEdited(draft, schemaText, versions))
-      unsavedSteps.set(unsavedKey, { draft, schemaText })
-    else unsavedSteps.delete(unsavedKey)
-  }, [draft, schemaText, versions, unsavedKey])
+    // Until another definition has loaded, the draft is still of the last one.
+    if (draft?.id !== id) return
+    const edited = versions && isEdited(draft, schemaText, versions)
+    if (edited || useUnsavedSteps.getState()[unsavedKey])
+      useUnsavedSteps.setState({
+        [unsavedKey]: edited ? { draft, schemaText } : undefined,
+      })
+  }, [id, draft, schemaText, versions, unsavedKey])
 
   // A model changed on the canvas, or a saved AI edit, pins the step to a new
-  // version: follow it, keeping any unsaved edits to the rest of the draft.
+  // version, or writes the first one: follow it, keeping any unsaved edits to
+  // the rest of the draft.
+  const written = Boolean(useWorker(workerRef))
   useEffect(() => {
-    if (!draft || `${draft.id}@${draft.version}` === workerRef) return
+    if (!draft) return
+    const first = written && versions?.length === 0
+    if (`${draft.id}@${draft.version}` === workerRef && !first) return
     let cancelled = false
     fetchWorkerVersions(serverUrl, id, dir)
       .then((vs) => {
         const pinned = vs.find((v) => `${v.id}@${v.version}` === workerRef)
         if (cancelled || !pinned) return
         setVersions(vs)
-        if (!isEdited(draft, schemaText, versions)) {
+        // Edits that a saved AI draft carried are in this version already.
+        if (!useUnsavedSteps.getState()[unsavedKey]) {
           loadDraft(pinned)
           return
         }
@@ -266,7 +309,7 @@ export function WorkerEditor({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workerRef])
+  }, [workerRef, written])
 
   function loadDraft(w: Worker) {
     setDraft(w)
@@ -276,9 +319,8 @@ export function WorkerEditor({
     onWorkerLoaded?.(w)
   }
 
-  function pickVersion(version: string) {
-    const w = versions?.find((v) => v.version === version)
-    if (!w || saving || `${w.id}@${w.version}` === workerRef) return
+  function pickVersion(w: Worker) {
+    if (saving || `${w.id}@${w.version}` === workerRef) return
     if (!persistVersion) {
       onWorkerRefChange(`${w.id}@${w.version}`)
       loadDraft(w)
@@ -374,7 +416,7 @@ export function WorkerEditor({
         const saved = await write()
         onWorkerRefChange(`${saved.id}@${saved.version}`)
       }
-      setSavedNotice(modelOnly ? 'Model saved' : `saved as v${writtenVersion}`)
+      setSavedNotice(modelOnly ? 'Model saved' : `Saved as version ${writtenVersion}`)
     } catch (e) {
       setSaveError(e instanceof Error ? e.message : String(e))
     } finally {
@@ -404,239 +446,287 @@ export function WorkerEditor({
     void onSave(next)
   }
 
-  if (!draft) return <p className="text-xs text-neutral-400">loading…</p>
+  if (!draft) return <p className="field-hint">Loading…</p>
   const modelChosen =
     draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
   const edited = isEdited(draft, schemaText, versions)
+  const savedVersion = versions?.find((v) => v.version === draft.version)
+  const { contract } = draft
+  const setContract = (changes: Partial<Worker['contract']>) =>
+    setDraft({ ...draft, contract: { ...contract, ...changes } })
+  const cascade = draft.model.cascade ?? []
+  const asText = (title: string, value: string[], onChange: (value: string[]) => void) => (
+    <button
+      type="button"
+      className="field-action"
+      onClick={() =>
+        setExpandedEditor({
+          title,
+          value: value.join('\n'),
+          onSave: (text) => onChange(linesOf(text)),
+        })
+      }
+    >
+      Edit as text
+    </button>
+  )
 
   return (
-    <div className="step-form">
-      {loadError && (
-        <p className="permission">
-          The saved versions of <span className="font-mono">{id}</span> could
-          not be read, so the form starts empty: {loadError}
-        </p>
-      )}
-      <ModelChoice
-        value={draft.model}
-        options={providerOptions}
-        providerLabel="Model provider"
-        modelLabel="Model"
-        onChange={updateModel}
-        onCommit={(provider, model) =>
-          commitModel({ ...draft.model, provider, model })
-        }
-        disabled={saving}
-        showModelList={Boolean(persistVersion)}
-      />
-        {persistVersion && modelQualityNote(draft.model.model) && (
-          <div className="prepare-notice" role="status">
-            <strong>Small model</strong>
-            <span>{modelQualityNote(draft.model.model)}</span>
-          </div>
-        )}
-        {!providerOptions.some((o) => o.connected) && (
-          <p className="text-[11px] text-neutral-500">
-            For a custom server, open{' '}
-            <span className="font-medium text-neutral-700">Settings</span>,
-            choose{' '}
-            <span className="font-medium text-neutral-700">
-              Add custom server
-            </span>
-            , and save.
+    <div className="step-form step-setup">
+      <div className="step-form">
+        {loadError && (
+          <p className="permission">
+            The saved versions of <span className="font-mono">{id}</span> could
+            not be read, so the form starts empty: {loadError}
           </p>
         )}
-        {!modelChosen && (
-          <p
-            className="permission"
-            role="status"
-          >
-            Choose a provider and model for this AI step.
-          </p>
+        <Field
+          label="Instructions"
+          action={
+            <button
+              type="button"
+              className="field-action"
+              aria-label="Expand Instructions"
+              onClick={() =>
+                setExpandedEditor({
+                  title: 'Instructions',
+                  value: draft.objective,
+                  onSave: (value) => setDraft({ ...draft, objective: value }),
+                })
+              }
+            >
+              Expand
+            </button>
+          }
+        >
+          {(id) => (
+            <textarea
+              id={id}
+              rows={5}
+              className="step-instructions"
+              value={draft.objective}
+              placeholder="Say what this step should do. For example: read the issue and choose the label that fits it best."
+              onChange={(e) => setDraft({ ...draft, objective: e.target.value })}
+            />
+          )}
+        </Field>
+        {onAskAI && (
+          <button type="button" className="btn draft-entry" onClick={onAskAI}>
+            <StepIcon name="ai" />
+            {versions?.length ? 'Improve with AI' : 'Write with AI'}
+          </button>
         )}
-
-        {savedNotice === 'Model saved' && (
-          <p className="settings-success" role="status">
-            {savedNotice}
-          </p>
-        )}
-      <Field
-        label="Instructions"
-        action={
-          <ExpandButton
-            field="Instructions"
-            onClick={() =>
-              setExpandedEditor({
-                title: 'Instructions',
-                value: draft.objective,
-                onSave: (value) => setDraft({ ...draft, objective: value }),
-              })
-            }
-          />
-        }
-      >
-        {(id) => (
-          <textarea
-            id={id}
-            rows={4}
-            value={draft.objective}
-            placeholder="Read the issue and choose the label that fits it best."
-            onChange={(e) => setDraft({ ...draft, objective: e.target.value })}
-          />
-        )}
-      </Field>
-      <TextList
-        label="Rules"
-        hint="One on each line."
-        value={draft.constraints}
-        onChange={(constraints) => setDraft({ ...draft, constraints })}
-        onExpand={setExpandedEditor}
-      />
-      <TextList
-        label="Success criteria"
-        hint="What a good answer has. One on each line."
-        value={draft.contract.successCriteria}
-        onChange={(successCriteria) =>
-          setDraft({
-            ...draft,
-            contract: { ...draft.contract, successCriteria },
-          })
-        }
-        onExpand={setExpandedEditor}
-      />
-      <div className="field">
-        <div className="field-label">Answer</div>
-        <AnswerFields schemaText={schemaText} onChange={setSchemaText} />
-        {schemaError && <p className="text-xs text-red-600">{schemaError}</p>}
       </div>
 
-      <details className="inspector-disclosure">
-        <summary>More settings</summary>
-        <div className="step-form">
-          <Field label="Description">
-            {(id) => (
-              <input
-                id={id}
-                type="text"
-                value={draft.description ?? ''}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    description: e.target.value || undefined,
-                  })
-                }
-                placeholder="What this AI step does"
-              />
-            )}
-          </Field>
-          <Field label="Goal of the answer">
-            {(id) => (
-              <input
-                id={id}
-                type="text"
-                value={draft.contract.goal}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    contract: { ...draft.contract, goal: e.target.value },
-                  })
-                }
-              />
-            )}
-          </Field>
-          <TextList
-            label="Rules for the answer"
-            hint="One on each line."
-            value={draft.contract.rules}
-            onChange={(rules) =>
-              setDraft({ ...draft, contract: { ...draft.contract, rules } })
-            }
-            onExpand={setExpandedEditor}
-          />
-          <Field label="Temperature">
-            {(id) => (
-              <input
-                id={id}
-                type="number"
-                min={0}
-                max={2}
-                step={0.1}
-                placeholder="Default"
-                value={
-                  typeof draft.model.params?.temperature === 'number'
-                    ? draft.model.params.temperature
-                    : ''
-                }
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    model: withTemperature(draft.model, e.target.value),
-                  })
-                }
-                onBlur={(e) =>
-                  commitModel(
-                    withTemperature(draft.model, e.currentTarget.value),
-                  )
-                }
-              />
-            )}
-          </Field>
-          <Field
-            label="Max retries"
-            hint="How often to ask again when the answer does not fit."
+      <div className="step-form">
+        <div className="rows">
+          <Part
+            label="Model"
+            value={draft.model.model}
+            needed={modelChosen ? undefined : 'Choose a model'}
           >
-            {(id) => (
-              <input
-                id={id}
-                type="number"
-                min={0}
-                value={draft.contract.maxRetries}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    contract: {
-                      ...draft.contract,
-                      maxRetries: Number(e.target.value),
-                    },
-                  })
-                }
-              />
+            <ModelChoice
+              value={draft.model}
+              options={providerOptions}
+              providerLabel="Model provider"
+              modelLabel="Model"
+              onChange={updateModel}
+              onCommit={(provider, model) =>
+                commitModel({ ...draft.model, provider, model })
+              }
+              disabled={saving}
+              showModelList={Boolean(persistVersion)}
+            />
+            {persistVersion && modelQualityNote(draft.model.model) && (
+              <div className="prepare-notice" role="status">
+                <strong>Small model</strong>
+                <span>{modelQualityNote(draft.model.model)}</span>
+              </div>
             )}
-          </Field>
-          <CascadeEditor
-            tiers={draft.model.cascade ?? []}
-            providerOptions={providerOptions}
-            defaultProvider={draft.model.provider}
-            onChange={(cascade) =>
-              setDraft({
-                ...draft,
-                model: {
-                  ...draft.model,
-                  cascade: cascade.length > 0 ? cascade : undefined,
-                },
-              })
-            }
-          />
-          <Field label="Answer as JSON Schema">
-            {(id) => (
-              <textarea
-                id={id}
-                className="font-mono"
-                rows={6}
-                value={schemaText}
-                onChange={(e) => setSchemaText(e.target.value)}
-              />
+            {!providerOptions.some((o) => o.connected) && (
+              <p className="field-hint">
+                For a custom server, open <strong>Settings</strong>, choose{' '}
+                <strong>Add custom server</strong>, and save.
+              </p>
             )}
-          </Field>
-          <TextList
-            label="Tools"
-            hint="Named in the step's definition. One on each line."
-            value={draft.tools}
-            onChange={(tools) => setDraft({ ...draft, tools })}
-          />
-          {children}
+            <Field
+              label="Temperature"
+              hint="Lower gives steadier answers. Empty uses the model's own."
+            >
+              {(id, hintId) => (
+                <input
+                  id={id}
+                  aria-describedby={hintId}
+                  type="number"
+                  min={0}
+                  max={2}
+                  step={0.1}
+                  placeholder="Default"
+                  value={
+                    typeof draft.model.params?.temperature === 'number'
+                      ? draft.model.params.temperature
+                      : ''
+                  }
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      model: withTemperature(draft.model, e.target.value),
+                    })
+                  }
+                  onBlur={(e) =>
+                    commitModel(
+                      withTemperature(draft.model, e.currentTarget.value),
+                    )
+                  }
+                />
+              )}
+            </Field>
+            {savedNotice === 'Model saved' && (
+              <p className="settings-success" role="status">
+                {savedNotice}
+              </p>
+            )}
+          </Part>
+          {reads}
+          <Part label="Rules" value={countOf(draft.constraints, 'rule')}>
+            <LinesField
+              label="Rules"
+              item="rule"
+              value={draft.constraints}
+              placeholder="Cite a line number for every issue."
+              onChange={(constraints) => setDraft({ ...draft, constraints })}
+              action={asText('Rules', draft.constraints, (constraints) =>
+                setDraft({ ...draft, constraints }),
+              )}
+            />
+          </Part>
+          <Part label="Answer" value={answerNames(schemaText)}>
+            <p className="field-hint">
+              What this step hands to the steps after it.
+            </p>
+            <AnswerFields schemaText={schemaText} onChange={setSchemaText} />
+          </Part>
+          <Part
+            label="Success criteria"
+            value={countOf(contract.successCriteria, 'criterion', 'criteria')}
+          >
+            <p className="field-hint">What a good answer has.</p>
+            <LinesField
+              label="Success criteria"
+              item="criterion"
+              value={contract.successCriteria}
+              placeholder="Every issue names a file and a line."
+              onChange={(successCriteria) => setContract({ successCriteria })}
+              action={asText(
+                'Success criteria',
+                contract.successCriteria,
+                (successCriteria) => setContract({ successCriteria }),
+              )}
+            />
+          </Part>
+          <Part
+            label="Retries"
+            value={[
+              contract.maxRetries > 0 ? `Up to ${contract.maxRetries}` : 'None',
+              ...cascade.map((tier) => tier.model).filter(Boolean),
+            ].join(', then ')}
+          >
+            <Field
+              label="Max retries"
+              hint="How often to ask again when the answer does not have the right fields."
+            >
+              {(id, hintId) => (
+                <input
+                  id={id}
+                  aria-describedby={hintId}
+                  type="number"
+                  min={0}
+                  value={contract.maxRetries}
+                  onChange={(e) =>
+                    setContract({ maxRetries: Number(e.target.value) })
+                  }
+                />
+              )}
+            </Field>
+            <CascadeEditor
+              tiers={cascade}
+              providerOptions={providerOptions}
+              defaultProvider={draft.model.provider}
+              onChange={(cascade) =>
+                setDraft({
+                  ...draft,
+                  model: {
+                    ...draft.model,
+                    cascade: cascade.length > 0 ? cascade : undefined,
+                  },
+                })
+              }
+            />
+          </Part>
+          <Part label="Advanced">
+            <Field label="Description">
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={draft.description ?? ''}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      description: e.target.value || undefined,
+                    })
+                  }
+                  placeholder="What this AI step does"
+                />
+              )}
+            </Field>
+            <Field label="Goal of the answer">
+              {(id) => (
+                <input
+                  id={id}
+                  type="text"
+                  value={contract.goal}
+                  onChange={(e) => setContract({ goal: e.target.value })}
+                />
+              )}
+            </Field>
+            <div className="field">
+              <div className="field-label">Rules for the answer</div>
+              <LinesField
+                label="Rules for the answer"
+                item="rule"
+                value={contract.rules}
+                onChange={(rules) => setContract({ rules })}
+                action={asText('Rules for the answer', contract.rules, (rules) =>
+                  setContract({ rules }),
+                )}
+              />
+            </div>
+            <Field label="Answer as JSON Schema">
+              {(id) => (
+                <textarea
+                  id={id}
+                  className="font-mono"
+                  rows={6}
+                  value={schemaText}
+                  onChange={(e) => setSchemaText(e.target.value)}
+                />
+              )}
+            </Field>
+            <ListField
+              label="Tools"
+              hint="Named in the step's definition. One on each line."
+              value={draft.tools}
+              onChange={(tools) => setDraft({ ...draft, tools })}
+            />
+            {children}
+          </Part>
         </div>
-      </details>
+        {schemaError && (
+          <p className="text-xs text-red-600" role="alert">
+            {schemaError}
+          </p>
+        )}
         {envelopeErrors.length > 0 && (
           <div className="permission">
             <p className="font-medium">
@@ -651,21 +741,42 @@ export function WorkerEditor({
             </ul>
           </div>
         )}
-      <div className="step-save">
+      </div>
+
+      <div className="step-save" data-edited={edited}>
         <div className="step-save-row">
-          {Boolean(versions?.length) && (
+          {versions?.length ? (
             <select
               value={draft.version}
-              onChange={(e) => pickVersion(e.target.value)}
+              onChange={(e) =>
+                setReviewing(
+                  versions.find((v) => v.version === e.target.value) ?? null,
+                )
+              }
               aria-label="Step version"
+              title="Step version"
               disabled={saving}
             >
-              {versions?.map((v) => (
+              {versions.map((v) => (
                 <option key={v.version} value={v.version}>
-                  {v.version} — {truncate(v.objective, 40)}
+                  {v.version === draft.version
+                    ? `Version ${v.version}`
+                    : `${v.version} — ${truncate(v.objective, 40)}`}
                 </option>
               ))}
             </select>
+          ) : (
+            <span />
+          )}
+          {edited && savedVersion && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setReviewing('edit')}
+            >
+              <Icon name="view" />
+              See changes
+            </button>
           )}
           <button
             type="button"
@@ -673,29 +784,94 @@ export function WorkerEditor({
             onClick={() => void onSave()}
             disabled={saving || !modelChosen || !edited}
           >
-            {saving
-              ? 'Saving…'
-              : versions?.length === 0 && !loadError
-                ? 'Save step'
-                : 'Save as new version'}
+            <Icon name="save" />
+            {saving ? 'Saving…' : 'Save step'}
           </button>
-          {savedNotice && savedNotice !== 'Model saved' && (
-            <span className="text-xs text-emerald-700" role="status">
-              {savedNotice}
-            </span>
-          )}
         </div>
-        {edited && (
-          <p className="field-hint">
-            Not saved yet. Saves as{' '}
-            <span className="font-mono">
-              {id}@{nextVersionAfter(versions)}
-            </span>
-            {versions?.length ? '; the version before it stays in the list.' : '.'}
+        {saveError ? (
+          <p className="text-xs text-red-600" role="alert">
+            {saveError}
           </p>
+        ) : edited || !modelChosen ? (
+          <p className="field-hint">
+            {modelChosen
+              ? `Not saved yet. Saving makes version ${nextVersionAfter(versions)}${versions?.length ? ' and keeps the ones before it.' : '.'}`
+              : 'Choose a model to save this step.'}
+          </p>
+        ) : (
+          savedNotice &&
+          savedNotice !== 'Model saved' && (
+            <p className="field-hint" role="status">
+              {savedNotice}
+            </p>
+          )
         )}
-        {saveError && <p className="text-xs text-red-600">{saveError}</p>}
       </div>
+      {reviewing && (
+        <ChangesDialog
+          title={
+            reviewing === 'edit'
+              ? 'Changes in this step'
+              : `Go to version ${reviewing.version}`
+          }
+          description={
+            reviewing === 'edit'
+              ? `Compared with version ${draft.version}. Nothing is saved until you choose to.`
+              : `What changes in this step.${edited ? ' Your edits that are not saved will be lost.' : ''}`
+          }
+          files={definitionChanges(
+            {
+              workers:
+                reviewing === 'edit' && savedVersion
+                  ? [savedVersion]
+                  : [asTyped(draft, schemaText)],
+            },
+            {
+              workers: [
+                reviewing === 'edit' ? asTyped(draft, schemaText) : reviewing,
+              ],
+            },
+          )}
+          onEdit={
+            reviewing === 'edit'
+              ? (name, text) => {
+                  try {
+                    const { workers } = withFile(
+                      { workers: [asTyped(draft, schemaText)] },
+                      name,
+                      text,
+                    )
+                    setDraft(workers[0])
+                    setSchemaText(
+                      JSON.stringify(workers[0].contract.outputSchema ?? {}, null, 2),
+                    )
+                  } catch (e) {
+                    return e instanceof Error ? e.message : String(e)
+                  }
+                }
+              : undefined
+          }
+          onClose={() => setReviewing(null)}
+        >
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={
+              saving || (reviewing === 'edit' && (!modelChosen || !edited))
+            }
+            onClick={() => {
+              setReviewing(null)
+              if (reviewing === 'edit') void onSave()
+              else pickVersion(reviewing)
+            }}
+          >
+            <Icon name={reviewing === 'edit' ? 'save' : 'history'} />
+            {reviewing === 'edit'
+              ? 'Save step'
+              : `Use version ${reviewing.version}`}
+          </button>
+        </ChangesDialog>
+      )}
       {expandedEditor && (
         <LongTextModal
           title={expandedEditor.title}
@@ -709,6 +885,16 @@ export function WorkerEditor({
       )}
     </div>
   )
+}
+
+// The names of the fields an answer has, or that it is free text.
+function answerNames(schemaText: string): string {
+  try {
+    const { properties } = JSON.parse(schemaText) as { properties?: object }
+    return Object.keys(properties ?? {}).join(', ') || 'No fields yet'
+  } catch {
+    return 'Not valid JSON'
+  }
 }
 
 function blankWorker(id: string, version: string): Worker {
@@ -913,56 +1099,6 @@ function ModelChoice({
   )
 }
 
-function ExpandButton({
-  field,
-  onClick,
-}: {
-  field: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      className="field-action"
-      onClick={onClick}
-      aria-label={`Expand ${field}`}
-    >
-      Expand
-    </button>
-  )
-}
-
-function TextList({
-  onExpand,
-  ...list
-}: {
-  label: string
-  hint: string
-  value: string[]
-  onChange: (value: string[]) => void
-  onExpand?: (editor: LongText) => void
-}) {
-  return (
-    <ListField
-      {...list}
-      action={
-        onExpand && (
-          <ExpandButton
-            field={list.label}
-            onClick={() =>
-              onExpand({
-                title: list.label,
-                value: list.value.join('\n'),
-                onSave: (value) => list.onChange(linesOf(value)),
-              })
-            }
-          />
-        )
-      }
-    />
-  )
-}
-
 function linesOf(text: string): string[] {
   return text
     .split('\n')
@@ -989,6 +1125,21 @@ function LongTextModal({
   onSave: (value: string) => void
 }) {
   const [draft, setDraft] = useState(value)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const file = useRef<HTMLInputElement>(null)
+
+  async function readFile(input: HTMLInputElement) {
+    const chosen = input.files?.[0]
+    if (!chosen) return
+    try {
+      setDraft(await chosen.text())
+      setFileError(null)
+    } catch {
+      setFileError(`Could not read ${chosen.name}.`)
+    }
+    input.value = '' // the same file can be chosen again
+  }
+
   return (
     <WorkspaceDialog
       title={title}
@@ -997,7 +1148,7 @@ function LongTextModal({
     >
       <div className="dialog-content flex flex-col">
         <textarea
-          autoFocus
+          ref={focusOnOpen}
           aria-label={title}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
@@ -1005,6 +1156,29 @@ function LongTextModal({
         />
       </div>
       <div className="dialog-footer">
+        <span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => file.current?.click()}
+          >
+            <Icon name="file" />
+            Use a Markdown file
+          </button>
+          {fileError && (
+            <span className="ml-3 text-xs text-red-600" role="alert">
+              {fileError}
+            </span>
+          )}
+        </span>
+        <input
+          ref={file}
+          type="file"
+          hidden
+          accept=".md,.markdown,.txt,text/markdown,text/plain"
+          aria-label={`Markdown file for ${title}`}
+          onChange={(e) => void readFile(e.currentTarget)}
+        />
         <button type="button" className="btn" onClick={onCancel}>
           Cancel
         </button>
@@ -1013,6 +1187,7 @@ function LongTextModal({
           className="btn btn-primary"
           onClick={() => onSave(draft)}
         >
+          <Icon name="check" />
           Apply
         </button>
       </div>
@@ -1038,33 +1213,33 @@ function CascadeEditor({
   return (
     <fieldset className="block">
       <legend className="field-label">Fallback models</legend>
-      <p className="text-[11px] text-neutral-500">
-        Tried in order when an answer does not fit, one for each retry.
+      <p className="field-hint">
+        Each retry asks the next one, so a cheaper model can go first.
       </p>
       {tiers.map((tier, i) => (
         <div
           key={i}
           className="mt-1 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-end gap-2"
         >
-          <span className="pb-1.5 font-mono text-[11px] text-neutral-500">
+          <span className="pb-1.5 font-mono text-xs text-neutral-500">
             {i + 1}.
           </span>
           <ModelChoice
             value={tier}
             options={providerOptions}
-            providerLabel={`cascade tier ${i + 1} provider`}
-            modelLabel={`cascade tier ${i + 1} model`}
+            providerLabel={`Fallback ${i + 1} provider`}
+            modelLabel={`Fallback ${i + 1} model`}
             onChange={(provider, model) =>
               setTier(i, { ...tier, provider, model })
             }
           />
           <button
             type="button"
-            aria-label={`remove cascade tier ${i + 1}`}
+            aria-label={`Remove fallback ${i + 1}`}
             onClick={() => onChange(tiers.filter((_, j) => j !== i))}
-            className="mb-0.5 rounded px-1.5 py-1 text-xs text-neutral-500 hover:bg-neutral-100"
+            className="icon-button"
           >
-            ×
+            <CrossIcon />
           </button>
         </div>
       ))}
@@ -1076,9 +1251,9 @@ function CascadeEditor({
             providerOptions.find((o) => o.id === provider)?.models[0] ?? ''
           onChange([...tiers, { provider, model }])
         }}
-        className="mt-1 rounded border border-neutral-300 px-2 py-0.5 text-xs text-neutral-700 hover:bg-neutral-50"
+        className="btn mt-1"
       >
-        Add tier
+        Add fallback model
       </button>
     </fieldset>
   )

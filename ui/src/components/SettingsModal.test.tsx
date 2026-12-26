@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import type { Connection } from '../core/audit'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { SettingsModal } from './SettingsModal'
@@ -33,6 +34,28 @@ describe('SettingsModal', () => {
     })
   })
 
+  it.each(['Save settings', 'Close'])('saves a typed key with %s, and says when it could not', async (button) => {
+    const connections: Connection[] = [{ id: 'openai', label: 'OpenAI', kind: 'model-provider', type: 'openai', secretEnv: 'OPENAI_API_KEY' }]
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({ OPENAI_API_KEY: false })
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({ connections })
+    vi.spyOn(liveClient, 'saveSettings').mockImplementation(async (_server, settings) => settings)
+    const setSecret = vi.spyOn(liveClient, 'setSecret').mockRejectedValueOnce(new Error('offline')).mockResolvedValue()
+    const close = vi.fn()
+    render(<SettingsModal open onOpenChange={close} />)
+    const key = await screen.findByLabelText('OpenAI secret')
+    fireEvent.change(key, { target: { value: ' sk-typed ' } })
+
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    expect(await screen.findByText('Save failed: the key of OpenAI was not saved.')).toBeInTheDocument()
+    expect(key).toHaveValue(' sk-typed ')
+    expect(close).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: button }))
+    await waitFor(() => expect(key).toHaveValue(''))
+    expect(setSecret).toHaveBeenLastCalledWith('http://127.0.0.1:7676', 'OPENAI_API_KEY', 'sk-typed')
+    if (button === 'Close') await waitFor(() => expect(close).toHaveBeenCalledWith(false))
+  })
+
   it('starts clean without expanded provider/env-var rows', async () => {
     vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
@@ -63,6 +86,7 @@ describe('SettingsModal', () => {
     const setSecretSpy = vi
       .spyOn(liveClient, 'setSecret')
       .mockResolvedValue(undefined)
+    const before = useLive.getState().settingsRevision
     render(<SettingsModal open onOpenChange={() => {}} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add OpenAI' }))
@@ -75,7 +99,9 @@ describe('SettingsModal', () => {
     // is already true and needs no wall-clock budget of its own. Chaining three
     // separate waits here made the test flaky under a loaded full-suite run,
     // where 33 parallel jsdom files can starve a 1s budget.
-    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(await screen.findByText('Saved. Kept until the WEE server restarts.')).toBeInTheDocument()
+    // The rest of the app reads the keys again.
+    expect(useLive.getState().settingsRevision).toBeGreaterThan(before)
     expect(setSecretSpy).toHaveBeenCalledWith(
       'http://127.0.0.1:7676',
       'OPENAI_API_KEY',
@@ -212,6 +238,41 @@ describe('SettingsModal', () => {
     await waitFor(() => expect(saveSpy).toHaveBeenCalled())
     expect(saveSpy.mock.calls[0][1]).toMatchObject({ defaultBudgetUsd: 2.5 })
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Saved' })).toBeInTheDocument()
+  })
+
+  it('confirms a save only when the key is saved too, and only until the next change', async () => {
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      connections: [
+        { id: 'github', label: 'GitHub', kind: 'change-source', type: 'github', secretEnv: 'GITHUB_AUTH_HEADER' },
+      ],
+    })
+    vi.spyOn(liveClient, 'saveSettings').mockImplementation(async (_url, settings) => settings)
+    let accept = () => {}
+    vi.spyOn(liveClient, 'setSecret').mockReturnValue(new Promise((resolve) => (accept = () => resolve(undefined))))
+    const { rerender } = render(<SettingsModal open initialSection="sources" onOpenChange={() => {}} />)
+
+    const key = await screen.findByLabelText('GitHub secret')
+    expect(key).toHaveAttribute('autocomplete', 'new-password')
+    fireEvent.change(key, { target: { value: 'github_pat_one' } })
+    expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    await waitFor(() => expect(liveClient.setSecret).toHaveBeenCalled())
+    expect(screen.getByText('Saving settings…')).not.toHaveAttribute('data-state')
+    expect(screen.queryByText('Settings saved.')).not.toBeInTheDocument()
+
+    accept()
+    expect(await screen.findByText('Settings saved.')).toHaveAttribute('data-state', 'ok')
+    fireEvent.change(key, { target: { value: 'github_pat_two' } })
+    expect(screen.getByText('Unsaved changes.')).toBeInTheDocument()
+    expect(screen.queryByText(/saved\./i)).not.toBeInTheDocument()
+
+    fireEvent.change(key, { target: { value: '' } })
+    expect(screen.getByText('Settings saved.')).toBeInTheDocument()
+    rerender(<SettingsModal open={false} onOpenChange={() => {}} />)
+    rerender(<SettingsModal open onOpenChange={() => {}} />)
+    expect(screen.queryByText('Settings saved.')).not.toBeInTheDocument()
   })
 
   it('persists notification rules as non-secret settings', async () => {
@@ -223,7 +284,9 @@ describe('SettingsModal', () => {
     render(<SettingsModal open onOpenChange={() => {}} />)
 
     fireEvent.click(await screen.findByRole('button', { name: 'Notifications' }))
-    fireEvent.click(screen.getByLabelText('Browser notifications after permission'))
+    fireEvent.click(screen.getByRole('switch', { name: 'Browser notifications' }))
+    expect(screen.queryByLabelText('Quiet hours start')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('switch', { name: 'Quiet hours' }))
     fireEvent.change(screen.getByLabelText('Quiet hours start'), {
       target: { value: '21:00' },
     })
@@ -232,7 +295,7 @@ describe('SettingsModal', () => {
     await waitFor(() => expect(saveSpy).toHaveBeenCalled())
     expect(saveSpy.mock.calls.at(-1)?.[1].notifications).toMatchObject({
       browserEnabled: true,
-      quietHours: { start: '21:00' },
+      quietHours: { enabled: true, start: '21:00' },
     })
     expect(JSON.stringify(saveSpy.mock.calls.at(-1)?.[1])).not.toContain('sk-')
   })

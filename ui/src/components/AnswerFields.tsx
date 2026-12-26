@@ -1,26 +1,8 @@
 import { useState } from 'react'
 
+import { kindOf, kinds, type Kind, type Schema } from '../core/answerSchema'
 import { CrossIcon } from './fields'
-
-type Schema = Record<string, unknown>
-
-const kinds = {
-  text: 'Text',
-  number: 'Number',
-  yesno: 'Yes or no',
-  choice: 'One of',
-  list: 'List of text',
-} as const
-type Kind = keyof typeof kinds
-
-function kindOf(field: Schema): Kind | null {
-  if (Array.isArray(field.enum)) return field.enum.every((v) => typeof v === 'string') ? 'choice' : null
-  if (field.type === 'string') return 'text'
-  if (field.type === 'number' || field.type === 'integer') return 'number'
-  if (field.type === 'boolean') return 'yesno'
-  if (field.type === 'array' && (field.items as Schema | undefined)?.type === 'string') return 'list'
-  return null
-}
+import { Icon } from './Icon'
 
 function fieldOf(kind: Kind, before: Schema): Schema {
   const kept = typeof before.description === 'string' ? { description: before.description } : {}
@@ -53,7 +35,7 @@ export function AnswerFields({
   if (!parsed)
     return (
       <p className="field-hint">
-        This answer is described as JSON only. Edit it under More settings.
+        This answer is described as JSON only. Edit it under Advanced.
       </p>
     )
   const { schema, fields } = parsed
@@ -105,7 +87,7 @@ export function AnswerFields({
               ))}
               {!kind && (
                 <option value="other" disabled>
-                  Other (JSON)
+                  Custom
                 </option>
               )}
             </select>
@@ -136,6 +118,7 @@ export function AnswerFields({
           save([...fields, [name, { type: 'string' }]], [...required, name])
         }}
       >
+        <Icon name="plus" />
         Add field
       </button>
     </div>

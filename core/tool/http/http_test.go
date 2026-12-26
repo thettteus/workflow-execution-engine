@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
+	"github.com/thettteus/workflow-execution-engine/core/tool"
 	httptool "github.com/thettteus/workflow-execution-engine/core/tool/http"
 )
 
@@ -169,6 +172,35 @@ func TestFailOnStatusRejectsHTTPErrorBody(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "status 404") || !strings.Contains(err.Error(), "Not Found") {
 		t.Fatalf("error should include status and body preview, got %v", err)
+	}
+}
+
+// TestFailedStatusSaysWhatToDo: the person reads what the server answered and
+// what to do about it, not the JSON around it.
+func TestFailedStatusSaysWhatToDo(t *testing.T) {
+	for _, tc := range []struct {
+		status           int
+		body, text, hint string
+	}{
+		{http.StatusUnauthorized, `{"message":"Bad credentials","status":"401"}`, "did not accept the key or token", "or clear it"},
+		{http.StatusForbidden, `{"message":"Resource not accessible by personal access token"}`, "refused", "permission"},
+		{http.StatusNotFound, `{"message":"Not Found"}`, "found nothing", "address"},
+		{http.StatusUnprocessableEntity, `{"message":"Validation Failed","errors":[{"field":"head"}]}`, `"field":"head"`, "request"},
+		{http.StatusBadGateway, `down`, "down", "later"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = io.WriteString(w, tc.body)
+		}))
+		_, err := httptool.New([]string{hostOf(t, srv.URL)}, srv.Client()).Execute(context.Background(), json.RawMessage(`{"method":"GET","url":"`+srv.URL+`","failOnStatus":true}`))
+		srv.Close()
+		d, ok := diagnostic.From(err)
+		if !ok || !strings.Contains(d.LikelyFix, tc.hint) || !strings.Contains(err.Error(), tc.text) {
+			t.Errorf("status %d: got %v", tc.status, err)
+		}
+		if tc.status == http.StatusUnauthorized && (!strings.Contains(err.Error(), "Bad credentials") || strings.Contains(err.Error(), "{")) {
+			t.Errorf("the answer of the server should read as a sentence, got %v", err)
+		}
 	}
 }
 
@@ -357,6 +389,42 @@ func TestBodyJSONResponseAbsentForNonJSONBody(t *testing.T) {
 	}
 	if _, present := r["bodyJson"]; present {
 		t.Error("bodyJson should be absent when the response body is not a JSON object/array")
+	}
+}
+
+// An image or a PDF is recorded whole, through the same schema check as text.
+func TestBinaryResponseKeepsItsBytes(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00")
+	unknown := []byte("\x00\xff\xfe\x01")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/font" {
+			w.Header().Set("Content-Type", "font/woff2; v=1")
+			_, _ = w.Write(unknown)
+			return
+		}
+		_, _ = w.Write(png)
+	}))
+	defer srv.Close()
+
+	client := httptool.New([]string{hostOf(t, srv.URL)}, srv.Client())
+	for path, want := range map[string]struct {
+		bytes       []byte
+		contentType string
+	}{"/chart": {png, "image/png"}, "/font": {unknown, "font/woff2"}} {
+		out, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"method":"GET","url":"`+srv.URL+path+`"}`), nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		var got struct {
+			Body, ContentType string
+			BodyBase64        []byte
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.BodyBase64, want.bytes) || got.ContentType != want.contentType || got.Body != "" {
+			t.Errorf("%s: got %+v", path, got)
+		}
 	}
 }
 

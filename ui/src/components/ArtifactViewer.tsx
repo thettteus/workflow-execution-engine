@@ -1,116 +1,250 @@
-import DOMPurify from 'dompurify'
-import { marked } from 'marked'
-import { useEffect, useState } from 'react'
-import { Diff, Hunk, parseDiff } from 'react-diff-view'
-import 'react-diff-view/style/index.css'
-import type { HighlighterCore } from 'shiki'
+import { useState, type ComponentProps, type ReactNode } from 'react'
 
+import { artifactURL, downloadName, fieldArtifact, isLong, type Artifact } from '../core/artifact'
 import type { NodeRecord } from '../core/audit'
-import { contentDataURL, contentText } from '../core/audit'
+import { contentText } from '../core/audit'
 import {
+  folderListing,
+  folderSummary,
   formatBytes,
+  formatSize,
   generatedCodeResult,
-  httpResult,
+  isObject,
   lineCount,
   parsedJSON,
   reviewResult,
   riskReport,
+  type FolderEntry,
   type GeneratedCodeResult,
   type ReviewResult,
   type RiskReport,
 } from '../core/artifactPresentation'
+import { useOpenFindings } from '../dismissed'
+import { LANGUAGES, languageOf } from '../highlighter'
+import { useArtifact } from '../stepArtifact'
+import { ArtifactView } from './ArtifactView'
+import { Code } from './Code'
+import { CopyButton } from './CopyButton'
+import { Findings } from './Findings'
+import { Icon } from './Icon'
+import { OpenPage } from './OpenPage'
 
-// ArtifactViewer renders a node's recorded artifact by type (REQ-UI-04): Diff,
-// Markdown, JSON, Code, TestResult, Report, Image, and a generic File download
-// for everything else (Metrics included — a JSON blob, so it shares JSONView).
-// A raw-JSON fallback always exists (dumped via <RawView>), so an artifact type
-// the switch doesn't special-case is still legible, never blank chrome.
-export function ArtifactViewer({ record }: { record: NodeRecord | undefined }) {
+// ArtifactViewer shows what a step made as the thing it is (REQ-UI-04,
+// REQ-UI-63): a diff, a rendered Markdown text, a file in its colors, an image,
+// a PDF, a review. The recorded JSON stays one press away.
+export function ArtifactViewer({
+  record,
+  name = 'output',
+  step,
+  onLeave,
+}: {
+  record: NodeRecord | undefined
+  /** What a downloaded copy is called, without its extension. */
+  name?: string
+  /** The step it came from, when its run is on screen: its findings then have
+   *  what to do about each. */
+  step?: string
+  /** Closes what the output is read in, for an action that leads elsewhere. */
+  onLeave?: () => void
+}) {
   if (!record || !record.hash) {
-    return <p className="text-xs text-neutral-400">no artifact yet</p>
+    return <p className="text-xs text-neutral-400">No output yet</p>
   }
+  if (!record.content) {
+    return <p className="text-xs text-neutral-400">The record of this run does not have its content.</p>
+  }
+  return (
+    <div>
+      <OutputContent record={record} name={name} step={step} onLeave={onLeave} />
+      <p className="output-record">
+        Recorded as {record.type ?? 'unknown'} {record.hash}
+      </p>
+    </div>
+  )
+}
 
+interface ViewProps {
+  record: NodeRecord
+  name: string
+  step?: string
+  onLeave?: () => void
+}
+
+function OutputContent({ record, name, step, onLeave }: ViewProps) {
+  const artifact = useArtifact(record, step)
+  if (artifact) return <ArtifactOutput record={record} name={name} artifact={artifact} />
   switch (record.type) {
-    case 'diff':
-      return <DiffView record={record} />
-    case 'markdown':
-    case 'report':
-      return <MarkdownView record={record} />
-    case 'json':
-    case 'metrics':
-      return <JSONView record={record} />
     case 'code':
-      return <CodeView record={record} />
+      return <CodeView record={record} name={name} />
     case 'test-result':
-      return <TestResultView record={record} />
-    case 'image':
-      return <ImageView record={record} />
-    case 'file':
-      return <FileView record={record} />
+      return <TestResultView record={record} name={name} />
     default:
-      return <RawView record={record} />
+      return <AnswerOutput record={record} name={name} step={step} onLeave={onLeave} />
   }
 }
 
-function Meta({ record }: { record: NodeRecord }) {
+/** The actions on what is on screen: the text as it reads, ready to paste. */
+function OutputBar({
+  text,
+  file,
+  href = `data:text/plain;charset=utf-8,${encodeURIComponent(text ?? '')}`,
+  children,
+}: {
+  text?: string
+  file: string
+  /** Where the file is, when it is not the text. */
+  href?: string
+  children?: ReactNode
+}) {
   return (
-    <div className="mb-1.5 flex items-center gap-2 font-mono text-[11px] text-neutral-400">
-      <span className="">
-        {record.type ?? 'unknown'}
+    <div className="output-bar">
+      {children}
+      <span>
+        {text && <CopyButton text={text} />}
+        <a className="btn" href={href} download={file}>
+          <Icon name="download" />
+          Download
+        </a>
       </span>
-      <span className="truncate">{record.hash}</span>
     </div>
   )
 }
 
-function RawView({ record }: { record: NodeRecord }) {
-  const text = contentText(record) ?? '(binary or undecodable content)'
+/** What was recorded, in full: the shape a workflow reads fields from. */
+function JSONButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
-    <div>
-      <Meta record={record} />
-      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
-        {text}
-      </pre>
-    </div>
+    <button type="button" className="btn" aria-pressed={on} onClick={() => onChange(!on)}>
+      <Icon name="code" />
+      JSON
+    </button>
   )
 }
 
-function JSONView({ record }: { record: NodeRecord }) {
-  const text = contentText(record)
+function RecordedJSON({ value }: { value: unknown }) {
+  return <Code text={JSON.stringify(value, null, 2)} language="json" wrap />
+}
+
+/** One thing a step made or read, with the page it is on. */
+function ArtifactOutput({ record, name, artifact }: ViewProps & { artifact: Artifact }) {
   const [raw, setRaw] = useState(false)
-  let pretty = text
-  const parsed = parsedJSON(record)
-  try {
-    pretty = JSON.stringify(parsed, null, 2)
-  } catch {
-    // Not valid JSON despite the type tag — fall through to the raw text.
-  }
-  const review = reviewResult(parsed)
-  if (review) return <ReviewView result={review} />
-  const response = httpResult(parsed)
-  if (response)
-    return <HTTPResponseView status={response.status} body={response.body} />
-  const generated = generatedCodeResult(parsed)
-  if (generated) return <GeneratedCodeView result={generated} />
-  const risk = riskReport(parsed)
-  if (risk) return <RiskReportView report={risk} />
+  const recorded = parsedJSON(record)
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between">
-        <Meta record={record} />
-        <button type="button" className="btn" onClick={() => setRaw((r) => !r)}>
-          {raw ? 'tree' : 'raw'}
-        </button>
-      </div>
-      {raw || parsed === undefined ? (
-        <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
-          {pretty}
-        </pre>
+      {raw ? (
+        <OutputBar text={JSON.stringify(recorded, null, 2)} file={`${name}.json`}>
+          <JSONButton on onChange={setRaw} />
+        </OutputBar>
       ) : (
-        <div className="max-h-[52vh] overflow-auto">
-          <JSONTree value={parsed} />
-        </div>
+        <OutputBar text={artifact.text} file={downloadName(artifact, name)} href={artifactURL(artifact)}>
+          {artifact.link && <OpenPage href={artifact.link} />}
+          {recorded !== undefined && <JSONButton on={false} onChange={setRaw} />}
+        </OutputBar>
       )}
+      {raw ? <RecordedJSON value={recorded} /> : <ArtifactView artifact={artifact} />}
+    </div>
+  )
+}
+
+/** An answer in fields, such as a review: each kind has its own view. */
+function AnswerOutput({ record, name, step, onLeave }: ViewProps) {
+  const [raw, setRaw] = useState(false)
+  const recorded = parsedJSON(record)
+  const { view, text, file }: Readable = raw
+    ? { view: <RecordedJSON value={recorded} /> }
+    : readable(recorded, { output: record.hash!, step, onLeave })
+  return (
+    <div>
+      <OutputBar text={text ?? JSON.stringify(recorded, null, 2)} file={file ?? `${name}.json`}>
+        <JSONButton on={raw} onChange={setRaw} />
+      </OutputBar>
+      {view}
+    </div>
+  )
+}
+
+interface Readable {
+  view: ReactNode
+  /** The text in the output, when that is what a person came for. */
+  text?: string
+  file?: string
+}
+
+/** Where findings are: what their actions need to know. */
+type Origin = Omit<ComponentProps<typeof Findings>, 'items'>
+
+/** The best way to read an answer. */
+function readable(value: unknown, origin: Origin): Readable {
+  const review = reviewResult(value)
+  if (review) {
+    // What a workflow asks for beside the verdict, such as a comment to publish.
+    const more = Object.fromEntries(Object.entries(value as object).filter(([key]) => !(key in review)))
+    return {
+      view: (
+        <>
+          <ReviewView result={review} origin={origin} />
+          <AnswerView answer={more} />
+        </>
+      ),
+    }
+  }
+  const generated = generatedCodeResult(value)
+  if (generated)
+    return {
+      view: <GeneratedCodeView result={generated} />,
+      text: generated.code,
+      file: generated.path.split('/').pop(),
+    }
+  const risk = riskReport(value)
+  if (risk) return { view: <RiskReportView report={risk} origin={origin} /> }
+  const entries = folderListing(value)
+  if (entries) return { view: <FolderView entries={entries} /> }
+  return { view: isObject(value) ? <AnswerView answer={value} /> : <JSONTree value={value} /> }
+}
+
+/** Short fields as a list, then each long text as the kind of text it is. */
+function AnswerView({ answer }: { answer: Record<string, unknown> }) {
+  const long = Object.entries(answer).filter(
+    (field): field is [string, string] => typeof field[1] === 'string' && isLong(field[1]),
+  )
+  const short = Object.entries(answer).filter(([key]) => !long.some(([name]) => name === key))
+  return (
+    <div className="answer">
+      {short.length > 0 && (
+        <dl>
+          {short.map(([key, value]) => (
+            <div key={key}>
+              <dt>{key}</dt>
+              <dd>
+                {value !== null && typeof value === 'object' ? <JSONTree value={value} /> : String(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {long.map(([key, text]) => (
+        <ArtifactView key={key} artifact={fieldArtifact(key, text)} />
+      ))}
+    </div>
+  )
+}
+
+function FolderView({ entries }: { entries: FolderEntry[] }) {
+  return (
+    <div className="output-folder">
+      <p>{folderSummary(entries)}</p>
+      <ul>
+        {entries.map((entry) => (
+          <li key={entry.name}>
+            <Icon name={entry.isDir ? 'folder' : 'file'} />
+            <span>{entry.name}</span>
+            {entry.isDir ? (
+              <span className="sr-only">folder</span>
+            ) : (
+              <small>{formatSize(entry.size)}</small>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -120,7 +254,7 @@ function GeneratedCodeView({ result }: { result: GeneratedCodeResult }) {
     <div>
       <div className="mb-2 border-b border-neutral-200 pb-2">
         <div className="flex items-center gap-2">
-          <span className="rounded bg-neutral-900 px-2 py-1 text-xs font-semibold text-white">
+          <span className="rounded-full bg-neutral-900 px-3 py-1 text-xs font-semibold text-white">
             {result.language}
           </span>
           <span
@@ -132,17 +266,14 @@ function GeneratedCodeView({ result }: { result: GeneratedCodeResult }) {
         </div>
         <p className="mt-1.5 text-sm text-neutral-700">{result.summary}</p>
       </div>
-      <CodeBlock
-        text={result.code}
-        language={result.language}
-        path={result.path}
-      />
+      <CodeBlock text={result.code} language={result.language} />
     </div>
   )
 }
 
-function RiskReportView({ report }: { report: RiskReport }) {
+function RiskReportView({ report, origin }: { report: RiskReport; origin: Origin }) {
   const tone = scoreTone(report.score)
+  const found = useOpenFindings(origin.output, report.findings.length)
   return (
     <div>
       <div className="flex items-start gap-3 border-b border-neutral-200 pb-3">
@@ -172,7 +303,7 @@ function RiskReportView({ report }: { report: RiskReport }) {
                   {dimension.score}
                 </span>
               </div>
-              <div className="h-2 overflow-hidden rounded bg-neutral-100">
+              <div className="h-2 overflow-hidden rounded-full bg-neutral-100">
                 <div
                   className={`h-full ${dimensionTone.bar}`}
                   style={{ width: `${clampScore(dimension.score)}%` }}
@@ -188,22 +319,11 @@ function RiskReportView({ report }: { report: RiskReport }) {
 
       {report.findings.length > 0 && (
         <div className="mt-4">
-          <div className="text-xs font-semibold text-neutral-500">
-            Findings
-          </div>
-          <ul className="mt-1 divide-y divide-neutral-200">
-            {report.findings.map((finding, index) => (
-              <li
-                key={`${finding.area}-${index}`}
-                className="grid grid-cols-[auto_1fr] gap-2 py-2 text-sm"
-              >
-                <span className="text-xs font-semibold text-neutral-500">
-                  {finding.area}
-                </span>
-                <span className="text-neutral-800">{finding.message}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="text-xs font-semibold text-neutral-500">{found}</div>
+          <Findings
+            items={report.findings.map(({ area, message }) => ({ kind: area, message }))}
+            {...origin}
+          />
         </div>
       )}
 
@@ -257,7 +377,8 @@ function scoreTone(score: number): {
   }
 }
 
-function ReviewView({ result }: { result: ReviewResult }) {
+function ReviewView({ result, origin }: { result: ReviewResult; origin: Origin }) {
+  const found = useOpenFindings(origin.output, result.issues.length)
   const verdictTone =
     result.verdict === 'approve'
       ? 'bg-emerald-100 text-emerald-800'
@@ -275,71 +396,15 @@ function ReviewView({ result }: { result: ReviewResult }) {
         <span className="font-mono text-sm font-semibold text-neutral-900">
           {result.score}/100
         </span>
-        <span className="text-xs text-neutral-500">
-          {result.issues.length} finding{result.issues.length === 1 ? '' : 's'}
-        </span>
+        <span className="text-xs text-neutral-500">{found}</span>
       </div>
       {result.issues.length === 0 ? (
         <p className="py-3 text-sm text-neutral-600">No actionable findings.</p>
       ) : (
-        <ol className="max-h-[52vh] divide-y divide-neutral-200 overflow-auto">
-          {result.issues.map((issue, index) => (
-            <li
-              key={`${issue.line}-${index}`}
-              className="grid grid-cols-[auto_auto_1fr] gap-2 py-2.5 text-sm"
-            >
-              <span
-                className={`mt-0.5 text-[11px] font-semibold ${issue.severity === 'critical' || issue.severity === 'major' ? 'text-red-700' : issue.severity === 'minor' ? 'text-amber-700' : 'text-neutral-500'}`}
-              >
-                {issue.severity}
-              </span>
-              <span className="mt-0.5 font-mono text-xs text-neutral-500">
-                L{issue.line}
-              </span>
-              <span className="min-w-0 break-words text-neutral-800">
-                {issue.message}
-              </span>
-            </li>
-          ))}
-        </ol>
-      )}
-    </div>
-  )
-}
-
-function HTTPResponseView({ status, body }: { status: number; body: string }) {
-  const [showBody, setShowBody] = useState(false)
-  const successful = status >= 200 && status < 300
-  return (
-    <div>
-      <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 pb-2">
-        <span
-          className={`rounded px-2 py-1 text-xs font-semibold ${successful ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}
-        >
-          HTTP {status}
-        </span>
-        <span className="text-xs text-neutral-500">{formatBytes(body)}</span>
-        <span className="text-xs text-neutral-500">
-          {lineCount(body)} lines
-        </span>
-        <button
-          type="button"
-          className="btn ml-auto"
-          onClick={() => setShowBody((shown) => !shown)}
-        >
-          {showBody ? 'Hide body' : 'View body'}
-        </button>
-      </div>
-      {showBody && (
-        <div className="mt-2">
-          {looksLikeDiff(body) ? (
-            <DiffContent text={body} />
-          ) : (
-            <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
-              {body}
-            </pre>
-          )}
-        </div>
+        <Findings
+          items={result.issues.map(({ severity, ...issue }) => ({ kind: severity, ...issue }))}
+          {...origin}
+        />
       )}
     </div>
   )
@@ -352,7 +417,7 @@ function JSONTree({ value, depth = 0 }: { value: unknown; depth?: number }) {
   // text instead; short strings keep the compact quoted form.
   if (typeof value === 'string' && value.includes('\n')) {
     return (
-      <pre className="mt-0.5 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-1.5 font-mono text-xs text-neutral-700">
+      <pre className="mt-0.5 max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {value}
       </pre>
     )
@@ -384,124 +449,14 @@ function JSONTree({ value, depth = 0 }: { value: unknown; depth?: number }) {
   )
 }
 
-function MarkdownView({ record }: { record: NodeRecord }) {
+function CodeView({ record, name }: ViewProps) {
   const text = contentText(record) ?? ''
-  const html = DOMPurify.sanitize(marked.parse(text, { async: false }))
   return (
     <div>
-      <Meta record={record} />
-      {/* Content is model-produced (never hand-authored HTML) and passes
-          through marked → DOMPurify before this renders — an LLM output
-          coaxed into emitting a script tag must not execute in the user's
-          browser (XSS via artifact content). */}
-      <div
-        className="prose prose-sm max-h-[52vh] max-w-none overflow-auto rounded bg-neutral-50 p-2 text-neutral-800"
-        dangerouslySetInnerHTML={{ __html: html }}
+      <OutputBar
+        text={text}
+        file={`${name}.${extensionForLanguage(languageFromRecord(record))}`}
       />
-    </div>
-  )
-}
-
-function DiffView({ record }: { record: NodeRecord }) {
-  const text = contentText(record) ?? ''
-  return (
-    <div>
-      <Meta record={record} />
-      <DiffContent text={text} />
-    </div>
-  )
-}
-
-function looksLikeDiff(text: string): boolean {
-  return text.startsWith('diff --git ') || text.includes('\n@@ ')
-}
-
-export function DiffContent({ text }: { text: string }) {
-  const [viewType, setViewType] = useState<'unified' | 'split'>('unified')
-  let files: ReturnType<typeof parseDiff>
-  try {
-    files = parseDiff(text)
-  } catch {
-    files = []
-  }
-  if (files.length === 0) {
-    return (
-      <pre className="max-h-[52vh] overflow-auto whitespace-pre-wrap break-words rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
-        {text}
-      </pre>
-    )
-  }
-  return (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="text-xs text-neutral-500">
-          {files.length} file{files.length === 1 ? '' : 's'}
-        </span>
-        <button
-          type="button"
-          className="btn"
-          onClick={() =>
-            setViewType((v) => (v === 'unified' ? 'split' : 'unified'))
-          }
-        >
-          {viewType === 'unified' ? 'split' : 'unified'}
-        </button>
-      </div>
-      <div className="max-h-[52vh] overflow-auto">
-        {files.map((file, i) => (
-          <Diff
-            key={i}
-            viewType={viewType}
-            diffType={file.type}
-            hunks={file.hunks}
-            className="text-xs"
-          >
-            {(hunks) =>
-              hunks.map((hunk) => <Hunk key={hunk.content} hunk={hunk} />)
-            }
-          </Diff>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// codeHighlighter is a lazily-created, module-level singleton (shiki's
-// createHighlighterCore is expensive) — every CodeView shares it rather than
-// re-loading the WASM grammar engine per artifact. A small, fixed lang set
-// keeps this a fine-grained bundle, not shiki's full ~100-language default.
-let highlighterPromise: Promise<HighlighterCore> | null = null
-const CODE_THEME = 'github-light'
-
-function loadHighlighter(): Promise<HighlighterCore> {
-  if (!highlighterPromise) {
-    highlighterPromise = (async () => {
-      const { createHighlighterCore } = await import('shiki/core')
-      const { createOnigurumaEngine } = await import('shiki/engine/oniguruma')
-      const wasm = await import('shiki/wasm')
-      return createHighlighterCore({
-        themes: [import('@shikijs/themes/github-light')],
-        langs: [
-          import('@shikijs/langs/go'),
-          import('@shikijs/langs/typescript'),
-          import('@shikijs/langs/javascript'),
-          import('@shikijs/langs/json'),
-          import('@shikijs/langs/yaml'),
-          import('@shikijs/langs/bash'),
-          import('@shikijs/langs/markdown'),
-        ],
-        engine: createOnigurumaEngine(wasm),
-      })
-    })()
-  }
-  return highlighterPromise
-}
-
-function CodeView({ record }: { record: NodeRecord }) {
-  const text = contentText(record) ?? ''
-  return (
-    <div>
-      <Meta record={record} />
       <CodeBlock text={text} language={languageFromRecord(record)} />
     </div>
   )
@@ -510,27 +465,14 @@ function CodeView({ record }: { record: NodeRecord }) {
 function CodeBlock({
   text,
   language,
-  path,
 }: {
   text: string
   language: string
-  path?: string
 }) {
   const [wrap, setWrap] = useState(false)
-  const [copied, setCopied] = useState(false)
   const [selectedLanguage, setSelectedLanguage] = useState(() =>
-    supportedLanguage(language),
+    languageOf(language),
   )
-
-  async function copy() {
-    try {
-      await navigator.clipboard?.writeText(text)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1200)
-    } catch {
-      setCopied(false)
-    }
-  }
 
   return (
     <div>
@@ -539,9 +481,9 @@ function CodeBlock({
           value={selectedLanguage}
           onChange={(e) => setSelectedLanguage(e.target.value)}
           aria-label="code language"
-          className="rounded border border-neutral-300 px-1.5 py-1 font-mono text-[11px] text-neutral-600"
+          className="workspace-input viewer-filter"
         >
-          {SUPPORTED_LANGUAGES.map((lang) => (
+          {LANGUAGES.map((lang) => (
             <option key={lang} value={lang}>
               {lang}
             </option>
@@ -554,94 +496,13 @@ function CodeBlock({
         >
           {wrap ? 'No wrap' : 'Wrap'}
         </button>
-        <button type="button" className="btn" onClick={() => void copy()}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-        <a
-          href={`data:text/plain;charset=utf-8,${encodeURIComponent(text)}`}
-          download={
-            path ?? `artifact.${extensionForLanguage(selectedLanguage)}`
-          }
-          className="btn inline-block"
-        >
-          Download
-        </a>
-        <span className="ml-auto font-mono text-[11px] text-neutral-400">
-          {lineCount(text)} lines · {formatBytes(text)}
+        <span className="ml-auto font-mono text-xs text-neutral-400">
+          {lineCount(text)} · {formatBytes(text)}
         </span>
       </div>
-      <HighlightedCode text={text} language={selectedLanguage} wrap={wrap} />
+      <Code text={text} language={selectedLanguage} wrap={wrap} />
     </div>
   )
-}
-
-function HighlightedCode({
-  text,
-  language,
-  wrap,
-}: {
-  text: string
-  language: string
-  wrap: boolean
-}) {
-  const [html, setHtml] = useState<string | null>(null)
-  const lang = supportedLanguage(language)
-
-  useEffect(() => {
-    let cancelled = false
-    loadHighlighter()
-      .then((hl) => {
-        if (cancelled) return
-        setHtml(hl.codeToHtml(text, { lang, theme: CODE_THEME }))
-      })
-      .catch(() => {
-        if (!cancelled) setHtml(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [lang, text])
-
-  return html ? (
-    <div
-      className={`max-h-[52vh] overflow-auto rounded text-xs [&_pre]:p-3 ${wrap ? '[&_code]:whitespace-pre-wrap [&_code]:break-words [&_pre]:whitespace-pre-wrap' : ''}`}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  ) : (
-    <pre
-      className={`max-h-[52vh] overflow-auto rounded bg-neutral-50 p-3 font-mono text-xs text-neutral-700 ${wrap ? 'whitespace-pre-wrap break-words' : ''}`}
-    >
-      {text}
-    </pre>
-  )
-}
-
-const SUPPORTED_LANGUAGES = [
-  'text',
-  'go',
-  'typescript',
-  'javascript',
-  'json',
-  'yaml',
-  'bash',
-  'markdown',
-]
-
-function supportedLanguage(language: string): string {
-  const normalized = language.toLowerCase()
-  const aliases: Record<string, string> = {
-    ts: 'typescript',
-    tsx: 'typescript',
-    js: 'javascript',
-    jsx: 'javascript',
-    shell: 'bash',
-    sh: 'bash',
-    md: 'markdown',
-    yml: 'yaml',
-    golang: 'go',
-  }
-  const lang = aliases[normalized] ?? normalized
-  return SUPPORTED_LANGUAGES.includes(lang) ? lang : 'text'
 }
 
 function extensionForLanguage(language: string): string {
@@ -670,7 +531,7 @@ function languageFromRecord(record: NodeRecord): string {
   return 'text'
 }
 
-function TestResultView({ record }: { record: NodeRecord }) {
+function TestResultView({ record, name }: ViewProps) {
   const text = contentText(record) ?? ''
   let parsed:
     { passed?: boolean; summary?: string; output?: string } | undefined
@@ -682,7 +543,7 @@ function TestResultView({ record }: { record: NodeRecord }) {
   const passed = parsed?.passed
   return (
     <div>
-      <Meta record={record} />
+      <OutputBar text={parsed?.output ?? text} file={`${name}.txt`} />
       {passed != null && (
         <div
           className={`mb-1.5 inline-block rounded px-1.5 py-0.5 text-xs font-medium ${passed ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'}`}
@@ -693,39 +554,9 @@ function TestResultView({ record }: { record: NodeRecord }) {
       {parsed?.summary && (
         <p className="mb-1.5 text-xs text-neutral-700">{parsed.summary}</p>
       )}
-      <pre className="max-h-[52vh] overflow-auto rounded bg-neutral-50 p-2 font-mono text-xs text-neutral-700">
+      <pre className="max-h-[52vh] overflow-auto rounded-lg bg-[var(--fill)] p-3.5 font-mono text-[13px] leading-normal text-neutral-700">
         {parsed?.output ?? text}
       </pre>
-    </div>
-  )
-}
-
-function ImageView({ record }: { record: NodeRecord }) {
-  const url = contentDataURL(record, 'image/png')
-  return (
-    <div>
-      <Meta record={record} />
-      {url && (
-        <img
-          src={url}
-          alt={`artifact ${record.hash}`}
-          className="max-h-[52vh] max-w-full rounded border border-neutral-200 object-contain"
-        />
-      )}
-    </div>
-  )
-}
-
-function FileView({ record }: { record: NodeRecord }) {
-  const url = contentDataURL(record)
-  return (
-    <div>
-      <Meta record={record} />
-      {url && (
-        <a href={url} download={record.hash} className="btn inline-block">
-          download
-        </a>
-      )}
     </div>
   )
 }

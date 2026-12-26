@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { emptyLive, reduceAll, type WFEvent } from './live'
+import { emptyLive, errorParts, reduceAll, tookMs, type WFEvent } from './live'
 
 const execId = 'wf-20260718T000000-aaaa'
 
@@ -12,6 +12,17 @@ function ev(partial: Partial<WFEvent> & Pick<WFEvent, 'type'>): WFEvent {
     ...partial,
   }
 }
+
+describe('errorParts', () => {
+  it('keeps the cause and the fix, without where it happened', () => {
+    expect(
+      errorParts(
+        'node "get": tool call failed: x.test did not accept the key: http: request returned status 401 for https://x.test/a/b: Bad credentials; likely fix: save a valid one',
+      ),
+    ).toEqual({ what: 'x.test did not accept the key (HTTP 401): Bad credentials', fix: 'save a valid one' })
+    expect(errorParts('You rejected this change: not now').what).toBe('You rejected this change: not now')
+  })
+})
 
 describe('live reduce', () => {
   it('starts idle and moves to running on ExecutionStarted', () => {
@@ -144,6 +155,19 @@ describe('live reduce', () => {
     expect(live.state).toBe('cancelled')
   })
 
+  it('tells a step that a cancel stopped from one that failed', () => {
+    const s = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', payload: { workflow: 'wf' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'a' }),
+        ev({ type: 'Failure', nodeId: 'a', payload: { error: 'node "a": context canceled' } }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'cancelled' } }),
+      ],
+      ['a'],
+    )
+    expect(s.nodes.a).toMatchObject({ status: 'cancelled', error: undefined })
+  })
+
   it('reflects a pending approval pause', () => {
     const live = reduceAll(
       [
@@ -210,6 +234,57 @@ describe('live reduce', () => {
     )
     expect(again.state).toBe('paused')
     expect(again.nodes.write.status).toBe('paused')
+  })
+
+  it('adds up a step that runs again and drops how its last turn ended', () => {
+    const at = (second: number) => new Date(second * 1000).toISOString()
+    const live = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', timestamp: at(0) }),
+        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: at(0) }),
+        ev({ type: 'CacheHit', nodeId: 'a', timestamp: at(0) }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', timestamp: at(1), payload: { costUsd: 0.01, tokens: 5 } }),
+        ev({ type: 'WorkerStarted', nodeId: 'gate', timestamp: at(1) }),
+        ev({ type: 'ApprovalRequested', nodeId: 'gate', timestamp: at(2) }),
+        ev({ type: 'ExecutionFinished', timestamp: at(2), payload: { state: 'paused' } }),
+        ev({ type: 'ApprovalChangesRequested', nodeId: 'gate', timestamp: at(6) }),
+        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: at(6) }),
+        ev({ type: 'CacheMiss', nodeId: 'a', timestamp: at(6) }),
+        ev({ type: 'Failure', nodeId: 'a', timestamp: at(7), payload: { error: 'boom', costUsd: 0.02, tokens: 10 } }),
+        ev({ type: 'ExecutionFinished', timestamp: at(7), payload: { state: 'failed' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'a', timestamp: at(10) }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', timestamp: at(12), payload: { costUsd: 0.04, tokens: 20 } }),
+      ],
+      ['a', 'gate'],
+    )
+    expect(live.nodes.a).toMatchObject({ status: 'succeeded', cached: false, error: undefined, tokens: 35 })
+    expect(live.nodes.a.costUsd).toBeCloseTo(live.totalCostUsd)
+    expect(live.nodes.a.turns).toEqual([
+      { from: 0, to: 1000 },
+      { from: 6000, to: 7000 },
+      { from: 10_000, to: 12_000 },
+    ])
+    expect(tookMs(live.nodes.a)).toBe(4000)
+    // The wait for a person is part of the gated step, until it is sent back.
+    expect(live.nodes.gate.turns).toEqual([{ from: 1000, to: 6000 }])
+  })
+
+  it('tells a change a person rejected from an error', () => {
+    const live = reduceAll(
+      [
+        ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'c1' } }),
+        ev({ type: 'ApprovalRejected', nodeId: 'push', payload: { checkpointId: 'c1', reason: 'too risky' } }),
+        ev({ type: 'WorkerStarted', nodeId: 'push' }),
+        ev({ type: 'Failure', nodeId: 'push', payload: { error: 'engine: approval rejected: node "push" checkpoint c1 was rejected' } }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
+      ],
+      ['push'],
+    )
+    expect(live.nodes.push).toMatchObject({
+      status: 'failed',
+      rejected: true,
+      error: 'You rejected this change: too risky',
+    })
   })
 
   it('leaves nodes untouched by ToolCalled/ToolResult/ContractValidated (recorded, no state change)', () => {

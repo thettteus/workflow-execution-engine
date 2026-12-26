@@ -12,8 +12,10 @@ One workspace with workflow tabs, run tabs, and a home screen when no workflow i
 - **Inspector** (right, on demand) — select a node or use **Details** to view workflow metadata and its limits.
   Edited AI steps are checked against `schemas/worker.schema.json`, the exact file the engine validates
   against (imported via the `@schemas` alias, never hand-copied).
-- **Run activity** (bottom) — starts as a compact bar with History access and opens when execution starts
-  or when requested.
+- **Review** (right, while a run waits) — the change to approve, reject, or send back, in the place of the
+  Inspector. Closed, it waits on the card of its step.
+- **Run activity** (bottom) — one line that says how the run goes, or leads to History. It opens only when
+  requested.
   Timeline places each step on the run's time and shows its output. Logs shows filterable recorded events.
   Metrics shows cost, time, tokens, reused results and problems, by step. History opens previous executions, including after the service restarts.
 - **⌘K command palette** — export, validate, add nodes, jump to a node. Rename the selected tab by double

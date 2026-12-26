@@ -124,9 +124,9 @@ describe('BranchWatches', () => {
     const create = vi.spyOn(liveClient, 'createWatch').mockResolvedValue(watch)
     render(<BranchWatches onClose={() => {}} onBrowseTemplates={() => {}} onOpenRun={() => {}} />)
 
-    fireEvent.change(await screen.findByLabelText('Start a run for'), { target: { value: 'workflow_failure' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Failed CI runs' }))
     expect(await screen.findByText(/No input of this workflow looks made/)).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Start a run for'), { target: { value: 'issue' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'New issues' }))
     expect(screen.queryByLabelText('Branch')).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Repository'), { target: { value: 'acme/app' } })
     await screen.findByRole('option', { name: 'issueUrl' })

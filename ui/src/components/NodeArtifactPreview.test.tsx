@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeRecord } from '../core/audit'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
@@ -15,41 +15,79 @@ function record(type: string, text: string): NodeRecord {
 describe('NodeArtifactPreview', () => {
   it('renders nothing when the node has no artifact yet', () => {
     const { container } = render(
-      <NodeArtifactPreview record={{ state: 'pending' }} />,
+      <NodeArtifactPreview stepId="read-pr" record={{ state: 'pending' }} />,
     )
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('shows a truncated snippet and an expand affordance', () => {
-    const longJSON = JSON.stringify({ a: 'x'.repeat(230), e: 5 })
-    render(<NodeArtifactPreview record={record('json', longJSON)} />)
-    expect(screen.getByText(/"a"/)).toBeInTheDocument()
-    expect(screen.queryByText(/"e":5/)).not.toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Expand output' }),
-    ).toBeInTheDocument()
+  it('shows the start of the output, with a way to copy or open it', () => {
+    const longJSON = JSON.stringify({ a: 'x'.repeat(230), b: 1, c: 2, e: 5 })
+    render(<NodeArtifactPreview stepId="read-pr" record={record('json', longJSON)} />)
+    // The long text is what a person came for; the card says that there is more.
+    expect(screen.getByText(/^x+$/)).toBeInTheDocument()
+    expect(screen.queryByText('e')).not.toBeInTheDocument()
+    expect(screen.getByText('1 of 4 fields')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy output' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Open output' })).toBeInTheDocument()
   })
 
-  it('summarizes an HTTP artifact without rendering its body', () => {
+  it('says how many fields of an answer the card shows', () => {
+    render(<NodeArtifactPreview stepId="s" record={record('json', '{"a":1,"b":2,"c":3,"d":4,"e":5}')} />)
+    expect(screen.getByText('4 of 5 fields')).toBeInTheDocument()
+    expect(screen.queryByText('e')).not.toBeInTheDocument()
+  })
+
+  it('names the files and folders a step listed, not their JSON', () => {
     render(
       <NodeArtifactPreview
+        stepId="list-files"
         record={record(
           'json',
           JSON.stringify({
-            status: 200,
-            body: 'diff --git a/a b/a\n@@ -1 +1 @@\n-old\n+new',
+            entries: [
+              { name: 'go.mod', isDir: false, size: 1086 },
+              { name: 'core', isDir: true, size: 736 },
+            ],
           }),
         )}
       />,
     )
-    expect(screen.getByText('HTTP 200')).toBeInTheDocument()
-    expect(screen.getByText('4 lines')).toBeInTheDocument()
+    expect(screen.getByText('1 folder, 1 file')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['core', 'go.mod'])
+    fireEvent.click(screen.getByText('go.mod'))
+    expect(screen.getByRole('dialog', { name: 'List Files output' })).toBeInTheDocument()
+  })
+
+  it('links to the page a web request made (REQ-UI-62)', () => {
+    const output = { status: 200, body: '', bodyJson: { html_url: 'https://github.com/o/r/pull/7#review-1' } }
+    render(<NodeArtifactPreview stepId="push" record={record('json', JSON.stringify(output))} />)
+    const link = screen.getByRole('link', { name: 'Open on github.com' })
+    expect(link).toHaveAttribute('href', 'https://github.com/o/r/pull/7#review-1')
+    expect(link).toHaveAttribute('target', '_blank')
+  })
+
+  it('shows the first changed lines of a diff, and how much it changes (REQ-UI-63)', () => {
+    const body = 'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n'
+    render(<NodeArtifactPreview stepId="read-pr" record={record('json', JSON.stringify({ status: 200, body }))} />)
+    expect(screen.getByText('Diff')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: '1 added, 1 removed' })).toBeInTheDocument()
+    expect(screen.getByText('-old')).toHaveAttribute('data-line', '-')
+    expect(screen.getByText('+new')).toHaveAttribute('data-line', '+')
     expect(screen.queryByText(/diff --git/)).not.toBeInTheDocument()
+  })
+
+  it('shows a PDF as a file to open, not as its code (REQ-UI-63)', () => {
+    const output = { contentBase64: 'JVBERi0xLjQ=', contentType: 'application/pdf' }
+    render(<NodeArtifactPreview stepId="read" record={record('json', JSON.stringify(output))} />)
+    expect(screen.getByText('8 B')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Copy output' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Open it to read it here'))
+    expect(screen.getByRole('dialog', { name: 'Read output' }).querySelector('object')).toBeInTheDocument()
   })
 
   it('summarizes a review artifact as verdict, score, and finding count', () => {
     render(
-      <NodeArtifactPreview
+      <NodeArtifactPreview stepId="read-pr"
         record={record(
           'json',
           JSON.stringify({
@@ -72,15 +110,40 @@ describe('NodeArtifactPreview', () => {
     expect(screen.getByText('State can be lost here.')).toBeInTheDocument()
   })
 
+  it('names the step, its cost and its time, and offers the output to keep', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    render(
+      <NodeArtifactPreview
+        stepId="read-pr"
+        record={{ ...record('markdown', '# Hi'), costUsd: 0.0123 }}
+        ai
+        ms={4200}
+        compact
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open output' }))
+    const dialog = screen.getByRole('dialog', { name: 'Read PR output' })
+    expect(dialog).toHaveAccessibleDescription(
+      'markdown · took 4s · AI cost $0.0123',
+    )
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
+      'download',
+      'read-pr.md',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith('# Hi')
+    vi.unstubAllGlobals()
+  })
+
   it('opens the full output and closes it when Escape cancels the dialog', () => {
-    render(<NodeArtifactPreview record={record('json', '{"a":1}')} />)
+    render(<NodeArtifactPreview stepId="read-pr" record={record('json', '{"a":1}')} />)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Expand output' }))
-    const dialog = screen.getByRole('dialog', { name: 'Step output' })
-    // The full ArtifactViewer's own JSON tree renders here too — same
-    // component, not a re-implementation.
-    expect(screen.getByText('a:')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open output' }))
+    const dialog = screen.getByRole('dialog', { name: 'Read PR output' })
+    expect(within(dialog).getByText('a')).toBeInTheDocument()
 
     fireEvent(dialog, new Event('cancel', { cancelable: true }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

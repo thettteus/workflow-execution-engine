@@ -65,6 +65,8 @@ rather than a tool.
 - **Path traversal via artifact "type" or ids**: artifact identity is the content hash, not a
   caller-supplied path (`core/store`, ADR 0004) — a definition cannot choose where bytes land on disk, so a
   crafted id/type cannot write outside the store. Artifact `type` is a closed enum (`domain.ArtifactType`).
+- **A definition cannot bring a permission along.** Approvals that stand (ADR 0027) are kept in the library entry,
+  never in the workflow, so an imported or copied one asks. Verified by `TestAnApprovalCanStandForLaterRuns`.
 - **Contract output schemas** are compiled in isolation and only validate a node's own output; a malicious
   schema can reject its Worker's output but cannot reach beyond that node.
 - **Ships:** M1.5 (structural mitigations already in place from M1.1–M1.4). **Residual:** explicit
@@ -134,6 +136,9 @@ checkpoints, start runs with `allowMutationsWithoutApproval`, and set arbitrary 
 - **Local model discovery:** the service probes a fixed set of ports using only `GET /v1/models`. It
   uses no credentials or HTTP proxy and follows no redirects. The browser cannot supply a probe URL.
   Docker Compose uses the fixed host gateway name. Models listed by a server remain untrusted data.
+- **Approvals that stand:** an approval may also answer for one action in later runs (ADR 0027). Only the routes
+  above can give or remove one, under the same origin policy. It is plain data in the workspace: whoever can write
+  there can add one, as they can change the workflow itself.
 - **Docker:** `compose.yaml` publishes the port on `127.0.0.1` only. The container itself must listen on
   `0.0.0.0`, so the Host check does not apply inside it; publishing the port beyond loopback exposes an
   unauthenticated API to that network.

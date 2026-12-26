@@ -138,6 +138,12 @@ type Scheduler struct {
 	log   *eventlog.Log
 	cache *cache.Cache
 	now   func() time.Time
+
+	// Standing finds the approval a person let stand for a mutation in an
+	// earlier run (ADR 0027). Nil asks every time. It is read when a node is
+	// about to act, so an approval taken back stops answering at once. Set it
+	// before the first run.
+	Standing func(key string) (Standing, bool)
 }
 
 // New builds a Scheduler over the given executor, artifact store, event log, and

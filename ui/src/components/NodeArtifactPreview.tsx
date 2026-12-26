@@ -1,36 +1,95 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 
+import { SHOWN_FIELDS, writtenAnswer } from '../core/artifact'
 import type { NodeRecord } from '../core/audit'
-import { contentDataURL, contentText } from '../core/audit'
 import {
   compactText,
-  formatBytes,
+  folderListing,
+  folderSummary,
   generatedCodeResult,
-  httpResult,
-  lineCount,
+  isObject,
   parsedJSON,
   reviewResult,
   riskReport,
+  type FolderEntry,
+  type ReviewResult,
 } from '../core/artifactPresentation'
+import { duration, exactMoney } from '../core/chartData'
+import { workflowLabel } from '../core/labels'
+import { useDismissed, useOpenFindings } from '../dismissed'
+import { useArtifact } from '../stepArtifact'
+import { ArtifactSize, ArtifactStart, Fields } from './ArtifactView'
 import { ArtifactViewer } from './ArtifactViewer'
+import { CopyButton } from './CopyButton'
+import { Icon } from './Icon'
+import { OpenPage } from './OpenPage'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
-// NodeArtifactPreview is the canvas card's own view of what a node produced
-// (M1.14b) — a few truncated lines (or an image thumbnail) right on the
-// node, so seeing a node's output no longer requires clicking it and
-// scrolling the Inspector. The expand button opens the exact same
-// ArtifactViewer the Inspector uses, full-size, in a modal — one rendering
-// path, shown two ways, never a second implementation to keep in sync.
+// NodeArtifactPreview is what a step made, on the step itself: its name and
+// size, how it starts, where it is, and the actions on it. It opens the same
+// ArtifactViewer that Run activity and the step settings use.
 export function NodeArtifactPreview({
+  stepId,
   record,
+  ai,
+  ms,
   compact,
 }: {
+  stepId: string
   record: NodeRecord | undefined
+  /** An AI step has a cost to show. */
+  ai?: boolean
+  ms?: number
   compact?: boolean
 }) {
   const [expanded, setExpanded] = useState(false)
+  const artifact = useArtifact(record, stepId)
   if (!record?.hash) return null
 
+  const page = artifact?.link
+  const dialog = expanded && (
+    <WorkspaceDialog
+      title={`${workflowLabel(stepId)} output`}
+      description={[
+        artifact?.format ?? record.type,
+        ms !== undefined && `took ${duration(ms)}`,
+        ai && `AI cost ${exactMoney(record.costUsd ?? 0)}`,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      onClose={() => setExpanded(false)}
+    >
+      <div className="dialog-content">
+        <ArtifactViewer
+          record={record}
+          name={stepId}
+          step={stepId}
+          onLeave={() => setExpanded(false)}
+        />
+      </div>
+    </WorkspaceDialog>
+  )
+  if (compact)
+    return (
+      <div className="nodrag step-card-output-link" onClick={(e) => e.stopPropagation()}>
+        <button type="button" aria-label="Open output" onClick={() => setExpanded(true)}>
+          Output
+          <Icon name="expand" />
+        </button>
+        {page && <OpenPage href={page} on="small-card" />}
+        {dialog}
+      </div>
+    )
+
+  const answer = parsedJSON(record)
+  const shown = artifact
+    ? {
+        name: artifact.name,
+        detail: <ArtifactSize artifact={artifact} />,
+        start: <ArtifactStart artifact={artifact} />,
+        text: artifact.text,
+      }
+    : { text: JSON.stringify(answer, null, 2), ...answerStart(answer, record.hash) }
   return (
     <div
       className="nodrag step-card-output"
@@ -38,159 +97,130 @@ export function NodeArtifactPreview({
       aria-label="Step output"
       onClick={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-neutral-400">
-          Output
-          {record.type && (
-            <span className="ml-1 font-normal">· {record.type}</span>
-          )}
-        </span>
+      <div className="step-card-output-bar">
+        <strong title={shown.name}>{shown.name}</strong>
+        <span>{shown.detail}</span>
+        {shown.text && <CopyButton text={shown.text} label="Copy output" iconOnly />}
         <button
           type="button"
-          className={
-            compact
-              ? 'nodrag rounded px-1.5 py-0.5 text-[10px] font-medium text-neutral-600 hover:bg-neutral-100'
-              : 'nodrag -m-1 p-1 text-sm leading-none text-neutral-400 hover:text-neutral-700'
-          }
-          title="Expand this node's full output"
-          aria-label={compact ? undefined : 'Expand output'}
+          className="icon-button"
+          title="Open output"
+          aria-label="Open output"
           onClick={() => setExpanded(true)}
         >
-          {compact ? (
-            'View output'
-          ) : (
-            <svg
-              className="editor-tab-icon"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              aria-hidden="true"
-            >
-              <path d="M10 2.5h3.5V6m0-3.5-4 4M6 13.5H2.5V10m0 3.5 4-4" />
-            </svg>
-          )}
+          <Icon name="expand" />
         </button>
       </div>
-      {!compact && <Snippet record={record} />}
-      {expanded && (
-        <WorkspaceDialog title="Step output" onClose={() => setExpanded(false)}>
-          <div className="dialog-content">
-            <ArtifactViewer record={record} />
-          </div>
-        </WorkspaceDialog>
-      )}
+      {/* The button above is the way in for the keyboard. */}
+      <div className="step-card-output-start" onClick={() => setExpanded(true)}>
+        {shown.start}
+      </div>
+      {page && <OpenPage href={page} on="card" />}
+      {dialog}
     </div>
   )
 }
 
-function Snippet({ record }: { record: NodeRecord }) {
-  if (record.type === 'image') {
-    const src = contentDataURL(record, 'image/png')
-    return src ? (
-      <img
-        src={src}
-        alt="artifact preview"
-        className="mt-1 max-h-16 rounded object-contain"
-      />
-    ) : null
-  }
+interface Start {
+  /** What came out, in a word or two. */
+  name: string
+  detail?: ReactNode
+  start: ReactNode
+  /** What to copy, when it is not the whole record. */
+  text?: string
+}
 
-  const text = contentText(record)
-  if (!text)
-    return (
-      <p className="mt-1 text-[10px] text-neutral-400">
-        (binary or undecodable content)
-      </p>
-    )
-
-  const parsed = parsedJSON(record)
-  const review = reviewResult(parsed)
-  if (review) {
-    return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
-        <div className="flex items-center gap-2">
-          <span
-            className={`font-semibold ${review.verdict === 'request-changes' ? 'text-red-700' : review.verdict === 'approve' ? 'text-emerald-700' : 'text-amber-700'}`}
-          >
-            {review.verdict}
-          </span>
-          <span>{review.score}/100</span>
-          <span>
-            {review.issues.length} finding
-            {review.issues.length === 1 ? '' : 's'}
-          </span>
-        </div>
-        {review.issues[0] && (
-          <p className="mt-1 leading-tight text-neutral-700">
-            {compactText(review.issues[0].message, 120)}
-          </p>
-        )}
-      </div>
-    )
-  }
-
-  const response = httpResult(parsed)
-  if (response) {
-    return (
-      <div className="mt-1 flex h-10 items-start gap-2 text-[10px] text-neutral-600">
-        <span
-          className={
-            response.status >= 200 && response.status < 300
-              ? 'font-semibold text-emerald-700'
-              : 'font-semibold text-red-700'
-          }
-        >
-          HTTP {response.status}
-        </span>
-        <span>{formatBytes(response.body)}</span>
-        <span>{lineCount(response.body)} lines</span>
-      </div>
-    )
-  }
-
-  const generated = generatedCodeResult(parsed)
-  if (generated) {
-    return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
-        <div className="flex items-center gap-2">
-          <span className="font-semibold text-neutral-800">
-            {generated.language}
-          </span>
-          <span className="truncate font-mono">{generated.path}</span>
-        </div>
-        <p className="mt-1 leading-tight text-neutral-700">
-          {compactText(generated.summary, 120)}
-        </p>
-      </div>
-    )
-  }
-
-  const risk = riskReport(parsed)
-  if (risk) {
-    return (
-      <div className="mt-1 h-14 overflow-hidden text-[10px] text-neutral-600">
-        <div className="flex items-center gap-2">
-          <span
-            className={`font-semibold ${risk.score >= 75 ? 'text-red-700' : risk.score >= 50 ? 'text-orange-700' : risk.score >= 25 ? 'text-amber-700' : 'text-emerald-700'}`}
-          >
+/** The start of an answer in fields: each kind says the most with its own. */
+function answerStart(answer: unknown, output: string): Start {
+  const review = reviewResult(answer)
+  if (review)
+    return {
+      name: 'Review',
+      detail: <OpenFindings output={output} total={review.issues.length} />,
+      start: <ReviewStart review={review} output={output} />,
+    }
+  const entries = folderListing(answer)
+  if (entries)
+    return { name: 'Folder', detail: folderSummary(entries), start: <FolderStart entries={entries} /> }
+  const generated = generatedCodeResult(answer)
+  if (generated)
+    return {
+      name: generated.path.split('/').pop()!,
+      detail: generated.language,
+      start: generated.summary,
+      text: generated.code,
+    }
+  const risk = riskReport(answer)
+  if (risk)
+    return {
+      name: 'Risk report',
+      detail: <OpenFindings output={output} total={risk.findings.length} />,
+      start: (
+        <>
+          <Score tone={riskTones.find(([from]) => risk.score >= from)![1]} score={risk.score}>
             {risk.risk} risk
-          </span>
-          <span>{risk.score}/100</span>
-          <span>{risk.findings.length} findings</span>
-        </div>
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded bg-neutral-100">
-          <div
-            className="h-full bg-neutral-700"
-            style={{ width: `${Math.max(0, Math.min(100, risk.score))}%` }}
-          />
-        </div>
-      </div>
-    )
-  }
+          </Score>
+          {risk.summary}
+        </>
+      ),
+    }
+  const written = writtenAnswer(answer)
+  const fields = isObject(answer) || Array.isArray(answer) ? Object.keys(answer).length : 0
+  const detail = `${fields} ${fields === 1 ? 'field' : 'fields'}`
+  if (written)
+    return { name: written.name, detail: `1 of ${detail}`, start: <ArtifactStart artifact={written} /> }
+  const shown = fields > SHOWN_FIELDS ? `${SHOWN_FIELDS} of ` : ''
+  return { name: 'Answer', detail: shown + detail, start: fields > 0 && <Fields value={answer as object} /> }
+}
 
+const riskTones: [number, string][] = [
+  [75, 'text-red-700'],
+  [50, 'text-orange-700'],
+  [25, 'text-amber-700'],
+  [-Infinity, 'text-emerald-700'],
+]
+
+const verdictTones: Record<string, string> = {
+  approve: 'text-emerald-700',
+  'request-changes': 'text-red-700',
+}
+
+/** The result of a review or a report, above its first words. */
+function Score({ tone, score, children }: { tone: string; score: number; children: ReactNode }) {
   return (
-    <pre className="mt-1 h-14 overflow-hidden whitespace-pre-wrap break-words font-mono text-[10px] leading-tight text-neutral-600">
-      {compactText(text, 220)}
-    </pre>
+    <p className="artifact-score">
+      <strong className={tone}>{children}</strong>
+      <span>{score}/100</span>
+    </p>
+  )
+}
+
+function FolderStart({ entries }: { entries: FolderEntry[] }) {
+  return (
+    <ul>
+      {entries.slice(0, 8).map(({ name, isDir }) => (
+        <li key={name}>
+          <Icon name={isDir ? 'folder' : 'file'} />
+          <span>{name}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function OpenFindings({ output, total }: { output?: string; total: number }) {
+  return useOpenFindings(output, total)
+}
+
+function ReviewStart({ review, output }: { review: ReviewResult; output: string }) {
+  const dismissed = useDismissed(output)
+  const first = review.issues.find((_, i) => !dismissed.includes(i))
+  return (
+    <>
+      <Score tone={verdictTones[review.verdict] ?? 'text-amber-700'} score={review.score}>
+        {review.verdict}
+      </Score>
+      {first && compactText(first.message, 200)}
+    </>
   )
 }

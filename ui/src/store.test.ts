@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
+import { STEP_WIDTH } from './core/layout'
 import { parseWorkflow } from './core/serialize'
 import { useWorkspace } from './store'
 
@@ -133,6 +134,48 @@ describe('workspace store', () => {
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['x'])
   })
 
+  it('undoes only in the open workflow, and keeps the edits of the others', () => {
+    const s = useWorkspace.getState()
+    s.addNode({ id: 'first', worker: 'w@1.0.0' })
+    s.addNode({ id: 'second', worker: 'w@1.0.0' })
+    const a = useWorkspace.getState().activeDocumentId!
+    s.newDocument()
+    const b = useWorkspace.getState().activeDocumentId!
+    s.addNode({ id: 'other', worker: 'w@1.0.0' })
+    s.switchDocument(a)
+    const ids = () => useWorkspace.getState().nodes.map((n) => n.id)
+
+    s.undo()
+    expect(useWorkspace.getState().activeDocumentId).toBe(a)
+    expect(ids()).toEqual(['first'])
+    s.undo()
+    expect(ids()).toEqual([])
+    s.undo()
+    expect(useWorkspace.getState().activeDocumentId).toBe(a)
+
+    s.switchDocument(b)
+    expect(ids()).toEqual(['other'])
+    s.undo()
+    expect(ids()).toEqual([])
+    expect(useWorkspace.getState().documents).toHaveLength(2)
+
+    // Closing one leaves the other its history.
+    s.addNode({ id: 'again', worker: 'w@1.0.0' })
+    s.closeDocument(a)
+    s.undo()
+    expect(ids()).toEqual([])
+  })
+
+  it('undoes a whole drag at once', () => {
+    const s = useWorkspace.getState()
+    s.addNode({ id: 'x', worker: 'w@1.0.0' }, { x: 0, y: 0 })
+    for (const x of [10, 20, 30])
+      s.onNodesChange([{ type: 'position', id: 'x', position: { x, y: 0 }, dragging: true }])
+    s.onNodesChange([{ type: 'position', id: 'x', position: { x: 30, y: 0 }, dragging: false }])
+    s.undo()
+    expect(useWorkspace.getState().nodes[0].position.x).toBe(0)
+  })
+
   it('deletes a step with its connections and restores both in one undo', () => {
     useWorkspace.getState().importText(yaml, 'yaml')
     useWorkspace.getState().selectNode('a')
@@ -214,7 +257,7 @@ describe('workspace store', () => {
 
     useWorkspace.getState().relayout()
     expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 0, y: 0 })
-    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: 304, y: 0 })
+    expect(useWorkspace.getState().nodes[1].position).toEqual({ x: STEP_WIDTH + 56, y: 0 })
   })
 
   it('arranges by dependency and undoes the move without dirtying the definition', () => {

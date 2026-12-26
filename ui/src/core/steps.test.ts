@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   describeStep,
   joinCommand,
+  notAllowed,
   outputsOf,
   readReference,
   renameReferences,
@@ -14,16 +15,44 @@ describe('steps', () => {
   it('describes each tool step in words and says what it still needs', () => {
     const say = (toolName: string, input: Record<string, unknown>) =>
       describeStep({ id: 's', tool: { toolName, input } })
-    expect(say('filesystem', { op: 'read', path: 'a.txt' })).toEqual({ does: 'Read a.txt' })
-    expect(say('filesystem', { op: 'write', path: '${pick.path}' }).does).toBe('Write path from pick')
-    expect(say('terminal', { command: 'npm', args: ['test'] }).does).toBe('npm test')
-    expect(say('http', { method: 'GET', url: 'https://api.test/x' }).does).toBe('Get api.test/x')
+    expect(say('filesystem', { op: 'read', path: 'a.txt' })).toEqual({
+      action: 'Read a file',
+      target: 'a.txt',
+      exact: true,
+    })
+    expect(say('filesystem', { op: 'write', path: '${pick.path}' })).toMatchObject({
+      action: 'Write a file',
+      target: 'Path from Pick',
+      exact: false,
+    })
+    expect(say('filesystem', { op: 'list', path: '.' }).target).toBe('The workspace folder')
+    expect(say('terminal', { command: 'npm', args: ['test'] })).toMatchObject({ action: 'Run a command', target: 'npm test' })
+    expect(say('http', { method: 'POST', url: 'https://api.test/x' })).toMatchObject({ action: 'Send to a URL', target: 'api.test/x' })
     expect(say('git', { op: 'commit' }).needs).toBe('Write the message')
+    expect(say('git', { op: 'branch' }).action).toBe('List branches')
+    expect(say('git', { op: 'add', paths: ['a.go', 'b.go'] })).toMatchObject({ action: 'Stage files', target: 'a.go, b.go' })
+    // A tool of the person's own has only its name.
+    expect(say('jira', { op: 'read', key: 'A-1' })).toMatchObject({ action: 'jira', needs: undefined })
     // Only an AI step, or an action with nothing left to fill in, starts ready.
     const waiting = stepActions.filter((a) => a.tool && describeStep({ id: a.id, tool: a.tool }).needs)
     expect(waiting.map((a) => a.id)).toEqual([
       'read-file', 'write-file', 'run-command', 'get-url', 'send-to-url', 'git-add', 'git-commit',
     ])
+  })
+
+  it('says the value of a run input once it is known (REQ-UI-62)', () => {
+    const step = { id: 's', tool: { toolName: 'http', input: { method: 'GET', url: '${input:pr}' } } }
+    expect(describeStep(step, { pr: 'https://github.com/o/r/pull/7' }).target).toBe('github.com/o/r/pull/7')
+    expect(describeStep(step, { pr: '' }).target).toBe('Run input pr')
+  })
+
+  it('checks a rewritten address where it goes, not where it came from', () => {
+    const urlRewrite = [{ match: 'x', replace: 'https://api.github.com/repos/$1' }]
+    const step = { id: 's', tool: { toolName: 'http', input: { url: '${input:pr}', urlRewrite } } }
+    expect(notAllowed(step, { commands: [], hosts: ['github.com'] })).toEqual({ list: 'http', name: 'api.github.com' })
+    expect(notAllowed(step, { commands: [], hosts: ['api.github.com'] })).toBeNull()
+    const plain = { id: 's', tool: { toolName: 'http', input: { url: '${input:pr}' } } }
+    expect(notAllowed(plain, { commands: [], hosts: [] })).toBeNull()
   })
 
   it('tells an AI step from every tool step', () => {

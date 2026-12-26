@@ -215,8 +215,11 @@ wf, err := sdk.Accept(*draft.Draft) // checks the bundle again; still does not r
 
 - `AuthorOptions.Model` and the budget (`MaxTokens` or `MaxCostUSD`) are for authoring only. Any
   configured provider works, hosted or local. Small local models produce drafts that need careful review.
-- `AuthorOptions.Base` revises an existing `*Workflow`. `Draft.Changes` then lists only what changed,
-  with budget, tool, approval and model changes first.
+- `AuthorOptions.Base` revises an existing `*Workflow`. The model returns only the parts it changes, and every
+  other part stays as it was. `Draft.Changes` lists only what changed, with budget, tool, approval and model
+  changes first.
+- `Draft.Reply` is what the model says about the draft. When it only answered a question, `Draft.Unchanged` is
+  true and `Draft.Draft` is what it started from.
 - `Draft.Problems` lists what WEE rejected, one actionable line each. `Draft.Valid()` is true only when it
   is empty. `Draft.Provenance` records the authoring model, tokens and cost, never keys.
 - A `Bundle` is a workflow and its Workers. `(*Workflow).Bundle()` gives yours; `sdk.Accept` turns a

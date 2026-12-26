@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
+import { sessionOf } from '../sessions'
 import { useWorkspace } from '../store'
 import { useModelPreferences } from '../modelSelection'
 import { Toolbar } from './Toolbar'
@@ -31,7 +32,7 @@ describe('Toolbar', () => {
   })
 
   it('runs immediately when the workflow declares no inputs', async () => {
-    const run = vi.fn()
+    const run = vi.fn(async () => 'started')
     useLive.setState({ run })
     render(
       <Toolbar
@@ -43,12 +44,14 @@ describe('Toolbar', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
 
-    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', []))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', [], undefined, undefined))
+    // The run is on the canvas of the workflow it is of, and opens no panel.
+    expect(sessionOf()).toMatchObject({ run: 'started', open: false })
     expect(screen.queryByText('Prepare run')).not.toBeInTheDocument()
   })
 
   it('opens the inputs modal first when the workflow declares inputs, then runs with the collected values', async () => {
-    const run = vi.fn()
+    const run = vi.fn(async () => 'started')
     useLive.setState({ run })
     useWorkspace.setState((s) => ({
       meta: { ...s.meta, inputs: [{ name: 'prUrl', required: true }] },
@@ -70,12 +73,12 @@ describe('Toolbar', () => {
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Run' })[1])
 
-    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', [], { prUrl: 'https://example.com/42' }))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', [], { prUrl: 'https://example.com/42' }, undefined))
     await waitFor(() => expect(screen.queryByText('Prepare run')).not.toBeInTheDocument())
   })
 
   it('uses a detected model and remembers it for the next run (REQ-UI-34)', async () => {
-    const run = vi.fn()
+    const run = vi.fn(async () => 'started')
     useLive.setState({ run })
     useWorkspace.getState().importText(JSON.stringify({
       ...useWorkspace.getState().workflow(),
@@ -110,7 +113,14 @@ describe('Toolbar', () => {
     fireEvent.click(more)
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent),
-    ).toEqual(['Browse templates', 'Import workflow', 'Export workflow'])
+    ).toEqual([
+      'Version history',
+      'Browse templates',
+      'Import workflow',
+      'Export workflow',
+    ])
+    // Nothing is saved yet, so there are no versions.
+    expect(screen.getByRole('menuitem', { name: 'Version history' })).toBeDisabled()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Browse templates' }))
     expect(onOpenTemplates).toHaveBeenCalled()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()

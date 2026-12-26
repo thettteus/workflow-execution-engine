@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -468,7 +469,7 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 		hash := map[string]string{}
 		typ := map[string]domain.ArtifactType{}
 		finished := map[string]map[string]any{}
-		output := map[string]string{}
+		seen := map[string]map[string]string{} // every output as it was when the node finished
 		for _, ev := range events {
 			switch ev.Type {
 			case domain.ArtifactCreated:
@@ -477,7 +478,7 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 				typ[ev.NodeID] = domain.ArtifactType(t)
 			case domain.WorkerFinished:
 				finished[ev.NodeID] = ev.Payload
-				output[ev.NodeID] = hash[ev.NodeID]
+				seen[ev.NodeID] = maps.Clone(hash)
 			}
 		}
 		for _, n := range snap.Workflow.Nodes {
@@ -485,7 +486,7 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 			if n.Worker != ref || !ok {
 				continue
 			}
-			c, key, reason := rebuild(st, snap, w, n, fin, hash, typ, output[n.ID])
+			c, key, reason := rebuild(st, snap, w, n, fin, seen[n.ID], typ, seen[n.ID][n.ID])
 			if reason != "" {
 				skipped = append(skipped, Skip{ExecutionID: id, Node: n.ID, Reason: reason})
 				continue

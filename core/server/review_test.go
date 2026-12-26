@@ -249,3 +249,132 @@ func TestRestartDuringARevisionLeavesTheRunResumable(t *testing.T) {
 		t.Fatalf("the revision saw feedback %q", got)
 	}
 }
+
+// TestApproveWithAnEdit is ADR 0026 at the control plane: the text the person
+// sends is what the step writes, and only an approval can carry one.
+func TestApproveWithAnEdit(t *testing.T) {
+	s, log, _, root := reviewServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"fix.yaml"}`)
+	a := pendingApproval(t, s, log, 1)
+	if a.Edit != "fixer" {
+		t.Fatalf("approval = %+v, want the fixer's text open to an edit", a)
+	}
+	url := ts.URL + "/api/executions/fix-e1/approvals/" + a.CheckpointID
+	if got := post(t, url+"/reject", `{"edit":"mine"}`); got != http.StatusBadRequest {
+		t.Fatalf("a rejection with an edit = %d, want 400", got)
+	}
+	// A reviewed file is often larger than the notes the other decisions carry.
+	text := strings.Repeat("a line the person wrote\n", 10_000)
+	body, _ := json.Marshal(map[string]string{"edit": text})
+	if got := post(t, url+"/approve", string(body)); got != http.StatusAccepted {
+		t.Fatalf("approve with an edit = %d, want 202", got)
+	}
+	waitForState(t, log, "fix-e1", string(domain.ExecutionSucceeded))
+	if data, _ := os.ReadFile(filepath.Join(root, "out.txt")); string(data) != text {
+		t.Fatalf("out.txt has %d bytes, want the person's %d", len(data), len(text))
+	}
+}
+
+// TestAnApprovalCanStandForLaterRuns is ADR 0027 at the control plane: an
+// approval of a saved workflow answers in its later runs, also after a restart,
+// until the person takes it back or the step is gone. A copy starts with none.
+func TestAnApprovalCanStandForLaterRuns(t *testing.T) {
+	s, log, _, root := reviewServer(t)
+	runs := 0
+	s.newID = func(string) string { runs++; return fmt.Sprintf("fix-e%d", runs) }
+	ts := httptest.NewServer(s.Handler())
+	defer func() { ts.Close() }()
+	asm, _ := s.assemble("", nil)
+	wf := *asm.Workflow
+	var entry LibraryEntry
+	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, &entry)
+	start := func(state domain.ExecutionState) string {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"workflow": entry.Path})
+		if got := post(t, ts.URL+"/api/run", string(body)); got != http.StatusOK {
+			t.Fatalf("run = %d", got)
+		}
+		id := fmt.Sprintf("fix-e%d", runs)
+		waitForState(t, log, id, string(state))
+		return id
+	}
+
+	start(domain.ExecutionPaused)
+	a := pendingApproval(t, s, log, 1)
+	url := ts.URL + "/api/executions/fix-e1/approvals/" + a.CheckpointID
+	if got := post(t, url+"/reject", `{"remember":true}`); got != http.StatusBadRequest {
+		t.Fatalf("a rejection that stands = %d, want 400", got)
+	}
+	if got := post(t, url+"/approve", `{"remember":true}`); got != http.StatusAccepted {
+		t.Fatalf("approve = %d, want 202", got)
+	}
+	waitForState(t, log, "fix-e1", string(domain.ExecutionSucceeded))
+
+	ts.Close()
+	s = New(Config{Workspace: s.workspace, Dir: s.dir, Assemble: s.assemble, NewID: s.newID, DefaultCache: engine.CacheOff})
+	ts = httptest.NewServer(s.Handler())
+	start(domain.ExecutionSucceeded)
+	if data, _ := os.ReadFile(filepath.Join(root, "out.txt")); string(data) != "v2" {
+		t.Fatalf("out.txt = %q, want the second run's v2", data)
+	}
+
+	var copied LibraryEntry
+	libraryCall(t, ts, "POST", "/api/workflows/fix/duplicate", nil, http.StatusCreated, &copied)
+	if len(copied.Standing) != 0 {
+		t.Fatalf("a copy started with approvals nobody gave it: %+v", copied.Standing)
+	}
+	var got libraryWorkflowResponse
+	libraryCall(t, ts, "GET", "/api/workflows/fix", nil, http.StatusOK, &got)
+	if st := got.Entry.Standing; len(st) != 1 || st[0].NodeID != "write" || st[0].ExecutionID != "fix-e1" || st[0].Mutation["diff"] != nil {
+		t.Fatalf("standing = %+v", st)
+	}
+	libraryCall(t, ts, "DELETE", "/api/workflows/fix/standing/"+got.Entry.Standing[0].Key, nil, http.StatusOK, &entry)
+	if len(entry.Standing) != 0 {
+		t.Fatalf("still standing: %+v", entry.Standing)
+	}
+	paused := start(domain.ExecutionPaused)
+
+	// The step leaves the workflow and takes its approval along.
+	for _, a := range mustApprovals(t, s, paused) {
+		if got := post(t, ts.URL+"/api/executions/"+paused+"/approvals/"+a.CheckpointID+"/approve", `{"remember":true}`); got != http.StatusAccepted {
+			t.Fatalf("approve = %d, want 202", got)
+		}
+	}
+	waitForState(t, log, paused, string(domain.ExecutionSucceeded))
+	wf.Nodes, wf.Edges = wf.Nodes[:1], []domain.Edge{}
+	libraryCall(t, ts, "PUT", "/api/workflows/fix", librarySaveRequest{Workflow: wf}, http.StatusOK, &entry)
+	if len(entry.Standing) != 0 {
+		t.Fatalf("an approval outlived its step: %+v", entry.Standing)
+	}
+}
+
+func mustApprovals(t *testing.T, s *Server, execID string) map[string]Approval {
+	t.Helper()
+	approvals, err := s.approvals(execID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return approvals
+}
+
+// TestOnlyASavedWorkflowKeepsAnApproval: a file outside the library has nowhere
+// to keep one, so the choice is not offered and asking for it decides nothing.
+func TestOnlyASavedWorkflowKeepsAnApproval(t *testing.T) {
+	s, log, _, _ := reviewServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"fix.yaml"}`)
+	a := pendingApproval(t, s, log, 1)
+	if a.StandingKey != "" {
+		t.Fatalf("approval = %+v, want no standing key", a)
+	}
+	url := ts.URL + "/api/executions/fix-e1/approvals/" + a.CheckpointID
+	if got := post(t, url+"/approve", `{"remember":true}`); got != http.StatusConflict {
+		t.Fatalf("approve = %d, want 409", got)
+	}
+	if got := mustApprovals(t, s, "fix-e1")[a.CheckpointID].Status; got != "pending" {
+		t.Fatalf("status = %q, want pending", got)
+	}
+}

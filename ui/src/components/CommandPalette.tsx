@@ -5,6 +5,7 @@ import { stepActions, stepLook } from '../core/steps'
 import { validateWorkflow } from '../core/validate'
 import { downloadText } from '../download'
 import { useLive } from '../liveStore'
+import { arrangeSteps } from '../sessions'
 import { useWorkspace } from '../store'
 import { Icon } from './Dock'
 import { StepIcon } from './StepIcon'
@@ -41,7 +42,6 @@ export function CommandPalette({
   const nodes = useWorkspace((s) => s.nodes)
   const selectNode = useWorkspace((s) => s.selectNode)
   const newDocument = useWorkspace((s) => s.newDocument)
-  const relayout = useWorkspace((s) => s.relayout)
   const runExecution = useLive((s) => s.run)
   const cancel = useLive((s) => s.cancel)
   const liveState = useLive((s) => s.live.state)
@@ -104,7 +104,7 @@ export function CommandPalette({
         // The dimmed area is part of the palette, so it closes itself.
         if (e.target === e.currentTarget) close()
       }}
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/20 pt-32"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/20"
     >
       <div className="palette token-card">
         <Command.Input
@@ -144,7 +144,7 @@ export function CommandPalette({
             >
               Export as JSON
             </Item>
-            <Item icon="M2.5 3h4v4h-4zM9.5 9h4v4h-4zM4.5 7v4h5" onSelect={() => run(relayout)}>
+            <Item icon="M2.5 3h4v4h-4zM9.5 9h4v4h-4zM4.5 7v4h5" onSelect={() => run(arrangeSteps)}>
               Arrange steps
             </Item>
           </Command.Group>

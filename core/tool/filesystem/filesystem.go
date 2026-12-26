@@ -50,6 +50,8 @@ func (t *Tool) OutputSchema() []byte {
   "additionalProperties": true,
   "properties": {
     "content": { "type": "string" },
+    "contentBase64": { "type": "string" },
+    "contentType": { "type": "string" },
     "bytesWritten": { "type": "integer" },
     "entries": {
       "type": "array",
@@ -97,6 +99,9 @@ func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessag
 		if err != nil {
 			return nil, fmt.Errorf("filesystem: read %q: %w", req.Path, err)
 		}
+		if encoded, contentType, ok := tool.Binary(data, ""); ok {
+			return marshal(map[string]any{"contentBase64": encoded, "contentType": contentType})
+		}
 		return marshal(map[string]any{"content": string(data)})
 	case "write":
 		if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
@@ -142,6 +147,7 @@ func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 		Summary:   fmt.Sprintf("write %d bytes to %s", len(req.Content), req.Path),
 		Paths:     []string{req.Path},
 		Diff:      t.writeDiff(req.Path, req.Content),
+		Text:      "content",
 	}, nil
 }
 

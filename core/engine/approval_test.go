@@ -150,3 +150,71 @@ func TestUnattendedMutationOptInBypassesApproval(t *testing.T) {
 		t.Fatal("approval request emitted despite unattended opt-in")
 	}
 }
+
+// TestAStandingApprovalCoversOneStepAndAnyTextItWrites is ADR 0027: the approval
+// a person let stand answers for the same step doing the same thing. Only the
+// text a write carries may differ.
+func TestAStandingApprovalCoversOneStepAndAnyTextItWrites(t *testing.T) {
+	s, log, root := approvalScheduler(t)
+	ctx := context.Background()
+	run := func(id string, change func(*domain.Node)) error {
+		t.Helper()
+		wf := writeWorkflow()
+		change(&wf.Nodes[0])
+		_, err := s.Run(ctx, wf, engine.RunOptions{ExecutionID: id})
+		return err
+	}
+	only := func(id string) engine.Approval {
+		t.Helper()
+		approvals, err := engine.Approvals(log, id)
+		if err != nil || len(approvals) != 1 {
+			t.Fatalf("%s: approvals = %+v, %v; want one", id, approvals, err)
+		}
+		for _, a := range approvals {
+			return a
+		}
+		return engine.Approval{}
+	}
+
+	if err := run("e1", func(*domain.Node) {}); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("nothing stands yet: err = %v, want approval required", err)
+	}
+	stands := only("e1").StandingKey
+	if stands == "" {
+		t.Fatal("a request must say what a standing approval of it would cover")
+	}
+	given := engine.Standing{ExecutionID: "e1", ApprovedAt: time.Now().UTC()}
+	s.Standing = func(key string) (engine.Standing, bool) { return given, key == stands }
+
+	if err := run("e2", func(n *domain.Node) { n.Tool.Input["content"] = "another text" }); err != nil {
+		t.Fatalf("the same file with another text: %v", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "out.txt")); string(data) != "another text" {
+		t.Fatalf("out.txt = %q", data)
+	}
+	if n := eventCount(t, log, "e2", domain.ApprovalRequested); n != 0 {
+		t.Fatalf("%d requests recorded, want none: nobody was asked", n)
+	}
+	a := only("e2")
+	if input, _ := a.Input.(map[string]any); a.Status != "granted" || a.Mutation["operation"] != "filesystem.write" || input["content"] != "another text" {
+		t.Fatalf("the record must hold what was written without asking: %+v", a)
+	}
+	events, _ := log.ReadAll("e2")
+	for _, ev := range events {
+		if ev.Type != domain.ApprovalGranted {
+			continue
+		}
+		if from, _ := ev.Payload["standing"].(map[string]any); from["executionId"] != "e1" {
+			t.Fatalf("the grant must name the run a person approved: %v", ev.Payload)
+		}
+	}
+
+	for name, change := range map[string]func(*domain.Node){
+		"another file": func(n *domain.Node) { n.Tool.Input["path"] = "other.txt" },
+		"another step": func(n *domain.Node) { n.ID = "write-again" },
+	} {
+		if err := run(name, change); !errors.Is(err, engine.ErrApprovalRequired) {
+			t.Errorf("%s: err = %v, want approval required", name, err)
+		}
+	}
+}

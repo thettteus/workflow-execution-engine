@@ -43,6 +43,9 @@ type Mutation struct {
 	URL       string   `json:"url,omitempty"`
 	// Diff is the unified diff a file write would apply, for review.
 	Diff string `json:"diff,omitempty"`
+	// Text names the input field a write takes its whole text from, so a person
+	// can change that text before approving it (ADR 0026).
+	Text string `json:"text,omitempty"`
 }
 
 // MutationDescriber is an optional tool capability used by the engine to pause
@@ -109,7 +112,10 @@ func Invoke(ctx context.Context, t Tool, input json.RawMessage, emit Emit, now f
 	durationMs := now().Sub(start).Milliseconds()
 
 	if err != nil {
-		err = diagnostic.Wrap(err, diagnostic.KindTool, "tool_execute_failed", "", "tool.execute", "tool execution failed", "check the tool sandbox configuration and local resource availability")
+		// A tool that knows what went wrong has already said what to do.
+		if _, known := diagnostic.From(err); !known {
+			err = diagnostic.Wrap(err, diagnostic.KindTool, "tool_execute_failed", "", "tool.execute", "tool execution failed", "check the tool sandbox configuration and local resource availability")
+		}
 		emit(domain.ToolResult, map[string]any{"tool": t.Name(), "error": err.Error(), "diagnostic": diagnostic.Payload(err, ""), "durationMs": durationMs})
 		return nil, err
 	}

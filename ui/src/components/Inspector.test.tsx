@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Audit, LibraryEntry } from '../core/audit'
@@ -146,14 +146,57 @@ describe('Inspector', () => {
     expect(screen.getByText('Workflow')).toBeInTheDocument()
   })
 
+  it('keeps the unsaved edits of each step apart, also when a step is renamed', async () => {
+    const reviewer = { ...audit.workers!['reviewer@1.0.0'] }
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([reviewer])
+    const { importText, selectNode, undo } = useWorkspace.getState()
+    const nodes = ['one', 'two'].map((id) => ({ id, worker: 'reviewer@1.0.0' }))
+    importText(JSON.stringify({ ...workflow, nodes }), 'json', 'shared.json')
+    render(<Inspector />)
+    const instructions = () => screen.findByLabelText('Instructions')
+    const look = (id: string) => act(() => selectNode(id))
+
+    look('two')
+    fireEvent.change(await instructions(), { target: { value: 'Only for two' } })
+    look('one')
+    expect(await instructions()).toHaveValue(reviewer.objective)
+    look('two')
+    expect(await instructions()).toHaveValue('Only for two')
+
+    const name = screen.getByLabelText('Name')
+    fireEvent.change(name, { target: { value: 'Second' } })
+    fireEvent.blur(name)
+    expect(useWorkspace.getState().selectedNodeId).toBe('second')
+    expect(await instructions()).toHaveValue('Only for two')
+    act(undo)
+    look('two')
+    expect(await instructions()).toHaveValue('Only for two')
+  })
+
+  it('says when connected steps are there but none is chosen', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
+    const nodes = [
+      { id: 'one', worker: 'a@1.0.0' },
+      { id: 'two', worker: 'b@1.0.0', contextPolicy: { mode: 'artifacts', params: { artifacts: [] } } },
+    ]
+    useWorkspace
+      .getState()
+      .importText(JSON.stringify({ ...workflow, nodes, edges: [{ from: 'one', to: 'two' }] }), 'json')
+    useWorkspace.getState().selectNode('two')
+    render(<Inspector />)
+    expect(await screen.findByText('Nothing chosen')).toBeInTheDocument()
+  })
+
   it('edits a manually created node definition in place', async () => {
     useWorkspace.getState().addNode({ id: 'manual', worker: 'manual@1.0.0' })
     render(<Inspector />)
 
     const idInput = screen.getByLabelText('Name')
-    fireEvent.change(idInput, { target: { value: 'analysis' } })
+    expect(idInput).toHaveValue('Manual')
+    fireEvent.change(idInput, { target: { value: 'Análise v1.2' } })
     fireEvent.blur(idInput)
-    expect(useWorkspace.getState().nodes[0].id).toBe('analysis')
+    // An ID that ${step.field} can point to, whatever was typed.
+    expect(useWorkspace.getState().nodes[0].id).toBe('analise-v1-2')
 
     fireEvent.change(await screen.findByLabelText('Definition in use'), {
       target: { value: 'analysis-worker@1.0.0' },
@@ -173,7 +216,7 @@ describe('Inspector', () => {
     fireEvent.blur(input)
 
     expect(useWorkspace.getState().workflow().nodes[0]).toEqual({
-      id: 'analysis',
+      id: 'analise-v1-2',
       tool: { toolName: 'shell', input: { command: 'pwd' } },
     })
   })
@@ -194,7 +237,7 @@ describe('Inspector', () => {
     })
     render(<Inspector />)
 
-    expect(await screen.findByText('/home/me/repo')).toBeInTheDocument()
+    expect(await screen.findByTitle('/home/me/repo')).toHaveTextContent('repo')
     fireEvent.change(screen.getByLabelText('Folder'), { target: { value: 'src' } })
     fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'write' } })
     fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'hi' } })
@@ -232,8 +275,7 @@ describe('Inspector', () => {
             tokens: 10,
             cached: false,
             retries: 0,
-            startedAt: 1000,
-            endedAt: 3000,
+            turns: [{ from: 1000, to: 3000 }],
           },
         },
       },
@@ -241,6 +283,13 @@ describe('Inspector', () => {
     }))
 
     render(<Inspector />)
+
+    // A step opens on its setup; what it did is one press away, and stays the
+    // choice for the next step.
+    const outcome = screen.getByText('Succeeded')
+    expect(outcome).not.toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Result' }))
+    expect(outcome).toBeVisible()
 
     // Goal (Worker.objective) and Contract are now an editable WorkerEditor
     // (M1.14c) — its fields are populated once the (mocked) fetch resolves.
@@ -258,22 +307,18 @@ describe('Inspector', () => {
       screen.getByDisplayValue('Return at most five issues.'),
     ).toBeInTheDocument()
     expect(screen.getByText(/"verdict"/)).toBeInTheDocument()
-    // Validation result: succeeded, no ContractViolation events recorded.
-    expect(
-      screen.getByText('valid — no contract violations'),
-    ).toBeInTheDocument()
+    // No ContractViolation events recorded.
+    expect(screen.queryByText(/wee asked again/)).not.toBeInTheDocument()
     // Resolved context: the admitted hash resolves back to the 'diff' node.
-    expect(screen.getByText('diff')).toBeInTheDocument()
-    // Cost/tokens/duration.
-    expect(screen.getByText('$0.0200')).toBeInTheDocument()
-    expect(screen.getByText('10 tok')).toBeInTheDocument()
-    expect(screen.getByText('Duration: 2.0s')).toBeInTheDocument()
+    expect(screen.getAllByText('Diff')[0]).toBeVisible()
+    // Duration, cost, tokens.
+    expect(screen.getByText('2.0s · $0.0200 · 10 tokens')).toBeVisible()
     // Execution identity comes from the frozen Worker snapshot, not only the
     // editor's current disk copy (REQ-UI-18/19).
     expect(
       screen.getByText('Reviews a diff for correctness.'),
     ).toBeInTheDocument()
-    expect(screen.getByText('Model in selected run')).toBeInTheDocument()
+    expect(screen.getByText('Model used')).toBeInTheDocument()
     expect(screen.getByText('openai')).toBeInTheDocument()
     expect(screen.getAllByText('gpt-4o-mini').length).toBeGreaterThan(0)
     // Artifact viewer presents the review semantically, not as raw JSON.
@@ -283,13 +328,8 @@ describe('Inspector', () => {
     expect(screen.queryByText('verdict:')).not.toBeInTheDocument()
     // The node's own event history.
     expect(screen.getByText('WorkerFinished')).toBeInTheDocument()
-    // Context Policy editor (M1.14c): this node has no override, so it shows
-    // the Worker's own default (diff-only) read-only rather than presenting
-    // a misleading "parent-only" as if it were an active override.
-    expect(screen.getByText('Only code changes (diffs)')).toBeInTheDocument()
-    expect(
-      screen.queryByLabelText('What this step can read'),
-    ).not.toBeInTheDocument()
+    // This node has no policy of its own, so it shows the Worker's default.
+    expect(screen.getByLabelText('What this step can read')).toHaveValue('diff-only')
   })
 
   it('auto-saves a selected model and pins its version in the saved workflow (REQ-UI-34)', async () => {
@@ -355,7 +395,6 @@ describe('Inspector', () => {
     render(<Inspector />)
     expect(screen.getByText('Frozen Kimi reviewer')).toBeInTheDocument()
     expect(screen.getByText('kimi-prod')).toBeInTheDocument()
-    expect(screen.getByText('kimi-k2.6')).toBeInTheDocument()
     expect(
       screen.getByText('Kimi production · openai-compatible'),
     ).toBeInTheDocument()
@@ -364,7 +403,7 @@ describe('Inspector', () => {
         screen.getByDisplayValue('Later authored copy'),
       ).toBeInTheDocument(),
     )
-    const resolvedModelField = screen.getByText('model id').parentElement
+    const resolvedModelField = screen.getByText('Model', { selector: 'dt' }).parentElement
     expect(resolvedModelField).toHaveTextContent('kimi-k2.6')
     expect(resolvedModelField).not.toHaveTextContent('gpt-4.1')
   })
@@ -405,9 +444,8 @@ describe('Inspector', () => {
     })
 
     render(<Inspector />)
-    expect(screen.getByText('No model used · terminal 1.0.0')).toBeInTheDocument()
-    expect(screen.queryByText('$0.0000')).not.toBeInTheDocument()
-    expect(screen.queryByText('0 tok')).not.toBeInTheDocument()
+    expect(screen.getByText('terminal 1.0.0 · No model used')).toBeInTheDocument()
+    expect(screen.queryByText(/\$0\.0000|0 tokens/)).not.toBeInTheDocument()
     expect(screen.getByText('Terminal')).toBeInTheDocument()
   })
 
@@ -424,6 +462,7 @@ describe('Inspector', () => {
             tokens: 10,
             cached: false,
             retries: 1,
+            turns: [],
           },
         },
       },
@@ -445,7 +484,26 @@ describe('Inspector', () => {
 
     render(<Inspector />)
     expect(
-      screen.getByText('1 contract violation, retried'),
+      screen.getByText(/One answer did not have the right fields, so wee asked again/),
     ).toBeInTheDocument()
+  })
+
+  it('says on the setup of a failed step that it failed, and opens the reason', () => {
+    selectReviewNode()
+    useLive.setState((s) => ({
+      live: {
+        ...s.live,
+        nodes: {
+          review: {
+            id: 'review', status: 'failed', error: 'the model did not answer',
+            costUsd: 0, tokens: 0, cached: false, retries: 0, turns: [],
+          },
+        },
+      },
+    }))
+    render(<Inspector />)
+    fireEvent.click(screen.getByRole('button', { name: /This step failed in the run/ }))
+    expect(screen.getByText('Failed')).toBeVisible()
+    expect(screen.getByText('the model did not answer', { selector: 'pre' })).toBeVisible()
   })
 })

@@ -1,7 +1,7 @@
 # Spec — Workflow Runtime
 
 **Prefix:** `REQ-RUNTIME` · **Status:** DELIVERED (M1.3; REQ-RUNTIME-07 in M2.5; REQ-RUNTIME-08 in
-M2.4; REQ-RUNTIME-09 in M2.19) except resume-budget note · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
+M2.4; REQ-RUNTIME-09 in M2.19; REQ-RUNTIME-10 and REQ-RUNTIME-11 in M2.18) · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
 **Implementation:** `core/engine/`
 
 The runtime executes a workflow graph deterministically: goroutine-native scheduling, dependency-driven
@@ -50,12 +50,11 @@ and in-flight nodes interrupted by the cancellation are not misreported as node 
 ### REQ-RUNTIME-06 — Resume from record
 When asked to resume an execution, the engine shall reconstruct state from the frozen snapshot and event
 log alone, treat every node with a recorded `WorkerFinished` as done (reusing its persisted artifact), and
-execute only the remainder, appending to the same log.
+execute only the remainder, appending to the same log. The spending of the earlier part shall count against the
+budget. A caller may change the run options that are not part of the workflow, such as the cache mode (REQ-CTRL-11);
+the workflow and its inputs shall stay as recorded.
 - **Rationale:** PRIN-01 (the record is the state), PRIN-05 (finished work is never paid for twice).
-- **Known limitation (accepted, MVP):** budget accounting restarts from zero on resume — prior spend is not
-  recounted. Still open: M2.0 did not address it, and M2.2's control-plane work leaves it unchanged by
-  design (ADR 0012 Consequences).
-- **Delivered by:** M1.3. **Verified by:** `TestResumeSkipsFinishedNodes`.
+- **Delivered by:** M1.3. **Verified by:** `TestResumeSkipsFinishedNodes`, `TestResumeContinuesRecordedBudget`.
 
 ### REQ-RUNTIME-07 — Persistent human approval before mutation
 When a workflow reaches its first mutating tool operation, the runtime shall pause before dispatch, persist
@@ -90,15 +89,47 @@ reviewer asked to change.
   `engine.TestRevisionTarget`, `engine.TestResumeAfterAChangeRequestRevisesTheTarget`, and
   `server.TestRequestChangesRevisesTheWorkerUntilTheBound` (restart, fourth request refused).
 
+### REQ-RUNTIME-10 — Approve a proposal with an edit
+When a person changes the text of a proposed write and approves it, the runtime shall put that text in the
+output of the AI step that wrote it, record it as a new output that names the one it replaces, and write it
+without asking again. If the edited output breaks that step's contract, then the runtime shall refuse the edit
+with the reason and leave the checkpoint pending. A checkpoint shall offer an edit only when the whole text it
+writes comes from one AI step's output. The runtime shall not call a model or repeat a finished step for an
+edit, and steps that run later shall read the edited output.
+- **Rationale:** correcting one word should not cost a model call and a second review, and the record must still
+  say who wrote what ([ADR 0026](../adr/0026-approve-with-an-edit.md), proposed).
+- **Delivered by:** M2.18. **Verified by:** `engine.TestApprovingAnEditedWrite`,
+  `engine.TestOnlyAWholeWorkerOutputCanBeEdited`, `server.TestApproveWithAnEdit`, and
+  `eval.TestCasesKeepWhatTheStepSaw` (an evaluation still judges each step on what it read and wrote).
+
+### REQ-RUNTIME-11 — Approvals that stand for later runs
+Where a person let an approval stand, the runtime shall dispatch the same step of the same saved workflow without
+pausing when its tool, operation and resolved input are the ones approved. The text that a write carries may
+differ, and nothing else may. The runtime shall record that approval as granted, with the change and with the
+execution and time the person gave it in, and shall not record a request. When any other part of the input
+differs, or when a person rejected or returned that step earlier in the execution, the runtime shall pause as
+REQ-RUNTIME-07 says. A workflow definition shall not be able to hold a standing approval.
+- **Rationale:** a workflow that runs often should not ask the same question every time, and a yes to one action
+  must not become a yes to another ([ADR 0027](../adr/0027-approvals-that-stand.md), proposed).
+- **Delivered by:** M2.18. **Verified by:** `engine.TestAStandingApprovalCoversOneStepAndAnyTextItWrites`,
+  `engine.TestAStepSentBackAsksWhateverStands`, `server.TestAnApprovalCanStandForLaterRuns` (after a restart, taken
+  back, gone with its step, not in a copy), and `server.TestOnlyASavedWorkflowKeepsAnApproval`.
+
 ### REQ-RUNTIME-08 — Structured runtime diagnostics
 When a runtime failure or retry is reported through existing events (`Retry`, `Failure`,
 `ContractViolation`, `BudgetExceeded`, cache-degraded `CacheMiss`), the payload shall include a structured
 diagnostic with subsystem kind, stable code, node id where applicable, operation, message, and likely fix.
 The original error shall remain unwrap-able for engine callers, including through the error a run returns
 when a node fails.
+- When a tool knows what went wrong, its own message and likely fix shall reach the person, with no general hint
+  added to them. A failed web request shall name the host, say what the server answered, and what to do about it.
+- When a step needs a key that is not set, the failure shall name the key first, and say that a resume is enough once
+  it is saved.
 - **Rationale:** M2.4's robust-runtime goal — common failures must point to the exact node and likely fix
   without changing the frozen event catalog.
 - **Delivered by:** M2.4. **Verified by:** `diagnostic.TestWrapPreservesCauseAndPayload`,
   `engine.TestRetryOnTransientError`, `engine.TestArtifactLimitFailureNamesNodeAndLikelyFix`,
   `engine.TestCacheHitWithMissingArtifactEmitsDiagnosticMiss`,
-  `tool.TestInvokeRejectsBadInputBeforeExecute`, `engine.TestNodeFailureKeepsItsDiagnostic`.
+  `tool.TestInvokeRejectsBadInputBeforeExecute`, `engine.TestNodeFailureKeepsItsDiagnostic`,
+  `engine.TestToolFailureKeepsTheToolsOwnHint`, `engine.TestUnfilledInputSaysWhatToDo`,
+  `http.TestFailedStatusSaysWhatToDo`.

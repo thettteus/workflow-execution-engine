@@ -12,6 +12,7 @@ import {
   type EdgeChange,
   type NodeChange,
 } from '@xyflow/react'
+import { useCallback } from 'react'
 import { create } from 'zustand'
 import type { LibraryEntry, LibraryRunSetup } from './core/audit'
 
@@ -24,7 +25,9 @@ import {
   toGraph,
   type WorkflowMeta,
 } from './core/graph'
+import { documentName } from './core/labels'
 import { renameReferences } from './core/steps'
+import { raise } from './panels'
 import {
   arrangeGraph,
   COMPACT_HEIGHT,
@@ -64,15 +67,13 @@ export interface WorkspaceDocument {
   dirty: boolean
 }
 
+/** One workflow as it was before an edit. */
 interface WorkspaceSnapshot {
+  documentId: string
   meta: WorkflowMeta
   nodes: CanvasNode[]
   edges: CanvasEdge[]
   selectedNodeId: string | null
-  fileName: string | null
-  error: string | null
-  documents: WorkspaceDocument[]
-  activeDocumentId: string | null
 }
 
 export interface WorkspaceState {
@@ -84,6 +85,7 @@ export interface WorkspaceState {
   error: string | null
   documents: WorkspaceDocument[]
   activeDocumentId: string | null
+  /** The edits of every open workflow. Undo takes the last of the active one. */
   history: WorkspaceSnapshot[]
   arrangement: number
 
@@ -168,22 +170,18 @@ function createDocument(id: string): WorkspaceDocument {
   }
 }
 
-function snapshotOf(state: WorkspaceState): WorkspaceSnapshot {
-  return {
-    meta: state.meta,
-    nodes: state.nodes,
-    edges: state.edges,
-    selectedNodeId: state.selectedNodeId,
-    fileName: state.fileName,
-    error: state.error,
-    documents: state.documents,
-    activeDocumentId: state.activeDocumentId,
-  }
+function pushHistory(state: WorkspaceState): WorkspaceSnapshot[] {
+  const { meta, nodes, edges, selectedNodeId } = state
+  // The first edit of all makes the document it belongs to.
+  const documentId = state.activeDocumentId ?? uniqueDocumentId(state.documents)
+  return [
+    ...state.history,
+    { documentId, meta, nodes, edges, selectedNodeId },
+  ].slice(-100)
 }
 
-function pushHistory(state: WorkspaceState): WorkspaceSnapshot[] {
-  return [...state.history, snapshotOf(state)].slice(-50)
-}
+const withoutDocument = (history: WorkspaceSnapshot[], id: string) =>
+  history.filter((entry) => entry.documentId !== id)
 
 /** stepToFollow is the step a new one connects after when none is selected:
  *  the last step nothing follows yet. */
@@ -196,14 +194,11 @@ export function stepToFollow(nodes: CanvasNode[], edges: CanvasEdge[]) {
 // slot when that spot is taken.
 function positionAfter(source: CanvasNode, nodes: CanvasNode[]) {
   const { x, y } = source.position
-  const spot =
-    source.sourcePosition === 'bottom'
-      ? { x, y: y + (source.data.compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT) + 28 }
-      : { x: x + STEP_WIDTH + 80, y }
+  const spot = { x: x + STEP_WIDTH + 80, y }
   const taken = nodes.some(
     (n) =>
       Math.abs(n.position.x - spot.x) < STEP_WIDTH + 28 &&
-      Math.abs(n.position.y - spot.y) < PREVIEW_HEIGHT,
+      Math.abs(n.position.y - spot.y) < COMPACT_HEIGHT,
   )
   return taken ? nextNodePosition(nodes) : spot
 }
@@ -268,7 +263,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         const docs = applyCurrentDocument(next, false)
         return {
           ...next,
-          history: pushHistory(state),
           ...docs,
           documents: library
             ? docs.documents.map((doc) => doc.id === docs.activeDocumentId
@@ -295,8 +289,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const authored = changes.some((change) =>
         ['add', 'replace', 'remove'].includes(change.type),
       )
+      // A whole drag is one edit: only its first move finds the step at rest.
       const moved = changes.some(
-        (change) => change.type === 'position' && change.position,
+        (change) =>
+          change.type === 'position' &&
+          change.position &&
+          !state.nodes.find(({ id }) => id === change.id)?.dragging,
       )
       const dirty =
         state.documents.find(({ id }) => id === state.activeDocumentId)
@@ -375,7 +373,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       }
     }),
 
-  selectNode: (id) => set({ selectedNodeId: id }),
+  selectNode: (id) => {
+    set({ selectedNodeId: id })
+    if (id) raise('details')
+  },
   setMeta: (meta) =>
     set((state) => {
       const next = { ...state, meta }
@@ -398,7 +399,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         selectedNodeId: null,
         fileName: doc.fileName,
         error: null,
-        history: pushHistory(state),
       }
     }),
   switchDocument: (id) =>
@@ -429,7 +429,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((state) => {
       if (!state.documents.some((doc) => doc.id === id)) return {}
       const docs = state.documents.filter((doc) => doc.id !== id)
-      if (id !== state.activeDocumentId) return { documents: docs }
+      const history = withoutDocument(state.history, id)
+      if (id !== state.activeDocumentId) return { documents: docs, history }
       const active = docs[Math.min(state.documents.findIndex((doc) => doc.id === id), docs.length - 1)]
       return {
         documents: docs,
@@ -440,7 +441,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         selectedNodeId: null,
         fileName: active?.fileName ?? null,
         error: null,
-        history: [],
+        history,
       }
     }),
   markSaved: () => set((state) => applyCurrentDocument(state, false)),
@@ -462,7 +463,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         ...applyCurrentDocument(next, dirty),
       }
     }),
-  addStep: (step, place) =>
+  addStep: (step, place) => {
+    raise('details')
     set((state) => {
       const taken = new Set(state.nodes.map((n) => n.id))
       let id = step.name
@@ -492,10 +494,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           position: source
             ? positionAfter(source, state.nodes)
             : nextNodePosition(state.nodes),
-          ...(source && {
-            sourcePosition: source.sourcePosition,
-            targetPosition: source.targetPosition,
-          }),
           data: { node, compact: source?.data.compact },
         },
       ]
@@ -519,7 +517,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         history: pushHistory(state),
         ...applyCurrentDocument(next),
       }
-    }),
+    })
+  },
 
   removeNodes: (ids) =>
     set((state) => {
@@ -548,28 +547,39 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   undo: () =>
     set((state) => {
-      const previous = state.history[state.history.length - 1]
-      if (!previous) return {}
-      const documents = previous.documents.map((doc) => {
-        const current = state.documents.find(({ id }) => id === doc.id)
-        if (!current?.libraryId) return doc
-        const definition = (item: WorkspaceDocument) =>
-          JSON.stringify(fromGraph(item, item.meta))
-        return {
-          ...current,
-          meta: doc.meta,
-          nodes: doc.nodes,
-          edges: doc.edges,
-          dirty: current.dirty || definition(current) !== definition(doc),
-        }
-      })
+      const at = state.history.findLastIndex(
+        (entry) => entry.documentId === state.activeDocumentId,
+      )
+      if (at < 0) return {}
+      const { meta, nodes, edges, selectedNodeId } = state.history[at]
+      const current = state.documents.find(({ id }) => id === state.activeDocumentId)
+      const definition = (graph: CanvasGraph, meta: WorkflowMeta) =>
+        JSON.stringify(fromGraph(graph, meta))
       return {
-        ...previous,
-        documents,
-        history: state.history.slice(0, -1),
+        meta,
+        nodes,
+        edges,
+        selectedNodeId,
+        history: state.history.toSpliced(at, 1),
+        ...applyCurrentDocument(
+          { ...state, meta, nodes, edges },
+          current?.dirty ||
+            definition(state, state.meta) !== definition({ nodes, edges }, meta),
+        ),
       }
     }),
 }))
+
+/** What a run's workflow is called: the name on its tab while it is open, else
+ *  its ID in plain words. */
+export function useWorkflowName() {
+  const documents = useWorkspace((s) => s.documents)
+  return useCallback(
+    (id: string) =>
+      documentName(documents.find((doc) => doc.meta.id === id)?.customLabel, id),
+    [documents],
+  )
+}
 
 function uniqueDocumentId(docs: WorkspaceDocument[]) {
   let i = docs.length + 1

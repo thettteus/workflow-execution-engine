@@ -123,6 +123,26 @@ export interface LibraryEntry {
   createdAt: string
   updatedAt: string
   runSetup?: LibraryRunSetup
+  /** Every saved version, oldest first. Only one entry read by id has them. */
+  versions?: LibraryVersion[]
+  /** What its steps may do without asking (ADR 0027). */
+  standing?: StandingApproval[]
+}
+
+/** StandingApproval mirrors core/server.LibraryStanding: an approval that also
+ *  answers in later runs, and the run a person gave it in. */
+export interface StandingApproval {
+  key: string
+  nodeId: string
+  mutation?: Record<string, unknown>
+  executionId: string
+  approvedAt: string
+}
+
+export interface LibraryVersion {
+  hash: string
+  version: string
+  savedAt: string
 }
 
 export interface LibraryRunSetup {

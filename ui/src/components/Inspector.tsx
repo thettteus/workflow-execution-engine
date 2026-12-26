@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import { useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 
+import { workflowLabel } from '../core/labels'
 import type { Audit } from '../core/audit'
 import {
   contextHashesFor,
@@ -9,9 +11,9 @@ import {
   resolvedToolVersion,
 } from '../core/audit'
 import type { WorkflowMeta } from '../core/graph'
-import { emptyLive, type LiveState } from '../core/live'
+import { emptyLive, tookMs, type LiveState } from '../core/live'
 import { signal } from '../core/status'
-import { stepLook } from '../core/steps'
+import { stepId, stepLook, whatItReads } from '../core/steps'
 import {
   nodeKind,
   type Budget,
@@ -20,6 +22,8 @@ import {
   type Node as WFNode,
 } from '../core/model'
 import { useLive } from '../liveStore'
+import { useInputValues } from '../runInputs'
+import { useNeeds } from '../setupStatus'
 import { useWorkspace } from '../store'
 import {
   modelPreferenceKey,
@@ -27,36 +31,42 @@ import {
   useWorkflowModel,
 } from '../modelSelection'
 import { persistStepVersion } from '../workspacePersistence'
-import { dirOf } from '../workerModels'
+import { dirOf, unsavedKeyOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
+import { Breakable } from './Breakable'
 import { StepMenu } from './StepMenu'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
-import { CrossIcon, Field as FormField } from './fields'
+import { CrossIcon, Field as FormField, Part } from './fields'
+import { RunMark } from './RunMark'
 import { StepIcon } from './StepIcon'
-import { Term } from './Term'
 import { ToolForm } from './ToolForm'
 import { WorkerEditor } from './WorkerEditor'
+import { WorkflowNeeds } from './WorkflowNeeds'
+import { Icon } from './Icon'
 
-// Inspector is the right pane: the selected node's full picture — Goal,
-// Contract, validation result, resolved context, artifact, cost/tokens/
-// duration, and its own event history (REQ-UI-03) — or the workflow's own
+// Inspector is the right pane: the selected step's settings and, apart from
+// them, what it did in the run on screen (REQ-UI-03) — or the workflow's own
 // metadata and Budget form when nothing is selected. Everything here is a
 // panel, never a modal (M1.13's one hard rule).
 export function Inspector({
   width = 320,
+  step,
   onAskAI,
   actions,
 }: {
   width?: number | string
-  onAskAI?: () => void
+  /** The step on screen, null for the workflow. Unset follows the canvas. */
+  step?: string | null
+  onAskAI?: (step: string) => void
   actions?: ReactNode
 }) {
   const documentId = useWorkspace((s) => s.activeDocumentId)
   const libraryId = useWorkspace(
     (s) => s.documents.find((doc) => doc.id === documentId)?.libraryId,
   )
-  const selectedId = useWorkspace((s) => s.selectedNodeId)
+  const chosen = useWorkspace((s) => s.selectedNodeId)
+  const selectedId = step === undefined ? chosen : step
   const nodes = useWorkspace((s) => s.nodes)
   const fileName = useWorkspace((s) => s.fileName)
   const updateNodeBody = useWorkspace((s) => s.updateNodeBody)
@@ -77,6 +87,8 @@ export function Inspector({
   const selected = nodes.find((n) => n.id === selectedId)?.data.node
   const look = selected && stepLook(selected)
   const otherNodeIds = nodes.map((n) => n.id).filter((id) => id !== selectedId)
+  // Kept from step to step: whoever reads results reads the next one too.
+  const [showResult, setShowResult] = useState(false)
 
   return (
     <aside
@@ -84,10 +96,19 @@ export function Inspector({
       style={{ width }}
     >
       <div className="flex items-center justify-between gap-2 border-b border-neutral-200 px-3 py-2 text-sm font-medium text-neutral-900">
-        <span className="step-title" title={selected?.id}>
+        <span className="step-title">
           {look && <StepIcon name={look.icon} />}
           <span className="min-w-0">
-            <span className="block truncate">{selected?.id ?? 'Workflow'}</span>
+            {selected ? (
+              <StepName
+                key={selected.id}
+                node={selected}
+                taken={otherNodeIds}
+                onNodeChange={(next) => updateNodeBody(selected.id, next)}
+              />
+            ) : (
+              'Workflow'
+            )}
             {look && <small>{look.label}</small>}
           </span>
         </span>
@@ -96,7 +117,7 @@ export function Inspector({
           {actions}
         </span>
       </div>
-      <div className="flex-1 overflow-auto p-3 text-sm">
+      <div className="inspector-body">
         {selected ? (
           <NodeInspector
             key={`${documentId}:${selected.id}`}
@@ -106,7 +127,13 @@ export function Inspector({
             audit={audit}
             dir={dirOf(fileName)}
             serverUrl={serverUrl}
-            otherNodeIds={otherNodeIds}
+            unsavedKey={unsavedKeyOf(
+              serverUrl,
+              { fileName, activeDocumentId: documentId },
+              selected,
+            )}
+            showResult={showResult}
+            onShowResult={setShowResult}
             onAskAI={onAskAI}
             onNodeChange={(next) => updateNodeBody(selected.id, next)}
           />
@@ -153,8 +180,15 @@ function WorkflowInspector({
     (n) => n.status === 'cached',
   ).length
 
+  const needs = useNeeds(useWorkflowModel(), useInputValues())
+
   return (
     <div className="space-y-3">
+      {needs.length > 0 && (
+        <Section title="What it uses">
+          <WorkflowNeeds needs={needs} />
+        </Section>
+      )}
       <Section title="Limits of a run">
         <Limits
           budget={meta.budget}
@@ -215,9 +249,7 @@ function WorkflowInspector({
                 className="flex items-baseline gap-1.5 font-mono text-xs"
               >
                 <dt className="text-neutral-500">{name}</dt>
-                <dd className="truncate text-neutral-800" title={value}>
-                  {value}
-                </dd>
+                <dd className="min-w-0 break-all text-neutral-800">{value}</dd>
               </div>
             ))}
           </dl>
@@ -225,7 +257,7 @@ function WorkflowInspector({
       )}
 
       <Collapsible title="Workflow source">
-        <div className="space-y-2 rounded border border-neutral-200 bg-neutral-50 p-2">
+        <div className="space-y-2 rounded-lg bg-[var(--fill)] p-3">
           <dl className="grid grid-cols-2 gap-2">
             <Field label="workflow" value={`${meta.id}@${meta.version}`} />
             <Field label="source" value={fileName ?? 'not imported'} />
@@ -251,7 +283,7 @@ function WorkflowInspector({
                   onClick={() => useWorkspace.getState().selectNode(node.id)}
                 >
                   <StepIcon name={stepLook(node).icon} />
-                  <strong>{node.id}</strong>
+                  <strong title={node.id}>{workflowLabel(node.id)}</strong>
                   <small>{stepLook(node).label}</small>
                 </button>
               </li>
@@ -280,7 +312,7 @@ function WorkflowStat({
 }) {
   return (
     <div>
-      <div className="text-[11px] text-neutral-400">{label}</div>
+      <div className="text-xs text-neutral-400">{label}</div>
       <div className={tone}>{value}</div>
     </div>
   )
@@ -293,7 +325,9 @@ function NodeInspector({
   audit,
   dir,
   serverUrl,
-  otherNodeIds,
+  unsavedKey,
+  showResult,
+  onShowResult,
   onAskAI,
   onNodeChange,
 }: {
@@ -303,8 +337,10 @@ function NodeInspector({
   audit: Audit | null
   dir: string
   serverUrl: string
-  otherNodeIds: string[]
-  onAskAI?: () => void
+  unsavedKey: string
+  showResult: boolean
+  onShowResult: (show: boolean) => void
+  onAskAI?: (step: string) => void
   onNodeChange: (next: WFNode) => void
 }) {
   const kind = nodeKind(node)
@@ -313,6 +349,11 @@ function NodeInspector({
   const [workerDefaultPolicy, setWorkerDefaultPolicy] = useState<
     ContextPolicy | undefined
   >(undefined)
+  const before = useWorkspace(
+    useShallow((s) =>
+      s.edges.filter((e) => e.target === node.id).map((e) => e.source),
+    ),
+  )
 
   // Prefer the audit's recorded events (available as soon as the snapshot is
   // fetched, incl. for a run started before this page loaded); fall back to
@@ -321,273 +362,306 @@ function NodeInspector({
   const nodeEvents = (audit?.events ?? live.events).filter(
     (e) => e.nodeId === node.id,
   )
-  const violations = nodeEvents.filter(
-    (e) => e.type === 'ContractViolation',
-  ).length
   const status = liveNode?.status ?? record?.state
-  const ran = status === 'succeeded' || status === 'cached'
-  const contextHashes = audit ? contextHashesFor(audit, node.id) : []
+  const hasResult = status !== undefined || nodeEvents.length > 0
+  const onResult = hasResult && showResult
 
-  // Static once the node ends — a live-ticking clock belongs to the Timeline's
-  // Gantt bars (which already own a `now` tick), not this summary; computing
-  // Date.now() directly in render would make the component impure.
-  const duration =
-    liveNode?.startedAt != null && liveNode.endedAt != null
-      ? `${((liveNode.endedAt - liveNode.startedAt) / 1000).toFixed(1)}s`
-      : liveNode?.startedAt != null
-        ? 'running…'
-        : '—'
-  const toolVersion =
-    kind === 'tool' && audit ? resolvedToolVersion(audit, node.id) : undefined
+  const uses = useNeeds(useWorkflowModel(), useInputValues()).filter(
+    ({ kind, state, steps, optional }) =>
+      state &&
+      ['model', 'key', 'connection'].includes(kind) &&
+      [...steps, ...optional].includes(node.id),
+  )
 
-  const details = (
-    <>
-      {kind === 'worker' && (
-        <Group title="What this step can read">
-          <ContextPolicyEditor
-            policy={node.contextPolicy}
-            workerDefault={workerDefaultPolicy}
-            availableNodeIds={otherNodeIds}
-            onChange={(policy) => {
-              const next = { ...node }
-              if (policy) next.contextPolicy = policy
-              else delete next.contextPolicy
-              onNodeChange(next)
-            }}
-          />
-        </Group>
-      )}
-      <NodeDefinitionEditor
-        node={node}
-        kind={kind}
-        onNodeChange={onNodeChange}
-      />
-      {contextHashes.length > 0 && (
-        <Group title="What it read in this run">
-          <ul className="space-y-0.5 font-mono text-xs text-neutral-700">
-            {contextHashes.map((h) => {
-              const fromNode = audit ? nodeIdForHash(audit, h) : undefined
-              return <li key={h}>{fromNode ?? `${h.slice(0, 12)}…`}</li>
-            })}
-          </ul>
-        </Group>
-      )}
-      {nodeEvents.length > 0 && (
-        <Group title="Events">
-          <EventList events={nodeEvents} fixedNodeId={node.id} />
-        </Group>
-      )}
-    </>
+  const definition = (
+    <NodeDefinitionEditor node={node} kind={kind} onNodeChange={onNodeChange} />
   )
 
   return (
-    <div className="space-y-4">
-      {(record || ran || liveNode?.error) && (
-        <Section title="Output" term="Artifact">
-          <ArtifactViewer record={record} />
-        </Section>
-      )}
-
-      {(status !== undefined || nodeEvents.length > 0) && (
-        <Section title="Run result">
-          {liveNode?.status === 'failed' && liveNode.error ? (
-            <p className="text-xs text-red-700">{liveNode.error}</p>
-          ) : violations > 0 ? (
-            <p className="text-xs text-amber-700">
-              {violations} contract violation{violations === 1 ? '' : 's'},
-              retried
-            </p>
-          ) : ran ? (
-            <p className="text-xs text-emerald-700">
-              valid — no contract violations
-            </p>
-          ) : (
-            <p className="text-xs text-neutral-400">not run yet</p>
-          )}
-          <div
-            className="inspector-measures"
-            aria-label={
-              kind === 'worker'
-                ? 'Model usage and duration'
-                : 'Execution timing'
-            }
-          >
-            {kind === 'tool' && (
-              <span className="token-muted">
-                No model used
-                {toolVersion &&
-                  ` · ${node.tool?.toolName} ${toolVersion}`}
-              </span>
-            )}
-
-            <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs text-neutral-700">
-              {kind === 'worker' && (
-                <>
-                  <span>
-                    ${(liveNode?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}
-                  </span>
-                  <span>{liveNode?.tokens ?? record?.tokens ?? 0} tok</span>
-                </>
-              )}
-              <span>Duration: {duration}</span>
-              {!!liveNode?.retries && (
-                <span className="text-amber-700">
-                  {liveNode.retries} retr{liveNode.retries === 1 ? 'y' : 'ies'}
-                </span>
-              )}
-            </div>
-          </div>
-        </Section>
-      )}
-
-      {kind === 'worker' && (
-        <NodeExecutionIdentity
-          node={node}
-          audit={audit}
-          answeredBy={liveNode?.model}
-          escalations={liveNode?.escalations ?? 0}
-        />
-      )}
-
-      <div className="step-form">
-        <StepName
-          key={node.id}
-          node={node}
-          taken={otherNodeIds}
-          onNodeChange={onNodeChange}
-        />
-        {kind === 'tool' && <ToolForm node={node} onChange={onNodeChange} />}
-        {kind === 'worker' && onAskAI && documentId && (
+    <>
+      {hasResult && (
+        <div
+          className="segmented"
+          role="group"
+          aria-label="Step view"
+          data-arrows="x"
+        >
           <button
             type="button"
-            className="btn draft-entry w-full"
-            onClick={onAskAI}
+            aria-pressed={!onResult}
+            onClick={() => onShowResult(false)}
           >
-            Improve instructions and criteria with AI
+            Setup
+          </button>
+          <button
+            type="button"
+            aria-pressed={onResult}
+            onClick={() => onShowResult(true)}
+          >
+            Result
+          </button>
+        </div>
+      )}
+
+      {hasResult && (
+        <div className="step-form" hidden={!onResult}>
+          <StepResult
+            node={node}
+            status={status}
+            live={liveNode}
+            audit={audit}
+            events={nodeEvents}
+          />
+        </div>
+      )}
+
+      {/* It stays mounted, so looking at a result never costs what was typed. */}
+      <div className="step-form" hidden={onResult}>
+        {status === 'failed' && (
+          <button
+            type="button"
+            className="row-link step-failed"
+            onClick={() => onShowResult(true)}
+          >
+            <RunMark state="failed" />
+            <span className="row-text">
+              <strong>This step failed in the run</strong>
+              {liveNode?.error && <small>{liveNode.error}</small>}
+            </span>
           </button>
         )}
+        {kind === 'worker' && <ModelOverride />}
+        {kind === 'worker' && node.worker ? (
+          <WorkerEditor
+            workerRef={node.worker}
+            dir={dir}
+            serverUrl={serverUrl}
+            unsavedKey={unsavedKey}
+            onAskAI={documentId && onAskAI ? () => onAskAI(node.id) : undefined}
+            onWorkerRefChange={(newRef) =>
+              onNodeChange({ ...node, worker: newRef })
+            }
+            persistVersion={
+              documentId
+                ? (previous, save) =>
+                    persistStepVersion(
+                      serverUrl,
+                      documentId,
+                      node.id,
+                      previous,
+                      save,
+                    )
+                : undefined
+            }
+            onWorkerLoaded={(w) => setWorkerDefaultPolicy(w.contextPolicy)}
+            reads={
+              <Part
+                label="Reads"
+                value={whatItReads(
+                  node.contextPolicy ?? workerDefaultPolicy,
+                  before,
+                )}
+              >
+                <ContextPolicyEditor
+                  policy={node.contextPolicy}
+                  workerDefault={workerDefaultPolicy}
+                  before={before}
+                  onChange={(policy) => {
+                    const next = { ...node }
+                    if (policy) next.contextPolicy = policy
+                    else delete next.contextPolicy
+                    onNodeChange(next)
+                  }}
+                />
+              </Part>
+            }
+          >
+            {definition}
+          </WorkerEditor>
+        ) : (
+          <ToolForm node={node} onChange={onNodeChange}>
+            <Part label="Advanced">{definition}</Part>
+          </ToolForm>
+        )}
+        {uses.length > 0 && (
+          <section className="field">
+            <h3 className="field-label">Key it uses</h3>
+            <WorkflowNeeds needs={uses} />
+          </section>
+        )}
       </div>
-
-      {kind === 'worker' && node.worker ? (
-        <WorkerEditor
-          workerRef={node.worker}
-          dir={dir}
-          serverUrl={serverUrl}
-          onWorkerRefChange={(newRef) =>
-            onNodeChange({ ...node, worker: newRef })
-          }
-          persistVersion={
-            documentId
-              ? (previous, save) =>
-                  persistStepVersion(
-                    serverUrl,
-                    documentId,
-                    node.id,
-                    previous,
-                    save,
-                  )
-              : undefined
-          }
-          onWorkerLoaded={(w) => setWorkerDefaultPolicy(w.contextPolicy)}
-        >
-          {details}
-        </WorkerEditor>
-      ) : (
-        <Collapsible title="More settings">
-          <div className="step-form">{details}</div>
-        </Collapsible>
-      )}
-    </div>
+    </>
   )
 }
 
-// What answered in the run on screen, and a model chosen for every AI step:
-// both can differ from the model in this step's own settings.
-function NodeExecutionIdentity({
+/** StepResult is what the step did in the run on screen. */
+function StepResult({
   node,
+  status,
+  live,
   audit,
-  answeredBy,
-  escalations,
+  events,
 }: {
   node: WFNode
+  status: string | undefined
+  live: LiveState['nodes'][string] | undefined
   audit: Audit | null
-  answeredBy?: string
-  escalations: number
+  events: LiveState['events']
 }) {
+  const isAI = nodeKind(node) === 'worker'
+  const record = audit?.nodes[node.id]
+  const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
+  const toolVersion =
+    !isAI && audit ? resolvedToolVersion(audit, node.id) : undefined
+  const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash) => {
+    const from = audit ? nodeIdForHash(audit, hash) : undefined
+    return from ? workflowLabel(from) : `${hash.slice(0, 12)}…`
+  })
+  const refused = events.filter((e) => e.type === 'ContractViolation').length
+  const called = events.findLast((e) => e.type === 'ToolCalled')?.payload?.input
+  const address = (called as { url?: unknown } | undefined)?.url
+  // Static once the step ends: a ticking clock belongs to the Timeline.
+  const ms = live && tookMs(live)
+  const took = ms === undefined ? undefined : `${(ms / 1000).toFixed(1)}s`
+  const answeredBy = live?.model
+  const measures = isAI
+    ? [
+        took,
+        `$${(live?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}`,
+        `${(live?.tokens ?? record?.tokens ?? 0).toLocaleString('en-US')} tokens`,
+      ]
+    : [took, toolVersion && `${node.tool?.toolName} ${toolVersion}`, 'No model used']
+
+  return (
+    <>
+      <div className="step-outcome">
+        <RunMark state={status === 'cached' ? 'succeeded' : (status ?? '')} />
+        <span className="row-text">
+          <strong>
+            {live?.rejected ? 'Rejected' : (outcomes[status ?? ''] ?? 'Not finished')}
+          </strong>
+          <small>{measures.filter(Boolean).join(' · ')}</small>
+        </span>
+      </div>
+      {live?.status === 'failed' && live.error && (
+        <pre className="step-error">{live.error}</pre>
+      )}
+      {refused > 0 && (
+        <p className="field-hint">
+          {refused === 1 ? 'One answer' : `${refused} answers`} did not have the
+          right fields, so wee asked again.
+        </p>
+      )}
+      {typeof address === 'string' && (
+        <section className="field">
+          <h3 className="field-label">URL</h3>
+          <p className="setup-value">
+            <Breakable text={address} />
+          </p>
+        </section>
+      )}
+      {status !== 'failed' && (record || status === 'succeeded' || status === 'cached') && (
+        <section className="field">
+          <h3 className="field-label">Output</h3>
+          <ArtifactViewer record={record} name={node.id} step={node.id} />
+        </section>
+      )}
+      <div className="rows">
+        {frozen && (
+          <Part label="Model used" value={answeredBy ?? frozen.model}>
+            {frozen.worker.description && (
+              <p className="field-hint">{frozen.worker.description}</p>
+            )}
+            <dl className="inspector-data">
+              <Field label="Model" value={frozen.model} />
+              <Field label="Provider" value={frozen.provider} />
+              {answeredBy && answeredBy !== frozen.model && (
+                <Field
+                  label="Answered by"
+                  value={
+                    live?.escalations
+                      ? `${answeredBy}, after ${frozen.model} gave the wrong format`
+                      : answeredBy
+                  }
+                />
+              )}
+              {frozen.connection && (
+                <Field
+                  label="Connection"
+                  value={`${frozen.connection.label || frozen.connection.id} · ${frozen.connection.type}`}
+                />
+              )}
+              <Field
+                label="Step version"
+                value={`${frozen.worker.id}@${frozen.worker.version}`}
+              />
+              {!!frozen.worker.model.cascade?.length && (
+                <Field
+                  label="Fallback models"
+                  value={frozen.worker.model.cascade
+                    .map((tier) => tier.model)
+                    .join(' → ')}
+                />
+              )}
+            </dl>
+          </Part>
+        )}
+        {read.length > 0 && (
+          <Part label="What it read" value={read.join(', ')}>
+            <ul className="field-hint">
+              {read.map((name, i) => (
+                <li key={i}>{name}</li>
+              ))}
+            </ul>
+          </Part>
+        )}
+        {events.length > 0 && (
+          <Part label="Events" value={events.length}>
+            <EventList events={events} />
+          </Part>
+        )}
+      </div>
+    </>
+  )
+}
+
+const outcomes: Record<string, string> = {
+  succeeded: 'Succeeded',
+  cached: 'Reused an earlier result',
+  failed: 'Failed',
+  running: 'Running now',
+  paused: 'Waiting for your review',
+  pending: 'Not started yet',
+  cancelled: 'Cancelled',
+}
+
+// A model picked for every AI step of the next run wins over the one below.
+function ModelOverride() {
   const override = useWorkflowModel()
   const server = useLive((s) => s.serverUrl)
   const path = useWorkspace((s) => s.fileName)
   const choose = useModelPreferences((s) => s.choose)
-  const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
+  if (!override) return null
   return (
-    <>
-      {frozen && (
-        <section
-          className="inspector-model-group"
-          aria-label="Model in selected run"
+    <section className="permission" aria-label="Model for next run">
+      <p>
+        The next run uses <code>{override.model}</code> for every AI step,
+        instead of the model below.
+      </p>
+      {path && (
+        <button
+          className="btn"
+          type="button"
+          onClick={() => choose(modelPreferenceKey(server, path), null)}
         >
-          <div className="inspector-subheading">Model in selected run</div>
-          {frozen.worker.description && (
-            <p className="token-muted">{frozen.worker.description}</p>
-          )}
-          <dl className="inspector-data">
-            <Field label="model id" value={frozen.model} />
-            <Field label="provider" value={frozen.provider} />
-            {answeredBy && answeredBy !== frozen.model && (
-              <Field
-                label="answered by"
-                value={
-                  escalations > 0
-                    ? `${answeredBy} · ${escalations} escalations`
-                    : answeredBy
-                }
-              />
-            )}
-            {frozen.connection && (
-              <Field
-                label="connection"
-                value={`${frozen.connection.label || frozen.connection.id} · ${frozen.connection.type}`}
-              />
-            )}
-            <Field
-              label="step version"
-              value={`${frozen.worker.id}@${frozen.worker.version}`}
-            />
-            {!!frozen.worker.model.cascade?.length && (
-              <Field
-                label="fallback models"
-                value={frozen.worker.model.cascade
-                  .map((tier) => tier.model)
-                  .join(' → ')}
-              />
-            )}
-          </dl>
-        </section>
+          Use per-step models
+        </button>
       )}
-      {override && (
-        <section
-          className="inspector-model-group"
-          aria-label="Model for next run"
-        >
-          <p>
-            The next run uses <code>{override.model}</code> for every AI step,
-            instead of the model below.
-          </p>
-          {path && (
-            <button
-              className="btn"
-              type="button"
-              onClick={() => choose(modelPreferenceKey(server, path), null)}
-            >
-              Use per-step models
-            </button>
-          )}
-        </section>
-      )}
-    </>
+    </section>
   )
 }
 
+/** StepName is the step's title, edited where it stands. */
 function StepName({
   node,
   taken,
@@ -597,34 +671,38 @@ function StepName({
   taken: string[]
   onNodeChange: (next: WFNode) => void
 }) {
-  const [name, setName] = useState(node.id)
-  const next = name.trim()
-  const problem =
-    next === ''
-      ? 'A step needs a name.'
-      : taken.includes(next)
-        ? 'Another step has this name.'
-        : null
+  const [name, setName] = useState(() => workflowLabel(node.id))
+  const id = name === workflowLabel(node.id) ? node.id : stepId(name)
+  const problem = !id
+    ? 'A step needs a name.'
+    : taken.includes(id)
+      ? 'Another step has this name.'
+      : null
   return (
-    <FormField
-      label="Name"
-      hint={problem && <span className="text-red-600">{problem}</span>}
-    >
-      {(id, hintId) => (
+    <>
+      <label className="step-name" title={`Rename. ID: ${node.id}`}>
         <input
-          id={id}
           type="text"
+          aria-label="Name"
           value={name}
+          size={Math.max(name.length, 4)}
           aria-invalid={problem !== null}
-          aria-describedby={hintId}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
           onBlur={() => {
-            if (!problem && next !== node.id) onNodeChange({ ...node, id: next })
+            if (!problem && id !== node.id) onNodeChange({ ...node, id })
           }}
         />
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="m3 10-.5 3.5L6 13l7-7-3-3-7 7Zm5.5-5.5 3 3" />
+        </svg>
+      </label>
+      {problem && (
+        <small className="step-name-problem" role="alert">
+          {problem}
+        </small>
       )}
-    </FormField>
+    </>
   )
 }
 
@@ -845,36 +923,17 @@ function RunInputs({
           onChange([...inputs, { name, required: true }])
         }}
       >
+        <Icon name="plus" />
         Add input
       </button>
     </div>
   )
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="field">
-      <h4 className="field-label">{title}</h4>
-      {children}
-    </section>
-  )
-}
-
-function Section({
-  title,
-  term,
-  children,
-}: {
-  title: string
-  /** When set, wraps the title in a first-encounter, dismissible explanation
-   *  of the domain term it names (M1.14d) — omit for a section whose title
-   *  isn't project jargon (e.g. "Cost · tokens · duration"). */
-  term?: 'Contract' | 'Context policy' | 'Artifact'
-  children: React.ReactNode
-}) {
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="inspector-section">
-      <h3>{term ? <Term name={term}>{title}</Term> : title}</h3>
+      <h3>{title}</h3>
       {children}
     </section>
   )
@@ -887,7 +946,7 @@ function Collapsible({
 }: {
   title: string
   defaultOpen?: boolean
-  children: React.ReactNode
+  children: ReactNode
 }) {
   return (
     <details className="inspector-disclosure" open={defaultOpen}>

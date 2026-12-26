@@ -31,10 +31,10 @@ Today you can use local or hosted models. Start from a template or build a workf
 - ✓ **[Go SDK](docs/sdk-reference.md) (DX1)** — depend on the published module, `v0.1.0`, and run the same workflow from Go, the CLI, or the Editor.
 - ✓ **[AI Workflow Builder](docs/cli-reference.md#wee-draft-description) (A1)** — describe a workflow with a hosted or local model, review the checked draft and its changes, then save it. Drafting never runs it or grants access.
 - ✓ **[Versioned datasets and lineage](docs/cli-reference.md#wee-dataset) (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.
+- ✓ **[GitHub Issue Triage](examples/issue-triage) (M2.17)** — classify real issues and measure results against maintainers' labels. The best of three local models agrees on 62%, so a person still decides. [Baseline](examples/issue-triage/experiment/README.md)
 
 ### On the roadmap
 
-- ○ **[GitHub Issue Triage](examples/issue-triage) (M2.17)** — classify real issues and measure results against independent labels. The [baseline](examples/issue-triage/experiment/README.md) is measured and in review.
 - ○ **QLoRA experiment and serving (E3, E4)** — compare a small quantized model with and without an adapter on unseen issues. If viable, serve it with explicit promotion and rollback.
 - ○ **Official account connections and API (A2)** — support provider-authorized access where available and document the shared API.
 - ○ **Model Context Protocol (A3)** — expose WEE as a server and use explicitly configured tools as a client.

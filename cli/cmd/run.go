@@ -78,7 +78,11 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 	}
 	set, _ := settings.New(f.workspace).Load()
 	cfg := providerConfig(set)
-	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(cfg), override)
+	root := set.WorkspaceRoot
+	if os.Getenv(runner.RootEnv) != "" {
+		root = "" // what the person set for this command wins over Settings
+	}
+	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(cfg), override, root)
 	if err != nil {
 		return coded(ExitValidation, err)
 	}
@@ -136,7 +140,7 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		if fresh {
 			res, err = asm.Scheduler.Run(ctx, asm.Workflow, opts)
 		} else {
-			res, err = asm.Scheduler.Resume(ctx, execID)
+			res, err = asm.Scheduler.Resume(ctx, execID, func(o *engine.RunOptions) { o.Cache = cacheMode })
 		}
 		done <- outcome{res, err}
 	}()

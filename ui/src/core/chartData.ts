@@ -46,7 +46,7 @@ export function percent(share: number) {
 }
 
 export function money(value: number) {
-  return value > 0 && value < 0.01 ? '< $0.01' : usd.format(value)
+  return value > 0 && value < 0.01 ? '<\u00a0$0.01' : usd.format(value)
 }
 
 /** One run often costs less than a cent, so its own page keeps four decimals. */
@@ -66,8 +66,6 @@ export function duration(ms: number) {
 export interface FlowLink {
   from: string
   to: string
-  /** What the ribbon belongs to, so one path can be followed end to end. */
-  key: string
   value: number
 }
 

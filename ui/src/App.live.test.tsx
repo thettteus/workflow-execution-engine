@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import App from './App'
-import { emptyLive, reduceAll, type WFEvent } from './core/live'
+import { emptyLive, reduceAll, type LiveState, type WFEvent } from './core/live'
 import { useLive } from './liveStore'
+import { placeRun, useSessions } from './sessions'
 import { useWorkspace } from './store'
 
 const wf = `id: demo
@@ -95,6 +96,8 @@ function resetWorkspace() {
 }
 
 function resetLive() {
+  localStorage.clear()
+  useSessions.setState({ byDocument: {}, page: undefined, pages: [] })
   useLive.getState().disconnect()
   useLive.setState({
     live: emptyLive(),
@@ -104,6 +107,35 @@ function resetLive() {
     error: null,
   })
 }
+
+/** What Run does once the server has given the run its name. */
+function start(live: LiveState, id = execId) {
+  act(() => {
+    useLive.setState({
+      tabs: [
+        {
+          id,
+          label: id,
+          live,
+          connected: false,
+          error: null,
+          stop: null,
+          audit: null,
+          lastEventAt: null,
+        },
+      ],
+    })
+    placeRun(id)
+  })
+}
+
+const openActivity = () =>
+  fireEvent.click(screen.getByRole('button', { name: /^Run activity/ }))
+
+const update = (live: LiveState) =>
+  act(() =>
+    useLive.setState((s) => ({ live, tabs: s.tabs.map((t) => ({ ...t, live })) })),
+  )
 
 describe('live execution renders end to end', () => {
   beforeEach(() => {
@@ -118,42 +150,104 @@ describe('live execution renders end to end', () => {
     expect(screen.queryByText('done')).not.toBeInTheDocument()
   })
 
-  it('reveals activity for a new run and honors collapse while that same run updates', () => {
+  it('says how a run goes on one line, and opens only when a person opens it', () => {
     render(<App />)
     const activity = screen.getByRole('button', { name: 'Run activity' })
-    const live = reduceAll(fullRun, ['a', 'b'])
+
+    start(reduceAll(fullRun.slice(0, 2), ['a', 'b']))
+    expect(activity).toHaveAttribute('aria-expanded', 'false')
+    expect(activity).toHaveAccessibleName(/^Run activity: Running.* 0 of 2 steps$/)
+    update(reduceAll(fullRun, ['a', 'b']))
+    expect(activity).toHaveAccessibleName('Run activity: Succeeded in < 1s')
     expect(activity).toHaveAttribute('aria-expanded', 'false')
 
-    act(() => useLive.setState({ live }))
+    // Opened, it stays on the tab the person reads, for the next run too.
+    openActivity()
+    fireEvent.click(screen.getByRole('button', { name: 'logs' }))
+    start(reduceAll(fullRun.slice(0, 2), ['a', 'b']), 'another-run')
     expect(activity).toHaveAttribute('aria-expanded', 'true')
-    fireEvent.click(activity)
-    act(() => useLive.setState({ live: { ...live, totalTokens: 20 } }))
-    expect(activity).toHaveAttribute('aria-expanded', 'false')
-
-    act(() =>
-      useLive.setState({ live: { ...live, executionId: 'another-run' } }),
-    )
-    expect(activity).toHaveAttribute('aria-expanded', 'true')
-    act(() => useLive.setState({ live: emptyLive(), audit: null }))
-    expect(activity).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'logs' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('keeps activity collapsed after a run tab is created and before ExecutionStarted', () => {
-    render(<App />)
-    act(() =>
-      useLive.setState({
-        activeTabId: execId,
-        live: emptyLive(['a', 'b']),
-        connected: true,
-      }),
+  // At b, after a has run, a person decides.
+  const waiting = (checkpointId = 'cp1') =>
+    reduceAll(
+      [
+        ...fullRun.slice(0, 6),
+        ...(checkpointId === 'cp1'
+          ? []
+          : [
+              evt({ type: 'ApprovalRequested', nodeId: 'b', payload: { checkpointId: 'cp1', mutation: { summary: 'run echo' } } }),
+              evt({ type: 'ApprovalGranted', nodeId: 'b', payload: { checkpointId: 'cp1' } }),
+            ]),
+        evt({ type: 'ApprovalRequested', nodeId: 'b', payload: { checkpointId, mutation: { summary: `run ${checkpointId}` } } }),
+        evt({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ],
+      ['a', 'b'],
     )
-    const activity = screen.getByRole('button', { name: 'Run activity' })
-    expect(activity).toHaveAttribute('aria-expanded', 'false')
+  const review = () => screen.queryByRole('region', { name: 'Review' })
+  const settings = () => document.querySelector('.inspector-dock > aside')
+  // The canvas library hides a step until it has measured it, which it cannot here.
+  const card = () => document.querySelector('.step-card-review')!
 
-    act(() =>
-      useLive.setState({ live: reduceAll(fullRun.slice(0, 1), ['a', 'b']) }),
-    )
-    expect(activity).toHaveAttribute('aria-expanded', 'true')
+  it('brings the review by itself, and gives the place back when it closes', async () => {
+    render(<App />)
+    act(() => useWorkspace.getState().selectNode('a'))
+    start(waiting())
+    expect(review()).toBeVisible()
+    expect(settings()).not.toBeVisible()
+    expect(useWorkspace.getState().selectedNodeId).toBe('a')
+    expect(document.querySelector('.review-waits, .notification-toast')).toBeNull()
+    expect(screen.getByRole('button', { name: /^Run activity: Paused at B 1 of 2/ })).toBeVisible()
+
+    // Put aside, it waits on the card of its step.
+    fireEvent.click(screen.getByRole('button', { name: 'Close review' }))
+    expect(review()).toBeNull()
+    expect(settings()).toBeVisible()
+    await waitFor(() => expect(card()).toHaveFocus())
+    fireEvent.click(card())
+    expect(review()).toBeVisible()
+    await waitFor(() => expect(review()).toHaveFocus())
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    expect(review()).toBeNull()
+  })
+
+  it('never covers the settings the person is writing in, and says that it waits', async () => {
+    render(<App />)
+    act(() => useWorkspace.getState().selectNode('b'))
+    act(() => settings()!.querySelector<HTMLElement>('input, textarea')!.focus())
+    start(waiting())
+    expect(review()).toBeNull()
+    expect(settings()).toBeVisible()
+    fireEvent.click(within(document.querySelector('.review-waits')!).getByRole('button', { name: 'Review' }))
+    expect(review()).toBeVisible()
+    expect(document.querySelector('.review-waits')).toBeNull()
+    await waitFor(() => expect(review()).toHaveFocus())
+  })
+
+  it('says how a review was answered before the next one takes its place', async () => {
+    render(<App />)
+    start(waiting())
+    expect(review()).toHaveTextContent('run cp1')
+    update(waiting('cp2'))
+    // A second click there must not answer the next one unread.
+    expect(review()).toHaveTextContent('Approved')
+    expect(review()).toHaveTextContent('run cp1')
+    for (const button of within(review()!).getAllByRole('button', { name: /Approve|Reject|Request/ }))
+      expect(button).toBeDisabled()
+    await waitFor(() => expect(review()).toHaveTextContent('run cp2'))
+    expect(review()).toHaveTextContent('Waiting for your review')
+  })
+
+  it('says the run is opening until its first event arrives', () => {
+    render(<App />)
+    openActivity()
+    start(emptyLive(['a', 'b']))
+    fireEvent.click(screen.getByRole('button', { name: 'timeline' }))
+    expect(screen.getByText('Opening the run…')).toBeInTheDocument()
+
+    update(reduceAll(fullRun.slice(0, 1), ['a', 'b']))
+    expect(screen.queryByText('Opening the run…')).not.toBeInTheDocument()
   })
 
   it('labels model-backed and deterministic nodes on the canvas (REQ-UI-17)', () => {
@@ -172,21 +266,17 @@ describe('live execution renders end to end', () => {
   it('renders node status, running cost, and logs from a folded run', () => {
     render(<App />)
 
-    act(() => {
-      const live = reduceAll(fullRun, ['a', 'b'])
-      useLive.setState({ live, connected: false })
-    })
+    start(reduceAll(fullRun, ['a', 'b']))
+    openActivity()
 
     // Both nodes succeeded (neither was a cache hit) — WorkflowNode badges.
     expect(screen.getAllByText('done')).toHaveLength(2)
-    expect(screen.getByText('$0.0200 · 10 tok')).toBeInTheDocument()
-    expect(screen.queryByText('$0.0000 · 0 tok')).not.toBeInTheDocument()
+    expect(screen.getByTitle('10 tokens')).toHaveTextContent('$0.0200')
+    expect(screen.queryByText(/\$0\.0000/)).not.toBeInTheDocument()
 
     // The running-cost ticker in the Timeline header.
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('Tokens10')
-    expect(screen.getByText('succeeded')).toBeInTheDocument()
-
     // Logs tab shows the raw event stream (also the type-filter <select>'s own
     // options, hence getAllByText — the log row itself is a <span>).
     fireEvent.click(screen.getByRole('button', { name: 'logs' }))
@@ -200,9 +290,8 @@ describe('live execution renders end to end', () => {
   it('opens the selected step from run activity (REQ-UI-21)', () => {
     render(<App />)
 
-    act(() => {
-      useLive.setState({ live: reduceAll(fullRun, ['a', 'b']) })
-    })
+    start(reduceAll(fullRun, ['a', 'b']))
+    openActivity()
 
     expect(
       screen.getByText(/Select a step to see its output/),
@@ -214,31 +303,30 @@ describe('live execution renders end to end', () => {
   it('marks a cache-hit node distinctly from a fresh success', () => {
     render(<App />)
 
-    act(() => {
-      const events: WFEvent[] = [
-        evt({
-          type: 'ExecutionStarted',
-          payload: { workflow: 'demo', version: '1.0.0' },
-        }),
-        evt({ type: 'WorkerStarted', nodeId: 'a' }),
-        evt({
-          type: 'CacheHit',
-          nodeId: 'a',
-          payload: { key: 'k', savedCostUsd: 0.05, savedTokens: 100 },
-        }),
-        evt({
-          type: 'ArtifactCreated',
-          nodeId: 'a',
-          payload: { hash: 'h1', type: 'json' },
-        }),
-        evt({
-          type: 'WorkerFinished',
-          nodeId: 'a',
-          payload: { costUsd: 0, tokens: 0 },
-        }),
-      ]
-      useLive.setState({ live: reduceAll(events, ['a', 'b']), connected: true })
-    })
+    const events: WFEvent[] = [
+      evt({
+        type: 'ExecutionStarted',
+        payload: { workflow: 'demo', version: '1.0.0' },
+      }),
+      evt({ type: 'WorkerStarted', nodeId: 'a' }),
+      evt({
+        type: 'CacheHit',
+        nodeId: 'a',
+        payload: { key: 'k', savedCostUsd: 0.05, savedTokens: 100 },
+      }),
+      evt({
+        type: 'ArtifactCreated',
+        nodeId: 'a',
+        payload: { hash: 'h1', type: 'json' },
+      }),
+      evt({
+        type: 'WorkerFinished',
+        nodeId: 'a',
+        payload: { costUsd: 0, tokens: 0 },
+      }),
+    ]
+    start(reduceAll(events, ['a', 'b']))
+    openActivity()
 
     expect(screen.getAllByText('cache hit')).not.toHaveLength(0)
     expect(screen.getByLabelText('Run usage')).toHaveTextContent('Saved$0.0500')

@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-22
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 is built and measured; it awaits owner review.
+**Updated:** 2026-12-25
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. E3 is next and starts with a person reviewing the `other` labels.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -16,7 +16,7 @@ permissions, cost, caching, versions and audit history.
 
 **Product priority**
 
-E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 → E3 → E4 → A2 → A3 → E2 → E5
+E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 (delivered) → E3 → E4 → A2 → A3 → E2 → E5
 
 **After E5** — E6 compare workflows → E7 bounded fan-out → E8 context compaction →
 E9 isolated patches → E10 supervised repair → E11 offline optimization research.
@@ -353,7 +353,7 @@ enforces only the output schema.
 **A1 closure (2026-12-21):** the owner approved step 5, and A1 is closed. REQ-AUTHOR-01..05 are
 verified by the tests named in [spec/authoring.md](spec/authoring.md).
 
-### M2.17 — Reference Workflow: GitHub Issue Triage **[IN REVIEW]**
+### M2.17 — Reference Workflow: GitHub Issue Triage **[DELIVERED]**
 
 **Delivers:** [REQ-OPT-01..02 and REQ-OPT-09](spec/optimization.md) and [REQ-ROUTE-16..17](spec/routing.md).
 Verify read-only classification, independent review, a frozen E1 dataset and a reproducible baseline.

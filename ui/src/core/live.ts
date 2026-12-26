@@ -47,15 +47,16 @@ export interface WFEvent {
 // A node's live status. The engine emits no distinct "queued" or "skipped"
 // event in Phase 1: a node is `pending` until its WorkerStarted arrives, and a
 // node skipped by a false conditional edge simply never leaves `pending`.
-export type NodeStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cached' | 'paused'
+export type NodeStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cached' | 'paused' | 'cancelled'
 
 export type RunState = 'idle' | 'running' | 'succeeded' | 'failed' | 'cancelled' | 'paused'
 
 export interface NodeLive {
   id: string
   status: NodeStatus
-  startedAt?: number // epoch ms, from WorkerStarted
-  endedAt?: number // epoch ms, from WorkerFinished / Failure
+  /** Each time it ran, as epoch ms. A change request or a resume runs it again.
+   *  The wait for an approval is part of the turn it interrupts. */
+  turns: { from: number; to?: number }[]
   costUsd: number
   tokens: number
   cached: boolean
@@ -65,6 +66,8 @@ export interface NodeLive {
   model?: string
   escalations?: number
   error?: string
+  /** It failed because a person rejected its change. */
+  rejected?: boolean
 }
 
 export interface LiveArtifact {
@@ -104,7 +107,23 @@ function str(v: unknown): string {
 }
 
 function freshNode(id: string): NodeLive {
-  return { id, status: 'pending', costUsd: 0, tokens: 0, cached: false, retries: 0 }
+  return { id, status: 'pending', turns: [], costUsd: 0, tokens: 0, cached: false, retries: 0 }
+}
+
+/** errorParts reads what went wrong and what to do from a step's error, without
+ *  the parts that repeat where it happened: the card is the step. */
+export function errorParts(error: string): { what: string; fix?: string } {
+  const [what, fix] = error
+    .replace(/^node "[^"]*": (tool (call|execution) failed: )*/, '')
+    .replace(/: http: request returned status (\d+) for \S+:/, ' (HTTP $1):')
+    .split('; likely fix: ')
+  return { what, fix }
+}
+
+/** How long a step took, over all its turns. Unset until the last one ends. */
+export function tookMs({ turns }: NodeLive): number | undefined {
+  if (turns.at(-1)?.to === undefined) return undefined
+  return turns.reduce((sum, { from, to = from }) => sum + to - from, 0)
 }
 
 /** emptyLive is the pre-run state. Seed it with the workflow's node ids so the
@@ -141,6 +160,10 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
     const cur = next.nodes[id] ?? freshNode(id)
     next.nodes = { ...next.nodes, [id]: { ...cur, ...patch } }
   }
+  const ended = (id: string) =>
+    (next.nodes[id]?.turns ?? []).map((turn) =>
+      turn.to === undefined ? { ...turn, to: at } : turn,
+    )
 
   switch (ev.type) {
     case 'ExecutionStarted':
@@ -159,8 +182,16 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
         next.endedAt = undefined
       }
       if (ev.nodeId) {
-        const cur = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
-        patchNode(ev.nodeId, { status: 'running', startedAt: cur.startedAt ?? at })
+        const { turns } = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
+        const last = turns.at(-1)
+        patchNode(ev.nodeId, {
+          status: 'running',
+          cached: false,
+          error: undefined,
+          rejected: false,
+          // An approved step goes on with the turn that waited.
+          turns: last && last.to === undefined ? turns : [...turns, { from: at }],
+        })
       }
       return next
 
@@ -198,9 +229,9 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
         const tokens = num(p.tokens)
         patchNode(ev.nodeId, {
           status: cur.cached ? 'cached' : 'succeeded',
-          endedAt: at,
-          costUsd: cost,
-          tokens,
+          turns: ended(ev.nodeId),
+          costUsd: cur.costUsd + cost,
+          tokens: cur.tokens + tokens,
           model: str(p.model) || cur.model,
         })
         next.totalCostUsd += cost
@@ -215,11 +246,24 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
         const cur = next.nodes[ev.nodeId] ?? freshNode(ev.nodeId)
         const cost = num(p.costUsd)
         const tokens = num(p.tokens)
+        const review = prev.events.findLast(
+          (e) => e.nodeId === ev.nodeId && e.type.startsWith('Approval'),
+        )
+        const rejected = review?.type === 'ApprovalRejected'
+        // It was stopped with the run, or because another step failed.
+        const stopped = !rejected && str(p.error).includes('context canceled')
         patchNode(ev.nodeId, {
           model: str(p.model) || cur.model,
-          status: 'failed',
-          endedAt: at,
-          error: str(p.error),
+          status: stopped ? 'cancelled' : 'failed',
+          rejected,
+          turns: ended(ev.nodeId),
+          error: rejected
+            ? ['You rejected this change', str(review.payload?.reason)]
+                .filter(Boolean)
+                .join(': ')
+            : stopped
+              ? undefined
+              : str(p.error),
           costUsd: cur.costUsd + cost,
           tokens: cur.tokens + tokens,
         })
@@ -242,7 +286,8 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
         next.state = 'running'
         next.endedAt = undefined
       }
-      if (ev.type === 'ApprovalChangesRequested' && ev.nodeId) patchNode(ev.nodeId, { status: 'pending' })
+      if (ev.type === 'ApprovalChangesRequested' && ev.nodeId)
+        patchNode(ev.nodeId, { status: 'pending', turns: ended(ev.nodeId) })
       return next
 
     case 'Cancelled':
@@ -262,6 +307,8 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
                 ? 'paused'
                 : next.state
       next.endedAt = at
+      if (next.state !== 'paused')
+        for (const id of Object.keys(next.nodes)) patchNode(id, { turns: ended(id) })
       return next
     }
 

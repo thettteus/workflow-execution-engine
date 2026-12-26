@@ -9,9 +9,11 @@ import type {
 import type { WFEvent } from './core/live'
 import type { Worker } from './core/model'
 import {
+  fetchEvalReport,
   bundleUrl,
   cancelExecution,
   clearCache,
+  draftWorkflow,
   fetchAudit,
   fetchExecutions,
   fetchSecretsStatus,
@@ -276,6 +278,38 @@ describe('fetchAudit', () => {
     await expect(
       fetchAudit('http://127.0.0.1:7676', 'missing'),
     ).rejects.toThrow('unknown execution')
+  })
+})
+
+describe('fetchEvalReport', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('reads what each model chose from its answer when an older report left it out', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            agree: ['review.verdict'],
+            rows: [
+              { referenceHash: 'r', outputHash: 'c' },
+              { referenceHash: 'r', outputHash: 'gone', values: ['comment'] },
+              { referenceHash: 'r', outputHash: 'gone' },
+            ],
+            outputs: { r: { review: { verdict: 'approve' } }, c: { review: { verdict: 'comment' } } },
+          }),
+          { headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    const { rows } = await fetchEvalReport('http://localhost:7676', 'old')
+    expect(rows.map(({ referenceValues, values }) => [referenceValues, values])).toEqual([
+      [['approve'], ['comment']],
+      [['approve'], ['comment']],
+      [['approve'], undefined],
+    ])
   })
 })
 
@@ -646,5 +680,51 @@ describe('durable settings', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     await expect(saveSettings('http://s', { defaultBudgetUsd: 5 })).resolves.toEqual({ defaultBudgetUsd: 5 })
+  })
+})
+
+describe('draftWorkflow', () => {
+  const ask = { description: 'Fix it.', provider: 'openai', model: 'm', maxTokens: 10 }
+  const streamed = (...chunks: string[]) => {
+    const bytes = new TextEncoder()
+    const body = new ReadableStream({
+      start(out) {
+        for (const chunk of chunks) out.enqueue(bytes.encode(chunk))
+        out.close()
+      },
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } })))
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reports each thing the server does, then returns the draft', async () => {
+    streamed(
+      '{"progress":{"kind":"sent","attempt":1,"attempts":3}}\n{"progress":{"kind":"te',
+      'xt","attempt":1,"attempts":3,"text":"{\\"reply\\""}}\n',
+      '{"result":{"reply":"Done.","provenance":{}}}\n',
+    )
+    const heard: string[] = []
+    const draft = await draftWorkflow('http://s', ask, undefined, (p) => heard.push(p.kind + (p.text ?? '')))
+    expect(heard).toEqual(['sent', 'text{"reply"'])
+    expect(draft.reply).toBe('Done.')
+    expect(vi.mocked(fetch).mock.calls[0][1]?.headers).toMatchObject({ Accept: 'application/x-ndjson' })
+  })
+
+  it('says why it failed, also when the server goes away in the middle', async () => {
+    streamed('{"error":"no key"}\n')
+    await expect(draftWorkflow('http://s', ask)).rejects.toThrow('no key')
+    streamed('{"progress":{"kind":"sent","attempt":1,"attempts":3}}\n')
+    await expect(draftWorkflow('http://s', ask)).rejects.toThrow('closed before the draft was ready')
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
+    await expect(draftWorkflow('http://s', ask)).rejects.toThrow('server did not answer')
+    const lost = new ReadableStream({ start: (out) => out.error(new TypeError('network error')) })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(lost, { headers: { 'Content-Type': 'application/x-ndjson' } })))
+    await expect(draftWorkflow('http://s', ask)).rejects.toThrow('closed before the draft was ready')
+  })
+
+  it('still reads a server that answers once', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"reply":"Old","provenance":{}}', { headers: { 'Content-Type': 'application/json' } })))
+    expect((await draftWorkflow('http://s', ask)).reply).toBe('Old')
   })
 })

@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 
 import type { Audit } from '../core/audit'
 import { duration, exactMoney } from '../core/chartData'
 import { useEscape } from '../core/keyboard'
-import { workflowLabel } from '../core/labels'
+import { inputLabel, workflowLabel } from '../core/labels'
 import type { LiveState } from '../core/live'
-import { runSteps, type StepSpan } from '../core/runSteps'
+import { useNow } from '../core/now'
+import { headline, runSteps, stepsDone, type StepSpan } from '../core/runSteps'
 import { signal } from '../core/status'
+import { useKept } from '../kept'
 import { useLive } from '../liveStore'
-import { useWorkspace } from '../store'
+import { useWorkflowName, useWorkspace } from '../store'
 import { ArtifactViewer } from './ArtifactViewer'
 import { BackLink } from './BackLink'
+import { Breakable } from './Breakable'
+import { Icon } from './Icon'
 import { RunControls } from './RunControls'
 
 const count = new Intl.NumberFormat()
@@ -19,17 +23,6 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 })
 
-/** Ticks while a run is in flight, so its times keep growing between events. */
-function useNow(running: boolean, every: number) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!running) return
-    const id = setInterval(() => setNow(Date.now()), every)
-    return () => clearInterval(id)
-  }, [running, every])
-  return now
-}
-
 const axisTime = (ms: number) =>
   ms < 1000 ? `${Math.round(ms)} ms` : duration(ms)
 
@@ -37,23 +30,9 @@ const axisTime = (ms: number) =>
 const result = (step: StepSpan, live: LiveState) =>
   step.status === 'pending' && live.endedAt
     ? 'not run'
-    : signal(step.status).label
-
-function headline(live: LiveState, ms: number) {
-  const failed = Object.values(live.nodes).find((n) => n.status === 'failed')
-  switch (live.state) {
-    case 'succeeded':
-      return `Succeeded in ${duration(ms)}`
-    case 'failed':
-      return failed ? `Failed at ${workflowLabel(failed.id)}` : 'Failed'
-    case 'paused':
-      return 'Waiting for your review'
-    case 'cancelled':
-      return `Cancelled after ${duration(ms)}`
-    default:
-      return `Running for ${duration(ms)}`
-  }
-}
+    : live.nodes[step.id]?.rejected
+      ? 'rejected'
+      : signal(step.status).label
 
 /** The top of a run's own page: how it ended, then what it was and what it took. */
 export function RunHeading({
@@ -66,6 +45,7 @@ export function RunHeading({
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
   const now = useNow(live.state === 'running', 1000)
+  const nameOf = useWorkflowName()
   if (live.state === 'idle') return null
 
   const ms = (live.endedAt ?? now) - (live.startedAt ?? now)
@@ -73,9 +53,6 @@ export function RunHeading({
   const waited = runSteps(live, audit?.workflow.nodes ?? [], now).steps
     .flatMap((step) => step.waits)
     .reduce((sum, wait) => sum + wait.width * ms, 0)
-  const done = nodes.filter((n) =>
-    ['succeeded', 'cached'].includes(n.status),
-  ).length
   const version = live.version ?? audit?.workflow.version
   return (
     <header className="run-heading">
@@ -83,22 +60,27 @@ export function RunHeading({
         <BackLink onBack={onBack}>{backLabel ?? 'Back'}</BackLink>
       )}
       <div>
-        <h2 data-state={live.state}>{headline(live, ms)}</h2>
+        <h2 data-state={live.state}>{headline(live, now)}</h2>
         <RunControls />
       </div>
       <p>
         {[
-          `${workflowLabel(live.workflow || audit?.workflow.id || 'Run')}${version ? ` ${version}` : ''}`,
+          `${nameOf(live.workflow || audit?.workflow.id || 'Run')}${version ? ` ${version}` : ''}`,
           live.startedAt && dateTime.format(live.startedAt),
           live.state === 'failed' && `ran for ${duration(ms)}`,
           waited >= 1000 && `${duration(waited)} waiting for review`,
-          `${done} of ${(audit?.workflow.nodes ?? nodes).length} steps done`,
+          `${stepsDone(live)} of ${(audit?.workflow.nodes ?? nodes).length} steps ${live.state === 'succeeded' ? 'ran' : 'done'}`,
           exactMoney(live.totalCostUsd),
           `${count.format(live.totalTokens)} tokens`,
         ]
           .filter(Boolean)
           .join(' · ')}
       </p>
+      {Object.entries(audit?.inputs ?? {}).map(([name, value]) => (
+        <p key={name} className="setup-value">
+          {inputLabel(name)}: <Breakable text={value} />
+        </p>
+      ))}
     </header>
   )
 }
@@ -118,22 +100,25 @@ export function RunTimeline({
   const canvasNodes = useWorkspace((s) => s.nodes)
   const selectNode = useWorkspace((s) => s.selectNode)
   const now = useNow(live.state === 'running', 250)
-  const [chosen, setChosen] = useState<{ run?: string; step?: string } | null>(null)
+  // Unset until the person opens or closes a step of this run.
+  const [chosen, setChosen] = useKept<string | null | undefined>(
+    `step ${live.executionId}`,
+    undefined,
+  )
   const list = useRef<HTMLOListElement>(null)
+  const pressing = useRef(false)
   const nodes = audit?.workflow.nodes ?? canvasNodes.map((n) => n.data.node)
   const { ms, steps } = runSteps(live, nodes, now)
   const open =
-    chosen?.run === audit?.executionId
-      ? chosen?.step
-      : openFailed
-        ? steps.find((s) => s.status === 'failed')?.id
-        : undefined
+    chosen === undefined && openFailed
+      ? steps.find((s) => s.status === 'failed')?.id
+      : chosen
   const step = audit ? steps.find(({ id }) => id === open) : undefined
 
   function close() {
     // Focus first: arriving on a step while one is open would open it again.
     list.current?.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus()
-    setChosen({ run: audit?.executionId })
+    setChosen(null)
   }
   useEscape(step !== undefined, close)
 
@@ -149,7 +134,7 @@ export function RunTimeline({
           <i data-kind="tool" /> Tool
           {waited && (
             <>
-              <i data-kind="wait" /> Waiting for approval
+              <i data-kind="wait" /> Waiting for review
             </>
           )}
           <span>Select a step to see its output.</span>
@@ -168,13 +153,17 @@ export function RunTimeline({
                 aria-label={`${s.id}, ${result(s, live)}${s.ms === undefined ? '' : `, ${duration(s.ms)}`}`}
                 aria-expanded={audit ? s.id === step?.id : undefined}
                 onClick={() => {
+                  pressing.current = false
                   if (!audit) selectNode(s.id)
                   else if (s.id === step?.id) close()
-                  else setChosen({ run: audit.executionId, step: s.id })
+                  else setChosen(s.id)
                 }}
+                onPointerDown={() => (pressing.current = true)}
                 onFocus={() => {
-                  if (step && audit)
-                    setChosen({ run: audit.executionId, step: s.id })
+                  // A press focuses first and clicks after: the click decides.
+                  if (step && audit && !pressing.current)
+                    setChosen(s.id)
+                  pressing.current = false
                 }}
               >
                 <span>{workflowLabel(s.id)}</span>
@@ -192,6 +181,7 @@ export function RunTimeline({
       {step && audit && <StepOutput
           step={step}
           result={result(step, live)}
+          error={live.nodes[step.id]?.error}
           audit={audit}
           onClose={close}
         />}
@@ -202,13 +192,17 @@ export function RunTimeline({
 function Track({ step }: { step: StepSpan }) {
   return (
     <span className="run-track" aria-hidden="true">
-      {step.ms !== undefined && (
-        <i
-          data-kind={step.status === 'failed' ? 'fail' : step.kind}
-          data-running={step.status === 'running'}
-          style={{ left: `${step.left * 100}%`, width: `${step.width * 100}%` }}
-        />
-      )}
+      {step.turns.map((turn, i) => {
+        const last = i === step.turns.length - 1
+        return (
+          <i
+            key={turn.left}
+            data-kind={last && step.status === 'failed' ? 'fail' : step.kind}
+            data-running={last && step.status === 'running'}
+            style={{ left: `${turn.left * 100}%`, width: `${turn.width * 100}%` }}
+          />
+        )
+      })}
       {step.waits.map((wait) => (
         <i
           key={wait.left}
@@ -223,19 +217,36 @@ function Track({ step }: { step: StepSpan }) {
 function StepOutput({
   step,
   result,
+  error: reported,
   audit,
   onClose,
 }: {
   step: StepSpan
   result: string
+  error?: string
   audit: Audit
   onClose: () => void
 }) {
   const record = audit.nodes?.[step.id]
+  const error = reported ?? record?.error
   return (
     <section className="run-output" aria-label="Recorded step output">
       <header>
-        <h3>{workflowLabel(step.id)}</h3>
+        <div>
+          <h3>{workflowLabel(step.id)}</h3>
+          <p>
+            {[
+              workflowLabel(result),
+              step.ms !== undefined && duration(step.ms),
+              step.kind === 'ai' && record && exactMoney(record.costUsd ?? 0),
+              step.kind === 'ai' &&
+                record &&
+                `${count.format(record.tokens ?? 0)} tokens`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        </div>
         <button
           type="button"
           className="dialog-close"
@@ -243,40 +254,14 @@ function StepOutput({
           title="Close output (Esc)"
           onClick={onClose}
         >
-          <svg viewBox="0 0 16 16" aria-hidden="true">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
+          <Icon name="close" />
         </button>
       </header>
-      <dl className="eval-facts">
-        <div>
-          <dt>Result</dt>
-          <dd>{workflowLabel(result)}</dd>
-        </div>
-        {step.ms !== undefined && (
-          <div>
-            <dt>Time</dt>
-            <dd>{duration(step.ms)}</dd>
-          </div>
-        )}
-        {step.kind === 'ai' && record && (
-          <>
-            <div>
-              <dt>AI cost</dt>
-              <dd>{exactMoney(record.costUsd ?? 0)}</dd>
-            </div>
-            <div>
-              <dt>Tokens</dt>
-              <dd>{count.format(record.tokens ?? 0)}</dd>
-            </div>
-          </>
-        )}
-      </dl>
-      {record?.error && <pre className="run-error">{record.error}</pre>}
+      {error && <pre className="run-error">{error}</pre>}
       {record?.hash ? (
-        <ArtifactViewer record={record} />
+        <ArtifactViewer record={record} name={step.id} step={step.id} />
       ) : (
-        !record?.error && (
+        !error && (
           <p className="token-muted">No output was recorded for this step.</p>
         )
       )}

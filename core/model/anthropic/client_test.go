@@ -82,6 +82,9 @@ func TestStatusMapping(t *testing.T) {
 		c := anthropic.New(anthropic.WithBaseURL(srv.URL), anthropic.WithAPIKey("k"))
 		_, err := c.Complete(context.Background(), []model.Message{{Role: model.RoleUser, Content: "x"}}, model.Params{Model: "m"})
 		srv.Close()
+		if want := fmt.Sprintf("anthropic: status %d: x", tc.status); err == nil || err.Error() != want {
+			t.Errorf("error = %v, want %q", err, want)
+		}
 		var te *model.TransientError
 		var fe *model.FatalError
 		if tc.wantTrans && !errors.As(err, &te) {

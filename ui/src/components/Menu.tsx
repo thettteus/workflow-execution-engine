@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useEscape } from '../core/keyboard'
+import { Icon, type IconName } from './Icon'
 
 export interface MenuItem {
   label: string
+  /** Said under it, in small print. */
+  detail?: string
+  icon?: IconName
   danger?: boolean
   disabled?: boolean
   onSelect?: () => void
@@ -10,8 +14,16 @@ export interface MenuItem {
   href?: string
 }
 
-/** Menu holds less frequent actions behind a ⋮ button. */
-export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
+/** Menu holds less frequent actions behind a ⋮ button, or another icon. */
+export function Menu({
+  label,
+  icon,
+  items,
+}: {
+  label: string
+  icon?: IconName
+  items: MenuItem[]
+}) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
@@ -47,44 +59,58 @@ export function Menu({ label, items }: { label: string; items: MenuItem[] }) {
         type="button"
         className="step-menu-button"
         aria-label={label}
+        title={icon && label}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <circle cx="8" cy="3.5" r="1.25" />
-          <circle cx="8" cy="8" r="1.25" />
-          <circle cx="8" cy="12.5" r="1.25" />
-        </svg>
+        {icon ? (
+          <Icon name={icon} />
+        ) : (
+          <svg viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="3.5" r="1.25" />
+            <circle cx="8" cy="8" r="1.25" />
+            <circle cx="8" cy="12.5" r="1.25" />
+          </svg>
+        )}
       </button>
       {open && (
         <div className="step-menu-list" role="menu" data-arrows="y">
-          {items.map((item) =>
-            item.href ? (
+          {items.map((item, i) => {
+            const says = (
+              <>
+                {item.icon ? <Icon name={item.icon} /> : <i className="icon" />}
+                <span>
+                  {item.label}
+                  {item.detail && <small>{item.detail}</small>}
+                </span>
+              </>
+            )
+            return item.href ? (
               <a
-                key={item.label}
+                key={i}
                 role="menuitem"
                 href={item.href}
                 onClick={() => setOpen(false)}
               >
-                {item.label}
+                {says}
               </a>
             ) : (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              data-danger={item.danger}
-              disabled={item.disabled}
-              onClick={() => {
-                setOpen(false)
-                item.onSelect?.()
-              }}
-            >
-              {item.label}
-            </button>
-            ),
-          )}
+              <button
+                key={i}
+                type="button"
+                role="menuitem"
+                data-danger={item.danger}
+                disabled={item.disabled}
+                onClick={() => {
+                  setOpen(false)
+                  item.onSelect?.()
+                }}
+              >
+                {says}
+              </button>
+            )
+          })}
         </div>
       )}
     </div>

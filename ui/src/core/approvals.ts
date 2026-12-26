@@ -2,6 +2,7 @@
 // the one pending decision a paused run waits on, and every decision so far.
 // Pure, so a live run and a recorded one read the same way.
 
+import { beforeChange, filesInDiff } from './lineDiff'
 import type { WFEvent } from './live'
 
 export interface PendingApproval {
@@ -16,6 +17,10 @@ export interface PendingApproval {
   diff: string
   /** The complete redacted tool input, for anything a diff cannot show. */
   input: unknown
+  /** The whole text a write leaves in the file, when it is one. */
+  text?: string
+  /** What an approval that also answers in later runs would cover. */
+  scope: string
 }
 
 export type DecisionKind = 'requested' | 'granted' | 'changes-requested' | 'rejected'
@@ -31,6 +36,10 @@ export interface DecisionEntry {
   revise?: string
   /** The reviewer's feedback, or the reason given for a rejection. */
   note?: string
+  /** What was approved is the reviewer's own version. */
+  edited?: boolean
+  /** Nobody was asked: an approval of an earlier run answered. */
+  standing?: boolean
 }
 
 const resolving = new Set(['ApprovalGranted', 'ApprovalRejected', 'ApprovalChangesRequested'])
@@ -67,7 +76,13 @@ export function decisionHistory(events: WFEvent[]): DecisionEntry[] {
         break
       }
       case 'ApprovalGranted':
-        out.push({ ...base, kind: 'granted', operation: operations.get(checkpointId) ?? '' })
+        out.push({
+          ...base,
+          kind: 'granted',
+          operation: operations.get(checkpointId) ?? describe(checkpointId, ev).summary,
+          edited: ev.payload?.edited !== undefined,
+          standing: ev.payload?.standing !== undefined,
+        })
         break
       case 'ApprovalRejected':
         out.push({
@@ -108,21 +123,84 @@ export function budgetLeft(
   return parts.join(' / ')
 }
 
+// The command or API request of a mutation, for tools that are not file writes.
+function requestOf(mutation: Record<string, unknown> | null): string {
+  const method = str(mutation?.method)
+  const url = str(mutation?.url)
+  return strings(mutation?.command).join(' ') || (method && url ? `${method} ${url}` : '')
+}
+
+/** What an approval that also answers in later runs lets a step do, as in "may
+ *  …" (ADR 0027). The text of a write may differ; the rest is always the same. */
+export function standingScope(value: unknown): string {
+  const mutation = record(value)
+  const paths = strings(mutation?.paths).join(', ')
+  if (mutation?.text) return `write to ${paths}`
+  const request = requestOf(mutation)
+  if (!request) return `${str(mutation?.summary)} ${paths}`.trim()
+  if (!mutation?.command) return `send the same data to ${str(mutation?.url)}`
+  // A script can be a whole file long. It is on screen beside this.
+  const words = request.replace(/\s+/g, ' ')
+  return `run ${words.length > 60 ? `${words.slice(0, 60)}…` : words}`
+}
+
 function describe(id: string, ev: WFEvent): PendingApproval {
   const mutation = record(ev.payload?.mutation)
   const input = ev.payload?.input
   const paths = strings(mutation?.paths)
-  const method = str(mutation?.method)
-  const url = str(mutation?.url)
   return {
     id,
     nodeId: ev.nodeId ?? '',
     operation: str(mutation?.operation),
     summary: str(mutation?.summary) || `Run ${ev.nodeId ?? 'tool'}`,
     paths,
-    request: strings(mutation?.command).join(' ') || (method && url ? `${method} ${url}` : ''),
+    request: requestOf(mutation),
     diff: str(mutation?.diff) || newFileDiff(paths, record(input)),
     input,
+    text: strOrNone(record(input)?.[str(mutation?.text)]),
+    scope: standingScope(mutation),
+  }
+}
+
+/** The texts a web request carries in its body, such as a review it publishes.
+ *  Short values, such as a status, stay in the tool input. */
+export function sentTexts(input: unknown): [string, string][] {
+  return Object.entries(record(record(input)?.bodyJson) ?? {}).filter(
+    (field): field is [string, string] =>
+      typeof field[1] === 'string' &&
+      (field[1].includes('\n') || field[1].length > 60),
+  )
+}
+
+export interface EditableChange {
+  name: string
+  before: string
+  after: string
+  /** The whole text to send for one a person changed, with the line ends the
+   *  proposal has. */
+  whole: (text: string) => string
+}
+
+/** The text a write proposes and the one it replaces, for a person to change. */
+export function editableChange({
+  diff,
+  paths,
+  text,
+}: PendingApproval): EditableChange | undefined {
+  if (text === undefined) return undefined
+  const windows = text.includes('\r\n')
+  const plain = text.replace(/\r\n/g, '\n')
+  const asProposed = (t: string) => (windows ? t.replace(/\n/g, '\r\n') : t)
+  // Two kinds of line ends in one file: sending it back would change them all.
+  if (asProposed(plain) !== text) return undefined
+  const end = plain.endsWith('\n') ? '\n' : ''
+  const after = end ? plain.slice(0, -1) : plain
+  const [file] = filesInDiff(diff)
+  return {
+    name: paths[0] ?? 'file',
+    before: file ? beforeChange(after, file.hunks) : '',
+    after,
+    whole: (edited) => asProposed(edited + end),
   }
 }
 
@@ -144,6 +222,8 @@ function record(v: unknown): Record<string, unknown> | null {
 function str(v: unknown): string {
   return typeof v === 'string' ? v : ''
 }
+
+const strOrNone = (v: unknown) => (typeof v === 'string' ? v : undefined)
 
 function strings(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((item): item is string => typeof item === 'string') : []

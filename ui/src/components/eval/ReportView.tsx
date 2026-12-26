@@ -11,7 +11,7 @@ import {
 import { useLive } from '../../liveStore'
 import { BackLink } from '../BackLink'
 import { Menu } from '../Menu'
-import { Agreement, Verdict } from './Card'
+import { Agreement, Segments, Verdict } from './Card'
 import { CaseMap } from './CaseMap'
 import { Cases } from './Cases'
 import {
@@ -24,6 +24,7 @@ import {
   message,
   modelName,
   needsVerdict,
+  openCase,
   pct,
   providerOf,
   secs,
@@ -31,6 +32,7 @@ import {
   verdictLabel,
   when,
 } from './shared'
+import { Icon } from '../Icon'
 
 export type OpenDataset = (
   id: string,
@@ -84,37 +86,20 @@ export function ReportLoader({
 
 /** ProofItem is one thing the evaluation still needs, with how far along it is. */
 function ProofItem({
-  done,
   value,
   goal,
   children,
 }: {
-  done: boolean
-  value?: number
-  goal?: number
+  value: number
+  goal: number
   children: ReactNode
 }) {
+  const done = value >= goal
   return (
-    <li data-done={done}>
-      <svg viewBox="0 0 16 16" aria-hidden="true">
-        <path
-          d={
-            done
-              ? 'M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5zM5.5 8.2l1.8 1.8 3.3-3.7'
-              : 'M8 2.25a5.75 5.75 0 1 0 0 11.5 5.75 5.75 0 0 0 0-11.5z'
-          }
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+    <li data-kind={done ? 'ok' : 'wait'}>
       <span className="sr-only">{done ? 'Done: ' : 'To do: '}</span>
       <span>{children}</span>
-      {goal !== undefined && (
-        <progress max={goal} value={value} aria-hidden="true" />
-      )}
+      <Segments value={Math.min(value, goal)} total={goal} />
     </li>
   )
 }
@@ -152,7 +137,6 @@ function ReportView({
   ).size
   const reviewedCases = reviewedCaseKeys.size
   const reviewedDisagreements = [...disagreementKeys].filter((key) => reviewedCaseKeys.has(key)).length
-  const enoughCases = report.cases >= MIN_REFERENCE_CASES
   const completed = !report.partial && !report.cancelled
   const enoughReviewed = reviewedDisagreements >= MIN_DISAGREEMENTS_REVIEWED
   // What the case list shows: the next one to review, or one picked in the map.
@@ -201,16 +185,7 @@ function ReportView({
 
   function showCases(group: Group, executionId?: string) {
     flushSync(() => setRequest({ group, nonce: (request?.nonce ?? 0) + 1 }))
-    const card = document.querySelector<HTMLDetailsElement>(
-      executionId
-        ? `#eval-review-cases details[data-case="${CSS.escape(executionId)}"]`
-        : '#eval-review-cases details',
-    )
-    if (!card) return
-    card.open = true
-    card.querySelector('summary')?.focus({ preventScroll: true })
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-    card.scrollIntoView?.({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+    openCase(executionId)
   }
 
   return (
@@ -230,6 +205,7 @@ function ReportView({
                 disabled={openingDataset}
                 onClick={() => void openDataset()}
               >
+                <Icon name="open" />
                 {openingDataset ? 'Opening dataset…' : 'Open dataset'}
               </button>
             )}
@@ -246,6 +222,7 @@ function ReportView({
               items={[
                 {
                   label: 'Copy report ID',
+                  icon: 'copy',
                   onSelect: () =>
                     void copyText(report.id).then(
                       () => setActionStatus('Report ID copied.'),
@@ -254,6 +231,7 @@ function ReportView({
                 },
                 {
                   label: 'Copy evidence',
+                  icon: 'copy',
                   onSelect: () =>
                     void copyText(evidenceMarkdown).then(
                       () => setActionStatus('Evidence copied as Markdown.'),
@@ -269,6 +247,7 @@ function ReportView({
                     : reviewedCases === 0
                       ? 'Download labeled report (record a verdict first)'
                       : 'Download labeled report',
+                  icon: 'download',
                   disabled: reviewedCases === 0 || downloadingLabeled,
                   onSelect: () => void downloadLabeled(),
                 },
@@ -303,16 +282,15 @@ function ReportView({
         </p>
       )}
 
-      <div className="run-charts dash">
-      <section aria-labelledby="eval-models-title" className="run-each">
-        <div className="run-charts-heading">
-          <h3 id="eval-models-title">How often each model gave the same {fields}</h3>
-          <p>
-            The dot is the share that matched. The band is where the real share
-            likely is: more cases make it narrower.
-          </p>
-        </div>
-        <div className="run-cells" data-row="pair">
+      <div className="eval-report">
+      <section aria-labelledby="eval-models-title">
+        <h3 id="eval-models-title">How often each model gave the same {fields}</h3>
+        <p>
+          The marker is the share that matched. The solid part is what the
+          evidence supports so far: a model is ready to try when it reaches the
+          line.
+        </p>
+        <div className="eval-cards">
         {report.scores.map((s) => {
           const name = `${s.provider}:${s.model}`
           const mine = report.rows.filter((r) => candidateOf(r) === name)
@@ -322,6 +300,11 @@ function ReportView({
             (r) => r.status === 'contract_violation',
           ).length
           const answered = mine.length - failed.length
+          // Against what the same cases cost with the model that answered them.
+          const saved =
+            report.referenceCostUsd && s.meanCostUsd > 0
+              ? 1 - s.meanCostUsd / (report.referenceCostUsd / report.cases)
+              : undefined
           const reviewed = mine.filter((r) =>
             report.annotations?.some(
               (a) => a.executionId === r.executionId && a.node === r.node,
@@ -334,23 +317,26 @@ function ReportView({
             return annotation && verdictLabel(r.values?.[0]) === annotation.expected
           }).length
           return (
-            <article key={name} className="eval-model" aria-label={name}>
+            <article key={name} className="eval-card" aria-label={name}>
               <header>
-                <h3 title={name}>{modelName(name)}</h3>
-                <span>{providerOf(name)}</span>
+                <div>
+                  <h3 title={name}>{modelName(name)}</h3>
+                  <span>{providerOf(name)}</span>
+                </div>
+                {answered > 0 && (
+                  <Verdict tone={s.agreementLow >= report.minAgreement ? 'go' : 'wait'}>
+                    {s.agreementLow >= report.minAgreement
+                      ? 'Meets threshold'
+                      : 'Not enough evidence yet'}
+                  </Verdict>
+                )}
               </header>
               {answered > 0 && (
-                <p className="run-figure">
-                  {pct(mine.length ? agreed / mine.length : 0)}
-                  <small> {agreed} of {mine.length} answers match</small>
+                <p className="eval-figure">
+                  {Math.round((agreed / mine.length) * 100)}
+                  <span>%</span>
+                  <small>{agreed} of {mine.length} answers match</small>
                 </p>
-              )}
-              {answered > 0 && (
-                <Verdict tone={s.agreementLow >= report.minAgreement ? 'go' : 'wait'}>
-                  {s.agreementLow >= report.minAgreement
-                    ? 'Meets threshold'
-                    : 'Not enough evidence yet'}
-                </Verdict>
               )}
               {answered === 0 ? (
                 <>
@@ -397,7 +383,19 @@ function ReportView({
                   <dl className="eval-facts">
                     <div>
                       <dt>Cost per case</dt>
-                      <dd>{usd(s.meanCostUsd)}</dd>
+                      <dd>
+                        {usd(s.meanCostUsd)}
+                        {saved !== undefined && (
+                          <span
+                            className="eval-pill"
+                            data-tone={saved > 0 ? 'go' : 'wait'}
+                            title={`than ${modelName(report.reference)} on the same cases`}
+                          >
+                            {pct(Math.abs(saved))} {saved > 0 ? 'less' : 'more'}
+                            <span className="sr-only"> than {modelName(report.reference)}</span>
+                          </span>
+                        )}
+                      </dd>
                     </div>
                     <div>
                       <dt>Time per case</dt>
@@ -420,17 +418,16 @@ function ReportView({
 
       <CaseMap report={report} onOpenCase={(id) => showCases('all', id)} />
 
-      <div className="run-cells" data-row="pair">
-        <section className="eval-proof" aria-label="Proof progress">
+      <div className="eval-cards">
+        <section className="eval-card eval-proof" aria-label="Proof progress">
           <header>
             <h3>Proof progress</h3>
-            <span>
+            <Verdict tone={enoughReviewed ? 'go' : 'wait'}>
               {enoughReviewed ? 'Ready for evidence' : 'Review in progress'}
-            </span>
+            </Verdict>
           </header>
           <ol>
             <ProofItem
-              done={enoughCases}
               value={report.cases}
               goal={MIN_REFERENCE_CASES}
             >
@@ -438,22 +435,21 @@ function ReportView({
               {MIN_REFERENCE_CASES} reference cases recorded
             </ProofItem>
             <ProofItem
-              done={enoughReviewed}
               value={reviewedDisagreements}
               goal={MIN_DISAGREEMENTS_REVIEWED}
             >
               {Math.min(reviewedDisagreements, MIN_DISAGREEMENTS_REVIEWED)} /{' '}
               {MIN_DISAGREEMENTS_REVIEWED} disagreements reviewed
             </ProofItem>
-            <ProofItem done={completed}>
+            <ProofItem value={Number(completed)} goal={1}>
               Evaluation completed within cap
             </ProofItem>
-            <ProofItem done={reviewedCases > 0}>
+            <ProofItem value={Math.min(reviewedCases, 1)} goal={1}>
               Labeled evidence saved
             </ProofItem>
           </ol>
         </section>
-        <section aria-label="Evaluation summary">
+        <section className="eval-card" aria-label="Evaluation summary">
           <h3>What this means</h3>
           <p>{report.recommendation}</p>
           <p>
@@ -537,6 +533,7 @@ function ReportView({
             )
           }
         >
+          <Icon name="download" />
           Download report JSON
         </button>
       </details>

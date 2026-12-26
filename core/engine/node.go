@@ -52,6 +52,9 @@ type NodeRequest struct {
 	// AllowUnattendedMutations is the explicit run-level opt-in that bypasses
 	// approval checkpoints for mutating tools.
 	AllowUnattendedMutations bool
+	// Standing is the Scheduler's lookup of approvals that also answer in this
+	// run (ADR 0027).
+	Standing func(key string) (Standing, bool)
 }
 
 // NodeResult is what a NodeExecutor returns for one node. Hash is filled in by
@@ -190,6 +193,7 @@ func (s *Scheduler) executeNode(
 			ExecutionID:              execID,
 			Approvals:                approvals,
 			AllowUnattendedMutations: allowUnattendedMutations,
+			Standing:                 s.Standing,
 		}
 		if hasToolEmitter {
 			r, e = toolEmitter.ExecuteWithEmit(nodeCtx, req, func(t domain.EventType, payload map[string]any) {

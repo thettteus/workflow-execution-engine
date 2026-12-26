@@ -211,7 +211,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/executions/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/executions/{id}/progress", s.handleProgress)
 	s.mux.HandleFunc("GET /api/executions/{id}/bundle", s.handleBundle)
+	s.mux.HandleFunc("GET /api/executions/{id}/command", s.handleExecutionCommand)
 	s.mux.HandleFunc("POST /api/run", s.handleRun)
+	s.mux.HandleFunc("POST /api/run/command", s.handlePrepareCommand)
 	s.mux.HandleFunc("POST /api/executions/{id}/cancel", s.handleCancel)
 	s.mux.HandleFunc("POST /api/executions/{id}/resume", s.handleRetry)
 	s.mux.HandleFunc("POST /api/executions/{id}/retry", s.handleRetry)
@@ -234,6 +236,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("DELETE /api/workflows/{id}", s.handleLibraryDelete)
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
 	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
+	s.mux.HandleFunc("DELETE /api/workflows/{id}/standing/{key}", s.handleLibraryStandingDelete)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
@@ -498,7 +501,7 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 		return "", http.StatusBadRequest, fmt.Errorf("workflow is required")
 	}
 	model := req.Model.config()
-	asm, err := s.assemble(req.Workflow, model)
+	asm, err := s.assembleRun(req.Workflow, model)
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
@@ -519,6 +522,8 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 		Inputs:                        req.Inputs,
 		Cache:                         string(cacheMode),
 		BudgetUSD:                     budget.MaxCostUSD,
+		CacheFromSettings:             req.Cache == "",
+		BudgetFromSettings:            req.BudgetUsd == 0 && asm.Workflow.Budget.MaxCostUSD == 0,
 		AllowMutationsWithoutApproval: req.AllowMutationsWithoutApproval,
 		Trigger:                       trigger,
 		Model:                         model,

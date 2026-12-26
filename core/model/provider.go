@@ -26,8 +26,8 @@ const (
 // Message is one turn of model input. It carries no vendor shape — each provider
 // maps it onto its own wire format.
 type Message struct {
-	Role    Role
-	Content string
+	Role    Role   `json:"role"`
+	Content string `json:"content"`
 }
 
 // Params are the model-call parameters, provider-agnostic. Model is the model
@@ -39,12 +39,14 @@ type Params struct {
 }
 
 // Response is a completed model call: the full output text plus token usage for
-// cost accounting (REQ-BUDGET-03). No streaming — outputs are validated whole
-// against contract schemas (ADR 0006).
+// cost accounting (REQ-BUDGET-03). Outputs are validated whole against contract
+// schemas (ADR 0006).
 type Response struct {
 	Content      string
 	InputTokens  int64
 	OutputTokens int64
+	// Truncated means the model reached its output limit before it finished.
+	Truncated bool
 }
 
 // Provider is the single interface the engine invokes models through
@@ -53,6 +55,21 @@ type Response struct {
 // implement their own retry loops.
 type Provider interface {
 	Complete(ctx context.Context, messages []Message, params Params) (Response, error)
+}
+
+// Delta is a piece of an answer as the model writes it. Thinking marks the
+// reasoning some models send first, which is not part of the answer.
+type Delta struct {
+	Text     string
+	Thinking bool
+}
+
+// Streamer is a Provider that also hands over its answer as the model writes it,
+// so a person can watch a long call (REQ-AUTHOR-06). The Response is the same
+// whole answer Complete returns, and only that is ever validated.
+type Streamer interface {
+	Provider
+	Stream(ctx context.Context, messages []Message, params Params, onDelta func(Delta)) (Response, error)
 }
 
 // TransientError marks a retryable provider failure (HTTP 429, 5xx, timeout).

@@ -77,12 +77,12 @@ export function DatasetEvidence({
             />
           </label>
         </div>
-        <div className="evaluation-verdict-filters" role="group" aria-label="Filter by verdict">
-          <button type="button" className="btn" aria-pressed={verdict === ''} onClick={() => setVerdict('')}>
+        <div className="segmented" role="group" aria-label="Filter by verdict">
+          <button type="button" aria-pressed={verdict === ''} onClick={() => setVerdict('')}>
             All <span>{report.cases.length}</span>
           </button>
           {decisionLabels.map((label) => (
-            <button key={label} type="button" className="btn" aria-pressed={verdict === label} onClick={() => setVerdict(label)}>
+            <button key={label} type="button" aria-pressed={verdict === label} onClick={() => setVerdict(label)}>
               {verdictNames[label]} <span>{counts[label]}</span>
             </button>
           ))}

@@ -2,6 +2,8 @@ import type {
   NotificationEventKey,
   NotificationSettings,
 } from './audit'
+import { money } from './chartData'
+import { workflowLabel } from './labels'
 import type { LiveState, WFEvent } from './live'
 
 export interface AppNotification {
@@ -53,6 +55,7 @@ export function deriveNotifications(
   live: LiveState,
   settings?: NotificationSettings,
   now = new Date(),
+  nameOf = workflowLabel,
 ): AppNotification[] {
   const rules = mergeNotificationSettings(settings)
   if (!rules.enabled || inQuietHours(rules.quietHours, now)) return []
@@ -63,7 +66,7 @@ export function deriveNotifications(
     if (!key || rules.events?.[key] === false) continue
     if (rules.thresholds?.onFailureOnly && key !== 'failed') continue
     if (!passesThresholds(live, rules, key)) continue
-    out.push(notificationFor(ev, live, key))
+    out.push(notificationFor(ev, live, key, nameOf))
   }
   return dedupe(out)
 }
@@ -87,24 +90,28 @@ function notificationFor(
   ev: WFEvent,
   live: LiveState,
   key: NotificationEventKey,
+  nameOf: (workflow: string) => string,
 ): AppNotification {
-  const workflow = live.workflow ? `${live.workflow}@${live.version ?? ''}` : ev.executionId
-  const metrics = `$${live.totalCostUsd.toFixed(4)} · ${live.totalTokens.toLocaleString('en')} tokens`
-  const node = ev.nodeId ? ` · ${ev.nodeId}` : ''
+  const about = [
+    live.workflow ? nameOf(live.workflow) : ev.executionId,
+    ev.nodeId && workflowLabel(ev.nodeId),
+    key !== 'approval-needed' && live.totalCostUsd > 0 && money(live.totalCostUsd),
+  ]
+  const rejected = Object.values(live.nodes).some((n) => n.rejected)
   const titles: Record<NotificationEventKey, string> = {
     finished: 'Run finished',
-    failed: 'Run failed',
+    failed: rejected ? 'Change rejected' : 'Run failed',
     cancelled: 'Run cancelled',
     'budget-warning': 'Budget warning',
     'budget-exceeded': 'Budget exceeded',
     'contract-violation': 'Contract violation',
-    'approval-needed': 'Review needed',
+    'approval-needed': 'Waiting for your review',
   }
   return {
     id: `${ev.executionId}:${ev.type}:${ev.nodeId ?? ''}:${ev.timestamp}`,
     key,
     title: titles[key],
-    body: `${workflow}${node} · ${metrics}`,
+    body: about.filter(Boolean).join(' · '),
     createdAt: Date.parse(ev.timestamp) || Date.now(),
     executionId: ev.executionId,
     read: false,

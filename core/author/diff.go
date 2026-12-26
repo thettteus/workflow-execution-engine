@@ -3,7 +3,6 @@ package author
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"slices"
 	"sort"
 
@@ -69,7 +68,7 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 	for _, n := range draft.Workflow.Nodes {
 		newNodes[n.ID] = true
 		old, existed := oldNodes[n.ID]
-		if existed && reflect.DeepEqual(old, n) {
+		if existed && same(old, n) {
 			continue
 		}
 		op := opFor(!existed)
@@ -114,22 +113,21 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 			out = append(out, textChanges("added", target, domain.Worker{}, w)...)
 			continue
 		}
-		if reflect.DeepEqual(old, w) {
+		if same(old, w) {
 			continue
 		}
-		if !reflect.DeepEqual(old.Model, w.Model) {
+		if !same(old.Model, w.Model) {
 			add("changed", target, ConcernModel, fmt.Sprintf("%s:%s → %s:%s", old.Model.Provider, old.Model.Model, w.Model.Provider, w.Model.Model))
 		}
-		if !reflect.DeepEqual(old.Tools, w.Tools) {
+		if !same(old.Tools, w.Tools) {
 			add("changed", target, ConcernTool, fmt.Sprintf("tools %v → %v", old.Tools, w.Tools))
 		}
 		out = append(out, textChanges("changed", target, old, w)...)
-		old.Model, old.Tools, old.Version = w.Model, w.Tools, w.Version
-		old.Objective, old.Constraints = w.Objective, w.Constraints
-		old.Contract.Goal, old.Contract.Rules = w.Contract.Goal, w.Contract.Rules
-		old.Contract.SuccessCriteria, old.Contract.OutputSchema = w.Contract.SuccessCriteria, w.Contract.OutputSchema
-		if !reflect.DeepEqual(old, w) {
-			add("changed", target, "", "other settings changed")
+		if !same(old.ContextPolicy, w.ContextPolicy) {
+			add("changed", target, "", "what it reads changed")
+		}
+		if old.Contract.MaxRetries != w.Contract.MaxRetries {
+			add("changed", target, "", fmt.Sprintf("retries %d → %d", old.Contract.MaxRetries, w.Contract.MaxRetries))
 		}
 	}
 	for _, w := range b.Workers {
@@ -138,10 +136,10 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 		}
 	}
 
-	if !reflect.DeepEqual(b.Workflow.Edges, draft.Workflow.Edges) {
+	if !same(b.Workflow.Edges, draft.Workflow.Edges) {
 		add(opFor(base == nil), "edges", "", fmt.Sprintf("%d edge(s)", len(draft.Workflow.Edges)))
 	}
-	if !reflect.DeepEqual(b.Workflow.Inputs, draft.Workflow.Inputs) {
+	if !same(b.Workflow.Inputs, draft.Workflow.Inputs) {
 		add(opFor(base == nil), "inputs", "", fmt.Sprintf("%d input(s)", len(draft.Workflow.Inputs)))
 	}
 
@@ -149,7 +147,7 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 	return out
 }
 
-// textChanges lists the parts of a Worker the model reads, where they differ.
+// textChanges lists the texts of a Worker, where they differ.
 func textChanges(op, target string, old, cur domain.Worker) []Change {
 	one := func(s string) []string {
 		if s == "" {
@@ -169,6 +167,7 @@ func textChanges(op, target string, old, cur domain.Worker) []Change {
 		name          string
 		before, after []string
 	}{
+		{"description", one(old.Description), one(cur.Description)},
 		{"instructions", one(old.Objective), one(cur.Objective)},
 		{"constraints", old.Constraints, cur.Constraints},
 		{"goal", one(old.Contract.Goal), one(cur.Contract.Goal)},

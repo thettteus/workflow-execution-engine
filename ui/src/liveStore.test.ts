@@ -127,7 +127,7 @@ describe('liveStore', () => {
   it('requestChanges sends the feedback and watches the revision', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().loadHistorical('exec-1')
     await store.getState().requestChanges('cp1', 'Use the helper.')
     expect(deps.requestChanges).toHaveBeenCalledWith('http://127.0.0.1:7676', 'exec-1', 'cp1', 'Use the helper.')
     expect(deps.watchExecution).toHaveBeenCalled()
@@ -200,6 +200,88 @@ describe('liveStore', () => {
     expect(store.getState().activeTabId).toBe('exec-2')
   })
 
+  const event = (id: string, type: string, more: object = {}) =>
+    ({ type, timestamp: '2026-01-01T00:00:00Z', executionId: id, prevHash: 'x', ...more }) as WFEvent
+
+  it('watches a run again without a blank, and without coming back on screen', async () => {
+    const { deps, emit } = fakeDeps()
+    const store = createLiveStore(deps)
+    await store.getState().run('a.yaml', ['a'])
+    emit(event('exec-1', 'ExecutionStarted', { payload: { workflow: 'a' } }))
+    emit(event('exec-1', 'WorkerStarted', { nodeId: 'a' }))
+    store.getState().watch('exec-9', ['z'])
+
+    store.getState().watch('exec-1', ['a'])
+    const own = () => store.getState().tabs.find((t) => t.id === 'exec-1')!
+    expect(store.getState().activeTabId).toBe('exec-9')
+    expect(own().workflowRef).toBe('a.yaml')
+    expect(own().live.nodes.a.status).toBe('running')
+    // The replay counts once it has more to say than what is on screen.
+    emit(event('exec-1', 'ExecutionStarted', { payload: { workflow: 'a' } }))
+    expect(own().live.events).toHaveLength(2)
+    emit(event('exec-1', 'WorkerStarted', { nodeId: 'a' }))
+    emit(event('exec-1', 'WorkerFinished', { nodeId: 'a', payload: {} }))
+    expect(own().live.events).toHaveLength(3)
+    expect(own().live.nodes.a.status).toBe('succeeded')
+  })
+
+  it('goes back to a run whose connection dropped before it ended', () => {
+    vi.useFakeTimers()
+    try {
+      const { deps, emit, done } = fakeDeps()
+      const store = createLiveStore(deps)
+      store.getState().watch('exec-1', ['a'])
+      emit(event('exec-1', 'WorkerStarted', { nodeId: 'a' }))
+      done()
+      expect(store.getState()).toMatchObject({ connected: false, lost: true })
+      done() // a socket says it closed once more
+      vi.advanceTimersByTime(1000)
+      expect(deps.watchExecution).toHaveBeenCalledTimes(2)
+      expect(store.getState().live.nodes.a.status).toBe('running')
+      emit(event('exec-1', 'WorkerStarted', { nodeId: 'a' }))
+      expect(store.getState()).toMatchObject({ connected: true, lost: false })
+
+      emit(event('exec-1', 'ExecutionFinished', { payload: { state: 'succeeded' } }))
+      done()
+      vi.advanceTimersByTime(60_000)
+      expect(store.getState()).toMatchObject({ connected: false, lost: false })
+      expect(deps.watchExecution).toHaveBeenCalledTimes(2)
+
+      // Closed by the person: it stays closed.
+      store.getState().watch('exec-2', [])
+      done()
+      store.getState().closeTab('exec-2')
+      vi.advanceTimersByTime(60_000)
+      expect(deps.watchExecution).toHaveBeenCalledTimes(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an error with the run it is about', async () => {
+    const { deps, emit } = fakeDeps()
+    const store = createLiveStore({ ...deps, approveExecution: vi.fn(async () => { throw new Error('already decided') }) })
+    store.getState().watch('exec-1', ['a'])
+    store.getState().watch('exec-2', ['a'])
+    store.getState().switchTab('exec-1')
+    await store.getState().approve('c1')
+    expect(store.getState().error).toBe('already decided')
+    store.getState().switchTab('exec-2')
+    expect(store.getState().error).toBeNull()
+    emit(event('exec-2', 'WorkerStarted', { nodeId: 'a' }))
+    store.getState().switchTab('exec-1')
+    expect(store.getState().error).toBe('already decided')
+  })
+
+  it('opens a recorded run in the background when asked to', async () => {
+    const { deps } = fakeDeps()
+    const store = createLiveStore(deps)
+    store.getState().watch('exec-1', ['a'])
+    await store.getState().loadHistorical('exec-7', true)
+    expect(store.getState().tabs.map((t) => t.id)).toEqual(['exec-1', 'exec-7'])
+    expect(store.getState().activeTabId).toBe('exec-1')
+  })
+
   it('disconnect stops the stream and clears connected', () => {
     const { deps, stops } = fakeDeps()
     const store = createLiveStore(deps)
@@ -214,7 +296,7 @@ describe('liveStore', () => {
   it('run posts via startRun then watches the returned execution id', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    await store.getState().run('check.yaml', ['a'])
+    expect(await store.getState().run('check.yaml', ['a'])).toBe('exec-1')
 
     expect(deps.startRun).toHaveBeenCalledWith(
       'http://127.0.0.1:7676',
@@ -463,7 +545,7 @@ describe('liveStore run controls', () => {
   it('cancel calls the transport for the current execution', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().loadHistorical('exec-1')
     await store.getState().cancel()
     expect(deps.cancelExecution).toHaveBeenCalledWith(
       'http://127.0.0.1:7676',
@@ -474,7 +556,7 @@ describe('liveStore run controls', () => {
   it('retry resumes the current execution then re-watches it', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().loadHistorical('exec-1')
     await store.getState().retry('nodeB')
     expect(deps.retryExecution).toHaveBeenCalledWith(
       'http://127.0.0.1:7676',
@@ -488,7 +570,7 @@ describe('liveStore run controls', () => {
   it('reexecute starts a new execution and watches the new id', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().loadHistorical('exec-1')
     await store.getState().reexecute()
     expect(deps.reexecuteExecution).toHaveBeenCalledWith(
       'http://127.0.0.1:7676',
@@ -501,7 +583,7 @@ describe('liveStore run controls', () => {
   it('clearNodeCache clears the current execution node then reloads the audit', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)
-    store.setState({ audit: fakeAudit('exec-1') })
+    await store.getState().loadHistorical('exec-1')
     await store.getState().clearNodeCache('a')
     expect(deps.clearCache).toHaveBeenCalledWith('http://127.0.0.1:7676', {
       executionId: 'exec-1',

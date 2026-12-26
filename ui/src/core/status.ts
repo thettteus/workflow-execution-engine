@@ -24,7 +24,7 @@ export interface Signal {
 }
 
 // Badges are sentence case on a neutral surface. Hue carries meaning only
-// (running, succeeded, needs review, failed) and comes from the theme tokens,
+// (running, succeeded, waiting for review, failed) and comes from the theme tokens,
 // so light and dark stay in step.
 const baseBadge =
   'inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium'
@@ -88,7 +88,7 @@ export const signals: Record<SignalKey, Signal> = {
   failed: make('failed', '!', tones.danger),
   idle: make('idle', '○', tones.neutral),
   cancelled: make('cancelled', '–', tones.quiet),
-  paused: make('needs review', '!', tones.warning),
+  paused: make('waiting for review', '!', tones.warning),
   ready: make('ready', '→', tones.neutral),
   empty: make('empty', '○', tones.neutral),
   watching: make('watching', '●', tones.info),

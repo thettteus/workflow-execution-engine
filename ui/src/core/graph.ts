@@ -7,6 +7,7 @@
 
 import type { Edge as RFEdge, Node as RFNode } from '@xyflow/react'
 import { arrangeGraph } from './layout'
+import type { Route } from './route'
 import type {
   Condition,
   Edge as WFEdge,
@@ -27,6 +28,13 @@ export interface CanvasNodeData extends Record<string, unknown> {
 }
 export interface CanvasEdgeData extends Record<string, unknown> {
   condition?: Condition
+  // Drawn, never saved: where the line goes and what the run on screen did.
+  route?: Route
+  run?: 'taken' | 'not-taken'
+  /** Adds no order of its own; shown with the steps it joins. */
+  quiet?: boolean
+  /** Whether it joins the step a person points at or has open. */
+  focus?: 'on' | 'off'
 }
 
 export type CanvasNode = RFNode<CanvasNodeData>

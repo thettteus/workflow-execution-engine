@@ -1,5 +1,5 @@
-import { useId, useState, type ReactNode } from 'react'
-import { layoutFlow, percent, sum, type FlowLink } from '../core/chartData'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { layoutFlow, sum, type FlowLink } from '../core/chartData'
 
 export interface FlowNode {
   id: string
@@ -13,180 +13,152 @@ export interface FlowNode {
 
 const flowHeight = 264
 
-/** Follows an amount through up to four columns. The width of a ribbon is its
- *  share, and pointing at a node keeps only its own path lit. */
+/** Follows an amount from its sources to its outcomes. The width of a ribbon is
+ *  its share, its color is the outcome, and pointing at a node keeps only its
+ *  own ribbons lit. */
 export function Flow({
   label,
-  columns,
+  sources,
+  outcomes,
   links,
   active,
   format,
 }: {
   label: string
-  columns: FlowNode[][]
+  sources: FlowNode[]
+  outcomes: FlowNode[]
+  /** In the order of the outcomes, so a source reads the same way down. */
   links: FlowLink[]
-  /** Key of the path that stays lit when nothing is pointed at. */
+  /** Source that stays lit when nothing is pointed at. */
   active?: string
   format: (value: number) => string
 }) {
-  const gradient = useId()
   const [pointed, setPointed] = useState<string>()
-  const { nodes, ribbons } = layoutFlow(columns, links, flowHeight)
+  const { nodes, ribbons } = layoutFlow([sources, outcomes], links, flowHeight)
   const lit = pointed ?? active
-  const tone = new Map(columns.flat().map((node) => [node.id, node.tone]))
-  const column = new Map(
-    columns.flatMap((column, index) => column.map(({ id }) => [id, index])),
-  )
+  const tone = new Map(outcomes.map((node) => [node.id, node.tone]))
+  /** Where one outcome ends and the next starts on a source's own bar. */
+  const parts = (node: FlowNode) => {
+    const upTo = (tones: (FlowNode['tone'] | undefined)[]) =>
+      `${(sum(
+        links.filter(({ from, to }) => from === node.id && tones.includes(tone.get(to))),
+        ({ value }) => value,
+      ) / node.value) * 100}%`
+    return { '--ok': upTo(['ok']), '--not-failed': upTo(['ok', undefined]) }
+  }
+  const draw = (node: FlowNode, side: 'source' | 'outcome') => {
+    const place = nodes.get(node.id)!
+    const text =
+      side === 'source' ? (
+        <>
+          {node.label} <strong>{format(node.value)}</strong>
+        </>
+      ) : (
+        <>
+          <strong>{format(node.value)}</strong> {node.label}
+        </>
+      )
+    const light = {
+      onPointerEnter: () => setPointed(node.id),
+      onPointerLeave: () => setPointed(undefined),
+      onFocus: () => setPointed(node.id),
+      onBlur: () => setPointed(undefined),
+    }
+    return (
+      <div
+        key={node.id}
+        className="flow-node"
+        data-side={side}
+        data-tone={node.tone}
+        style={
+          {
+            top: place.top,
+            height: Math.max(place.height, 3),
+            ...(side === 'source' && parts(node)),
+          } as CSSProperties
+        }
+      >
+        {node.onSelect ? (
+          <button
+            type="button"
+            aria-pressed={node.selected}
+            title={node.selected ? 'Show every workflow' : `Show only ${node.label}`}
+            onClick={node.onSelect}
+            {...light}
+          >
+            {text}
+          </button>
+        ) : (
+          <span title={node.label} {...light}>
+            {text}
+          </span>
+        )}
+      </div>
+    )
+  }
   return (
-    <div
-      className="flow"
-      role="group"
-      aria-label={label}
-      style={{ height: flowHeight }}
-    >
-      {columns.slice(1).map((_, gap) => (
-        <svg
-          key={gap}
-          className="flow-ribbons"
-          data-gap={gap}
-          viewBox={`0 0 100 ${flowHeight}`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-        >
-          <defs>
-            {(['none', 'ok', 'fail'] as const).map((end) => (
-              <linearGradient key={end} id={`${gradient}-${gap}-${end}`}>
-                <stop
-                  offset="0"
-                  data-tone={end === 'fail' && gap === 2 ? 'fail' : 'none'}
-                />
-                <stop offset="1" data-tone={end} />
-              </linearGradient>
-            ))}
-          </defs>
-          {ribbons
-            .filter(({ from }) => column.get(from) === gap)
-            .map(({ from, to, key, path }) => (
-              <path
-                key={`${from} ${to} ${key}`}
-                d={path}
-                fill={`url(#${gradient}-${gap}-${tone.get(to) ?? 'none'})`}
-                data-dimmed={
-                  lit !== undefined && ![from, to, key].includes(lit)
-                }
-              />
-            ))}
-        </svg>
-      ))}
-      {columns.map((column, index) =>
-        column.map((node) => {
-          const place = nodes.get(node.id)!
-          const text = (
-            <>
-              <strong>{format(node.value)}</strong> {node.label}
-            </>
-          )
-          const light = {
-            onPointerEnter: () => setPointed(node.id),
-            onPointerLeave: () => setPointed(undefined),
-            onFocus: () => setPointed(node.id),
-            onBlur: () => setPointed(undefined),
-          }
-          return (
-            <div
-              key={node.id}
-              className="flow-node"
-              data-column={index}
-              data-tone={node.tone}
-              style={{ top: place.top, height: Math.max(place.height, 2) }}
-            >
-              {node.onSelect ? (
-                <button
-                  type="button"
-                  aria-pressed={node.selected}
-                  title={
-                    node.selected
-                      ? 'Show every workflow'
-                      : `Show only ${node.label}`
-                  }
-                  onClick={node.onSelect}
-                  {...light}
-                >
-                  {text}
-                </button>
-              ) : (
-                <span title={node.label} {...light}>
-                  {text}
-                </span>
-              )}
-            </div>
-          )
-        }),
-      )}
+    <div className="flow" role="group" aria-label={label} style={{ height: flowHeight }}>
+      <svg
+        className="flow-ribbons"
+        viewBox={`0 0 100 ${flowHeight}`}
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {ribbons.map(({ from, to, path }) => (
+          <path
+            key={`${from} ${to}`}
+            d={path}
+            data-tone={tone.get(to)}
+            data-dimmed={lit !== undefined && lit !== from && lit !== to}
+          />
+        ))}
+      </svg>
+      {sources.map((node) => draw(node, 'source'))}
+      {outcomes.map((node) => draw(node, 'outcome'))}
     </div>
   )
 }
 
-/** Shares of one total. Every part is an AI step, so the parts share one hue,
- *  strongest first, and the legend carries names and values. */
-export function Donut({
-  parts,
-  format,
+/** Amounts side by side on one line each, as given: rank them first. */
+export function Bars({
+  rows,
+  labelledBy,
 }: {
-  parts: [string, number][]
-  format: (value: number) => string
+  rows: {
+    label: string
+    amount: number
+    value: string
+    kind?: string
+    title?: string
+  }[]
+  labelledBy?: string
 }) {
-  const total = sum(parts, ([, value]) => value)
+  const largest = Math.max(...rows.map(({ amount }) => amount), 1e-9)
   return (
-    <div className="donut">
-      <div className="donut-ring" aria-hidden="true">
-        <svg viewBox="0 0 42 42">
-          {parts.map(([label, value], index) => {
-            const share = (value / total) * 100
-            const before = sum(parts.slice(0, index), ([, own]) => own)
-            const gap = parts.length > 1 ? 0.9 : 0
-            return (
-              <circle
-                key={label}
-                cx="21"
-                cy="21"
-                r="17"
-                pathLength="100"
-                data-part={index}
-                strokeDasharray={`${Math.max(share - gap, 0.4)} 100`}
-                strokeDashoffset={(-before / total) * 100}
-              />
-            )
-          })}
-        </svg>
-        <p>
-          <strong>{percent(parts[0][1] / total)}</strong>
-          <span>{parts[0][0]}</span>
-        </p>
-      </div>
-      <Legend
-        rows={parts.map(([label, value], index) => ({
-          label,
-          value: format(value),
-          part: index,
-        }))}
-      />
-    </div>
+    <ul className="step-bars" aria-labelledby={labelledBy}>
+      {rows.map(({ label, amount, value, kind, title }) => (
+        <li key={title ?? label}>
+          <span title={title ?? label}>{label}</span>
+          <span className="step-bar">
+            <i data-kind={kind} style={{ width: `${(amount / largest) * 100}%` }} />
+          </span>
+          <strong>{value}</strong>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 export function Legend({
   rows,
-  labelledBy,
 }: {
-  labelledBy?: string
-  rows: { label: string; value: ReactNode; part?: number; kind?: string }[]
+  rows: { label: string; value: ReactNode; kind?: string }[]
 }) {
   return (
-    <ul className="chart-legend" aria-labelledby={labelledBy}>
-      {rows.map(({ label, value, part, kind }) => (
+    <ul className="chart-legend">
+      {rows.map(({ label, value, kind }) => (
         <li key={label}>
-          <i data-part={part} data-kind={kind} aria-hidden="true" />
+          <i data-kind={kind} aria-hidden="true" />
           <span title={label}>{label}</span>
           <strong>{value}</strong>
         </li>

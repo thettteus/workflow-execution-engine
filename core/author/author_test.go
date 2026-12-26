@@ -3,6 +3,8 @@ package author
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -195,6 +197,21 @@ func TestRevisionShowsTheTextThatChanged(t *testing.T) {
 	}
 	if s := strings.Join(seen, ","); !strings.Contains(s, "instructions") || !strings.Contains(s, "success criteria") {
 		t.Fatalf("a new Worker must show its text, got %s", s)
+	}
+}
+
+func TestRevisionNamesEverySettingThatChanged(t *testing.T) {
+	base, draft := exampleBundle(t), exampleBundle(t)
+	w := &draft.Workers[0]
+	w.Description, w.ContextPolicy.Mode = "Says it better.", "another mode"
+	w.Contract.MaxRetries += 2
+	var got []string
+	for _, c := range Diff(&base, draft, Builtin()) {
+		got = append(got, c.Detail)
+	}
+	want := []string{"description", "what it reads changed", fmt.Sprintf("retries %d → %d", w.Contract.MaxRetries-2, w.Contract.MaxRetries)}
+	if !slices.Equal(got, want) {
+		t.Fatalf("changes = %q, want %q", got, want)
 	}
 }
 

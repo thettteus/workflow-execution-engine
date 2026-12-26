@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -139,17 +141,22 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 	var req retryRequest
 	_ = json.NewDecoder(r.Body).Decode(&req) // empty body is fine (plain resume)
 
-	asm, _, err := s.assemblyFor(id)
+	asm, rp, err := s.assemblyFor(id)
 	if err != nil {
 		s.writeAssemblyError(w, err)
+		return
+	}
+	current := s.currentSettings(&rp)
+	if err := s.writeRunParams(id, rp); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	from := strings.TrimSpace(req.From)
 	s.launch(id, func(ctx context.Context) (*engine.Result, error) {
 		if from != "" {
-			return asm.Scheduler.ResumeFrom(ctx, id, from)
+			return asm.Scheduler.ResumeFrom(ctx, id, from, current)
 		}
-		return asm.Scheduler.Resume(ctx, id)
+		return asm.Scheduler.Resume(ctx, id, current)
 	})
 	writeJSON(w, http.StatusOK, runResponse{ExecutionID: id})
 }
@@ -171,13 +178,14 @@ func (s *Server) handleReexecute(w http.ResponseWriter, r *http.Request) {
 	}
 	newID := s.newID(asm.Workflow.ID)
 	rp.Trigger = nil // a re-execution is started by the user, not by the original watch
+	current := s.currentSettings(&rp)
 	if err := s.writeRunParams(newID, rp); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	rex := replay.NewReexecuter(s.log, asm.Scheduler)
 	s.launch(newID, func(ctx context.Context) (*engine.Result, error) {
-		return rex.Reexecute(ctx, id, newID)
+		return rex.Reexecute(ctx, id, newID, current)
 	})
 	writeJSON(w, http.StatusOK, runResponse{ExecutionID: newID})
 }
@@ -192,10 +200,14 @@ const (
 )
 
 // decisionRequest is the optional body of an approval decision: the reason
-// for a rejection, or the feedback a change request needs.
+// for a rejection, the feedback a change request needs, the text a person
+// changed before approving a write (ADR 0026), or that an approval also answers
+// in later runs (ADR 0027).
 type decisionRequest struct {
-	Feedback string `json:"feedback,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Feedback string  `json:"feedback,omitempty"`
+	Reason   string  `json:"reason,omitempty"`
+	Edit     *string `json:"edit,omitempty"`
+	Remember bool    `json:"remember,omitempty"`
 }
 
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
@@ -229,7 +241,8 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var body decisionRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+	// Room for the whole text of an edited file, escaped as JSON.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		http.Error(w, "invalid decision body", http.StatusBadRequest)
 		return
 	}
@@ -244,6 +257,12 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	case utf8.RuneCountInString(body.Reason) > maxReasonChars:
 		http.Error(w, fmt.Sprintf("reason is longer than %d characters", maxReasonChars), http.StatusBadRequest)
 		return
+	case body.Edit != nil && decision != domain.ApprovalGranted:
+		http.Error(w, "only an approval can carry an edited text", http.StatusBadRequest)
+		return
+	case body.Remember && decision != domain.ApprovalGranted:
+		http.Error(w, "only an approval can answer in later runs", http.StatusBadRequest)
+		return
 	}
 
 	s.decisionMu.Lock()
@@ -255,13 +274,25 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	}
 	// Assemble before recording: a decision this server cannot resume (an SDK
 	// run has no run params here) must leave the checkpoint pending.
-	asm, _, err := s.assemblyFor(id)
+	asm, rp, err := s.assemblyFor(id)
 	if err != nil {
 		s.writeAssemblyError(w, err)
 		return
 	}
 	checkpoint := r.PathValue("checkpoint")
-	approval, appended, err := engine.DecideApproval(s.log, id, checkpoint, decision, body.Reason, body.Feedback)
+	if body.Remember {
+		if known, err := s.approvals(id); err != nil || known[checkpoint].StandingKey == "" {
+			http.Error(w, "only an approval of a saved workflow can answer in later runs; approve this one alone", http.StatusConflict)
+			return
+		}
+	}
+	var approval Approval
+	var appended bool
+	if body.Edit != nil {
+		approval, appended, err = engine.ApproveEdited(s.log, s.store, id, checkpoint, *body.Edit)
+	} else {
+		approval, appended, err = engine.DecideApproval(s.log, id, checkpoint, decision, body.Reason, body.Feedback)
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "unknown or stale approval checkpoint", http.StatusConflict)
@@ -274,18 +305,85 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	if !appended {
 		status = http.StatusOK
 	} else {
+		current := s.currentSettings(&rp)
+		_ = s.writeRunParams(id, rp) // the decision stands; the run goes on without this note
 		s.launch(id, func(ctx context.Context) (*engine.Result, error) {
 			if decision == domain.ApprovalChangesRequested {
-				return asm.Scheduler.ResumeFrom(ctx, id, approval.Revise)
+				return asm.Scheduler.ResumeFrom(ctx, id, approval.Revise, current)
 			}
-			return asm.Scheduler.Resume(ctx, id)
+			return asm.Scheduler.Resume(ctx, id, current)
 		})
+	}
+	if body.Remember {
+		if err := s.keepApproval(rp.Workflow, id, approval); err != nil {
+			http.Error(w, "The step was approved, but later runs will ask again: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	writeJSON(w, status, approval)
 }
 
+// approvals lists a run's checkpoints. Only those of a saved workflow say what
+// they would cover in later runs: nothing else has a place to keep it.
 func (s *Server) approvals(execID string) (map[string]Approval, error) {
-	return engine.Approvals(s.log, execID)
+	out, err := engine.Approvals(s.log, execID)
+	if err != nil {
+		return nil, err
+	}
+	rp, _ := s.readRunParams(execID) // an SDK run has none
+	if _, ok := s.savedWorkflow(rp.Workflow); !ok {
+		for id, a := range out {
+			a.StandingKey = ""
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
+// savedWorkflow returns the library entry whose workflow ref is, if any.
+func (s *Server) savedWorkflow(ref string) (LibraryEntry, bool) {
+	e, err := s.readLibraryEntry(filepath.Base(filepath.Dir(ref)))
+	return e, err == nil && e.Path == ref
+}
+
+// keepApproval lets an approval answer in later runs of its workflow (ADR 0027).
+func (s *Server) keepApproval(ref, execID string, a Approval) error {
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	e, ok := s.savedWorkflow(ref)
+	if !ok {
+		return errUnknownWorkflow
+	}
+	if slices.ContainsFunc(e.Standing, func(st LibraryStanding) bool { return st.Key == a.StandingKey }) {
+		return nil
+	}
+	what := maps.Clone(a.Mutation)
+	delete(what, "diff")
+	e.Standing = append(e.Standing, LibraryStanding{
+		Key: a.StandingKey, NodeID: a.NodeID, Mutation: what,
+		Standing: engine.Standing{ExecutionID: execID, ApprovedAt: time.Now().UTC()},
+	})
+	return s.writeLibraryEntry(e)
+}
+
+// assembleRun assembles a run that the approvals kept with its workflow also
+// answer in (ADR 0027).
+func (s *Server) assembleRun(ref string, model *domain.ModelConfig) (*Assembly, error) {
+	asm, err := s.assemble(ref, model)
+	if err != nil {
+		return nil, err
+	}
+	asm.Scheduler.Standing = func(key string) (engine.Standing, bool) {
+		if e, ok := s.savedWorkflow(ref); ok {
+			for _, st := range e.Standing {
+				if st.Key == key {
+					return st.Standing, true
+				}
+			}
+		}
+		return engine.Standing{}, false
+	}
+	return asm, nil
 }
 
 // assemblyFor rebuilds the engine for a recorded execution from its persisted
@@ -296,7 +394,7 @@ func (s *Server) assemblyFor(execID string) (*Assembly, runParams, error) {
 	if err != nil {
 		return nil, runParams{}, err
 	}
-	asm, err := s.assemble(rp.Workflow, rp.Model)
+	asm, err := s.assembleRun(rp.Workflow, rp.Model)
 	if err != nil {
 		return nil, runParams{}, err
 	}
@@ -347,6 +445,32 @@ func (s *Server) effectiveBudget(wf *domain.Workflow, override float64) domain.B
 	return b
 }
 
+// currentSettings applies what Settings say now to a recorded run that goes on
+// or starts again, and notes it in rp (REQ-CTRL-11, ADR 0030). What the run was
+// asked for, and a workflow's own cost limit, stay.
+func (s *Server) currentSettings(rp *runParams) func(*engine.RunOptions) {
+	if rp.CacheFromSettings {
+		rp.Cache = string(s.effectiveCache(""))
+	}
+	if rp.BudgetFromSettings {
+		rp.BudgetUSD = s.effectiveBudget(&domain.Workflow{}, 0).MaxCostUSD
+	}
+	run := *rp
+	set, _ := s.settings.Load()
+	return func(o *engine.RunOptions) {
+		o.Cache = engine.CacheMode(run.Cache)
+		if run.BudgetFromSettings {
+			o.Budget.MaxCostUSD = run.BudgetUSD
+		}
+		// A connection deleted since keeps what the run recorded.
+		for _, c := range set.Connections {
+			if _, used := o.ConnectionRefs[c.ID]; used {
+				o.ConnectionRefs[c.ID] = connectionRef(c)
+			}
+		}
+	}
+}
+
 func cacheModeFromString(s string) (engine.CacheMode, bool) {
 	switch s {
 	case "on":
@@ -366,12 +490,16 @@ func cacheModeFromString(s string) (engine.CacheMode, bool) {
 // non-secret by construction (REQ-INPUT-01), the workflow ref is a path, and
 // secrets stay "${env:...}" references resolved fresh at call time.
 type runParams struct {
-	Workflow                      string            `json:"workflow"`
-	Inputs                        map[string]string `json:"inputs,omitempty"`
-	Cache                         string            `json:"cache,omitempty"`
-	BudgetUSD                     float64           `json:"budgetUsd,omitempty"`
-	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
-	Trigger                       *RunTrigger       `json:"trigger,omitempty"`
+	Workflow  string            `json:"workflow"`
+	Inputs    map[string]string `json:"inputs,omitempty"`
+	Cache     string            `json:"cache,omitempty"`
+	BudgetUSD float64           `json:"budgetUsd,omitempty"`
+	// Neither the request nor the workflow chose these, so a resumed or repeated
+	// run reads them from Settings again. A run recorded before them keeps its own.
+	CacheFromSettings             bool        `json:"cacheFromSettings,omitempty"`
+	BudgetFromSettings            bool        `json:"budgetFromSettings,omitempty"`
+	AllowMutationsWithoutApproval bool        `json:"allowMutationsWithoutApproval,omitempty"`
+	Trigger                       *RunTrigger `json:"trigger,omitempty"`
 	// Model is the run's model override; resume, retry, re-run, and approval
 	// decisions assemble with it again (REQ-MODEL-07).
 	Model *domain.ModelConfig `json:"model,omitempty"`

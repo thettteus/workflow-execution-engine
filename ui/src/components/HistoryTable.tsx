@@ -1,30 +1,62 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 
 import { duration, exactMoney } from '../core/chartData'
-import { watchSubject, workflowLabel } from '../core/labels'
+import { watchSubject } from '../core/labels'
 import { signal, type SignalKey } from '../core/status'
+import { useKept } from '../kept'
 import { useLive } from '../liveStore'
+import { openRun } from '../sessions'
+import { useWorkflowName, useWorkspace } from '../store'
+import { RunMark } from './RunMark'
+import { Icon } from './Icon'
 
-type SortKey = 'workflow' | 'state' | 'spentCostUsd' | 'durationMs'
+type SortKey = 'workflow' | 'state' | 'startedAt' | 'spentCostUsd' | 'durationMs'
 type SortDir = 'asc' | 'desc'
 
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
+
+const RUNNING_REFRESH_MS = 3000
+
 // HistoryTable is the Timeline area's History tab (M1.14, "cross-execution
-// history table, sortable columns for cost/duration/status"): every recorded
-// or in-flight execution (GET /api/executions), sortable, and clicking a row
-// loads it via loadHistorical — reusing the same Timeline/Inspector/Metrics
-// panels a live watch feeds, since `live`/`audit` don't distinguish a
-// WebSocket fold from a one-shot replay of a finished run's own events.
-export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
+// history table, sortable columns for cost/duration/status"): the recorded and
+// in-flight executions (GET /api/executions) of the workflow on screen, or of
+// all of them. Choosing one opens it in the same panels a live run feeds.
+export function HistoryTable({ page = false }: { page?: boolean }) {
   const executions = useLive((s) => s.executions)
   const executionsError = useLive((s) => s.executionsError)
   const loadExecutions = useLive((s) => s.loadExecutions)
-  const loadHistorical = useLive((s) => s.loadHistorical)
-  const [sortKey, setSortKey] = useState<SortKey>('workflow')
-  const [sortDir, setSortDir] = useState<SortDir>('desc')
+  const shown = useLive((s) => s.activeTabId)
+  const state = useLive((s) => s.live.state)
+  const nameOf = useWorkflowName()
+  const runOf = useLive((s) => s.live.workflow)
+  const path = useWorkspace((s) => s.fileName)
+  const workflowId = useWorkspace((s) => s.meta.id)
+  const hasWorkflow = useWorkspace((s) => s.activeDocumentId !== null) || page
+  const [everything, setEverything] = useKept('history of every workflow', false)
+  const [sortKey, setSortKey] = useKept<SortKey>('history sort', 'startedAt')
+  const [sortDir, setSortDir] = useKept<SortDir>('history order', 'desc')
+  const all = everything || !hasWorkflow
+
+  const own = executions.filter((e) =>
+    page
+      ? e.workflow === runOf
+      : path && e.workflowPath
+        ? e.workflowPath === path
+        : e.workflow === workflowId,
+  )
+  const listed = all ? executions : own
+  const going = listed.some((e) => e.state === 'running')
 
   useEffect(() => {
     void loadExecutions()
-  }, [loadExecutions])
+    if (!going) return
+    const timer = setInterval(() => void loadExecutions(), RUNNING_REFRESH_MS)
+    return () => clearInterval(timer)
+    // The run on screen may have gone on, or ended, since the list was read.
+  }, [loadExecutions, going, state])
 
   function toggleSort(key: SortKey) {
     if (key === sortKey) {
@@ -35,33 +67,50 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
     }
   }
 
-  const sorted = [...executions].sort((a, b) => {
+  const sorted = [...listed].sort((a, b) => {
     const dir = sortDir === 'asc' ? 1 : -1
     const av = a[sortKey]
     const bv = b[sortKey]
     if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * dir
-    return String(av).localeCompare(String(bv)) * dir
+    return String(av ?? '').localeCompare(String(bv ?? '')) * dir
   })
-
-  async function openRun(id: string) {
-    await loadHistorical(id)
-    if (useLive.getState().audit?.executionId === id) onOpen?.()
-  }
 
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between">
-        <span className="token-muted">{executions.length} recorded runs</span>
+      <div className="activity-toolbar">
+        {hasWorkflow && (
+          <div
+            className="segmented"
+            role="group"
+            aria-label="Whose runs"
+            data-arrows="x"
+          >
+            {[false, true].map((every) => (
+              <button
+                key={String(every)}
+                type="button"
+                aria-pressed={everything === every}
+                onClick={() => setEverything(every)}
+              >
+                {every ? 'All workflows' : 'This workflow'}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="token-muted">
+          {listed.length} recorded {listed.length === 1 ? 'run' : 'runs'}
+        </span>
         <button
           type="button"
           className="btn"
           onClick={() => void loadExecutions()}
         >
+          <Icon name="refresh" />
           Refresh
         </button>
       </div>
       {executionsError && (
-        <p role="alert" className="mb-1.5">
+        <p role="alert" className="dialog-message dialog-error">
           Could not load run history. Check the server address in Settings and
           refresh. {executionsError}
         </p>
@@ -72,48 +121,54 @@ export function HistoryTable({ onOpen }: { onOpen?: () => void }) {
             <tr>
               <SortableHeader label="Workflow" sortKey="workflow" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Status" sortKey="state" active={sortKey} dir={sortDir} onSort={toggleSort} />
+              <SortableHeader label="Started" sortKey="startedAt" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Cost" sortKey="spentCostUsd" active={sortKey} dir={sortDir} onSort={toggleSort} />
               <SortableHeader label="Duration" sortKey="durationMs" active={sortKey} dir={sortDir} onSort={toggleSort} />
-              <th scope="col">Run</th>
             </tr>
           </thead>
           <tbody data-arrows="y">
             {sorted.map((e) => (
-              <tr key={e.id}>
+              <tr key={e.id} data-shown={e.id === shown}>
                 <th scope="row">
-                  {workflowLabel(e.workflow)} <small>{e.version}</small>
-                  {e.trigger && (
-                    <small title={`Started by a watch on ${e.trigger.repo}`}>
-                      {' '}
-                      · {watchSubject(e.trigger)}
-                      {e.trigger.commit && ` @ ${e.trigger.commit.slice(0, 7)}`}
-                    </small>
-                  )}
+                  <button
+                    type="button"
+                    className="history-run"
+                    onClick={() => void openRun(e.id)}
+                    title="Open recorded run"
+                    aria-current={e.id === shown ? 'true' : undefined}
+                  >
+                    <RunMark state={e.state} />
+                    <span>
+                      <strong>{nameOf(e.workflow)}</strong>{' '}
+                      <small>{e.version}</small>
+                      <br />
+                      <small>{e.id}</small>
+                      {e.trigger && (
+                        <small title={`Started by a watch on ${e.trigger.repo}`}>
+                          {' '}
+                          · {watchSubject(e.trigger)}
+                          {e.trigger.commit && ` @ ${e.trigger.commit.slice(0, 7)}`}
+                        </small>
+                      )}
+                    </span>
+                  </button>
                 </th>
                 <td>
                   <span className="run-state" data-state={e.state}>
-                    {workflowLabel(signal(e.state as SignalKey).label)}
+                    {signal(e.state as SignalKey).label}
                   </span>
                 </td>
+                <td>{e.startedAt ? dateTime.format(new Date(e.startedAt)) : '—'}</td>
                 <td>{exactMoney(e.spentCostUsd)}</td>
                 <td>{e.durationMs > 0 ? duration(e.durationMs) : '—'}</td>
-                <td>
-                  <button
-                    type="button"
-                    className="history-run-link"
-                    onClick={() => void openRun(e.id)}
-                    title="Open recorded run"
-                  >
-                    {e.id}
-                  </button>
-                </td>
               </tr>
             ))}
             {sorted.length === 0 && (
               <tr>
                 <td colSpan={5}>
-                  No runs recorded yet. Press Run on a workflow and it appears
-                  here.
+                  {all
+                    ? 'No runs recorded yet. Press Run on a workflow and it appears here.'
+                    : 'This workflow has not run yet. Press Run and it appears here.'}
                 </td>
               </tr>
             )}

@@ -46,6 +46,7 @@ func Graph(wf *domain.Workflow, src LineResolver) error {
 
 	problems = append(problems, checkNodeRef(wf, src)...)
 	problems = append(problems, checkInputRefs(wf, src)...)
+	problems = append(problems, checkMixedRefs(wf, index, src)...)
 
 	// Edge resolution. Only edges whose endpoints both exist feed the graph
 	// analysis below; unresolved endpoints are reported here.
@@ -200,11 +201,11 @@ func checkInputRefs(wf *domain.Workflow, src LineResolver) []Problem {
 		if n.Tool == nil {
 			continue
 		}
-		walkInputRefs(n.Tool.Input, fmt.Sprintf("/nodes/%d/tool/input", i), func(name, ptr string) {
-			if !declared[name] {
+		walkStrings(n.Tool.Input, fmt.Sprintf("/nodes/%d/tool/input", i), func(text, ptr string) {
+			if m := inputPlaceholderRe.FindStringSubmatch(text); m != nil && !declared[m[1]] {
 				problems = append(problems, resolveLine(src, Problem{
 					Pointer: ptr,
-					Message: fmt.Sprintf("node %q references undeclared workflow input %q (add it to the workflow's top-level \"inputs\")", n.ID, name),
+					Message: fmt.Sprintf("node %q references undeclared workflow input %q (add it to the workflow's top-level \"inputs\")", n.ID, m[1]),
 				}))
 			}
 		})
@@ -212,22 +213,55 @@ func checkInputRefs(wf *domain.Workflow, src LineResolver) []Problem {
 	return problems
 }
 
-// walkInputRefs recurses through a tool call's input tree (the same shape
-// resolveToolInput walks at run time), reporting every "${input:NAME}"
-// placeholder leaf it finds via report.
-func walkInputRefs(v any, ptr string, report func(name, ptr string)) {
+// referenceRe matches a "${...}" reference anywhere in a text: to the
+// environment, an input or a connection, or to what may be a step (group 1).
+var referenceRe = regexp.MustCompile(`\$\{(?:(?:env|input|connection):[^{}]*|([^:{}.]+)[^{}]*)\}`)
+
+// MixedReference refuses a text that holds a reference beside anything else.
+// Only a whole value is replaced (REQ-WORKER-06), so it would be sent as written. Other "${...}" text, such as code, is not a
+// reference: isStep says which names are steps.
+func MixedReference(text string, isStep func(string) bool) error {
+	for _, m := range referenceRe.FindAllStringSubmatch(text, -1) {
+		if m[0] != text && (m[1] == "" || isStep(m[1])) {
+			return fmt.Errorf("%s is inside a longer text, and only a whole value is replaced: put the complete text in the variable, or in a field of an earlier step", m[0])
+		}
+	}
+	return nil
+}
+
+// checkMixedRefs reports every reference written inside a longer text.
+func checkMixedRefs(wf *domain.Workflow, index map[string]int, src LineResolver) []Problem {
+	isStep := func(id string) bool { _, ok := index[id]; return ok }
+	var problems []Problem
+	for i, n := range wf.Nodes {
+		if n.Tool == nil {
+			continue
+		}
+		walkStrings(n.Tool.Input, fmt.Sprintf("/nodes/%d/tool/input", i), func(text, ptr string) {
+			if err := MixedReference(text, isStep); err != nil {
+				problems = append(problems, resolveLine(src, Problem{
+					Pointer: ptr,
+					Message: fmt.Sprintf("node %q: %v", n.ID, err),
+				}))
+			}
+		})
+	}
+	return problems
+}
+
+// walkStrings visits every text of a tool call's input tree (the same shape
+// resolveToolInput walks at run time) with its location.
+func walkStrings(v any, ptr string, visit func(text, ptr string)) {
 	switch val := v.(type) {
 	case string:
-		if m := inputPlaceholderRe.FindStringSubmatch(val); m != nil {
-			report(m[1], ptr)
-		}
+		visit(val, ptr)
 	case map[string]any:
 		for k, sub := range val {
-			walkInputRefs(sub, ptr+"/"+k, report)
+			walkStrings(sub, ptr+"/"+k, visit)
 		}
 	case []any:
 		for i, sub := range val {
-			walkInputRefs(sub, fmt.Sprintf("%s/%d", ptr, i), report)
+			walkStrings(sub, fmt.Sprintf("%s/%d", ptr, i), visit)
 		}
 	}
 }

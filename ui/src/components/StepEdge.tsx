@@ -1,40 +1,55 @@
-import { BaseEdge, EdgeLabelRenderer, getBezierPath, type EdgeProps } from '@xyflow/react'
+import { BaseEdge, EdgeLabelRenderer, type EdgeProps } from '@xyflow/react'
 import { useState } from 'react'
 
 import { openStepPicker } from '../core/stepPicker'
+import { conditionLabel } from '../core/labels'
 import type { CanvasEdge } from '../core/graph'
 
-/** StepEdge is a connection with a "+" in its middle that puts a step there. */
-export function StepEdge({ source, target, markerEnd, style, ...ends }: EdgeProps<CanvasEdge>) {
+/** StepEdge is a connection drawn around the cards. It says its condition, shows
+ *  whether the run on screen followed it, and has a "+" that puts a step there. */
+export function StepEdge({ source, target, markerEnd, data }: EdgeProps<CanvasEdge>) {
   const [over, setOver] = useState(false)
-  const [path, x, y] = getBezierPath(ends)
+  if (!data?.route) return null
+  const [x, y] = data.route.label
   const hover = { onPointerEnter: () => setOver(true), onPointerLeave: () => setOver(false) }
   return (
     <>
-      <g {...hover}>
-        <BaseEdge path={path} markerEnd={markerEnd} style={style} />
+      <g className="step-edge" data-run={data.run} data-quiet={data.quiet} data-focus={data.focus} {...hover}>
+        <BaseEdge path={data.route.path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
-        <button
-          type="button"
-          className="nodrag nopan step-add"
-          data-on="edge"
-          data-over={over}
-          data-step-picker
-          aria-label={`Add a step between ${source} and ${target}`}
+        <div
+          className="nodrag nopan step-edge-label"
+          data-run={data.run}
+          data-quiet={data.quiet}
+          data-focus={data.focus}
           style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
           {...hover}
-          onClick={(e) => {
-            e.stopPropagation()
-            openStepPicker({
-              after: source,
-              before: target,
-              anchor: e.currentTarget.getBoundingClientRect(),
-            })
-          }}
         >
-          <PlusIcon />
-        </button>
+          {data.condition && (
+            <span className="step-edge-condition" title={conditionLabel(data.condition)}>
+              {conditionLabel(data.condition)}
+            </span>
+          )}
+          <button
+            type="button"
+            className="step-add"
+            data-on="edge"
+            data-over={over}
+            data-step-picker
+            aria-label={`Add a step between ${source} and ${target}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              openStepPicker({
+                after: source,
+                before: target,
+                anchor: e.currentTarget.getBoundingClientRect(),
+              })
+            }}
+          >
+            <PlusIcon />
+          </button>
+        </div>
       </EdgeLabelRenderer>
     </>
   )

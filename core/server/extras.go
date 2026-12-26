@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -35,6 +36,15 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&set); err != nil {
 		http.Error(w, "invalid settings body", http.StatusBadRequest)
 		return
+	}
+	if root := set.WorkspaceRoot; root != "" {
+		// Steps read and write there. One saved earlier may be gone by now, and
+		// that must not stop a person from saving something else.
+		st, err := os.Stat(root)
+		if saved, _ := s.settings.Load(); root != saved.WorkspaceRoot && (!filepath.IsAbs(root) || err != nil || !st.IsDir()) {
+			http.Error(w, fmt.Sprintf("workspace root %q is not a folder WEE can open: write its full path, or leave it empty", root), http.StatusBadRequest)
+			return
+		}
 	}
 	if err := s.settings.Save(set); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

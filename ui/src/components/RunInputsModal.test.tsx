@@ -57,6 +57,32 @@ describe('RunInputsModal', () => {
     )
   })
 
+  it('shows the terminal command for what is filled in, without starting a run', async () => {
+    const onSubmit = vi.fn()
+    const onCommand = vi.fn().mockResolvedValue('wee run /w/wf.yaml')
+    render(
+      <RunInputsModal
+        {...base}
+        inputs={[{ name: 'logPath', required: true }]}
+        onCancel={() => {}}
+        onSubmit={onSubmit}
+        onCommand={onCommand}
+      />,
+    )
+    const button = screen.getByRole('button', { name: 'Run from the terminal' })
+    expect(button).toBeDisabled()
+    fireEvent.change(screen.getByRole('textbox', { name: 'Log Path' }), {
+      target: { value: 'app.log' },
+    })
+    fireEvent.click(button)
+    expect(await screen.findByText('wee run /w/wf.yaml')).toBeInTheDocument()
+    expect(onCommand).toHaveBeenCalledExactlyOnceWith(
+      { logPath: 'app.log' },
+      undefined,
+    )
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
   it('calls onCancel when Close is clicked or Escape cancels the dialog', () => {
     const onCancel = vi.fn()
     render(
@@ -145,6 +171,8 @@ describe('RunInputsModal', () => {
     const field = screen.getByRole('textbox', { name: 'PR URL' })
     const run = screen.getByRole('button', { name: 'Run' })
     expect(screen.getByText('Changes need approval')).toBeInTheDocument()
+    // The dialog opens with the field ready to paste into, not on Close.
+    expect(field).toHaveAttribute('autofocus')
     fireEvent.change(field, {
       target: { value: 'https://github.com/example/repo/issues/42' },
     })
@@ -155,6 +183,7 @@ describe('RunInputsModal', () => {
         value: 'https://github.com/example/repo/pull/42/files?diff=split',
       },
     })
+    expect(screen.getByText('Pull request #42 in example/repo')).toBeInTheDocument()
     fireEvent.click(run)
     expect(onSubmit).toHaveBeenCalledWith(
       { prUrl: 'https://github.com/example/repo/pull/42' },

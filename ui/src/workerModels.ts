@@ -2,10 +2,10 @@ import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { create } from 'zustand'
 
-import type { ModelConfig, Worker } from './core/model'
+import type { ModelConfig, Node, Worker } from './core/model'
 import { fetchWorkerVersions } from './liveClient'
 import { useLive } from './liveStore'
-import { useWorkspace } from './store'
+import { useWorkspace, type WorkspaceState } from './store'
 
 // The definition behind each Worker ref, for what the canvas and the forms say
 // about an AI step. The graph only names refs, so it is read from the server
@@ -28,10 +28,44 @@ const inflight = new Set<string>()
 
 /** Edits to an AI step that are not a version yet, kept while the person looks
  *  at another step. Gone with the page. */
-export const unsavedSteps = new Map<
-  string,
-  { draft: Worker; schemaText: string }
->()
+export const useUnsavedSteps = create<
+  Record<string, { draft: Worker; schemaText: string } | undefined>
+>(() => ({}))
+
+const definitionOf = ({ worker }: Node) => worker?.split('@')[0]
+
+/** Two steps may use one definition, so edits belong to a step of a workflow. */
+export const unsavedKeyOf = (
+  serverUrl: string,
+  {
+    fileName,
+    activeDocumentId,
+  }: Pick<WorkspaceState, 'fileName' | 'activeDocumentId'>,
+  node: Node,
+) =>
+  `${serverUrl}|${fileName ?? activeDocumentId}|${node.id}|${definitionOf(node)}`
+
+// Renaming a step, or undoing that, keeps its edits: it is the same step when
+// it has the same place and the same definition.
+useWorkspace.subscribe((now, before) => {
+  if (
+    now.activeDocumentId !== before.activeDocumentId ||
+    now.nodes.length !== before.nodes.length
+  )
+    return
+  const { serverUrl } = useLive.getState()
+  now.nodes.forEach(({ data: { node } }, i) => {
+    const old = before.nodes[i].data.node
+    if (node.id === old.id || definitionOf(node) !== definitionOf(old)) return
+    const from = unsavedKeyOf(serverUrl, before, old)
+    const edits = useUnsavedSteps.getState()[from]
+    if (edits)
+      useUnsavedSteps.setState({
+        [from]: undefined,
+        [unsavedKeyOf(serverUrl, now, node)]: edits,
+      })
+  })
+})
 
 const keyOf = (serverUrl: string, dir: string, ref: string) =>
   `${serverUrl}|${dir}|${ref}`
@@ -45,6 +79,13 @@ function put(key: string, worker: Worker | null) {
 export function rememberWorker(serverUrl: string, dir: string, w: Worker) {
   put(keyOf(serverUrl, dir, `${w.id}@${w.version}`), w)
 }
+
+/** Asks again for the definitions that were not there: a saved draft may have
+ *  just written them. */
+export const recheckWorkers = () =>
+  useWorkerModels.setState((s) => ({
+    byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, worker]) => worker)),
+  }))
 
 /** useWorker returns the definition the ref names: undefined while unknown
  *  (loading, or no server answered), null when no saved Worker matches. */
@@ -75,7 +116,7 @@ export function useWorker(ref: string | undefined): Worker | null | undefined {
       // An unreachable server says nothing about the Worker: leave it unknown.
       .catch(() => {})
       .finally(() => inflight.delete(key))
-  }, [key, ref, serverUrl, dir])
+  }, [key, ref, serverUrl, dir, worker])
 
   return worker
 }
@@ -104,8 +145,3 @@ function useDeclared(refs: string[], pick: (m: ModelConfig) => string[]) {
 
 export const useDeclaredModelNames = (refs: string[]) =>
   useDeclared(refs, (m) => [m.model])
-
-// Every provider a cascade may reach, so a missing key is caught before the
-// escalation that needs it.
-export const useDeclaredProviders = (refs: string[]) =>
-  useDeclared(refs, (m) => [m, ...(m.cascade ?? [])].map((t) => t.provider))

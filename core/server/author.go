@@ -12,14 +12,19 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/author"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
-// AI authoring in the Editor (REQ-AUTHOR-01..05, ADR 0024). POST /api/author
-// drafts and writes nothing. POST /api/author/accept saves a reviewed draft as
-// a library version with the library's stale-version check, and records how
-// it was made beside that version. Neither route runs anything.
+// AI authoring in the Editor (REQ-AUTHOR-01..08, ADR 0024, ADR 0025). POST
+// /api/author drafts and writes nothing. POST /api/author/accept saves a
+// reviewed draft as a library version and records how it was made beside that
+// version. When the saved workflow changed since the draft was made, both keep
+// those edits and refuse only a part that both changed. Neither route runs
+// anything.
 
-const newerVersion = "A newer version is saved on the server. Draft again from the saved workflow."
+// ndjson is the type of a draft reported while it is made: one JSON object per
+// line, each an authorLine.
+const ndjson = "application/x-ndjson"
 
 type authorRequest struct {
 	Description    string              `json:"description"`
@@ -31,15 +36,35 @@ type authorRequest struct {
 	// LibraryID revises that saved workflow's current version.
 	LibraryID string `json:"libraryId,omitempty"`
 	// Draft continues an unsaved draft. BaseHash is the saved version it was
-	// made from: a draft of an older version is refused, so saving it later
-	// cannot undo a newer edit.
+	// made from; newer edits to the saved workflow are kept.
 	Draft    *author.Bundle `json:"draft,omitempty"`
 	BaseHash string         `json:"baseHash,omitempty"`
+	// Step limits the change to one step.
+	Step string `json:"step,omitempty"`
+	// Edits are AI steps changed on screen and not saved yet. The model starts
+	// from them, so it changes what the person sees.
+	Edits []stepEdit `json:"edits,omitempty"`
+	// Context is what else the person is looking at.
+	Context []author.Note `json:"context,omitempty"`
+}
+
+type stepEdit struct {
+	Step   string        `json:"step"`
+	Worker domain.Worker `json:"worker"`
 }
 
 type authorResponse struct {
 	author.Result
-	BaseHash string `json:"baseHash,omitempty"` // the library hash to send back on accept
+	Base     *author.Bundle `json:"base,omitempty"`     // the saved version the draft changes
+	BaseHash string         `json:"baseHash,omitempty"` // the library hash to send back on accept
+}
+
+// authorLine is one line of a draft reported while it is made: progress until
+// the last line, which is the result or the error.
+type authorLine struct {
+	Progress *author.Progress `json:"progress,omitempty"`
+	Result   *authorResponse  `json:"result,omitempty"`
+	Error    string           `json:"error,omitempty"`
 }
 
 func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
@@ -69,47 +94,125 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 		Model:          m,
 		Client:         client,
 		Tools:          author.Builtin(),
+		Secrets:        s.secretNames(),
 		ExecutionModel: req.ExecutionModel,
 		MaxTokens:      req.MaxTokens,
 		MaxCostUSD:     req.MaxCostUSD,
 		Current:        req.Draft,
+		Step:           req.Step,
+		Context:        req.Context,
 	}
 	var baseHash string
 	if req.LibraryID != "" {
 		s.libraryMu.Lock()
 		e, err := s.readLibraryEntry(req.LibraryID)
-		var b author.Bundle
+		var saved author.Bundle
 		if err == nil {
-			b, err = s.libraryBundle(e.ID)
+			saved, err = s.libraryBundle(e.ID, "")
+		}
+		if err == nil && req.Draft != nil {
+			var moved author.Bundle
+			moved, err = s.rebase(e, req.BaseHash, *req.Draft, saved)
+			areq.Current = &moved
 		}
 		s.libraryMu.Unlock()
 		if err != nil {
 			libraryError(w, err)
 			return
 		}
-		if req.Draft != nil && req.BaseHash != e.Hash {
-			http.Error(w, newerVersion, http.StatusConflict)
+		areq.Base, baseHash = &saved, e.Hash
+	}
+	if len(req.Edits) > 0 {
+		from := areq.Current
+		if from == nil {
+			from = areq.Base
+		}
+		if from == nil {
+			http.Error(w, "edits need a workflow to change", http.StatusBadRequest)
 			return
 		}
-		areq.Base, baseHash = &b, e.Hash
-	}
-	res, err := author.Draft(r.Context(), areq)
-	if err != nil {
-		status := http.StatusBadGateway
-		if res.Provenance.Attempts == 0 {
-			status = http.StatusBadRequest
+		edited := *from
+		for _, e := range req.Edits {
+			edited = edited.WithWorker(e.Step, e.Worker)
 		}
-		http.Error(w, err.Error(), status)
+		areq.Current = &edited
+	}
+
+	if !strings.Contains(r.Header.Get("Accept"), ndjson) {
+		res, err := author.Draft(r.Context(), areq)
+		if err != nil {
+			status := http.StatusBadGateway
+			if res.Provenance.Attempts == 0 {
+				status = http.StatusBadRequest
+			}
+			http.Error(w, err.Error(), status)
+			return
+		}
+		writeJSON(w, http.StatusOK, authorResponse{Result: res, Base: areq.Base, BaseHash: baseHash})
 		return
 	}
-	writeJSON(w, http.StatusOK, authorResponse{Result: res, BaseHash: baseHash})
+	w.Header().Set("Content-Type", ndjson)
+	lines, out := json.NewEncoder(w), http.NewResponseController(w)
+	send := func(l authorLine) {
+		// The person may have left: the request's context ends the work then.
+		_ = lines.Encode(l)
+		_ = out.Flush()
+	}
+	areq.Progress = func(p author.Progress) { send(authorLine{Progress: &p}) }
+	res, err := author.Draft(r.Context(), areq)
+	if err != nil {
+		send(authorLine{Error: err.Error()})
+		return
+	}
+	send(authorLine{Result: &authorResponse{Result: res, Base: areq.Base, BaseHash: baseHash}})
 }
+
+// secretNames lists what the connections that steps use call their keys. A model
+// provider's key is not for steps.
+func (s *Server) secretNames() []string {
+	set, _ := s.settings.Load()
+	var names []string
+	for _, c := range set.Connections {
+		if c.Kind == settings.ConnectionKindChangeSource && c.SecretEnv != "" {
+			names = append(names, c.SecretEnv)
+		}
+	}
+	return names
+}
+
+// rebase returns a draft of the version base with the edits saved since. It is
+// a conflict only when both changed the same part, or no longer fit together.
+func (s *Server) rebase(e LibraryEntry, base string, draft, saved author.Bundle) (author.Bundle, error) {
+	if base == e.Hash {
+		return draft, nil
+	}
+	if !versionHashPattern.MatchString(base) {
+		return author.Bundle{}, conflictError("This draft does not say which saved version it changes. Ask again, and AI starts from the saved version.")
+	}
+	from, err := s.libraryBundle(e.ID, base)
+	if err != nil {
+		return author.Bundle{}, err
+	}
+	moved, conflicts := author.Rebase(from, draft, saved)
+	if len(conflicts) > 0 {
+		return author.Bundle{}, conflictError(fmt.Sprintf("Changed since this draft was made: %s. Ask again, and AI starts from the saved version.", strings.Join(conflicts, ", ")))
+	}
+	if problems := author.NewProblems(&saved, moved, author.Builtin()); len(problems) > 0 {
+		return author.Bundle{}, conflictError("This draft no longer fits the saved version: " + strings.Join(problems, "; ") + ". Ask again, and AI starts from the saved version.")
+	}
+	return moved, nil
+}
+
+// conflictError is a save the saved version refuses.
+type conflictError string
+
+func (e conflictError) Error() string { return string(e) }
 
 type acceptRequest struct {
 	Draft      author.Bundle     `json:"draft"`
 	Provenance author.Provenance `json:"provenance"`
-	// LibraryID and ExpectedHash save over a saved workflow, refused if it
-	// changed since the draft was made. Empty LibraryID creates an entry.
+	// LibraryID and ExpectedHash, the version the draft was made from, save over
+	// a saved workflow. Empty LibraryID creates an entry.
 	LibraryID    string `json:"libraryId,omitempty"`
 	ExpectedHash string `json:"expectedHash,omitempty"`
 	Name         string `json:"name,omitempty"`
@@ -121,25 +224,32 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if problems := author.Check(req.Draft, author.Builtin()); len(problems) > 0 {
-		http.Error(w, "the draft is not valid: "+strings.Join(problems, "; "), http.StatusBadRequest)
-		return
-	}
 	s.libraryMu.Lock()
 	defer s.libraryMu.Unlock()
 
 	var e LibraryEntry
+	var base *author.Bundle
 	if req.LibraryID != "" {
 		var err error
 		if e, err = s.readLibraryEntry(req.LibraryID); err != nil {
 			libraryError(w, err)
 			return
 		}
-		if e.Hash != req.ExpectedHash {
-			http.Error(w, newerVersion, http.StatusConflict)
+		saved, err := s.libraryBundle(e.ID, "")
+		if err == nil {
+			req.Draft, err = s.rebase(e, req.ExpectedHash, req.Draft, saved)
+		}
+		if err != nil {
+			libraryError(w, err)
 			return
 		}
-	} else {
+		base = &saved
+	}
+	if problems := author.NewProblems(base, req.Draft, author.Builtin()); len(problems) > 0 {
+		http.Error(w, "the draft is not valid: "+strings.Join(problems, "; "), http.StatusBadRequest)
+		return
+	}
+	if req.LibraryID == "" {
 		name := strings.TrimSpace(req.Name)
 		if name == "" {
 			name = req.Draft.Workflow.ID
@@ -169,10 +279,16 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
-// libraryBundle is a saved workflow with the Workers its nodes use.
-func (s *Server) libraryBundle(id string) (author.Bundle, error) {
+// libraryBundle is a saved workflow with the Workers its nodes use: its current
+// version, or the one with this hash. An AI step a person just added has no
+// Worker yet, so the bundle has none for it either.
+func (s *Server) libraryBundle(id, hash string) (author.Bundle, error) {
 	dir := s.libraryEntryDir(id)
-	wf, err := serialize.LoadWorkflow(filepath.Join(dir, "workflow.yaml"))
+	file := filepath.Join(dir, "workflow.yaml")
+	if hash != "" {
+		file = filepath.Join(dir, "versions", hash+".yaml")
+	}
+	wf, err := serialize.LoadWorkflow(file)
 	if err != nil {
 		return author.Bundle{}, err
 	}
@@ -188,15 +304,11 @@ func (s *Server) libraryBundle(id string) (author.Bundle, error) {
 		if err != nil {
 			return author.Bundle{}, err
 		}
-		found := false
 		for _, v := range versions {
 			if v.ID+"@"+v.Version == n.Worker {
-				b.Workers, found = append(b.Workers, v), true
+				b.Workers = append(b.Workers, v)
 				break
 			}
-		}
-		if !found {
-			return author.Bundle{}, fmt.Errorf("node %s: worker %s is not saved with this workflow", n.ID, n.Worker)
 		}
 	}
 	return b, nil

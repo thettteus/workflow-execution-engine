@@ -1,9 +1,9 @@
 // Derives the Metrics panel's numbers (REQ-METRIC-01/02, local REQ-METRIC-03)
-// purely from an Audit — no second instrumentation path, no dependency on the
-// live store's own event fold (core/live.ts): everything here is computable
-// from the same event log a past, cache-loaded, or in-flight execution's
-// Audit response already carries (PRIN-02). Kept as plain functions over data
-// so they're unit-testable without a server or a React tree.
+// purely from an Audit — no second instrumentation path: everything here is
+// computable from the same event log a past, cache-loaded, or in-flight
+// execution's Audit response already carries (PRIN-02), and a step's time is
+// the one the timeline shows. Kept as plain functions over data so they're
+// unit-testable without a server or a React tree.
 //
 // Scope disclosed up front: REQ-METRIC-03's cache-hit savings (savedCostUsd/
 // savedTokens, already recorded per CacheHit event since M1.12) are surfaced
@@ -16,7 +16,7 @@
 
 import type { Audit, NodeRecordState } from './audit'
 import { contextHashesFor } from './audit'
-import type { WFEvent } from './live'
+import { reduceAll, tookMs, type WFEvent } from './live'
 
 export interface NodeMetrics {
   nodeId: string
@@ -77,14 +77,11 @@ export function computeMetrics(audit: Audit): ExecutionMetrics {
     if (ev.type === 'CacheMiss') cacheMisses++
   }
 
+  const steps = reduceAll(events).nodes
   const nodeIds = Object.keys(audit.nodes)
   const nodes: NodeMetrics[] = nodeIds.map((nodeId) => {
     const rec = audit.nodes[nodeId]
     const nodeEvents = eventsFor(events, nodeId)
-    const started = nodeEvents.find((e) => e.type === 'WorkerStarted')
-    const ended = nodeEvents.find((e) => e.type === 'WorkerFinished' || e.type === 'Failure')
-    const startMs = started ? Date.parse(started.timestamp) : NaN
-    const endMs = ended ? Date.parse(ended.timestamp) : NaN
     const retries = nodeEvents.filter((e) => e.type === 'Retry').length
     const contractViolations = nodeEvents.filter((e) => e.type === 'ContractViolation').length
     const cached = nodeEvents.some((e) => e.type === 'CacheHit')
@@ -101,7 +98,7 @@ export function computeMetrics(audit: Audit): ExecutionMetrics {
       state: rec.state,
       costUsd: num(rec.costUsd),
       tokens: num(rec.tokens),
-      durationMs: !Number.isNaN(startMs) && !Number.isNaN(endMs) ? endMs - startMs : undefined,
+      durationMs: steps[nodeId] && tookMs(steps[nodeId]),
       cached,
       retries,
       contractViolations,

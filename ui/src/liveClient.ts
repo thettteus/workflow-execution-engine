@@ -87,6 +87,36 @@ export async function startRun(
   return data.executionId
 }
 
+/** fetchCommand asks for the `wee run` command equal to this run, without
+ *  starting it. */
+export async function fetchCommand(
+  baseUrl: string,
+  workflow: string,
+  inputs: Record<string, string>,
+  model?: RunModel,
+): Promise<string> {
+  const data = await requestJSON<{ command: string }>(
+    baseUrl,
+    'POST',
+    '/api/run/command',
+    { workflow, inputs, model },
+  )
+  return data.command
+}
+
+/** fetchRunCommand asks for the `wee run` command that repeats a recorded run. */
+export async function fetchRunCommand(
+  baseUrl: string,
+  executionId: string,
+): Promise<string> {
+  const data = await requestJSON<{ command: string }>(
+    baseUrl,
+    'GET',
+    `/api/executions/${encodeURIComponent(executionId)}/command`,
+  )
+  return data.command
+}
+
 export interface LocalModelServer {
   id: string
   label: string
@@ -215,8 +245,22 @@ export async function clearCache(baseUrl: string, req: CacheClearRequest): Promi
   return (await requestJSON<{ removed: number }>(baseUrl, 'POST', '/api/cache/clear', req)).removed
 }
 
-export async function approveExecution(baseUrl: string, id: string, checkpoint: string): Promise<void> {
-  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/approve`)
+/** Approves what waits at a checkpoint, or the text a person made of it: the
+ *  server puts that text in the AI step's output (ADR 0026). With `remember`,
+ *  the step may do the same in later runs without asking (ADR 0027). */
+export async function approveExecution(
+  baseUrl: string,
+  id: string,
+  checkpoint: string,
+  edit?: string,
+  remember?: boolean,
+): Promise<void> {
+  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/approve`, { edit, remember })
+}
+
+/** Takes back an approval that answers in later runs: the next one asks. */
+export async function askAgain(baseUrl: string, workflowId: string, key: string): Promise<void> {
+  await requestJSON(baseUrl, 'DELETE', `/api/workflows/${encodeURIComponent(workflowId)}/standing/${key}`)
 }
 
 export async function rejectExecution(
@@ -235,13 +279,17 @@ export async function requestChanges(baseUrl: string, id: string, checkpoint: st
 }
 
 /** ApprovalInfo is the server's view of one checkpoint: which Worker a change
- *  request re-runs, and how many requests remain. */
+ *  request re-runs, how many requests remain, which Worker's text a person may
+ *  change before approving, and a key when the approval can also answer in later
+ *  runs. */
 export interface ApprovalInfo {
   checkpointId: string
   nodeId: string
   status: string
   revise?: string
   roundsLeft: number
+  edit?: string
+  standingKey?: string
 }
 
 export async function fetchApprovals(baseUrl: string, id: string): Promise<ApprovalInfo[]> {
@@ -268,21 +316,38 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
   return requestJSON(baseUrl, 'PUT', '/api/settings', settings)
 }
 
-async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** request sends one API call and turns a refusal into an error that says why,
+ *  with its HTTP status. */
+async function request(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal, accept?: string): Promise<Response> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (accept) headers.Accept = accept
   const res = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
+  }).catch((problem: unknown) => {
+    // All a browser says is "Failed to fetch".
+    if (problem instanceof TypeError)
+      throw new Error('The wee server did not answer. Check that it is running, then try again.')
+    throw problem
   })
   if (!res.ok) {
-    throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
+    throw Object.assign(
+      new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`),
+      { status: res.status },
+    )
   }
   if (res.headers.get('Content-Type')?.toLowerCase().includes('text/html')) {
     throw new Error('The server returned the WEE page for an API request. Restart wee serve with the current build and refresh.')
   }
+  return res
+}
+
+async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
   // An empty body (a 202 or 204 with nothing to say) resolves to undefined.
-  const text = await res.text()
+  const text = await (await request(baseUrl, method, path, body)).text()
   return (text ? JSON.parse(text) : undefined) as T
 }
 
@@ -317,8 +382,23 @@ export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ ent
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
 }
 
+/** fetchLibraryVersion GETs /api/workflows/{id}/versions/{hash}: the workflow as it was saved then. */
+export async function fetchLibraryVersion(baseUrl: string, id: string, hash: string): Promise<Workflow> {
+  const path = `/api/workflows/${encodeURIComponent(id)}/versions/${hash}`
+  return (await requestJSON<{ workflow: Workflow }>(baseUrl, 'GET', path)).workflow
+}
+
 export function renameLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/rename`, { name })
+}
+
+export function duplicateLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/duplicate`, { name })
+}
+
+/** deleteLibraryWorkflow removes the saved workflow. Its recorded runs stay. */
+export function deleteLibraryWorkflow(baseUrl: string, id: string): Promise<void> {
+  return requestJSON(baseUrl, 'DELETE', `/api/workflows/${encodeURIComponent(id)}`)
 }
 
 export function saveLibraryRunSetup(baseUrl: string, id: string, setup: LibraryRunSetup): Promise<LibraryEntry> {
@@ -537,7 +617,23 @@ export function cancelEval(baseUrl: string, id: string): Promise<void> {
  *  before any answer, leaves out. */
 export async function fetchEvalReport(baseUrl: string, id: string): Promise<EvalReport> {
   const report = await requestJSON<EvalReport>(baseUrl, 'GET', `/api/evals/reports/${encodeURIComponent(id)}`)
-  const rows = report.rows ?? []
+  // Earlier versions recorded only whether the answers matched. The answers
+  // themselves say what each model chose.
+  const chosen = (hash?: string) => {
+    const output = hash ? report.outputs?.[hash] : undefined
+    const values = (report.agree ?? []).map((path) =>
+      path.split('.').reduce<unknown>(
+        (value, key) => (value as Record<string, unknown> | null | undefined)?.[key],
+        output,
+      ),
+    )
+    return values.some((value) => value === undefined) || values.length === 0 ? undefined : values
+  }
+  const rows = (report.rows ?? []).map((row) => ({
+    ...row,
+    referenceValues: row.referenceValues ?? chosen(row.referenceHash),
+    values: row.values ?? chosen(row.outputHash),
+  }))
   return {
     ...report,
     rows,
@@ -681,43 +777,106 @@ export interface AuthorProvenance {
   costUsd: number
   baseHash?: string
   descriptionHash: string
+  /** A person changed the draft before saving it. */
+  edited?: boolean
 }
 
 export interface AuthorBundle {
   workflow: Workflow
-  workers: unknown[]
+  workers: Worker[]
 }
 
 export interface AuthorDraft {
+  /** What the model says about the draft, or its answer to a question. */
+  reply?: string
+  /** The model only replied; the draft is what it started from. */
+  unchanged?: boolean
   draft?: AuthorBundle
   problems?: string[]
   changes?: AuthorChange[]
   provenance: AuthorProvenance
+  /** The saved version it changes, to compare with. */
+  base?: AuthorBundle
   baseHash?: string
 }
 
+export interface AuthorRequest {
+  description: string
+  provider: string
+  model: string
+  /** What new AI steps run on, unless the description names another. */
+  executionModel?: { provider: string; model: string }
+  maxTokens: number
+  libraryId?: string
+  /** The one step that may change. */
+  step?: string
+  /** An unsaved draft to keep revising, and the saved version it is based on. */
+  draft?: AuthorBundle
+  baseHash?: string
+  /** AI steps changed on screen and not saved, for the model to start from. */
+  edits?: { step: string; worker: Worker }[]
+  /** What else the person is looking at. */
+  context?: { name: string; content: string }[]
+}
+
+/** One thing the server did while drafting (core/author.Progress). Tokens and
+ *  cost add up over the attempts. */
+export interface AuthorProgress {
+  kind: 'sent' | 'thinking' | 'text' | 'answered' | 'checked'
+  attempt: number
+  attempts: number
+  /** sent: exactly what the model receives. */
+  messages?: { role: string; content: string }[]
+  /** thinking, text: the next words. */
+  text?: string
+  inputTokens?: number
+  outputTokens?: number
+  costUsd?: number
+  /** checked: what goes back to the model. None means the draft passed. */
+  problems?: string[]
+}
+
 /** draftWorkflow POSTs /api/author: a model drafts a workflow, or revises the
- *  saved libraryId. Nothing is written and nothing runs (ADR 0024). */
-export function draftWorkflow(
+ *  saved libraryId, and onProgress hears each thing it does (REQ-AUTHOR-06).
+ *  Nothing is written and nothing runs (ADR 0024). Aborting stops the model
+ *  call, and its spend. */
+export async function draftWorkflow(
   baseUrl: string,
-  request: {
-    description: string
-    provider: string
-    model: string
-    maxTokens: number
-    libraryId?: string
-    /** An unsaved draft to keep revising, and the saved version it is based on. */
-    draft?: AuthorBundle
-    baseHash?: string
-  },
-  /** Stops the model call, and its spend, when aborted. */
+  body: AuthorRequest,
   signal?: AbortSignal,
+  onProgress?: (progress: AuthorProgress) => void,
 ): Promise<AuthorDraft> {
-  return requestJSON(baseUrl, 'POST', '/api/author', request, signal)
+  const type = 'application/x-ndjson'
+  const res = await request(baseUrl, 'POST', '/api/author', body, signal, type)
+  // A server from before the stream answers once, at the end.
+  if (!res.body || !res.headers.get('Content-Type')?.includes(type)) return res.json()
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch((problem: unknown) => {
+      // A connection lost on the way. Stopping it is another kind of error.
+      if (problem instanceof TypeError) return { done: true, value: undefined } as const
+      throw problem
+    })
+    if (done) throw new Error('The connection to the server closed before the draft was ready.')
+    const lines = (rest + value).split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      const { progress, result, error } = JSON.parse(line) as {
+        progress?: AuthorProgress
+        result?: AuthorDraft
+        error?: string
+      }
+      if (error !== undefined) throw new Error(error)
+      if (result) return result
+      if (progress) onProgress?.(progress)
+    }
+  }
 }
 
 /** acceptDraft POSTs /api/author/accept: saves a reviewed draft as a library
- *  version, refused with 409 when the base changed since drafting. */
+ *  version. Edits saved since the draft was made are kept, and it is refused
+ *  only when both changed the same part. */
 export function acceptDraft(
   baseUrl: string,
   draft: AuthorDraft,

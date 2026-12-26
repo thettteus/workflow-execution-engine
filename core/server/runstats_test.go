@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
 )
 
 func TestSummarizeSplitsTimeSpendAndFailure(t *testing.T) {
@@ -46,6 +47,22 @@ func TestSummarizeSplitsTimeSpendAndFailure(t *testing.T) {
 	// Resumed after the failure: the run is going again, so nothing failed yet.
 	if got := summarize("run", append(events, at(110, domain.WorkerStarted, "push", nil))); got.FailureReason != "" {
 		t.Errorf("a running run has failure reason %q", got.FailureReason)
+	}
+}
+
+// The step a person rejected ends with a Failure of its own, which does not hide
+// that a person stopped the run.
+func TestSummarizeNamesARejectedChange(t *testing.T) {
+	got := summarize("run", []domain.Event{
+		{Type: domain.ExecutionStarted},
+		{Type: domain.ApprovalRequested, NodeID: "push"},
+		{Type: domain.ApprovalRejected, NodeID: "push"},
+		{Type: domain.WorkerStarted, NodeID: "push"},
+		{Type: domain.Failure, NodeID: "push", Payload: map[string]any{"error": engine.ErrApprovalRejected.Error() + `: node "push" checkpoint c1 was rejected`}},
+		{Type: domain.ExecutionFinished, Payload: map[string]any{"state": "failed"}},
+	})
+	if got.FailedStep != "push" || got.FailureReason != "Change rejected in review" {
+		t.Errorf("failure = %q %q, want push, Change rejected in review", got.FailedStep, got.FailureReason)
 	}
 }
 

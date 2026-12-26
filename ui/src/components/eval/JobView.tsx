@@ -1,15 +1,19 @@
 import { type EvalJob } from '../../liveClient'
 import { BackLink } from '../BackLink'
+import { Segments } from './Card'
 import { Cases } from './Cases'
 import { modelName, usd } from './shared'
+import { Icon } from '../Icon'
 
 export function JobView({
   job,
+  loading,
   onBack,
   onOpenSourceRun,
   onCancel,
 }: {
   job?: EvalJob
+  loading: boolean
   onBack: () => void
   onOpenSourceRun: (id: string) => Promise<boolean>
   onCancel: () => void
@@ -18,7 +22,9 @@ export function JobView({
     <section aria-label="Evaluation">
       <BackLink onBack={onBack}>Evaluations</BackLink>
       {!job ? (
-        <p className="eval-help">Loading…</p>
+        <p className="eval-help">
+          {loading ? 'Loading…' : 'This evaluation is not on this server.'}
+        </p>
       ) : (
         <>
           <header className="run-heading">
@@ -32,6 +38,7 @@ export function JobView({
               </h2>
               {job.state === 'running' && (
                 <button type="button" className="btn" onClick={onCancel}>
+                  <Icon name="stop" />
                   Stop evaluation
                 </button>
               )}
@@ -53,10 +60,10 @@ export function JobView({
                 </h3>
                 <span>{usd(job.spentUsd)} spent</span>
               </header>
-              <progress
-                max={job.total || 1}
+              <Segments
                 value={job.done}
-                aria-label="Answers received"
+                total={job.total}
+                label="Answers received"
               />
               {job.rows?.length ? (
                 <p className="eval-help">

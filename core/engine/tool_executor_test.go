@@ -3,8 +3,11 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
@@ -178,5 +181,38 @@ func TestToolExecutorEmitsEventPair(t *testing.T) {
 	}
 	if len(events) != 2 || events[0] != domain.ToolCalled || events[1] != domain.ToolResult {
 		t.Errorf("events = %v, want [ToolCalled ToolResult]", events)
+	}
+}
+
+// TestToolFailureKeepsTheToolsOwnHint: one hint, the one of the tool that knows
+// what went wrong, in the text and in the recorded diagnostic.
+func TestToolFailureKeepsTheToolsOwnHint(t *testing.T) {
+	ft := &fakeTool{name: "fake", execFn: func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, diagnostic.Wrap(errors.New("status 401"), diagnostic.KindTool, "http_status", "", "http.response", "no entry", "save a valid key")
+	}}
+	node := domain.Node{ID: "run", Tool: &domain.ToolCall{ToolName: "fake", Input: map[string]any{}}}
+	_, err := engine.NewToolExecutor(registryWith(ft)).Execute(context.Background(), engine.NodeRequest{Node: node})
+	d, ok := diagnostic.From(err)
+	if !ok || d.LikelyFix != "save a valid key" || d.NodeID != "run" {
+		t.Fatalf("diagnostic = %+v", d)
+	}
+	if got := err.Error(); strings.Count(got, "likely fix") != 1 || !strings.Contains(got, "no entry: status 401") {
+		t.Errorf("error = %q", got)
+	}
+}
+
+// A step that cannot be filled in says what the person can do, and when a
+// resume is enough.
+func TestUnfilledInputSaysWhatToDo(t *testing.T) {
+	for value, want := range map[string]string{
+		"${env:WEE_TEST_UNSET_KEY}":       "save WEE_TEST_UNSET_KEY in Settings",
+		"token ${env:WEE_TEST_UNSET_KEY}": "start a new run",
+		"${gone.field}":                   "check artifact",
+	} {
+		node := domain.Node{ID: "send", Tool: &domain.ToolCall{ToolName: "fake", Input: map[string]any{"key": value}}}
+		_, err := engine.NewToolExecutor(registryWith(&fakeTool{name: "fake"})).Execute(context.Background(), engine.NodeRequest{Node: node})
+		if d, ok := diagnostic.From(err); !ok || !strings.Contains(d.LikelyFix, want) || strings.HasPrefix(value, "${env") && d.Message != "WEE_TEST_UNSET_KEY is not set" {
+			t.Errorf("%s: %v, want a hint with %q", value, err, want)
+		}
 	}
 }

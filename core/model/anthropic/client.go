@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/model/internal/refusal"
+	"github.com/thettteus/workflow-execution-engine/core/model/internal/sse"
 )
 
 const (
@@ -80,24 +82,117 @@ type message struct {
 	Content string `json:"content"`
 }
 
+type usage struct {
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+}
+
 type messagesResponse struct {
 	Content []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
-	Usage struct {
-		InputTokens  int64 `json:"input_tokens"`
-		OutputTokens int64 `json:"output_tokens"`
-	} `json:"usage"`
+	StopReason string `json:"stop_reason"`
+	Usage      usage  `json:"usage"`
 }
 
-// Complete implements model.Provider. System messages are hoisted into the
-// top-level "system" field (Anthropic separates them from the turn list).
+type streamEvent struct {
+	Type    string `json:"type"`
+	Message struct {
+		Usage usage `json:"usage"`
+	} `json:"message"`
+	Delta struct {
+		Text       string `json:"text"`
+		Thinking   string `json:"thinking"`
+		StopReason string `json:"stop_reason"`
+	} `json:"delta"`
+	Usage usage `json:"usage"`
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// cut is the stop reason of an answer that reached the output limit.
+const cut = "max_tokens"
+
+// Complete implements model.Provider.
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
+	req, err := c.request(ctx, messages, params, false)
+	if err != nil {
+		return model.Response{}, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: request failed: %w", err)}
+	}
+	defer resp.Body.Close()
+	return readWhole(resp)
+}
+
+// Stream implements model.Streamer.
+func (c *Client) Stream(ctx context.Context, messages []model.Message, params model.Params, onDelta func(model.Delta)) (model.Response, error) {
+	req, err := c.request(ctx, messages, params, true)
+	if err != nil {
+		return model.Response{}, err
+	}
+	resp, err := sse.Open(c.http, req, max(c.http.Timeout, sse.Silence))
+	if err != nil {
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: request failed: %w", err)}
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return readWhole(resp)
+	}
+
+	var out model.Response
+	var text strings.Builder
+	finished := false
+	err = sse.Events(resp.Body, func(data []byte) error {
+		var ev streamEvent
+		if err := json.Unmarshal(data, &ev); err != nil {
+			return fmt.Errorf("decode stream: %w", err)
+		}
+		switch ev.Type {
+		case "error":
+			return errors.New(ev.Error.Message)
+		case "message_start":
+			out.InputTokens = ev.Message.Usage.InputTokens
+		case "content_block_delta":
+			if ev.Delta.Thinking != "" {
+				onDelta(model.Delta{Text: ev.Delta.Thinking, Thinking: true})
+			}
+			if ev.Delta.Text != "" {
+				text.WriteString(ev.Delta.Text)
+				onDelta(model.Delta{Text: ev.Delta.Text})
+			}
+		case "message_delta":
+			out.OutputTokens, out.Truncated = ev.Usage.OutputTokens, ev.Delta.StopReason == cut
+		case "message_stop":
+			finished = true
+			return io.EOF
+		}
+		if int64(text.Len()) > maxResponseBytes {
+			return fmt.Errorf("response exceeded %d bytes; refusing partial output", maxResponseBytes)
+		}
+		return nil
+	})
+	if err == nil && !finished {
+		err = errors.New("the connection closed before the answer was complete")
+	}
+	if err != nil {
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: %w", err)}
+	}
+	out.Content = text.String()
+	return out, nil
+}
+
+// request builds the call. System messages are hoisted into the top-level
+// "system" field (Anthropic separates them from the turn list).
+func (c *Client) request(ctx context.Context, messages []model.Message, params model.Params, stream bool) (*http.Request, error) {
 	// The public API always rejects a keyless call; a custom base URL may be a
 	// keyless local server, so only the default root fails here.
 	if c.apiKey == "" && c.baseURL == defaultBaseURL {
-		return model.Response{}, &model.FatalError{Err: errors.New("anthropic: ANTHROPIC_API_KEY is not set; set it where this program runs")}
+		return nil, &model.FatalError{Err: errors.New("anthropic: ANTHROPIC_API_KEY is not set; set it where this program runs")}
 	}
 	var system strings.Builder
 	turns := make([]message, 0, len(messages))
@@ -129,33 +224,35 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		}
 	}
 
+	if stream {
+		body["stream"] = true
+	}
+
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("anthropic: encode request: %w", err)}
+		return nil, &model.FatalError{Err: fmt.Errorf("anthropic: encode request: %w", err)}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/messages", bytes.NewReader(raw))
 	if err != nil {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("anthropic: build request: %w", err)}
+		return nil, &model.FatalError{Err: fmt.Errorf("anthropic: build request: %w", err)}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("anthropic-version", c.version)
 	if c.apiKey != "" {
 		req.Header.Set("x-api-key", c.apiKey)
 	}
+	return req, nil
+}
 
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: request failed: %w", err)}
-	}
-	defer resp.Body.Close()
-
+// readWhole reads an answer that arrives in one piece, or the server's error.
+func readWhole(resp *http.Response) (model.Response, error) {
 	respBody, truncated, readErr := readLimited(resp.Body, maxResponseBytes)
 	if readErr != nil {
 		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: read response: %w", readErr)}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return model.Response{}, classifyStatus(resp, respBody, truncated)
+		return model.Response{}, classifyStatus(resp, respBody)
 	}
 	if truncated {
 		return model.Response{}, &model.FatalError{Err: fmt.Errorf("anthropic: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
@@ -175,20 +272,14 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		Content:      text.String(),
 		InputTokens:  parsed.Usage.InputTokens,
 		OutputTokens: parsed.Usage.OutputTokens,
+		Truncated:    parsed.StopReason == cut,
 	}, nil
 }
 
 // classifyStatus maps a non-200 response to a transient or fatal error
 // (REQ-MODEL-05), never logging headers (NFR-SEC-01).
-func classifyStatus(resp *http.Response, body []byte, truncated bool) error {
-	snippet := strings.TrimSpace(string(body))
-	if len(snippet) > 300 {
-		snippet = snippet[:300]
-	}
-	if truncated {
-		snippet += "... [truncated]"
-	}
-	base := fmt.Errorf("anthropic: status %d: %s", resp.StatusCode, snippet)
+func classifyStatus(resp *http.Response, body []byte) error {
+	base := errors.New("anthropic: " + refusal.Text(resp.StatusCode, body))
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		te := &model.TransientError{Err: base}
 		if d, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {

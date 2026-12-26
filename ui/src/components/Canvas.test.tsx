@@ -1,4 +1,6 @@
+import { Position } from '@xyflow/react'
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -7,7 +9,8 @@ import {
 } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { initialFitView, READABLE_FIT_VIEW } from '../core/canvas'
+import { useAssistant } from '../assistantStore'
+import { openingViewport, showsAStep, viewWithStep } from '../core/canvas'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
@@ -85,10 +88,7 @@ describe('Canvas', () => {
     expect(
       model.getByTitle('Model: local · mlx-community/Qwen3-4B-4bit'),
     ).toBeInTheDocument()
-    expect(model.getByText('Small model')).toBeInTheDocument()
-    expect(
-      model.getByText('Use shorter inputs with this model.'),
-    ).toBeInTheDocument()
+    expect(screen.getByTitle('Small model. Use shorter inputs with it.')).toHaveTextContent('small model')
     expect(
       screen.queryByLabelText('Execution of step a'),
     ).not.toBeInTheDocument()
@@ -100,15 +100,17 @@ describe('Canvas', () => {
     render(<Canvas />)
 
     expect(
-      await screen.findByText('Choose a model in step settings'),
+      await screen.findByText('Choose a model'),
     ).toBeInTheDocument()
   })
 
-  it('themes React Flow controls through WEE classes and maps only larger graphs', () => {
+  it('keeps the canvas tools together and maps only larger graphs', () => {
     const { container, unmount } = render(<Canvas />)
 
     expect(container.querySelector('.wee-flow')).toBeInTheDocument()
-    expect(container.querySelector('.wee-flow-controls')).toBeInTheDocument()
+    expect(
+      screen.getByRole('group', { name: 'Canvas tools' }),
+    ).toBeInTheDocument()
     expect(container.querySelector('.wee-flow-minimap')).not.toBeInTheDocument()
     unmount()
 
@@ -123,6 +125,64 @@ describe('Canvas', () => {
     expect(
       larger.container.querySelector('.wee-flow-minimap'),
     ).toBeInTheDocument()
+  })
+
+  it('says each condition and which connections a finished run followed (REQ-UI-52)', async () => {
+    const at = (id: string, x: number, y: number) => ({
+      id,
+      position: { x, y },
+      width: 224,
+      height: 120,
+      measured: { width: 224, height: 120 },
+      handles: [
+        { type: 'target' as const, position: Position.Left, x: 0, y: 28 },
+        { type: 'source' as const, position: Position.Right, x: 224, y: 28 },
+      ],
+      data: { node: { id, tool: { toolName: 'filesystem', input: {} } } },
+    })
+    useWorkspace.setState({
+      nodes: [at('check', 0, 80), at('ship', 340, 0), at('fix', 340, 160)],
+      edges: [
+        {
+          id: 'yes',
+          source: 'check',
+          target: 'ship',
+          data: { condition: { path: 'approved', op: 'truthy' } },
+        },
+        {
+          id: 'no',
+          source: 'check',
+          target: 'fix',
+          data: { condition: { path: 'approved', op: 'eq', value: false } },
+        },
+      ],
+    })
+    const before = useLive.getState().live
+    const ran = (id: string) => ({
+      id, status: 'succeeded' as const, turns: [], costUsd: 0, tokens: 0, cached: false, retries: 0,
+    })
+    useLive.setState({
+      live: {
+        ...before,
+        workflow: 'untitled',
+        state: 'succeeded',
+        nodes: { check: ran('check'), ship: ran('ship') },
+      },
+    })
+    render(<Canvas />)
+
+    expect(await screen.findByText('if approved')).toBeInTheDocument()
+    expect(screen.getByText('if not approved')).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('check to ship, if approved, followed'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByLabelText('check to fix, if not approved, not followed'),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByLabelText('Execution of step fix')).getByText('not run'),
+    ).toBeInTheDocument()
+    act(() => useLive.setState({ live: before }))
   })
 
   it('offers a model-free first step before asking for a model connection', async () => {
@@ -177,13 +237,13 @@ describe('Canvas', () => {
     fireEvent.click(screen.getByLabelText('Actions for step get-url'))
     fireEvent.click(screen.getByText('Delete step'))
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual(['a'])
-    expect(screen.getByRole('status')).toHaveTextContent('Deleted get-url')
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted Get URL')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(useWorkspace.getState().nodes.map((n) => n.id)).toEqual([
       'a',
       'get-url',
     ])
-    expect(screen.queryByText('Deleted get-url')).not.toBeInTheDocument()
+    expect(screen.queryByText('Deleted Get URL')).not.toBeInTheDocument()
   })
 
   it('finds a step by what it does and adds it from the card (REQ-UI-50)', () => {
@@ -250,25 +310,188 @@ describe('Canvas', () => {
     )
   })
 
-  it('keeps automatic fit above the dense-workflow readability floor', () => {
-    expect(READABLE_FIT_VIEW).toMatchObject({
-      minZoom: 0.8,
-      maxZoom: 1,
-    })
+  it('opens a workflow whole when readable, or at its first steps', () => {
+    const node = useWorkspace.getState().nodes[0]
+    const row = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        ...node,
+        id: String(i),
+        position: { x: i * 320, y: 0 },
+      }))
+    const small = openingViewport(row(2), 1400, 800)
+    expect(small.zoom).toBe(1)
+    expect(small.x).toBeGreaterThan(92)
+
+    const whole = openingViewport(row(5), 1500, 800)
+    expect(whole.zoom).toBeLessThan(1)
+    expect(whole.x + (4 * 320 + 240) * whole.zoom).toBeLessThan(1500)
+
+    expect(openingViewport(row(30), 1400, 800)).toMatchObject({ x: 92, zoom: 0.8 })
+
+    // A kept place is only used while there is a step to see there.
+    expect(showsAStep(row(2), { x: 100, y: 100, zoom: 1 }, 1400, 800)).toBe(true)
+    expect(showsAStep(row(2), { x: -900, y: 100, zoom: 1 }, 1400, 800)).toBe(false)
+
+    // A step in clear view moves nothing. Under a panel or the dock, it comes out.
+    const view = { x: 100, y: 200, zoom: 1 }
+    expect(viewWithStep(row(3)[1], view, 1400, 800)).toBe(view)
+    // No further than it takes: the step stands next to the panel, after the ones before it.
+    expect(viewWithStep(row(3)[2], view, 900, 800)).toEqual({ x: 900 - 96 - 880, y: 200, zoom: 1 })
+    for (const [width, height] of [[500, 800], [1400, 240], [390, 740]]) {
+      const moved = viewWithStep(row(3)[2], view, width, height)
+      expect(moved.x + 640).toBeGreaterThanOrEqual(20)
+      expect(moved.x + 640).toBeLessThan(width)
+      expect(moved.y).toBeGreaterThanOrEqual(64)
+      expect(moved.y).toBeLessThan(height)
+    }
   })
 
-  it('frames the first stages of tall workflows', () => {
-    const node = useWorkspace.getState().nodes[0]
-    const nodes = [0, 164, 328, 492].map((y) => ({
-      ...node,
-      id: String(y),
-      position: { x: 0, y },
+  it('goes back to where it was when a panel closes or another workflow was open (REQ-UI-64)', async () => {
+    const [node] = useWorkspace.getState().nodes
+    const row = Array.from({ length: 4 }, (_, i) => ({ ...node, id: `s${i}`, position: { x: i * 320, y: 0 }, data: { node: { id: `s${i}`, worker: 'a@1.0.0' } } }))
+    useWorkspace.setState({ nodes: row })
+    let width = 1400
+    const size = (name: string, value: () => number) =>
+      Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: value })
+    size('offsetWidth', () => width)
+    size('clientWidth', () => width)
+    size('offsetHeight', () => 800)
+    try {
+      const place = () => document.querySelector<HTMLElement>('.react-flow__viewport')!.style.transform
+      const { rerender, unmount } = render(<Canvas />)
+      await waitFor(() => expect(place()).toContain('scale(1)'))
+      const home = place()
+      // A narrow canvas beside a panel hides the last step.
+      width = 700
+      act(() => void window.dispatchEvent(new Event('resize')))
+      rerender(<Canvas focus="s3" />)
+      await waitFor(() => expect(place()).not.toBe(home))
+      width = 1400
+      act(() => void window.dispatchEvent(new Event('resize')))
+      rerender(<Canvas />)
+      await waitFor(() => expect(place()).toBe(home))
+
+      unmount()
+      width = 700
+      render(<Canvas />)
+      await waitFor(() => expect(place()).toBe(home))
+    } finally {
+      for (const name of ['offsetWidth', 'offsetHeight', 'clientWidth'])
+        Reflect.deleteProperty(HTMLElement.prototype, name)
+    }
+  })
+
+  it('counts the dock where it is now, not where it was when the page loaded', () => {
+    const steps = useWorkspace.getState().nodes.slice(0, 1)
+    vi.stubGlobal('innerWidth', 1400)
+    const wide = openingViewport(steps, 300, 740)
+    vi.stubGlobal('innerWidth', 390)
+    expect(openingViewport(steps, 300, 740).x).toBeLessThan(wide.x)
+    vi.unstubAllGlobals()
+  })
+
+  it('says that a command failed though the run went on, and shows its line as text (REQ-UI-63)', () => {
+    const { nodes } = useWorkspace.getState()
+    const tool = { toolName: 'terminal', input: { command: 'npm', args: ['test'] } }
+    useWorkspace.setState({ nodes: [{ ...nodes[0], data: { node: { id: 'a', tool } } }] })
+    const before = useLive.getState()
+    const output = { command: 'npm', exitCode: 1, passed: false, stdout: 'FAIL a.test', stderr: '', durationMs: 1 }
+    useLive.setState({
+      live: {
+        ...before.live,
+        workflow: 'untitled',
+        state: 'succeeded',
+        nodes: { a: { id: 'a', status: 'succeeded', turns: [], costUsd: 0, tokens: 0, cached: false, retries: 0 } },
+      },
+      audit: {
+        workflow: { nodes: [{ id: 'a', tool }] },
+        nodes: { a: { state: 'succeeded', type: 'test-result', hash: 'h', content: btoa(JSON.stringify(output)) } },
+      } as never,
+    })
+    render(<Canvas />)
+    expect(screen.getByText('Run a command')).toBeInTheDocument()
+    expect(screen.getByText('npm test')).toBeInTheDocument()
+    const line = within(screen.getByLabelText('Execution of step a'))
+    expect(line.getByText(/exit code 1/)).toBeInTheDocument()
+    expect(line.queryByText(/done/)).not.toBeInTheDocument()
+    expect(screen.getByText('FAIL a.test')).toBeInTheDocument()
+    useLive.setState({ live: before.live, audit: before.audit })
+  })
+
+  it('names the model that took over when the first one gave the wrong format (REQ-ROUTE-03)', () => {
+    const before = useLive.getState().live
+    useLive.setState({
+      live: {
+        ...before,
+        workflow: 'untitled',
+        state: 'succeeded',
+        nodes: {
+          a: { id: 'a', status: 'succeeded', turns: [], costUsd: 0.0125, tokens: 11403, cached: false, retries: 1, escalations: 1, model: 'gpt-4.1' },
+        },
+      },
+    })
+    render(<Canvas />)
+    const line = within(screen.getByLabelText('Execution of step a'))
+    expect(line.getByTitle(/did not have the format this step asks for, so gpt-4.1 answered instead/)).toHaveTextContent('gpt-4.1')
+    expect(line.getByTitle('11,403 tokens')).toHaveTextContent('$0.0125')
+    expect(line.queryByText(/tok$/)).toBeNull()
+    act(() => useLive.setState({ live: before }))
+  })
+
+  it('says on the step what AI does to it', () => {
+    const server = useLive.getState().serverUrl
+    useWorkspace.setState((s) => ({
+      documents: s.documents.map((doc) => ({ ...doc, libraryId: 'lib' })),
     }))
-    expect(initialFitView(nodes).nodes?.map(({ id }) => id)).toEqual([
-      '0',
-      '164',
-      '328',
-    ])
+    const turn = { id: 't', state: 'working', step: 'a' }
+    useAssistant.setState({
+      conversations: [
+        { id: 'c', server, libraryId: 'lib', text: '', without: [], at: 0, turns: [turn] },
+      ] as never,
+    })
+    render(<Canvas />)
+    expect(screen.getByText('AI is writing')).toBeInTheDocument()
+    act(() =>
+      useAssistant.setState({
+        conversations: [],
+        landed: { libraryId: 'lib', steps: ['a'] },
+      }),
+    )
+    expect(screen.getByText('Changed by AI')).toBeInTheDocument()
+    act(() => useAssistant.setState({ landed: undefined }))
+    expect(screen.queryByText('Changed by AI')).not.toBeInTheDocument()
+  })
+
+  it('brings a connection that only hands over data forward with its step (REQ-UI-52)', async () => {
+    const at = (id: string, x: number) => ({
+      id,
+      position: { x, y: 0 },
+      width: 240,
+      height: 120,
+      measured: { width: 240, height: 120 },
+      handles: [
+        { type: 'target' as const, position: Position.Left, x: 0, y: 28 },
+        { type: 'source' as const, position: Position.Right, x: 240, y: 28 },
+      ],
+      data: { node: { id, tool: { toolName: 'filesystem', input: {} } } },
+    })
+    const edge = (source: string, target: string) => ({
+      id: `${source}-${target}`, source, target,
+    })
+    useWorkspace.setState({
+      nodes: [at('a', 0), at('b', 320), at('c', 640)],
+      edges: [edge('a', 'b'), edge('b', 'c'), edge('a', 'c')],
+    })
+    render(<Canvas />)
+    const line = async (label: string) =>
+      (await screen.findByLabelText(label)).querySelector('.step-edge')
+    expect(await line('a to c')).toHaveAttribute('data-quiet', 'true')
+    expect(await line('a to b')).toHaveAttribute('data-quiet', 'false')
+
+    act(() => useWorkspace.getState().selectNode('c'))
+    expect(await line('a to c')).toHaveAttribute('data-quiet', 'false')
+    expect(await line('a to c')).toHaveAttribute('data-focus', 'on')
+    expect(await line('a to b')).toHaveAttribute('data-focus', 'off')
   })
 
   it('arranges the active workflow when requested from the canvas', () => {

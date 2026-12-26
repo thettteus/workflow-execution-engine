@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -68,8 +69,13 @@ func (e *ToolExecutor) execute(ctx context.Context, req NodeRequest, emit func(d
 	refHashes := make(map[string]bool)
 	resolved, err := resolveToolInput(call.Input, req.Inputs, req.WorkflowInputs, req.ConnectionRefs, secrets, refHashes)
 	if err != nil {
+		what, fix := "tool input reference could not be resolved", "check artifact, input, env, and connection placeholders"
+		var h hinted
+		if errors.As(err, &h) {
+			what, fix = h.what, h.fix
+		}
 		err = fmt.Errorf("engine: node %q: resolving tool input: %w", req.Node.ID, err)
-		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "tool_input_unresolved", req.Node.ID, "tool.input.resolve", "tool input reference could not be resolved", "check artifact, input, env, and connection placeholders"))
+		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "tool_input_unresolved", req.Node.ID, "tool.input.resolve", what, fix))
 	}
 	inputBytes, err := json.Marshal(resolved)
 	if err != nil {
@@ -91,8 +97,15 @@ func (e *ToolExecutor) execute(ctx context.Context, req NodeRequest, emit func(d
 		// The error path is outside the emit bridge — Scheduler.executeNode
 		// logs err.Error() directly on Failure — so it must be redacted here
 		// too, not just at the event-payload level above.
-		err = fmt.Errorf("%s", redactString(invokeErr.Error(), secrets))
-		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindTool, "tool_execution_failed", req.Node.ID, "tool.invoke", "tool call failed", "check the tool input, sandbox allowlist, and referenced local resources"))
+		cause, fix := invokeErr.Error(), ""
+		if d, ok := diagnostic.From(invokeErr); ok {
+			// One hint, from the place that knows what went wrong.
+			bare := *d
+			bare.LikelyFix = ""
+			cause, fix = bare.Error(), d.LikelyFix
+		}
+		err = fmt.Errorf("%s", redactString(cause, secrets))
+		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindTool, "tool_execution_failed", req.Node.ID, "tool.invoke", "tool call failed", fix))
 	}
 
 	// The resulting artifact itself is a third leak vector, not just events
@@ -153,13 +166,26 @@ func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, r
 	case approvalPending:
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
 	default: // first time here, or changes were requested and the proposal is unchanged
-		emit(domain.ApprovalRequested, map[string]any{
+		key, err := standingKey(req.Node.ID, t.Name(), mutation, redactedInput)
+		if err != nil {
+			return Fatal(fmt.Errorf("engine: node %q: standing approval: %w", req.Node.ID, err))
+		}
+		payload := map[string]any{
 			"checkpointId": id,
 			"tool":         t.Name(),
 			"toolVersion":  t.Version(),
 			"mutation":     mutation,
 			"input":        json.RawMessage(redactedInput),
-		})
+		}
+		if req.Standing != nil && !sentBack(req.Approvals, req.Node.ID) {
+			if from, ok := req.Standing(key); ok {
+				payload["status"], payload["standing"] = approvalGranted, from
+				emit(domain.ApprovalGranted, payload)
+				return nil
+			}
+		}
+		payload["standingKey"] = key
+		emit(domain.ApprovalRequested, payload)
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
 	}
 }

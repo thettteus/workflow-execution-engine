@@ -1,0 +1,269 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+
+import type { Attempt, Turn } from '../assistantStore'
+import { duration, exactMoney } from '../core/chartData'
+import { workflowLabel } from '../core/labels'
+import { useNow } from '../core/now'
+import type { PartialAnswer } from '../core/partialAnswer'
+import { Icon } from './Icon'
+
+const count = new Intl.NumberFormat('en')
+const characters = (n: number) => `${count.format(n)} chars`
+
+const parts: Record<string, string> = {
+  reply: 'its reply',
+  workers: 'the AI steps',
+  nodes: 'the steps',
+  edges: 'the order of the steps',
+  inputs: 'the inputs',
+  budget: 'the limits',
+  defaults: 'the defaults',
+  removedSteps: 'the steps to remove',
+}
+
+const fields: Record<string, string> = {
+  objective: 'instructions',
+  constraints: 'rules',
+  contextPolicy: 'what it reads',
+  contract: 'answer and criteria',
+  model: 'model',
+  tools: 'tools',
+  tool: 'tool',
+}
+
+/** Where the answer is, in the words of the step's settings. */
+function writingWhat({ part, id, field }: PartialAnswer = { reply: '' }) {
+  if (id) {
+    const what = field && fields[field]
+    return `Writing ${workflowLabel(id)}${what ? `: ${what}` : ''}`
+  }
+  return `Writing ${(part && parts[part]) ?? 'the answer'}`
+}
+
+const ends: Record<Turn['state'], string> = {
+  working: 'Working',
+  done: 'Worked for',
+  stopped: 'Stopped after',
+  failed: 'Failed after',
+  interrupted: 'The page closed before the answer',
+}
+
+/** The one line that says what the assistant is doing, or did. */
+function headline(turn: Turn) {
+  if (turn.state !== 'working') return ends[turn.state]
+  const attempt = turn.attempts.at(-1)
+  const step = !attempt
+    ? 'Preparing the request'
+    : attempt.problems
+      ? 'Reading the result'
+      : attempt.answeredAt
+        ? 'Checking the answer'
+        : attempt.wrote > 0
+          ? writingWhat(turn.partial)
+          : attempt.thought > 0
+            ? 'Thinking'
+            : `Waiting for ${turn.model}`
+  return turn.attempts.length > 1
+    ? `${step} (attempt ${turn.attempts.length} of ${turn.allowed})`
+    : step
+}
+
+/** What the assistant really did for one request, line by line: what it was
+ *  sent, what the model thought and wrote, and what WEE found in it. It is open
+ *  while it works, and one line after. */
+export function AssistantTrace({ turn }: { turn: Turn }) {
+  const working = turn.state === 'working'
+  const now = useNow(working, 1000)
+  const [chosen, setChosen] = useState<boolean>()
+  const open = chosen ?? working
+  const total = turn.result?.provenance
+  const tokens = total
+    ? total.inputTokens + total.outputTokens
+    : turn.attempts.reduce((sum, a) => sum + (a.tokens ?? 0), 0)
+  const cost =
+    total?.costUsd ?? turn.attempts.reduce((sum, a) => sum + (a.costUsd ?? 0), 0)
+  const took = duration((turn.endedAt ?? now) - turn.startedAt)
+  return (
+    <details className="assistant-trace" data-state={turn.state} open={open}>
+      <summary
+        onClick={(e) => {
+          e.preventDefault()
+          setChosen(!open)
+        }}
+      >
+        <span role="status">{headline(turn)}</span>
+        {turn.state !== 'interrupted' && (
+          <time aria-hidden={working}>{took}</time>
+        )}
+        {!working && tokens > 0 && (
+          <small>
+            {count.format(tokens)} tokens, {exactMoney(cost)}
+          </small>
+        )}
+      </summary>
+      <ol>
+        {turn.attempts.length === 0 && working && (
+          <Line state="running" label="Reading the workflow as it is on screen" />
+        )}
+        {turn.attempts.map((attempt, i) => (
+          <AttemptLines
+            key={i}
+            attempt={attempt}
+            turn={turn}
+            now={now}
+            first={i === 0}
+            last={i === turn.attempts.length - 1}
+          />
+        ))}
+      </ol>
+    </details>
+  )
+}
+
+function AttemptLines({
+  attempt: a,
+  turn,
+  now,
+  first,
+  last,
+}: {
+  attempt: Attempt
+  turn: Turn
+  now: number
+  first: boolean
+  last: boolean
+}) {
+  const running = last && turn.state === 'working'
+  const writing = running && !a.answeredAt
+  const answered = a.answeredAt
+    ? `${count.format(a.tokens ?? 0)} tokens, ${exactMoney(a.costUsd ?? 0)}`
+    : ''
+  return (
+    <>
+      <Line
+        state="done"
+        label={
+          first
+            ? `Sent to ${turn.model}: ${['workflow', ...turn.with.map((name) => name.toLowerCase())].join(', ')}`
+            : 'Sent the problems back'
+        }
+        value={characters(a.sent)}
+      >
+        {a.messages &&
+          a.messages.map((m) => `[${m.role}]\n${m.content}`).join('\n\n')}
+      </Line>
+      {(writing || a.firstAt) && (
+        <Line
+          state={a.firstAt ? 'done' : 'running'}
+          label={a.firstAt ? 'First words' : 'Waiting for the first words'}
+          value={duration((a.firstAt ?? now) - a.sentAt)}
+        />
+      )}
+      {a.thought > 0 && (
+        <Line
+          state={writing && a.wrote === 0 ? 'running' : 'done'}
+          label={writing && a.wrote === 0 ? 'Thinking' : 'Thought'}
+          value={characters(a.thought)}
+          live={writing && a.wrote === 0}
+        >
+          {a.thinking}
+        </Line>
+      )}
+      {(a.wrote > 0 || a.answeredAt) && (
+        <Line
+          state={writing ? 'running' : 'done'}
+          label={writing ? writingWhat(turn.partial) : 'Wrote the answer'}
+          value={answered || characters(a.wrote)}
+          live={writing}
+        >
+          {a.text}
+        </Line>
+      )}
+      {a.answeredAt && (running || a.problems) && (
+        <Line
+          state={!a.problems ? 'running' : a.problems.length ? 'problem' : 'done'}
+          label={
+            !a.problems
+              ? 'Checking the answer against the workflow'
+              : a.problems.length === 0
+                ? 'Checked: it fits the workflow'
+                : `Checked: ${a.problems.length} ${a.problems.length === 1 ? 'problem' : 'problems'}`
+          }
+          live={Boolean(a.problems?.length)}
+        >
+          {a.problems?.length ? a.problems.join('\n') : undefined}
+        </Line>
+      )}
+    </>
+  )
+}
+
+/** One thing that happened. The exact words are under it, open while they
+ *  arrive. */
+function Line({
+  state,
+  label,
+  value,
+  live = false,
+  children,
+}: {
+  state: 'running' | 'done' | 'problem'
+  label: string
+  value?: string
+  live?: boolean
+  children?: string
+}) {
+  const [chosen, setChosen] = useState<boolean>()
+  const open = chosen ?? live
+  const line: ReactNode = (
+    <>
+      <i data-state={state} aria-hidden="true">
+        {state === 'done' && <Icon name="check" />}
+        {state === 'problem' && <Icon name="close" />}
+      </i>
+      <span>{label}</span>
+      {value && <small>{value}</small>}
+    </>
+  )
+  return (
+    <li>
+      {children ? (
+        <details open={open}>
+          <summary
+            onClick={(e) => {
+              e.preventDefault()
+              setChosen(!open)
+            }}
+          >
+            {line}
+          </summary>
+          {open && <Words text={children} follow={live} />}
+        </details>
+      ) : (
+        <p>{line}</p>
+      )}
+    </li>
+  )
+}
+
+/** The words as they are. While they arrive it stays at the end, unless the
+ *  person scrolled up to read. */
+function Words({ text, follow }: { text: string; follow: boolean }) {
+  const box = useRef<HTMLPreElement>(null)
+  const atEnd = useRef(true)
+  useEffect(() => {
+    if (follow && atEnd.current && box.current)
+      box.current.scrollTop = box.current.scrollHeight
+  }, [text, follow])
+  return (
+    <pre
+      ref={box}
+      tabIndex={0}
+      onScroll={({ currentTarget: at }) => {
+        atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24
+      }}
+    >
+      {text}
+    </pre>
+  )
+}

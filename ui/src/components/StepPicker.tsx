@@ -1,7 +1,8 @@
 import { Command } from 'cmdk'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 
+import { workflowLabel } from '../core/labels'
 import { useEscape, useReturnFocus } from '../core/keyboard'
 import { closeStepPicker, useStepPicker, type PickerPlace } from '../core/stepPicker'
 import { stepActions } from '../core/steps'
@@ -60,11 +61,12 @@ function OpenPicker({ place, onAskAI }: { place: PickerPlace; onAskAI?: () => vo
           <p className="step-picker-place">
             {place.before ? (
               <>
-                Between <b>{after}</b> and <b>{place.before}</b>
+                Between <b>{workflowLabel(after)}</b> and{' '}
+                <b>{workflowLabel(place.before)}</b>
               </>
             ) : (
               <>
-                After <b>{after}</b>
+                After <b>{workflowLabel(after)}</b>
               </>
             )}
           </p>
@@ -124,19 +126,22 @@ function matches(name: string, search: string, keywords: string[] = []) {
   return name.toLowerCase().includes(words[0]) ? 1 : 0.5
 }
 
-/** Beside a "+", or above the Add step button, always inside the window. */
-function besideAnchor(anchor?: DOMRect) {
-  const fit = (at: number, size: number, room: number) =>
-    Math.max(12, Math.min(at, room - size - 12))
+/** Beside a "+", or above the Add step button, always inside the window, also
+ *  when the window changes size. */
+function besideAnchor(anchor?: DOMRect): CSSProperties {
+  const fit = (at: number, size: number, room: string) =>
+    `clamp(12px, ${at}px, 100${room} - ${size + 12}px)`
   if (anchor) {
     const right = anchor.right + 12
     const left = right + WIDTH + 12 > innerWidth ? anchor.left - WIDTH - 12 : right
-    return { left: fit(left, WIDTH, innerWidth), top: fit(anchor.top - 72, HEIGHT, innerHeight) }
+    return { left: fit(left, WIDTH, 'vw'), top: fit(anchor.top - 72, HEIGHT, 'dvh') }
   }
   const button = document.querySelector('.step-dock-toggle')?.getBoundingClientRect()
-  if (!button) return { left: fit((innerWidth - WIDTH) / 2, WIDTH, innerWidth), top: 96 }
+  if (!button) return { left: `calc(50vw - ${WIDTH / 2}px)`, top: fit(96, HEIGHT, 'dvh') }
+  const bottom = innerHeight - button.top + 8
   return {
-    left: fit(button.left + (button.width - WIDTH) / 2, WIDTH, innerWidth),
-    bottom: innerHeight - button.top + 8,
+    left: fit(button.left + (button.width - WIDTH) / 2, WIDTH, 'vw'),
+    bottom,
+    maxHeight: `calc(100dvh - ${bottom + 12}px)`,
   }
 }

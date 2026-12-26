@@ -103,6 +103,9 @@ func TestStatusMapping(t *testing.T) {
 		if err == nil {
 			t.Fatalf("status %d: expected an error", tc.status)
 		}
+		if want := fmt.Sprintf("openai: status %d: nope", tc.status); err.Error() != want {
+			t.Errorf("error = %q, want %q", err, want)
+		}
 		var te *model.TransientError
 		var fe *model.FatalError
 		if tc.wantTrans {

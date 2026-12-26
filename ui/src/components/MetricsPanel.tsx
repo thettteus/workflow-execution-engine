@@ -3,7 +3,7 @@ import { duration, exactMoney, foldRest, percent, tally } from '../core/chartDat
 import { workflowLabel } from '../core/labels'
 import { computeMetrics } from '../core/metrics'
 import { nodeKind } from '../core/model'
-import { Donut } from './charts'
+import { Bars } from './charts'
 
 const count = new Intl.NumberFormat()
 const maxSteps = 6
@@ -68,7 +68,14 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
         <section aria-labelledby="metrics-cost-title">
           <h3 id="metrics-cost-title">AI cost by step</h3>
           {costs.length > 0 ? (
-            <Donut parts={costs} format={exactMoney} />
+            <Bars
+              rows={costs.map(([label, amount]) => ({
+                label,
+                amount,
+                value: exactMoney(amount),
+                kind: 'ai',
+              }))}
+            />
           ) : (
             <p>No AI step has cost anything in this run.</p>
           )}
@@ -84,22 +91,15 @@ export function MetricsPanel({ audit }: { audit: Audit | null }) {
                 <i data-kind="tool" /> Tool
                 {asksApproval && ', including any wait for approval'}
               </p>
-              <ul className="step-bars">
-                {slowest.map((n) => (
-                  <li key={n.nodeId}>
-                    <span title={n.nodeId}>{workflowLabel(n.nodeId)}</span>
-                    <span className="step-bar">
-                      <i
-                        data-kind={tools.has(n.nodeId) ? 'tool' : 'ai'}
-                        style={{
-                          width: `${(n.durationMs! / Math.max(slowest[0].durationMs!, 1)) * 100}%`,
-                        }}
-                      />
-                    </span>
-                    <strong>{stepTime(n.durationMs)}</strong>
-                  </li>
-                ))}
-              </ul>
+              <Bars
+                rows={slowest.map((n) => ({
+                  label: workflowLabel(n.nodeId),
+                  title: n.nodeId,
+                  amount: n.durationMs!,
+                  value: stepTime(n.durationMs),
+                  kind: tools.has(n.nodeId) ? 'tool' : 'ai',
+                }))}
+              />
             </>
           ) : (
             <p>No step has finished yet.</p>

@@ -1,8 +1,17 @@
+import type { CSSProperties } from 'react'
 import type { EvalReport } from '../../liveClient'
 import { answer, candidateOf, caseLabel, modelName, needsVerdict, shortAnswer } from './shared'
 
-/** Every case against every model. A different answer stands taller than a
- *  matching one, so the pattern reads without color. Cases where the most
+/** Opens the details towards the middle, so they never leave the card. */
+function placeTip({ currentTarget }: { currentTarget: HTMLElement }) {
+  const row = currentTarget.closest('ol')!.getBoundingClientRect()
+  const { left } = currentTarget.getBoundingClientRect()
+  const tip = currentTarget.lastElementChild as HTMLElement
+  tip.dataset.side = left - row.left < row.width / 2 ? 'start' : 'end'
+}
+
+/** Every case against every model. A different answer is a larger dot than a
+ *  matching one and a failed one is hollow, so the pattern reads without color. Cases where the most
  *  models differ come first, in the same column for every model. */
 export function CaseMap({
   report,
@@ -23,21 +32,24 @@ export function CaseMap({
   const some = cases.filter((id) => differing(id) > 0).length
   const every = cases.filter((id) => differing(id) === models.length).length
   return (
-    <section aria-labelledby="eval-map-title">
-      <div className="run-charts-heading">
+    <section className="eval-card" aria-labelledby="eval-map-title">
+      <header>
         <h3 id="eval-map-title">Where answers differ</h3>
         <p className="run-key">
           <i data-kind="ok" /> Same answer
           <i data-kind="wait" /> Different
           <i data-kind="fail" /> Failed or invalid
         </p>
-      </div>
+      </header>
       <p>
         {some === 0
           ? 'Every model gave the same answer in every case.'
           : `${some} of ${cases.length} cases got a different answer${models.length > 1 && every > 0 ? `, ${every} of them from every model` : ''}. Select one to compare the answers.`}
       </p>
-      <div className="case-map">
+      <div
+        className="case-map"
+        style={{ '--cases': cases.length } as CSSProperties}
+      >
         {models.map((model) => (
           <div key={model}>
             <span title={model}>{modelName(model)}</span>
@@ -68,13 +80,11 @@ export function CaseMap({
                       tabIndex={index === 0 ? 0 : -1}
                       aria-label={details.join('. ')}
                       onClick={() => onOpenCase(id)}
+                      onPointerEnter={placeTip}
+                      onFocus={placeTip}
                     >
                       <i data-kind={kind} />
-                      <span
-                        className="run-tip"
-                        data-side={index < cases.length / 2 ? 'start' : 'end'}
-                        aria-hidden="true"
-                      >
+                      <span className="run-tip" aria-hidden="true">
                         {details.map((text) => (
                           <span key={text}>{text}</span>
                         ))}

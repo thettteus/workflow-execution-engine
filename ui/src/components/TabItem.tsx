@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 
 interface TabItemProps {
   active: boolean
@@ -7,6 +7,10 @@ interface TabItemProps {
   selectTitle: string
   leading: ReactNode
   label: string
+  /** Follows the label and stays whole when the label is cut. */
+  detail?: string
+  /** What goes on in it, in marks with their words. */
+  status?: ReactNode
   labelClassName?: string
   onClose: () => void
   closeTitle: string
@@ -26,6 +30,8 @@ export function TabItem({
   selectTitle,
   leading,
   label,
+  detail,
+  status,
   labelClassName = '',
   onClose,
   closeTitle,
@@ -38,8 +44,23 @@ export function TabItem({
     setDraft(null)
   }
 
+  // The open tab is never out of sight, also when the bar gets narrow.
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!active) return
+    const show = () =>
+      root.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+    show()
+    window.addEventListener('resize', show)
+    return () => window.removeEventListener('resize', show)
+  }, [active])
+
   return (
-    <div className={`editor-tab ${maxWidthClassName}`} data-active={active}>
+    <div
+      ref={root}
+      className={`editor-tab ${maxWidthClassName}`}
+      data-active={active}
+    >
       {draft === null ? (
         <button
           type="button"
@@ -57,6 +78,8 @@ export function TabItem({
         >
           {leading}
           <span className={`truncate ${labelClassName}`}>{label}</span>
+          {detail && <span className="whitespace-nowrap">· {detail}</span>}
+          {status}
         </button>
       ) : (
         <input

@@ -1,6 +1,7 @@
 import { type EvalJob, type EvalReportSummary, type EvalSource } from '../../liveClient'
 import { JobCard, ReportCard } from './Card'
 import { type View } from './shared'
+import { Icon } from '../Icon'
 
 export function ListView({
   sources,
@@ -36,6 +37,7 @@ export function ListView({
       onClick={onNew}
       disabled={sources === null}
     >
+      <Icon name="plus" />
       New evaluation
     </button>
   )
@@ -105,8 +107,9 @@ export function ListView({
             </h2>
             {reports.length > 0 && (
               <p className="eval-help">
-                Each dot is the share of answers that matched. The band is
-                where the real share likely is: more cases make it narrower.
+                The marker is the share of answers that matched. The solid part
+                is what the evidence supports so far: a model is ready to try
+                when it reaches the line.
               </p>
             )}
           </div>

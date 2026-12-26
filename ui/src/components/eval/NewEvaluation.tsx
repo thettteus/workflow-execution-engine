@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useEscape } from '../../core/keyboard'
 import { BackLink } from '../BackLink'
+import { StepIcon } from '../StepIcon'
 import {
   fetchConnectionModels,
   fetchLocalModels,
@@ -18,6 +19,7 @@ import {
   modelShortName,
   modelVersionDate,
 } from './shared'
+import { Icon } from '../Icon'
 
 interface ModelGroup {
   id: string
@@ -187,7 +189,8 @@ export function NewEvaluation({
               aria-current={i === step ? 'step' : undefined}
               data-done={i < step || undefined}
             >
-              {i + 1}. {label}
+              <span className="step-number">{i + 1}</span>
+              <span>{label}</span>
             </li>
           ))}
         </ol>
@@ -231,9 +234,19 @@ export function NewEvaluation({
               Pick one: its recorded inputs are what the other models will see.
               The list below comes from the runs recorded in this workspace.
             </p>
-            <div className="eval-options">
+            <div className="choices eval-options">
               {usable.map((s) => (
-                <label key={s.worker} className="eval-option">
+                <label key={s.worker}>
+                  <StepIcon name="ai" />
+                  <span>
+                    <strong>{stepName(s)}</strong>
+                    {s.objective && <span>{s.objective}</span>}
+                    <small>
+                      {s.inputs} recorded {s.inputs === 1 ? 'input' : 'inputs'}{' '}
+                      · answered by {s.references.map(modelName).join(', ')} ·
+                      step definition {s.worker}
+                    </small>
+                  </span>
                   <input
                     type="radio"
                     name={`${id}-worker`}
@@ -244,15 +257,6 @@ export function NewEvaluation({
                       setAgree(null)
                     }}
                   />
-                  <span>
-                    <strong>{stepName(s)}</strong>
-                    {s.objective && <span>{s.objective}</span>}
-                    <small>
-                      {s.inputs} recorded {s.inputs === 1 ? 'input' : 'inputs'}{' '}
-                      · answered by {s.references.map(modelName).join(', ')} ·
-                      step definition {s.worker}
-                    </small>
-                  </span>
                 </label>
               ))}
             </div>
@@ -316,7 +320,7 @@ export function NewEvaluation({
                 {g.models.length === 0 ? (
                   <p className="eval-help">
                     {g.error
-                      ? `Could not list its models: ${g.error}`
+                      ? `Could not list its models: ${g.error.replace(/\.?$/, '.')}`
                       : 'It lists no models.'}{' '}
                     Type one below.
                   </p>
@@ -330,24 +334,20 @@ export function NewEvaluation({
                           <strong>{family}</strong>
                           <span>{entries.length} models</span>
                         </div>
-                        <div className="eval-model-grid">
+                        <div className="choices">
                           {entries.map((m) => {
                             const date = modelVersionDate(m)
                             return (
-                              <label
-                                key={m}
-                                className="eval-model-option"
-                                title={m}
-                              >
+                              <label key={m} title={m}>
+                                <span>
+                                  <strong>{modelShortName(m)}</strong>
+                                  {date && <small>{date}</small>}
+                                </span>
                                 <input
                                   type="checkbox"
                                   checked={models.includes(m)}
                                   onChange={() => toggle(m)}
                                 />
-                                <span>
-                                  <strong>{modelShortName(m)}</strong>
-                                  {date && <small>{date}</small>}
-                                </span>
                               </label>
                             )
                           })}
@@ -382,6 +382,7 @@ export function NewEvaluation({
                   disabled={!typedValid}
                   onClick={addTyped}
                 >
+                  <Icon name="plus" />
                   Add
                 </button>
               </div>
@@ -423,9 +424,10 @@ export function NewEvaluation({
             </p>
             <div className="eval-field">
               <span>An answer counts as the same when these fields match</span>
-              <div className="eval-checks">
+              <div className="choices">
                 {comparable.map((f) => (
                   <label key={f}>
+                    <span>{f}</span>
                     <input
                       type="checkbox"
                       checked={agree.includes(f)}
@@ -437,7 +439,6 @@ export function NewEvaluation({
                         )
                       }
                     />
-                    {f}
                   </label>
                 ))}
               </div>
@@ -501,6 +502,7 @@ export function NewEvaluation({
             disabled={missing !== '' || saving}
             aria-describedby={missing ? `${id}-missing` : undefined}
           >
+            {step === 2 && <Icon name="play" />}
             {step < 2 ? 'Next' : saving ? 'Starting…' : 'Start evaluation'}
           </button>
           {missing && (

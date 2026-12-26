@@ -97,7 +97,7 @@ and ninth), not four.
 1. Open **Browse templates → Advanced → PR Review Autofix**.
 2. Click **Run** and paste a public GitHub pull request link. A browser link or API link works. Keep **Use each step’s model** to use the template's configured review, fix, and verification models.
 3. If the proposal passes verification, review the operation, affected paths, and diff or request. **Approve this step** permits the displayed operation. **Request changes** sends feedback to the AI step that produced it when a revision target is available. **Reject and stop run** ends the run at that checkpoint.
-4. To apply a fix, start WEE with `WEE_WORKSPACE_ROOT` set to a disposable clone of the target Go repository. To publish to GitHub, also add a GitHub connection with write access under **Settings → Change sources**.
+4. To apply a fix, set the workspace root to a disposable clone of the target Go repository, under **Settings → Run defaults** or with `WEE_WORKSPACE_ROOT`. To publish to GitHub, also add a GitHub connection with write access under **Settings → Change sources**.
 
 Each later write has its own approval. The step history records the decision and any feedback. The workflow proposes a change to one Go file. Review the proposal and test result before publishing.
 

@@ -88,11 +88,14 @@ run, and record them in the frozen execution snapshot.
 The service shall list, read, save, rename, duplicate, and delete workflows stored in the workspace with
 their Workers. Each save shall produce a new content-addressed version, and earlier versions shall remain
 readable. Writes shall follow NFR-CTRL-01. Workflows shall survive a restart and a container recreation
-with the same volumes. Deleting a workflow shall keep the executions that recorded it.
+with the same volumes. Deleting a workflow shall keep the executions that recorded it. The service shall keep the
+approvals that stand (REQ-RUNTIME-11) with the entry and outside the workflow definition, take one back on
+request, drop those of a step that is gone, and give none to a duplicate.
 - **Rationale:** UI-edited workflows otherwise live only in browser state and are lost on reload.
 - **Delivered by:** M2.18. **Verified by:** `server.TestLibraryLifecycleSurvivesRestart` (create, unchanged
   save, new version, rename, duplicate, restart, version read-back by hash, delete),
-  `server.TestLibraryRejectsInvalidWorkflowsAndPaths`, `server.TestImportTemplateTwiceKeepsBothCopies`.
+  `server.TestLibraryRejectsInvalidWorkflowsAndPaths`, `server.TestImportTemplateTwiceKeepsBothCopies`,
+  `server.TestAnApprovalCanStandForLaterRuns`.
 
 ### REQ-CTRL-09 — Tool catalog and workflow permissions
 The service shall list the built-in tools with their name, version, input schema, and output schema, and,
@@ -101,7 +104,7 @@ HTTP hosts, and the timeout. The listing shall be read-only and shall never incl
 - **Rationale:** the editor can only build tool steps the engine will accept if it reads the same schemas
   and allowlists the engine enforces (REQ-TOOL-01, REQ-TOOL-03).
 - **Partly delivered by:** M2.18: `GET /api/workflows/{id}` reports the sandbox as `access`. The tool listing
-  with its schemas is not delivered. **Verified by:** `TestLibraryGetReportsToolAccess`,
+  with its schemas is in the backlog (UX1.4). **Verified by:** `TestLibraryGetReportsToolAccess`,
   `TestToolAccessMatchesWhatARunAllows`.
 
 ### REQ-CTRL-10 — Step test runs
@@ -110,7 +113,19 @@ that step, with its upstream steps treated as finished using outputs from a reco
 workflow version or values the client supplies, as ADR 0022 describes. The execution shall record which
 source it used, keep approval checkpoints and budget limits, and be excluded from run metrics, evaluation
 cohorts, and dataset exports. When no source exists, the service shall refuse with the reason.
-- **Planned for:** M2.18, after ADR 0022 is accepted.
+- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted.
+
+### REQ-CTRL-11 — Settings reach the next run and a resumed run
+When an execution starts, resumes, continues after a decision, or is re-executed, the service shall use the
+settings saved at that moment, without a restart: keys, provider addresses, connections, cache mode, default cost
+limit, and workspace root. It shall keep the workflow, its Workers and its inputs as the execution recorded them, what
+the request chose for that run, and the workflow's own cost limit. The workspace root shall only reach a workflow
+whose `wee.yaml` names `WEE_WORKSPACE_ROOT`, and the service shall refuse one that is not a folder.
+- **Rationale:** a person changes a setting because a run just failed; paying again for the finished steps, or
+  restarting the server, is not how to apply it ([ADR 0030](../adr/0030-settings-reach-a-resumed-run.md), proposed).
+- **Delivered by:** M2.18. **Verified by:** `cmd.TestSettingsReachTheNextRunAndResume`,
+  `server.TestResumeReadsTheCacheModeAgain`, `server.TestResumeReadsAConnectionAgain`, and
+  `server.TestSettingsRefuseAWorkspaceRootThatIsNoFolder`.
 
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a

@@ -67,7 +67,8 @@ func newServeCmd() *cobra.Command {
 				TemplatesDir: templates,
 				UIDir:        uiDir,
 				ToolAccess: func(ref string) (server.ToolAccess, error) {
-					return runner.ToolAccess(filepath.Join(dir, ref))
+					set, _ := settings.New(workspace).Load()
+					return runner.ToolAccess(filepath.Join(dir, ref), set.WorkspaceRoot)
 				},
 				EvalProviders: func(ctx context.Context, cands []domain.ModelConfig) (*model.Registry, error) {
 					set, _ := settings.New(workspace).Load()
@@ -114,7 +115,8 @@ func newServeCmd() *cobra.Command {
 // file-resolution, Worker-loading, and tool-wiring path — so a run started
 // through the API behaves identically to the CLI. Persisted provider base URLs
 // (settings.json, REQ-MODEL-04) are read fresh on each call and applied, so a
-// self-hosted endpoint configured in the UI takes effect without a restart. The
+// self-hosted endpoint configured in the UI takes effect without a restart. So is
+// the workspace folder, which wins over the environment the server started with. The
 // concrete provider packages stay behind providers.Configured (REQ-MODEL-01).
 func runAssembler(dir, workspace string) server.Assembler {
 	return func(ref string, model *domain.ModelConfig) (*server.Assembly, error) {
@@ -122,7 +124,7 @@ func runAssembler(dir, workspace string) server.Assembler {
 		set, _ := settings.New(workspace).Load()
 		cfg := providerConfig(set)
 		provReg := providers.Configured(cfg)
-		asm, err := runner.LoadWithModel(path, workspace, provReg, model)
+		asm, err := runner.LoadWithModel(path, workspace, provReg, model, set.WorkspaceRoot)
 		if err != nil {
 			return nil, err
 		}

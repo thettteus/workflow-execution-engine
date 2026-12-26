@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import {
+  ask,
+  assistantActivity,
+  assistantOnStep,
+  conversationOf,
+  discard,
+  edit,
+  editDraft,
+  pendingTurn,
+  save,
+  show,
+  startNew,
+  stop,
+  useAssistant,
+  workingTurn,
+  type Ask,
+} from './assistantStore'
+import * as liveClient from './liveClient'
+
+const server = 'http://s'
+const model = { provider: 'openai', model: 'gpt-4.1' }
+const provenance = { provider: 'openai', model: 'gpt-4.1', attempts: 1, inputTokens: 1, outputTokens: 1, costUsd: 0, descriptionHash: 'd' }
+const draftOf = (reply: string, more: Partial<liveClient.AuthorDraft> = {}): liveClient.AuthorDraft => ({
+  reply,
+  draft: { workflow: { id: 'w', version: '1', nodes: [{ id: 'fix', worker: 'fixer@1.0.0' }], edges: [], budget: {} } as never, workers: [] },
+  changes: [{ op: 'changed', target: 'worker fixer@1.0.0', detail: 'instructions' }],
+  provenance: { ...provenance },
+  baseHash: 'h1',
+  ...more,
+})
+const request = (text: string, more: Partial<Ask> = {}): Ask => ({ text, target: 'W', model, ...more })
+const on = (libraryId?: string) => conversationOf(useAssistant.getState(), server, libraryId)
+
+/** A model that answers when told to, as the server reports it. */
+function model_() {
+  const calls: { body: liveClient.AuthorRequest; say: (p: liveClient.AuthorProgress) => void; end: (d: liveClient.AuthorDraft) => void; fail: (e: Error) => void }[] = []
+  vi.spyOn(liveClient, 'draftWorkflow').mockImplementation(
+    (_server, body, signal, onProgress) =>
+      new Promise((resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        calls.push({ body, say: (p) => onProgress?.(p), end: resolve, fail: reject })
+      }),
+  )
+  return calls
+}
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  useAssistant.setState({ conversations: [], current: {}, landed: undefined })
+  localStorage.clear()
+})
+
+describe('assistant conversations', () => {
+  it('works for two workflows at once, and neither touches the other', async () => {
+    const calls = model_()
+    edit(server, 'b', () => ({ text: 'half a mess' }))
+    const a = ask(server, 'a', request('Fix A.'))
+    const b = ask(server, 'b', request('Fix B.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(assistantActivity(useAssistant.getState(), server, 'a')).toBe('writing')
+
+    calls[0].end(draftOf('A is done.'))
+    await a
+    expect(on('a')?.turns[0]).toMatchObject({ state: 'done', result: { reply: 'A is done.' } })
+    expect(assistantActivity(useAssistant.getState(), server, 'a')).toBe('draft')
+    expect(workingTurn(on('b'))).toBeDefined()
+    expect(on('b')?.text).toBe('half a mess')
+    calls[1].fail(new Error('no key'))
+    await b
+    expect(on('b')?.turns[0]).toMatchObject({ state: 'failed', error: 'no key' })
+    expect(on('b')?.text).toBe('half a mess')
+  })
+
+  it('keeps one draft waiting, and tells the model what was said', async () => {
+    const calls = model_()
+    const first = ask(server, 'a', request('Shorter.', { step: 'fix' }))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].end(draftOf('It is shorter.'))
+    await first
+    const second = ask(server, 'a', request('And stricter.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].body).toMatchObject({ draft: draftOf('').draft, baseHash: 'h1' })
+    expect(calls[1].body.context?.[0].content).toBe(
+      'Person (about the step fix): Shorter.\nAssistant: It is shorter.\nChanged: changed worker fixer@1.0.0: instructions',
+    )
+    calls[1].end(draftOf('It is stricter.'))
+    await second
+    expect(on('a')?.turns.map((t) => t.outcome)).toEqual(['replaced', undefined])
+
+    // A question changes nothing, so the draft still waits.
+    const third = ask(server, 'a', request('Why?'))
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+    calls[2].end(draftOf('Because.', { unchanged: true }))
+    await third
+    expect(pendingTurn(on('a'))?.text).toBe('And stricter.')
+    discard(on('a')!)
+    expect(pendingTurn(on('a'))).toBeUndefined()
+  })
+
+  it('sends a step the person is editing once, not over what AI made of it', async () => {
+    const calls = model_()
+    const worker = { id: 'fixer', version: '1.0.0', objective: 'mine' } as never
+    const edits = [{ step: 'fix', worker }]
+    const first = ask(server, 'a', request('Better.', { edits }))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0].body.edits).toEqual(edits)
+    calls[0].end(draftOf('Done.'))
+    await first
+    void ask(server, 'a', request('More.', { edits }))
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].body.edits).toBeUndefined()
+    expect(on('a')?.turns[1].carries).toEqual([worker])
+  })
+
+  it('has the steps run on the model that drafts them when it is on this computer', async () => {
+    const calls = model_()
+    const local = { provider: 'local-ollama', model: 'qwen3:4b' }
+    void ask(server, 'a', request('Classify.', { model: local }))
+    void ask(server, 'b', request('Classify.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls.map(({ body }) => body.executionModel)).toEqual([local, undefined])
+  })
+
+  it('follows what the model does, attempt by attempt', async () => {
+    const calls = model_()
+    const done = ask(server, 'a', request('Fix.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    const { say, end } = calls[0]
+    say({ kind: 'sent', attempt: 1, attempts: 3, messages: [{ role: 'user', content: '12345' }] })
+    say({ kind: 'thinking', attempt: 1, attempts: 3, text: 'Hm' })
+    say({ kind: 'text', attempt: 1, attempts: 3, text: '{"reply":"Sho' })
+    say({ kind: 'text', attempt: 1, attempts: 3, text: 'rter","workers":[{"id":"fixer","objective":"x' })
+    vi.advanceTimersByTime(100)
+    expect(on('a')?.turns[0].partial).toEqual({ reply: 'Shorter', part: 'workers', id: 'fixer', field: 'objective' })
+    expect(assistantOnStep(useAssistant.getState(), server, 'a', { id: 'fix', worker: 'fixer@1.0.0' })).toBe('writing')
+    expect(assistantOnStep(useAssistant.getState(), server, 'a', { id: 'apply' })).toBeUndefined()
+
+    say({ kind: 'answered', attempt: 1, attempts: 3, inputTokens: 100, outputTokens: 10, costUsd: 0.01 })
+    say({ kind: 'checked', attempt: 1, attempts: 3, problems: ['no step uses it'] })
+    say({ kind: 'sent', attempt: 2, attempts: 3, messages: [{ role: 'user', content: '1234567' }] })
+    say({ kind: 'answered', attempt: 2, attempts: 3, inputTokens: 250, outputTokens: 30, costUsd: 0.03 })
+    say({ kind: 'checked', attempt: 2, attempts: 3 })
+    end(draftOf('Shorter.'))
+    await done
+    const { attempts, partial } = on('a')!.turns[0]
+    expect(partial).toBeUndefined()
+    expect(attempts[0]).toMatchObject({ sent: 5, thought: 2, thinking: 'Hm', tokens: 110, problems: ['no step uses it'] })
+    expect(attempts[1]).toMatchObject({ sent: 7, tokens: 170, problems: [] })
+    expect(attempts[1].costUsd).toBeCloseTo(0.02)
+  })
+
+  it('starts over at any time, and the old conversation keeps its draft', async () => {
+    const calls = model_()
+    const done = ask(server, 'a', request('Fix.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].end(draftOf('Done.'))
+    await done
+    const old = on('a')!
+    startNew(server, 'a')
+    expect(on('a')).toBeUndefined()
+    edit(server, 'a', () => ({ text: 'Another thing' }))
+    startNew(server, 'a')
+    expect(useAssistant.getState().conversations).toEqual([old])
+    show(old)
+    expect(pendingTurn(on('a'))?.text).toBe('Fix.')
+  })
+
+  it('stops, and trying again takes the place of what stopped', async () => {
+    const calls = model_()
+    const done = ask(server, 'a', request('Fix.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    stop(on('a')!.turns[0])
+    await done
+    const [turn] = on('a')!.turns
+    expect(turn.state).toBe('stopped')
+    void ask(server, 'a', request(turn.text, { again: turn }))
+    expect(on('a')?.turns.map((t) => t.state)).toEqual(['working'])
+  })
+
+  it('saves a new workflow and moves its conversation there', async () => {
+    const calls = model_()
+    const done = ask(server, undefined, request('Classify issues.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].end(draftOf('Here it is.'))
+    await done
+    editDraft(on()!, { ...draftOf('').draft!, workers: [{ id: 'mine' } as never] })
+    const accept = vi.spyOn(liveClient, 'acceptDraft').mockRejectedValueOnce(new Error('disk full')).mockResolvedValue({ id: 'issues' } as never)
+    expect(await save(on()!)).toBeUndefined()
+    expect(on()?.turns[0]).toMatchObject({ error: 'disk full', outcome: undefined })
+    expect(await save(on()!)).toBe('issues')
+    expect(accept.mock.calls[1][1]).toMatchObject({ draft: { workers: [{ id: 'mine' }] }, provenance: { edited: true } })
+    expect(on()).toBeUndefined()
+    expect(on('issues')?.turns[0].outcome).toBe('saved')
+    // The canvas points at what changed, for a moment.
+    const step = { id: 'fix', worker: 'fixer@1.0.0' }
+    expect(assistantOnStep(useAssistant.getState(), server, 'issues', step)).toBe('landed')
+    vi.advanceTimersByTime(3000)
+    expect(assistantOnStep(useAssistant.getState(), server, 'issues', step)).toBeUndefined()
+  })
+
+  it('comes back after a reload, without the raw words', async () => {
+    const calls = model_()
+    const done = ask(server, 'a', request('Fix.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].say({ kind: 'sent', attempt: 1, attempts: 3, messages: [{ role: 'user', content: 'a private file' }] })
+    calls[0].end(draftOf('Done.'))
+    await done
+    void ask(server, 'b', request('Working on it.'))
+    edit(server, 'c', () => ({ text: 'Not sent yet' }))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(localStorage.getItem('wee.assistant-conversations')).not.toContain('a private file')
+
+    vi.resetModules()
+    const again = await import('./assistantStore')
+    const back = (id: string) => again.conversationOf(again.useAssistant.getState(), server, id)
+    expect(again.pendingTurn(back('a'))?.result?.draft).toEqual(draftOf('').draft)
+    expect(back('b')?.turns[0]).toMatchObject({ text: 'Working on it.', state: 'interrupted' })
+    expect(back('c')?.text).toBe('Not sent yet')
+  })
+})

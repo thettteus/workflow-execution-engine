@@ -24,6 +24,8 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/model/internal/refusal"
+	"github.com/thettteus/workflow-execution-engine/core/model/internal/sse"
 )
 
 // defaultBaseURL is the public OpenAI API root. Override it with WithBaseURL to
@@ -86,25 +88,137 @@ type chatMessage struct {
 	Content string `json:"content"`
 }
 
+type usage struct {
+	PromptTokens     int64 `json:"prompt_tokens"`
+	CompletionTokens int64 `json:"completion_tokens"`
+}
+
 type chatResponse struct {
 	Choices []struct {
-		Message chatMessage `json:"message"`
+		Message      chatMessage `json:"message"`
+		FinishReason string      `json:"finish_reason"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int64 `json:"prompt_tokens"`
-		CompletionTokens int64 `json:"completion_tokens"`
-	} `json:"usage"`
+	Usage usage `json:"usage"`
 }
+
+type chatChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+			// Compatible servers send a model's reasoning under either name.
+			Reasoning        string `json:"reasoning"`
+			ReasoningContent string `json:"reasoning_content"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *usage `json:"usage"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// cut is the finish reason of an answer that reached the output limit.
+const cut = "length"
 
 // Complete implements model.Provider.
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
+	req, err := c.request(ctx, messages, params, nil)
+	if err != nil {
+		return model.Response{}, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		// Transport failures (timeouts, connection resets) are transient.
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: request failed: %w", err)}
+	}
+	defer resp.Body.Close()
+	return readWhole(resp)
+}
+
+// Stream implements model.Streamer.
+func (c *Client) Stream(ctx context.Context, messages []model.Message, params model.Params, onDelta func(model.Delta)) (model.Response, error) {
+	req, err := c.request(ctx, messages, params, map[string]any{
+		"stream": true, "stream_options": map[string]any{"include_usage": true},
+	})
+	if err != nil {
+		return model.Response{}, err
+	}
+	resp, err := sse.Open(c.http, req, max(c.http.Timeout, sse.Silence))
+	if err != nil {
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: request failed: %w", err)}
+	}
+	defer resp.Body.Close()
+	whole := func(out model.Response, err error) (model.Response, error) {
+		if err == nil {
+			onDelta(model.Delta{Text: out.Content})
+		}
+		return out, err
+	}
+	switch {
+	case resp.StatusCode == http.StatusBadRequest || resp.StatusCode == http.StatusUnprocessableEntity:
+		// Some compatible servers refuse the streaming fields. Any other cause
+		// fails the same way again, with the server's own words.
+		return whole(c.Complete(ctx, messages, params))
+	case !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"):
+		return whole(readWhole(resp))
+	}
+
+	var out model.Response
+	var text strings.Builder
+	finished := false
+	err = sse.Events(resp.Body, func(data []byte) error {
+		if string(data) == "[DONE]" {
+			finished = true
+			return io.EOF
+		}
+		var chunk chatChunk
+		if err := json.Unmarshal(data, &chunk); err != nil {
+			return fmt.Errorf("decode stream: %w", err)
+		}
+		if chunk.Error != nil {
+			return errors.New(chunk.Error.Message)
+		}
+		if chunk.Usage != nil {
+			out.InputTokens, out.OutputTokens = chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens
+		}
+		if len(chunk.Choices) == 0 {
+			return nil
+		}
+		choice := chunk.Choices[0]
+		if thought := choice.Delta.Reasoning + choice.Delta.ReasoningContent; thought != "" {
+			onDelta(model.Delta{Text: thought, Thinking: true})
+		}
+		if choice.Delta.Content != "" {
+			text.WriteString(choice.Delta.Content)
+			onDelta(model.Delta{Text: choice.Delta.Content})
+		}
+		if choice.FinishReason != "" {
+			finished, out.Truncated = true, choice.FinishReason == cut
+		}
+		if int64(text.Len()) > maxResponseBytes {
+			return fmt.Errorf("response exceeded %d bytes; refusing partial output", maxResponseBytes)
+		}
+		return nil
+	})
+	if err == nil && !finished {
+		err = errors.New("the connection closed before the answer was complete")
+	}
+	if err != nil {
+		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: %w", err)}
+	}
+	out.Content = text.String()
+	return out, nil
+}
+
+// request builds the call. extra holds the keys this client adds to it.
+func (c *Client) request(ctx context.Context, messages []model.Message, params model.Params, extra map[string]any) (*http.Request, error) {
 	// The public API always rejects a keyless call; a custom base URL may be a
 	// keyless local server, so only the default root fails here.
 	if c.apiKey == "" && c.baseURL == defaultBaseURL {
 		if c.keySet {
-			return model.Response{}, &model.FatalError{Err: errors.New("openai: the API key given to this provider is empty; for a connection, set its key variable")}
+			return nil, &model.FatalError{Err: errors.New("openai: the API key given to this provider is empty; for a connection, set its key variable")}
 		}
-		return model.Response{}, &model.FatalError{Err: errors.New("openai: OPENAI_API_KEY is not set; set it where this program runs")}
+		return nil, &model.FatalError{Err: errors.New("openai: OPENAI_API_KEY is not set; set it where this program runs")}
 	}
 	body := map[string]any{
 		"model":    params.Model,
@@ -125,34 +239,34 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 	// definitions compatible with older models and OpenAI-compatible endpoints
 	// by translating it only for the GPT-5 family at the provider boundary.
 	normalizeCompletionTokenParam(body, params.Model)
+	for k, v := range extra {
+		body[k] = v
+	}
 
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("openai: encode request: %w", err)}
+		return nil, &model.FatalError{Err: fmt.Errorf("openai: encode request: %w", err)}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/chat/completions", bytes.NewReader(raw))
 	if err != nil {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("openai: build request: %w", err)}
+		return nil, &model.FatalError{Err: fmt.Errorf("openai: build request: %w", err)}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if c.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
+	return req, nil
+}
 
-	resp, err := c.http.Do(req)
-	if err != nil {
-		// Transport failures (timeouts, connection resets) are transient.
-		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: request failed: %w", err)}
-	}
-	defer resp.Body.Close()
-
+// readWhole reads an answer that arrives in one piece, or the server's error.
+func readWhole(resp *http.Response) (model.Response, error) {
 	respBody, truncated, readErr := readLimited(resp.Body, maxResponseBytes)
 	if readErr != nil {
 		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: read response: %w", readErr)}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return model.Response{}, classifyStatus(resp, respBody, truncated)
+		return model.Response{}, classifyStatus(resp, respBody)
 	}
 	if truncated {
 		return model.Response{}, &model.FatalError{Err: fmt.Errorf("openai: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
@@ -169,6 +283,7 @@ func (c *Client) Complete(ctx context.Context, messages []model.Message, params 
 		Content:      parsed.Choices[0].Message.Content,
 		InputTokens:  parsed.Usage.PromptTokens,
 		OutputTokens: parsed.Usage.CompletionTokens,
+		Truncated:    parsed.Choices[0].FinishReason == cut,
 	}, nil
 }
 
@@ -201,17 +316,10 @@ func toChatMessages(messages []model.Message) []chatMessage {
 
 // classifyStatus maps a non-200 response to a transient or fatal error
 // (REQ-MODEL-05). 429 and 5xx are transient (honoring Retry-After); other 4xx
-// are fatal. The error carries the status and a body snippet — never headers
-// (NFR-SEC-01).
-func classifyStatus(resp *http.Response, body []byte, truncated bool) error {
-	snippet := strings.TrimSpace(string(body))
-	if len(snippet) > 300 {
-		snippet = snippet[:300]
-	}
-	if truncated {
-		snippet += "... [truncated]"
-	}
-	base := fmt.Errorf("openai: status %d: %s", resp.StatusCode, snippet)
+// are fatal. The error carries the status and what the provider said — never
+// headers (NFR-SEC-01).
+func classifyStatus(resp *http.Response, body []byte) error {
+	base := errors.New("openai: " + refusal.Text(resp.StatusCode, body))
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		te := &model.TransientError{Err: base}
 		if d, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
