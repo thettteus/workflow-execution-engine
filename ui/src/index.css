@@ -3469,26 +3469,47 @@ details[open] > summary::before {
 }
 
 .review-panel-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  padding: 8px 14px 12px;
+  border-bottom: 1px solid var(--color-border);
 
   & > .notice-mark {
     width: 44px;
     height: 44px;
   }
+}
 
-  & > .notice-mark svg {
-    width: 24px;
-    height: 24px;
+/* It waits behind the details that are open there. */
+.review-waits {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 14px;
+  border-bottom: 1px solid var(--color-border);
+
+  & > button {
+    min-height: 28px;
+    font-size: 13px;
+  }
+}
+
+.inspector-dock:has(> .review-waits) {
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  animation: review-waits 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes review-waits {
+  from {
+    grid-template-rows: 0px minmax(0, 1fr);
   }
 }
 
 .review-panel-title {
-  font-size: 20px;
+  margin-block: 4px 3px;
+  font-size: 17px;
   font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
   overflow-wrap: anywhere;
 }
 
@@ -3497,16 +3518,24 @@ details[open] > summary::before {
 }
 
 .review-panel-state {
+  flex: 1;
   color: var(--color-warning);
   font-size: 13px;
   font-weight: 600;
+
+  &[data-answer='granted'] {
+    color: var(--color-success);
+  }
+
+  &[data-answer='rejected'] {
+    color: var(--color-danger);
+  }
 }
 
 .review-panel-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 16px;
-  margin-top: 4px;
+  gap: 2px 14px;
   color: var(--color-text-muted);
   font-size: 13px;
 }
@@ -3514,9 +3543,7 @@ details[open] > summary::before {
 .review-panel-request,
 .review-panel-input {
   display: block;
-  max-height: 40vh;
-  overflow: auto;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: var(--radius-lg);
   background: var(--fill);
   font-family: ui-monospace, monospace;
@@ -3526,44 +3553,130 @@ details[open] > summary::before {
   overflow-wrap: anywhere;
 }
 
-.review-panel-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 24px;
+/* What is reviewed scrolls between the question and its buttons. */
+.review-payload {
+  display: grid;
+  flex: 1;
+  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px 14px;
+  overflow: auto;
+
+  /* One file needs no count of files, and its button fits on the row of the views. */
+  & .diff-view {
+    position: relative;
+    gap: 10px;
+
+    &:not(:has(> .diff-file ~ .diff-file)) > .diff-toolbar > p {
+      display: none;
+    }
+  }
+
+  & .diff-file-actions {
+    position: absolute;
+    top: 4px;
+    right: 0;
+    padding: 0;
+    border: 0;
+  }
+}
+
+@media (width < 45rem) {
+  .review-panel-footer > .review-panel-actions > .btn {
+    flex: 1 1 auto;
+    padding-inline: 8px;
+  }
+}
+
+/* On a low phone the question scrolls away with the file, so there is room to read
+   it. What the person answers with stays. */
+@media (width < 45rem) and (height < 720px) {
+  .inspector-dock > .review-panel {
+    overflow: auto;
+
+    & > .review-payload {
+      flex: none;
+      overflow: visible;
+    }
+
+    & > .review-panel-footer {
+      display: contents;
+    }
+
+    & .review-panel-hint {
+      padding: 12px 14px;
+    }
+
+    & > .review-panel-form,
+    & > .review-panel-footer > .review-panel-actions {
+      position: sticky;
+      z-index: 1;
+      bottom: 0;
+      padding: 12px 14px;
+      border-top: 1px solid var(--color-border);
+      background: var(--color-surface);
+    }
+
+    & > .review-panel-form .review-panel-hint {
+      padding: 0;
+    }
+  }
+}
+
+/* A low window has the name of the file in the title alone. */
+@media (height < 660px) {
+  .review-payload .diff-file:only-of-type > summary {
+    display: none;
+  }
+}
+
+.review-panel-footer,
+.review-panel-form {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--color-border);
 }
 
 .review-panel-actions {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-inline-start: auto;
 
   & > .btn {
-    min-height: 44px;
-    padding-inline: 18px;
-    border-radius: 12px;
-    font-size: 14px;
+    min-height: 40px;
+    padding-inline: 14px;
+    border-radius: 11px;
+  }
+
+  & > .btn-primary {
+    flex: 1 1 auto;
   }
 }
 
 .review-panel-hint {
-  flex: 1 1 18rem;
+  display: grid;
+  gap: 4px;
   color: var(--color-text-muted);
   font-size: 13px;
-}
 
-.review-panel-form {
-  display: grid;
-  gap: 14px;
+  &:empty {
+    display: none;
+  }
+
+  & > .field-check {
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
 }
 
 .review-panel-form label {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   font-weight: 600;
 }
 
@@ -9107,12 +9220,6 @@ select.value-select:not([multiple], [size]) {
   overflow-wrap: anywhere;
 }
 
-.review-payload {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-
 .review-paths,
 .review-details-status {
   display: flex;
@@ -9125,12 +9232,28 @@ select.value-select:not([multiple], [size]) {
 
 .review-paths dd {
   color: var(--color-text);
-  font-family: var(--font-mono);
+  font-family: var(--font-mono, ui-monospace, monospace);
   overflow-wrap: anywhere;
 }
 
 .review-request-details {
   font-size: 12px;
+}
+
+.review-sent > h4 {
+  margin-block-end: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.review-sent > p {
+  padding: 12px 14px;
+  border-radius: var(--radius-lg);
+  background: var(--fill);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .review-request-details[open] > summary {

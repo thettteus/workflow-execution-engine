@@ -245,8 +245,22 @@ export async function clearCache(baseUrl: string, req: CacheClearRequest): Promi
   return (await requestJSON<{ removed: number }>(baseUrl, 'POST', '/api/cache/clear', req)).removed
 }
 
-export async function approveExecution(baseUrl: string, id: string, checkpoint: string): Promise<void> {
-  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/approve`)
+/** Approves what waits at a checkpoint, or the text a person made of it: the
+ *  server puts that text in the AI step's output (ADR 0026). With `remember`,
+ *  the step may do the same in later runs without asking (ADR 0027). */
+export async function approveExecution(
+  baseUrl: string,
+  id: string,
+  checkpoint: string,
+  edit?: string,
+  remember?: boolean,
+): Promise<void> {
+  await requestJSON(baseUrl, 'POST', `${approvalPath(id, checkpoint)}/approve`, { edit, remember })
+}
+
+/** Takes back an approval that answers in later runs: the next one asks. */
+export async function askAgain(baseUrl: string, workflowId: string, key: string): Promise<void> {
+  await requestJSON(baseUrl, 'DELETE', `/api/workflows/${encodeURIComponent(workflowId)}/standing/${key}`)
 }
 
 export async function rejectExecution(
@@ -265,13 +279,17 @@ export async function requestChanges(baseUrl: string, id: string, checkpoint: st
 }
 
 /** ApprovalInfo is the server's view of one checkpoint: which Worker a change
- *  request re-runs, and how many requests remain. */
+ *  request re-runs, how many requests remain, which Worker's text a person may
+ *  change before approving, and a key when the approval can also answer in later
+ *  runs. */
 export interface ApprovalInfo {
   checkpointId: string
   nodeId: string
   status: string
   revise?: string
   roundsLeft: number
+  edit?: string
+  standingKey?: string
 }
 
 export async function fetchApprovals(baseUrl: string, id: string): Promise<ApprovalInfo[]> {
