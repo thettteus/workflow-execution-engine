@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LibraryEntry } from '../core/audit'
@@ -53,6 +53,28 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(screen.getByText('/repo/wee.yaml')).toBeInTheDocument()
   })
 
+  it('shows what the step does without asking, and asks again on request', async () => {
+    const standing = {
+      key: 'k1',
+      nodeId: 'save',
+      mutation: { paths: ['label.txt'], text: 'content' },
+      executionId: 'e1',
+      approvedAt: '2026-12-25T10:00:00Z',
+    }
+    open({ id: 'save', tool: { toolName: 'filesystem', input: { op: 'write', path: 'label.txt', content: 'x' } } })
+    const saved = await liveClient.fetchLibraryWorkflow('', 'w')
+    const fetched = vi.spyOn(liveClient, 'fetchLibraryWorkflow')
+    fetched.mockResolvedValue({ ...saved, entry: { ...saved.entry, standing: [standing, { ...standing, key: 'k2', nodeId: 'read' }] } })
+    const askAgain = vi.spyOn(liveClient, 'askAgain').mockImplementation(async () => {
+      fetched.mockResolvedValue(saved)
+    })
+    fireEvent.focus(window)
+    expect(await screen.findByText(/It may write to label.txt/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Ask again' }))
+    expect(askAgain).toHaveBeenCalledWith('http://wee.test', 'w', 'k1')
+    await waitFor(() => expect(screen.queryByText('Runs without asking')).toBeNull())
+  })
+
   it('fills a field with the result of the step before it, and clears it', () => {
     open({ id: 'save', tool: { toolName: 'filesystem', input: { op: 'write', path: 'b' } } })
     const pick = screen.getByLabelText('Insert data for Content')
@@ -64,6 +86,22 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(screen.getByText('content from Read')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Remove the value of Content' }))
     expect(step('save').tool?.input.content).toBe('')
+  })
+
+  it('shows the address a run input holds, as text (REQ-UI-62)', () => {
+    open({ id: 'get', tool: { toolName: 'http', input: { method: 'GET', url: '${input:url}' } } })
+    expect(screen.getByText('Asked before each run.')).toBeInTheDocument()
+    act(() =>
+      useWorkspace.setState((s) => ({
+        documents: s.documents.map((doc) => ({
+          ...doc,
+          runSetup: { model: null, inputs: { url: 'https://github.com/o/r/pull/7' } },
+        })),
+      })),
+    )
+    expect(screen.getByLabelText('URL')).toHaveTextContent('https://github.com/o/r/pull/7')
+    expect(screen.getByText('From run input url')).toBeInTheDocument()
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
   })
 
   it('sends a JSON object as JSON and other data as text', async () => {

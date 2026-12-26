@@ -11,6 +11,7 @@ import {
   type RunModel,
 } from '../liveClient'
 import { useLive } from '../liveStore'
+import { useNeeds } from '../setupStatus'
 import {
   groupModelFamilies,
   isSmallModel,
@@ -19,7 +20,9 @@ import {
 } from '../modelSelection'
 import { CommandDialog } from './CommandDialog'
 import { StepIcon } from './StepIcon'
+import { WorkflowNeeds } from './WorkflowNeeds'
 import { WorkspaceDialog } from './WorkspaceDialog'
+import { Icon } from './Icon'
 
 const stepModels = 'steps'
 const manualModel = 'manual'
@@ -190,6 +193,8 @@ export function RunInputsModal({
     isSmallModel,
   )
   const qualityNote = smallModels[0] ? modelQualityNote(smallModels[0]) : null
+  const needs = useNeeds(model, values)
+  const failing = needs.find((need) => need.state === 'missing')
   const localCount = discovery.servers.reduce(
     (count, server) => count + server.models.length,
     0,
@@ -259,7 +264,9 @@ export function RunInputsModal({
         ? `Enter ${inputLabel(missing[0].name)} to run.`
         : missing.length
           ? `Fill in ${missing.length} required inputs.`
-          : ''
+          : failing
+            ? `${[...failing.steps, ...failing.sends].map(workflowLabel).join(' and ')} will fail without ${failing.label}.`
+            : ''
 
   return (
     <WorkspaceDialog
@@ -278,6 +285,16 @@ export function RunInputsModal({
           onSubmit(inputs, selection ?? undefined)
         }}
       >
+        {saveFeedback?.failed && (
+          <div className="dialog-message dialog-error" role="alert">
+            {saveFeedback.text}
+          </div>
+        )}
+        {error && (
+          <div className="dialog-message dialog-error" role="alert">
+            {error}
+          </div>
+        )}
         {inputs.length > 0 && (
           <fieldset className="prepare-inputs">
             <legend className="sr-only">Workflow inputs</legend>
@@ -463,6 +480,21 @@ export function RunInputsModal({
             )}
           </div>
         )}
+        {needs.length > 0 && (
+          <div className="prepare-field">
+            <div className="prepare-field-heading">
+              <h3>What this run uses</h3>
+              <button
+                type="button"
+                className="text-button"
+                onClick={onSourceSettings}
+              >
+                Open Settings
+              </button>
+            </div>
+            <WorkflowNeeds needs={needs} />
+          </div>
+        )}
         {autofix && (
           <div className="prepare-approval">
             <StepIcon name="person" />
@@ -476,8 +508,8 @@ export function RunInputsModal({
                 <summary>What it needs to apply and publish a fix</summary>
                 <ul>
                   <li>
-                    To apply it, start WEE with <code>WEE_WORKSPACE_ROOT</code>{' '}
-                    set to a disposable checkout of the target Go repository.
+                    To apply it, set the workspace root in Settings to a
+                    disposable checkout of the target Go repository.
                   </li>
                   <li>
                     To publish it, set up a GitHub connection that can write to
@@ -485,20 +517,11 @@ export function RunInputsModal({
                   </li>
                 </ul>
                 <button type="button" className="btn" onClick={onSourceSettings}>
+                  <Icon name="settings" />
                   Configure GitHub
                 </button>
               </details>
             </div>
-          </div>
-        )}
-        {saveFeedback?.failed && (
-          <div className="dialog-message dialog-error" role="alert">
-            {saveFeedback.text}
-          </div>
-        )}
-        {error && (
-          <div className="dialog-message dialog-error" role="alert">
-            {error}
           </div>
         )}
       </form>
@@ -537,6 +560,7 @@ export function RunInputsModal({
           className="btn btn-primary"
           disabled={!canRun || busy || savingSetup}
         >
+          <Icon name="play" />
           {busy ? 'Starting…' : 'Run'}
         </button>
       </div>

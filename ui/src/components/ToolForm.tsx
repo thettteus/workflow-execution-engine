@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
+import { standingScope } from '../core/approvals'
 import { workflowLabel } from '../core/labels'
 import type { Node as WFNode } from '../core/model'
 import {
@@ -12,6 +13,7 @@ import {
   type ValueChoice,
 } from '../core/steps'
 import type { ToolAccess } from '../liveClient'
+import { useInputValues } from '../runInputs'
 import { useWorkspace } from '../store'
 import { useToolAccess } from '../toolAccess'
 import { useKnownWorkers } from '../workerModels'
@@ -43,7 +45,7 @@ export function ToolForm({
   children?: ReactNode
 }) {
   const choices = useValueChoices(node.id)
-  const access = useToolAccess()
+  const { access, standing, askAgain } = useToolAccess()
   const toolName = node.tool?.toolName ?? ''
   const input = node.tool?.input ?? {}
   const set = (changes: Input) =>
@@ -62,6 +64,22 @@ export function ToolForm({
         <Permission node={node} access={access} />
       )}
       <div className="rows">
+        {standing
+          .filter((approval) => approval.nodeId === node.id)
+          .map(({ key, mutation, approvedAt }) => (
+            <div key={key}>
+              <span className="row-text">
+                <strong>Runs without asking</strong>
+                <small>
+                  It may {standingScope(mutation)}. You approved this on{' '}
+                  {new Date(approvedAt).toLocaleDateString()}.
+                </small>
+              </span>
+              <button type="button" className="btn" onClick={() => askAgain(key)}>
+                Ask again
+              </button>
+            </div>
+          ))}
         {toolName === 'http' && <WebOptions input={input} set={set} />}
         {children}
       </div>
@@ -386,6 +404,7 @@ function useValueChoices(id: string): ValueChoice[] {
     ),
   )
   const workers = useKnownWorkers(sources.map((node) => node.worker ?? ''))
+  const given = useInputValues()
   return useMemo(
     () => [
       ...sources.flatMap((node, i) =>
@@ -400,8 +419,9 @@ function useValueChoices(id: string): ValueChoice[] {
         value: `\${input:${name}}`,
         label: name,
         from: 'Asked before a run',
+        given: given[name] ?? '',
       })),
     ],
-    [sources, workers, inputs],
+    [sources, workers, inputs, given],
   )
 }

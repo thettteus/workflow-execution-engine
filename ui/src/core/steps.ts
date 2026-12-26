@@ -1,12 +1,12 @@
 import { workflowLabel } from './labels'
-import { nodeKind, type Node as WFNode, type Worker } from './model'
+import { nodeKind, type ContextPolicy, type Node as WFNode, type Worker } from './model'
 
 // Everything the editor says about a step in plain words: what kinds there
 // are, what each does, and what the next one can use from it.
 
 export type StepIconName = 'ai' | 'files' | 'terminal' | 'http' | 'git' | 'tool'
   // Used by the docs and Settings only.
-  | 'person' | 'limit' | 'bell' | 'app' | 'code'
+  | 'person' | 'limit' | 'bell' | 'app' | 'code' | 'key'
 
 export interface StepAction {
   /** Also the name a new step starts with. */
@@ -178,52 +178,71 @@ export function readReference(value: string): string | null {
   return path.length > 0 ? `${path.join('.')} from ${name}` : `result of ${name}`
 }
 
-const shown = (value: string) => readReference(value) ?? value
+/** givenValue is what a ${input:...} reference holds, once it is known. */
+export function givenValue(value: string, inputs: Record<string, string>): string | undefined {
+  const inner = reference.exec(value.trim())?.[1]
+  return inner?.startsWith('input:') ? inputs[inner.slice(6)] || undefined : undefined
+}
 
-/** describeStep says what a tool step does, and what it still needs. */
-export function describeStep(node: WFNode): { does: string; needs?: string } {
-  const input = node.tool?.input ?? {}
-  switch (node.tool?.toolName) {
-    case 'filesystem': {
-      const path = text(input.path)
-      const op = text(input.op) || 'list'
-      if (op === 'list')
-        return { does: path === '' || path === '.' ? 'List the workspace folder' : `List ${shown(path)}` }
-      if (!path) return { does: op === 'write' ? 'Write a file' : 'Read a file', needs: 'Choose the file' }
-      return { does: `${op === 'write' ? 'Write' : 'Read'} ${shown(path)}` }
+export interface StepSummary {
+  /** What a tool step does, in the words of the step picker. */
+  action: string
+  /** What it does it to. */
+  target: string
+  /** The target is a path, an address, a command or a name, to read letter by letter. */
+  exact?: boolean
+  /** What is missing for it to run. */
+  needs?: string
+}
+
+const workspaceFolder = 'The workspace folder'
+
+/** describeStep says what a tool step does and to what, and what it still
+ *  needs. A run input is shown by its value when that is in `inputs`. */
+export function describeStep(node: WFNode, inputs: Record<string, string> = {}): StepSummary {
+  if (!node.tool)
+    return { action: stepLook(node).label, target: '', needs: node.worker ? undefined : 'Choose what it does' }
+  const { toolName, input } = node.tool
+  const op = text(input.op) || (toolName === 'filesystem' ? 'list' : 'status')
+  const method = text(input.method) || 'GET'
+  const known = stepActions.find(
+    ({ tool }) =>
+      tool?.toolName === toolName &&
+      (toolName === 'http' ? tool.input.method === method : tool.input.op === undefined || tool.input.op === op),
+  )
+  const about = (value: unknown, needs?: string): StepSummary => {
+    const typed = text(value)
+    const given = givenValue(typed, inputs)
+    const named = given === undefined ? readReference(typed) : null
+    return {
+      action: known?.label ?? toolName,
+      target: named ? named[0].toUpperCase() + named.slice(1) : (given ?? typed).replace(/^https?:\/\//, ''),
+      exact: named === null,
+      needs: typed ? undefined : needs,
     }
-    case 'terminal': {
-      const command = text(input.command)
-      return command
-        ? { does: joinCommand(command, input.args) }
-        : { does: 'Run a command', needs: 'Type the command' }
-    }
-    case 'http': {
-      const url = text(input.url)
-      const verb = input.method === 'POST' ? 'Send to' : 'Get'
-      return url
-        ? { does: `${verb} ${shown(url).replace(/^https?:\/\//, '')}` }
-        : { does: `${verb} a URL`, needs: 'Type the URL' }
-    }
+  }
+  const folder = { ...about(''), target: workspaceFolder, exact: false }
+  switch (toolName) {
+    case 'filesystem':
+      if (op === 'list') return ['', '.'].includes(text(input.path)) ? folder : about(input.path)
+      return about(input.path, 'Choose the file')
+    case 'terminal':
+      return about(input.command && joinCommand(text(input.command), input.args), 'Type the command')
+    case 'http':
+      return about(input.url, 'Type the URL')
     case 'git':
-      switch (input.op) {
-        case 'diff':
-          return { does: 'Show changes' }
+      switch (op) {
         case 'add':
-          return Array.isArray(input.paths) && input.paths.length > 0
-            ? { does: `Stage ${input.paths.map((p) => shown(String(p))).join(', ')}` }
-            : { does: 'Stage files', needs: 'Choose the files' }
+          return about(Array.isArray(input.paths) ? input.paths.join(', ') : '', 'Choose the files')
         case 'commit':
-          return text(input.message)
-            ? { does: `Commit: ${shown(text(input.message))}` }
-            : { does: 'Commit', needs: 'Write the message' }
+          return { ...about(input.message, 'Write the message'), exact: false }
         case 'branch':
-          return { does: text(input.name) ? `Create branch ${shown(text(input.name))}` : 'List branches' }
+          return text(input.name) ? about(input.name) : { ...folder, action: 'List branches' }
         default:
-          return { does: 'List changed files' }
+          return folder
       }
     default:
-      return { does: node.tool ? `Use ${node.tool.toolName}` : '' }
+      return { ...about(''), exact: false }
   }
 }
 
@@ -252,6 +271,8 @@ export interface ValueChoice {
   from: string
   /** The icon of the step it comes from. */
   icon?: StepIconName
+  /** What a run input holds, empty while nobody gave it. */
+  given?: string
 }
 
 /** outputsOf names what a finished step hands to the ones after it. */
@@ -264,6 +285,21 @@ export function outputsOf(node: WFNode, worker?: Worker | null): string[] {
   if (toolName === 'filesystem' && input.op !== 'read')
     return input.op === 'write' ? ['bytesWritten'] : ['entries']
   return tools[toolName]?.outputs ?? []
+}
+
+/** whatItReads names the results an AI step is given, of the steps connected
+ *  before it. */
+export function whatItReads(policy: ContextPolicy | undefined, before: string[]) {
+  if (policy?.mode === 'none') return 'Nothing'
+  const chosen = policy?.params?.artifacts
+  const steps =
+    policy?.mode === 'artifacts'
+      ? before.filter((id) => chosen?.includes(id))
+      : before
+  if (steps.length === 0)
+    return before.length === 0 ? 'Nothing connected' : 'Nothing chosen'
+  const names = steps.map(workflowLabel).join(', ')
+  return policy?.mode === 'diff-only' ? `Code changes from ${names}` : names
 }
 
 /** stepId turns a typed name into an ID that ${step.field} can point to. */
@@ -324,14 +360,25 @@ export function notAllowed(
       : { list: 'terminal', name }
   }
   if (node.tool?.toolName !== 'http') return null
+  const hosts = hostsOf(input)
+  if (hosts.some((host) => hostAllowed(host, access.hosts))) return null
+  return hosts.length > 0 ? { list: 'http', name: hosts[0] } : null
+}
+
+/** The hosts a web request goes to. A rewritten address goes to the new one. */
+export function hostsOf(
+  input: Record<string, unknown>,
+  inputs: Record<string, string> = {},
+): string[] {
+  const rules = (Array.isArray(input.urlRewrite) ? input.urlRewrite : []) as { replace?: unknown }[]
   const url = text(input.url)
-  // A rewritten address is only known in the run too.
-  if (readReference(url) || input.urlRewrite || !URL.canParse(url)) return null
-  const name = new URL(url).hostname
-  // Same rule as core/tool/http: ".example.com" also allows its subdomains.
-  const allowed = access.hosts.some((entry) => {
+  const addresses = rules.length > 0 ? rules.map((rule) => String(rule.replace)) : [givenValue(url, inputs) ?? url]
+  return [...new Set(addresses.filter((it) => URL.canParse(it)).map((it) => new URL(it).hostname))].filter(Boolean)
+}
+
+/** The rule of core/tool/http: ".example.com" also allows its subdomains. */
+export const hostAllowed = (name: string, hosts: string[]) =>
+  hosts.some((entry) => {
     const host = entry.toLowerCase()
     return host.startsWith('.') ? name === host.slice(1) || name.endsWith(host) : name === host
   })
-  return allowed ? null : { list: 'http', name }
-}

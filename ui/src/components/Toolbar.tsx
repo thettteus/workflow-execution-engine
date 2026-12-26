@@ -21,19 +21,23 @@ import {
   useSaveFeedback,
 } from '../workspacePersistence'
 import { useLive } from '../liveStore'
+import { placeRun } from '../sessions'
 import { useWorkspace } from '../store'
 import {
   unsavedKeyOf,
   useDeclaredModelNames,
-  useDeclaredProviders,
+  useKnownWorkers,
   useUnsavedSteps,
 } from '../workerModels'
-import { useProviderKeys } from '../setupStatus'
+import { useInputValues } from '../runInputs'
+import { useNeeds } from '../setupStatus'
 import { describeStep, notAllowed } from '../core/steps'
 import { useToolAccess } from '../toolAccess'
 import { Menu } from './Menu'
 import { RunInputsModal } from './RunInputsModal'
+import { VersionHistory } from './VersionHistory'
 import { workflowLabel, documentName, inputLabel } from '../core/labels'
+import { Icon } from './Icon'
 
 // Toolbar is the Editor's single header row: what is open on the left, what you
 // can do with it on the right (REQ-UI-45). It also owns starting a run
@@ -86,8 +90,8 @@ export function Toolbar({
   const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
   const aiSteps = aiNodes.map((n) => n.id)
   const workerRefs = aiNodes.flatMap((n) => n.data.node.worker ?? [])
+  const definitions = useKnownWorkers(workerRefs)
   const declaredModels = useDeclaredModelNames(workerRefs)
-  const declaredProviders = useDeclaredProviders(workerRefs)
 
   const serverUrl = useLive((s) => s.serverUrl)
   const liveError = useLive((s) => s.error)
@@ -99,10 +103,11 @@ export function Toolbar({
   } | null>(null)
   const [starting, setStarting] = useState(false)
   const [runError, setRunError] = useState<string | null>(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const discovery = useLocalModels(serverUrl)
   const selectedModel = useWorkflowModel()
   const chooseModel = useModelPreferences((s) => s.choose)
-  const providerKeys = useProviderKeys(serverUrl)
+  const needs = useNeeds(selectedModel, useInputValues())
   const unsavedKeys = useUnsavedSteps(
     useShallow((s) => Object.keys(s).filter((key) => s[key])),
   )
@@ -112,17 +117,16 @@ export function Toolbar({
   const asksFor = (meta.inputs ?? []).filter(
     (d) => d.required && !d.default && !document?.runSetup?.inputs?.[d.name],
   )
-  const missingKeys =
-    aiSteps.length > 0 && providerKeys
-      ? Array.from(
-          new Set(
-            (selectedModel ? [selectedModel.provider] : declaredProviders)
-              .map((p) => providerKeys[p])
-              .filter((k) => k && !k.set)
-              .map((k) => k.env),
-          ),
-        )
-      : []
+  const noKey = needs.filter((need) => need.env && need.state === 'missing')
+  const missingKeys = [...new Set(noKey.map((need) => need.env))]
+  // The AI steps are said together: one key may serve all of them.
+  const failing = [
+    ...new Set(
+      noKey.flatMap(({ kind, steps }) =>
+        kind === 'model' ? ['AI steps'] : steps.map(workflowLabel),
+      ),
+    ),
+  ]
 
   async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -142,7 +146,11 @@ export function Toolbar({
   async function onRun() {
     if (!fileName || !activeId) return
     setRunError(null)
-    if ((meta.inputs?.length ?? 0) > 0 || aiSteps.length > 0) {
+    if (
+      (meta.inputs?.length ?? 0) > 0 ||
+      aiSteps.length > 0 ||
+      missingKeys.length > 0
+    ) {
       if (document?.libraryId) {
         try {
           await openLibraryDocument(serverUrl, document.libraryId)
@@ -217,11 +225,10 @@ export function Toolbar({
       const doc = savedDocument(id)
       if (!doc) return
       const nodeIds = doc.nodes.map((node) => node.id)
-      if (model) await run(path, nodeIds, values, model)
-      else if (values) await run(path, nodeIds, values)
-      else await run(path, nodeIds)
-      if (useLive.getState().error)
+      const started = await run(path, nodeIds, values, model)
+      if (!started)
         throw new Error(useLive.getState().error ?? 'Could not start the run.')
+      placeRun(started, id)
       closeRunSetup()
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
@@ -233,7 +240,7 @@ export function Toolbar({
   }
 
   const hasWorkflow = nodes.length > 0
-  const access = useToolAccess()
+  const { access } = useToolAccess()
   const hasServerAddress = serverUrl.trim().length > 0
   const preparing = Boolean(
     activeId &&
@@ -262,6 +269,7 @@ export function Toolbar({
       }
     })
     .find(({ why }) => why)
+  const unwritten = aiNodes.find((_, i) => definitions[i] === null)?.data.node
   const unsaved = aiNodes.find(({ data: { node } }) =>
     unsavedKeys.includes(
       unsavedKeyOf(serverUrl, { fileName, activeDocumentId: activeId }, node),
@@ -272,6 +280,17 @@ export function Toolbar({
       'To run this draft, export it into the server’s workflow folder and import that file.'
     ) : hasWorkflow && !hasServerAddress ? (
       'Set the server address in Settings before starting a run.'
+    ) : unwritten ? (
+      <span className="workflow-run-warning" role="status">
+        <mark>{workflowLabel(unwritten.id)} is not saved yet</mark>, so the
+        workflow cannot run.
+        <button
+          type="button"
+          onClick={() => useWorkspace.getState().selectNode(unwritten.id)}
+        >
+          Open step
+        </button>
+      </span>
     ) : unsaved ? (
       <span className="workflow-run-warning" role="status">
         <mark>{workflowLabel(unsaved.id)} has unsaved changes</mark>. A run uses
@@ -289,9 +308,9 @@ export function Toolbar({
           {missingKeys.join(' and ')} {missingKeys.length === 1 ? 'is' : 'are'}{' '}
           not set
         </mark>
-        , so AI steps will fail.
-        <button type="button" onClick={onOpenSettings}>
-          Add key in Settings
+        , so {failing.join(' and ')} will fail.
+        <button type="button" onClick={() => void onRun()}>
+          Add key
         </button>
       </span>
     ) : blocked ? (
@@ -334,19 +353,22 @@ export function Toolbar({
             >
               <h1 className="sr-only">{title}</h1>
               {document?.libraryId && (
-                <span
+                <button
+                  type="button"
                   className="workflow-save-state"
+                  onClick={() => setHistoryOpen(true)}
                   data-state={
                     saveError ? 'error' : document.dirty ? 'pending' : 'saved'
                   }
-                  title={`Version ${meta.version}, ${nodes.length} ${nodes.length === 1 ? 'step' : 'steps'}`}
+                  title={`Version history. Version ${meta.version}, ${nodes.length} ${nodes.length === 1 ? 'step' : 'steps'}`}
                 >
+                  <Icon name="history" />
                   {saveError
                     ? 'Save failed'
                     : document.dirty
                       ? 'Saving…'
                       : 'Saved'}
-                </span>
+                </button>
               )}
               {onToggleWorkflowDetails && (
                 <button
@@ -355,21 +377,35 @@ export function Toolbar({
                   className="btn"
                   aria-expanded={workflowDetailsOpen}
                   aria-controls="workflow-details"
+                  title="Details"
                   onClick={onToggleWorkflowDetails}
                 >
+                  <Icon name="panel" />
                   Details
                 </button>
               )}
               <Menu
                 label="More workflow actions"
                 items={[
-                  { label: 'Browse templates', onSelect: onOpenTemplates },
+                  {
+                    label: 'Version history',
+                    icon: 'history',
+                    onSelect: () => setHistoryOpen(true),
+                    disabled: !document?.libraryId,
+                  },
+                  {
+                    label: 'Browse templates',
+                    icon: 'templates',
+                    onSelect: onOpenTemplates,
+                  },
                   {
                     label: 'Import workflow',
+                    icon: 'folder',
                     onSelect: () => fileRef.current?.click(),
                   },
                   {
                     label: 'Export workflow',
+                    icon: 'download',
                     onSelect: onExport,
                     disabled: !hasWorkflow,
                   },
@@ -382,6 +418,7 @@ export function Toolbar({
                 ref={runButtonRef}
                 disabled={!fileName || !hasServerAddress || starting}
               >
+                <Icon name="play" />
                 {starting ? 'Starting…' : 'Run'}
               </button>
             </div>
@@ -406,6 +443,7 @@ export function Toolbar({
               ).catch(() => {})
             }
           >
+            <Icon name="refresh" />
             Retry save
           </button>
         </div>
@@ -422,10 +460,18 @@ export function Toolbar({
           <span title={issueText ?? undefined}>{issue.detail}</span>
           {issue.label === 'Provider setup needed' && (
             <button className="btn" type="button" onClick={onOpenSettings}>
+              <Icon name="settings" />
               Open Settings
             </button>
           )}
         </div>
+      )}
+      {historyOpen && document?.libraryId && (
+        <VersionHistory
+          libraryId={document.libraryId}
+          name={title}
+          onClose={() => setHistoryOpen(false)}
+        />
       )}
       {preparing && fileName && activeId && (
         <RunInputsModal

@@ -275,8 +275,7 @@ describe('Inspector', () => {
             tokens: 10,
             cached: false,
             retries: 0,
-            startedAt: 1000,
-            endedAt: 3000,
+            turns: [{ from: 1000, to: 3000 }],
           },
         },
       },
@@ -463,6 +462,7 @@ describe('Inspector', () => {
             tokens: 10,
             cached: false,
             retries: 1,
+            turns: [],
           },
         },
       },
@@ -496,7 +496,7 @@ describe('Inspector', () => {
         nodes: {
           review: {
             id: 'review', status: 'failed', error: 'the model did not answer',
-            costUsd: 0, tokens: 0, cached: false, retries: 0,
+            costUsd: 0, tokens: 0, cached: false, retries: 0, turns: [],
           },
         },
       },

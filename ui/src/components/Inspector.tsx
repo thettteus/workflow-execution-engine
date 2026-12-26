@@ -11,9 +11,9 @@ import {
   resolvedToolVersion,
 } from '../core/audit'
 import type { WorkflowMeta } from '../core/graph'
-import { emptyLive, type LiveState } from '../core/live'
+import { emptyLive, tookMs, type LiveState } from '../core/live'
 import { signal } from '../core/status'
-import { stepId, stepLook } from '../core/steps'
+import { stepId, stepLook, whatItReads } from '../core/steps'
 import {
   nodeKind,
   type Budget,
@@ -22,6 +22,8 @@ import {
   type Node as WFNode,
 } from '../core/model'
 import { useLive } from '../liveStore'
+import { useInputValues } from '../runInputs'
+import { useNeeds } from '../setupStatus'
 import { useWorkspace } from '../store'
 import {
   modelPreferenceKey,
@@ -31,6 +33,7 @@ import {
 import { persistStepVersion } from '../workspacePersistence'
 import { dirOf, unsavedKeyOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
+import { Breakable } from './Breakable'
 import { StepMenu } from './StepMenu'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
@@ -39,6 +42,8 @@ import { RunMark } from './RunMark'
 import { StepIcon } from './StepIcon'
 import { ToolForm } from './ToolForm'
 import { WorkerEditor } from './WorkerEditor'
+import { WorkflowNeeds } from './WorkflowNeeds'
+import { Icon } from './Icon'
 
 // Inspector is the right pane: the selected step's settings and, apart from
 // them, what it did in the run on screen (REQ-UI-03) — or the workflow's own
@@ -46,18 +51,22 @@ import { WorkerEditor } from './WorkerEditor'
 // panel, never a modal (M1.13's one hard rule).
 export function Inspector({
   width = 320,
+  step,
   onAskAI,
   actions,
 }: {
   width?: number | string
-  onAskAI?: () => void
+  /** The step on screen, null for the workflow. Unset follows the canvas. */
+  step?: string | null
+  onAskAI?: (step: string) => void
   actions?: ReactNode
 }) {
   const documentId = useWorkspace((s) => s.activeDocumentId)
   const libraryId = useWorkspace(
     (s) => s.documents.find((doc) => doc.id === documentId)?.libraryId,
   )
-  const selectedId = useWorkspace((s) => s.selectedNodeId)
+  const chosen = useWorkspace((s) => s.selectedNodeId)
+  const selectedId = step === undefined ? chosen : step
   const nodes = useWorkspace((s) => s.nodes)
   const fileName = useWorkspace((s) => s.fileName)
   const updateNodeBody = useWorkspace((s) => s.updateNodeBody)
@@ -171,8 +180,15 @@ function WorkflowInspector({
     (n) => n.status === 'cached',
   ).length
 
+  const needs = useNeeds(useWorkflowModel(), useInputValues())
+
   return (
     <div className="space-y-3">
+      {needs.length > 0 && (
+        <Section title="What it uses">
+          <WorkflowNeeds needs={needs} />
+        </Section>
+      )}
       <Section title="Limits of a run">
         <Limits
           budget={meta.budget}
@@ -233,9 +249,7 @@ function WorkflowInspector({
                 className="flex items-baseline gap-1.5 font-mono text-xs"
               >
                 <dt className="text-neutral-500">{name}</dt>
-                <dd className="truncate text-neutral-800" title={value}>
-                  {value}
-                </dd>
+                <dd className="min-w-0 break-all text-neutral-800">{value}</dd>
               </div>
             ))}
           </dl>
@@ -326,7 +340,7 @@ function NodeInspector({
   unsavedKey: string
   showResult: boolean
   onShowResult: (show: boolean) => void
-  onAskAI?: () => void
+  onAskAI?: (step: string) => void
   onNodeChange: (next: WFNode) => void
 }) {
   const kind = nodeKind(node)
@@ -351,6 +365,13 @@ function NodeInspector({
   const status = liveNode?.status ?? record?.state
   const hasResult = status !== undefined || nodeEvents.length > 0
   const onResult = hasResult && showResult
+
+  const uses = useNeeds(useWorkflowModel(), useInputValues()).filter(
+    ({ kind, state, steps, optional }) =>
+      state &&
+      ['model', 'key', 'connection'].includes(kind) &&
+      [...steps, ...optional].includes(node.id),
+  )
 
   const definition = (
     <NodeDefinitionEditor node={node} kind={kind} onNodeChange={onNodeChange} />
@@ -416,7 +437,7 @@ function NodeInspector({
             dir={dir}
             serverUrl={serverUrl}
             unsavedKey={unsavedKey}
-            onAskAI={documentId ? onAskAI : undefined}
+            onAskAI={documentId && onAskAI ? () => onAskAI(node.id) : undefined}
             onWorkerRefChange={(newRef) =>
               onNodeChange({ ...node, worker: newRef })
             }
@@ -462,22 +483,15 @@ function NodeInspector({
             <Part label="Advanced">{definition}</Part>
           </ToolForm>
         )}
+        {uses.length > 0 && (
+          <section className="field">
+            <h3 className="field-label">Key it uses</h3>
+            <WorkflowNeeds needs={uses} />
+          </section>
+        )}
       </div>
     </>
   )
-}
-
-function whatItReads(policy: ContextPolicy | undefined, before: string[]) {
-  if (policy?.mode === 'none') return 'Nothing'
-  const chosen = policy?.params?.artifacts
-  const steps =
-    policy?.mode === 'artifacts'
-      ? before.filter((id) => chosen?.includes(id))
-      : before
-  if (steps.length === 0)
-    return before.length === 0 ? 'Nothing connected' : 'Nothing chosen'
-  const names = steps.map(workflowLabel).join(', ')
-  return policy?.mode === 'diff-only' ? `Code changes from ${names}` : names
 }
 
 /** StepResult is what the step did in the run on screen. */
@@ -504,11 +518,11 @@ function StepResult({
     return from ? workflowLabel(from) : `${hash.slice(0, 12)}…`
   })
   const refused = events.filter((e) => e.type === 'ContractViolation').length
+  const called = events.findLast((e) => e.type === 'ToolCalled')?.payload?.input
+  const address = (called as { url?: unknown } | undefined)?.url
   // Static once the step ends: a ticking clock belongs to the Timeline.
-  const took =
-    live?.startedAt != null && live.endedAt != null
-      ? `${((live.endedAt - live.startedAt) / 1000).toFixed(1)}s`
-      : undefined
+  const ms = live && tookMs(live)
+  const took = ms === undefined ? undefined : `${(ms / 1000).toFixed(1)}s`
   const answeredBy = live?.model
   const measures = isAI
     ? [
@@ -523,7 +537,9 @@ function StepResult({
       <div className="step-outcome">
         <RunMark state={status === 'cached' ? 'succeeded' : (status ?? '')} />
         <span className="row-text">
-          <strong>{outcomes[status ?? ''] ?? 'Not finished'}</strong>
+          <strong>
+            {live?.rejected ? 'Rejected' : (outcomes[status ?? ''] ?? 'Not finished')}
+          </strong>
           <small>{measures.filter(Boolean).join(' · ')}</small>
         </span>
       </div>
@@ -536,10 +552,18 @@ function StepResult({
           right fields, so wee asked again.
         </p>
       )}
+      {typeof address === 'string' && (
+        <section className="field">
+          <h3 className="field-label">URL</h3>
+          <p className="setup-value">
+            <Breakable text={address} />
+          </p>
+        </section>
+      )}
       {status !== 'failed' && (record || status === 'succeeded' || status === 'cached') && (
         <section className="field">
           <h3 className="field-label">Output</h3>
-          <ArtifactViewer record={record} />
+          <ArtifactViewer record={record} name={node.id} step={node.id} />
         </section>
       )}
       <div className="rows">
@@ -556,7 +580,7 @@ function StepResult({
                   label="Answered by"
                   value={
                     live?.escalations
-                      ? `${answeredBy} · ${live.escalations} escalations`
+                      ? `${answeredBy}, after ${frozen.model} gave the wrong format`
                       : answeredBy
                   }
                 />
@@ -593,7 +617,7 @@ function StepResult({
         )}
         {events.length > 0 && (
           <Part label="Events" value={events.length}>
-            <EventList events={events} fixedNodeId={node.id} />
+            <EventList events={events} />
           </Part>
         )}
       </div>
@@ -899,6 +923,7 @@ function RunInputs({
           onChange([...inputs, { name, required: true }])
         }}
       >
+        <Icon name="plus" />
         Add input
       </button>
     </div>
