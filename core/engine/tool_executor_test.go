@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -180,6 +181,23 @@ func TestToolExecutorEmitsEventPair(t *testing.T) {
 	}
 	if len(events) != 2 || events[0] != domain.ToolCalled || events[1] != domain.ToolResult {
 		t.Errorf("events = %v, want [ToolCalled ToolResult]", events)
+	}
+}
+
+// TestToolFailureKeepsTheToolsOwnHint: one hint, the one of the tool that knows
+// what went wrong, in the text and in the recorded diagnostic.
+func TestToolFailureKeepsTheToolsOwnHint(t *testing.T) {
+	ft := &fakeTool{name: "fake", execFn: func(context.Context, json.RawMessage) (json.RawMessage, error) {
+		return nil, diagnostic.Wrap(errors.New("status 401"), diagnostic.KindTool, "http_status", "", "http.response", "no entry", "save a valid key")
+	}}
+	node := domain.Node{ID: "run", Tool: &domain.ToolCall{ToolName: "fake", Input: map[string]any{}}}
+	_, err := engine.NewToolExecutor(registryWith(ft)).Execute(context.Background(), engine.NodeRequest{Node: node})
+	d, ok := diagnostic.From(err)
+	if !ok || d.LikelyFix != "save a valid key" || d.NodeID != "run" {
+		t.Fatalf("diagnostic = %+v", d)
+	}
+	if got := err.Error(); strings.Count(got, "likely fix") != 1 || !strings.Contains(got, "no entry: status 401") {
+		t.Errorf("error = %q", got)
 	}
 }
 

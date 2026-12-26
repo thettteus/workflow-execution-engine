@@ -112,7 +112,10 @@ func Invoke(ctx context.Context, t Tool, input json.RawMessage, emit Emit, now f
 	durationMs := now().Sub(start).Milliseconds()
 
 	if err != nil {
-		err = diagnostic.Wrap(err, diagnostic.KindTool, "tool_execute_failed", "", "tool.execute", "tool execution failed", "check the tool sandbox configuration and local resource availability")
+		// A tool that knows what went wrong has already said what to do.
+		if _, known := diagnostic.From(err); !known {
+			err = diagnostic.Wrap(err, diagnostic.KindTool, "tool_execute_failed", "", "tool.execute", "tool execution failed", "check the tool sandbox configuration and local resource availability")
+		}
 		emit(domain.ToolResult, map[string]any{"tool": t.Name(), "error": err.Error(), "diagnostic": diagnostic.Payload(err, ""), "durationMs": durationMs})
 		return nil, err
 	}

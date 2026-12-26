@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
@@ -167,7 +168,9 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if req.FailOnStatus && (resp.StatusCode < 200 || resp.StatusCode >= 300) {
-		return nil, fmt.Errorf("http: request returned status %d for %s: %s", resp.StatusCode, displayURL(u), previewBody(body))
+		err := fmt.Errorf("http: request returned status %d for %s: %s", resp.StatusCode, displayURL(u), previewBody(body))
+		message, fix := explainStatus(resp.StatusCode)
+		return nil, diagnostic.Wrap(err, diagnostic.KindTool, "http_status", "", "http.response", u.Hostname()+" "+message, fix)
 	}
 
 	if len(req.Fields) > 0 {
@@ -267,8 +270,33 @@ func displayURL(u *url.URL) string {
 	return clone.String()
 }
 
+// explainStatus says what a failed answer means and what a person can do.
+func explainStatus(status int) (message, fix string) {
+	switch {
+	case status == http.StatusUnauthorized:
+		return "did not accept the key or token, or got none", "save a valid one in Settings, or clear it there if the address is public, then resume the run"
+	case status == http.StatusForbidden:
+		return "refused the request", "check that the key or token has permission for this, and that the request limit was not reached, then resume the run"
+	case status == http.StatusNotFound:
+		return "found nothing at this address", "check the address, and that the key or token can see it if it is private"
+	case status == http.StatusTooManyRequests || status >= 500:
+		return "could not answer now", "resume the run later"
+	default:
+		return "did not accept the request", "correct the request of this step"
+	}
+}
+
+// previewBody prefers the one sentence of a JSON error to the JSON around it,
+// unless the answer also lists details.
 func previewBody(body []byte) string {
+	var said struct {
+		Message string          `json:"message"`
+		Errors  json.RawMessage `json:"errors"`
+	}
 	s := strings.TrimSpace(string(body))
+	if json.Unmarshal(body, &said) == nil && said.Message != "" && said.Errors == nil {
+		s = said.Message
+	}
 	if len(s) > 300 {
 		return s[:300] + "..."
 	}
