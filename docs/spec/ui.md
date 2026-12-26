@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..43 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..42 and REQ-UI-44..64 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -67,9 +67,8 @@ cache hits visually distinct.
   (`Canvas.tsx`/`WorkflowNode.tsx`, cached distinct from succeeded), animated edges into a currently-running
   node, a Gantt-style timeline with parallel lanes and a live running-cost ticker (`Timeline.tsx`), and
   artifacts/logs filling in as their events arrive. `src/liveClient.ts` wraps the browser's built-in
-  `WebSocket`; `src/liveStore.ts` is the zustand slice components read. Disclosed regression from ADR 0009:
-  unlike `EventSource`, `WebSocket` does not auto-reconnect — a dropped connection is terminal (see ADR
-  0010's Consequences).
+  `WebSocket`; `src/liveStore.ts` is the zustand slice components read. Unlike `EventSource`, `WebSocket` does
+  not connect again by itself (see ADR 0010's Consequences); since M2.18 the UI does it (REQ-UI-56).
 - **Verified by:** `core/server` (`server_test.go`: replay-then-close-on-terminal, live tailing of events
   appended after connect, list/audit derive state from the log, CORS on the plain-JSON routes, `POST
   /api/run` wiring and its 501 when unconfigured — all dialed with `coder/websocket`'s own client); `cli/cmd`
@@ -156,8 +155,8 @@ new document from a "+" affordance, show an unsaved-edit indicator per tab, and 
 closing a tab with unsaved edits or a running execution — without introducing page navigation.
 - **Rationale:** ADR 0015 refines "one workspace"; distinct from the execution/run tabs, which continue to
   track watched executions.
-- **Delivered by:** M2.10. **Verified by:** `WorkspaceTabs.tsx`, `store.test.ts` document/dirty-state case,
-  `pnpm --dir ui test`.
+- **Delivered by:** M2.10. **Verified by:** `WorkspaceTabs.test.tsx` (unsaved edits, a run that goes on),
+  `store.test.ts` document/dirty-state case.
 
 ### REQ-UI-10 — Command palette as the interaction spine
 The UI's command palette (⌘K) shall expose every primary action — run, cancel, open/create document,
@@ -236,7 +235,9 @@ one line with its name, address, and whether its key is set, and open to its fie
 added shall start open. An on/off setting shall be a switch, and a setting that depends on another shall show
 only while that one is on. The Orchestrator shall open Settings on the section the user picked. Closing Settings
 shall save what was edited, a typed key included. When something cannot be saved, Settings shall stay open and
-say what.
+say what. A save shall be confirmed only once everything is saved, keys included, beside what was saved and on the
+button. The confirmation shall give way to "Unsaved changes" at the next change. The browser shall not be offered a
+key field to fill, since closing would save what it put there.
 - **Delivered by:** M2.18. **Verified by:** `SettingsModal.test.tsx`, `WorkspaceDialog.test.tsx`,
   `Orchestrator.test.tsx`.
 
@@ -284,12 +285,11 @@ When a run records results, the UI shall explain how to open them from the canva
 ### REQ-UI-22 — Responsive workspace hierarchy
 The UI shall group workflow actions separately from workspace utilities and keep workflow details and
 run activity reachable on narrow screens in either theme.
-Before an execution starts, run activity shall stay collapsed while keeping History reachable.
-The UI shall reveal activity when it receives a started execution, or when the user opens the panel.
-A pending connection or background audit fetch shall not expand it. The Inspector shall
-open when a node is selected or the user requests workflow details.
+Run activity shall be one line under the canvas: History before a run, then how the run goes, how many steps are
+done, and what stops it or goes on with it. Only the user shall open it, close it, or change its tab. The
+canvas already shows the run. The Inspector shall open when a node is selected or the user requests workflow details.
 - **Delivered by:** M2.15. **Verified by:** `Toolbar.test.tsx` action groups, `App.test.tsx` idle layout
-  and inspector controls, `App.live.test.tsx` idle connection and execution start, and `liveStore.test.ts`
+  and inspector controls, `App.live.test.tsx` the line of a run, and `liveStore.test.ts`
   audit completion after tab close. The full responsive and keyboard walkthrough remains pending.
 
 ### REQ-UI-23 — Workspace entry, tab labels, and guided tour
@@ -369,21 +369,45 @@ its commands or calls and what each one does.
   (`core/docs.test.ts`, `DocsView.test.tsx`).
 
 ### REQ-UI-30 — Approval review
-When an execution pauses at an approval checkpoint, the UI shall open run activity, mark the paused node on
-the canvas as waiting for a decision, notify the user, and show a review panel. The panel shall show the
+When an execution pauses at an approval checkpoint, the UI shall mark the paused node on the canvas as waiting
+for a decision, bring it into view, and show a review panel beside the canvas. The panel shall show the
 operation, the affected paths or request, the complete proposed change (a diff for file writes), and the
 remaining budget, and shall offer approve, request changes with required feedback when the checkpoint has a
 revision target and rounds remain, and reject with an optional reason.
-- **Rationale:** the M2.5 decision strip was easy to miss and truncated the change it asked about.
-- **Delivered by:** M2.19. **Verified by:** `ui/src/components/ReviewPanel.test.tsx`,
+- A new file shall open as it reads, Markdown rendered and code in its colors, and a changed one on its diff. The
+  other view shall stay one press away. Nothing in the file shall run or load before it is approved.
+- When a web request publishes a text, such as a review, the panel shall show that text as it reads, before the
+  complete tool input.
+- When the checkpoint offers an edit (REQ-RUNTIME-10), the person shall be able to change the proposed text in the
+  diff (REQ-UI-58). The panel shall then say that the text is theirs and offer **Approve with my edits**.
+- When the workflow is saved in the library, the panel shall offer to let the approval stand (REQ-RUNTIME-11). It
+  shall name the one action that would no longer ask, and say when the text of a file would go unread.
+- What the person typed or changed shall stay while they look at something else, until the review is decided.
+- The question and its buttons shall stay on the screen while what is reviewed scrolls. On a low phone only the
+  buttons stay, so that there is room to read. Once the review is decided, the canvas shall have its room back and
+  stand where it was before.
+- The panel shall stand where the settings of a step do. It shall open by itself when the run stops for it and
+  close by itself once it is answered (REQ-UI-64), but shall not cover what the person is writing: a line over the
+  settings, or a notification beside the assistant, then leads to it. Put aside, the review shall wait on the card
+  of its step. On the page of a run it shall stand beside every tab. Run activity shall not carry it.
+- An answered review shall say how it was answered before it leaves, or before the next one takes its place, with
+  its buttons off meanwhile: a second click must not answer a change nobody read.
+- **Rationale:** the M2.5 decision strip was easy to miss and truncated the change it asked about. Inside Run
+  activity (M2.19) the review covered the canvas, moved the tabs of who was reading, and shared its place with the
+  controls of the run (owner decision, 2026-12-25).
+- **Delivered by:** M2.19; edits, and its place beside the canvas, in M2.18. **Verified by:** `ui/src/components/ReviewPanel.test.tsx`,
+  `ui/src/components/DiffView.test.tsx`,
   `ui/src/core/notifications.test.ts`, `ui/src/liveStore.test.ts`, and a browser pass against `wee serve`
   (request changes, revised proposal, approve; see PHASE-2-PLAN.md M2.19).
 
 ### REQ-UI-31 — Decision history
 For a live or recorded execution, the UI shall list every approval checkpoint with its node, operation,
-decision, time, round, and feedback or reason. History shall show a run that waits for a decision as
-waiting for a person.
-- **Delivered by:** M2.19. **Verified by:** `ui/src/core/approvals.test.ts`, the recorded-run case in
+decision, time, round, and feedback or reason, and say when a person approved with edits and when an approval of
+an earlier run answered. History shall show a run that waits for a decision as waiting for a person.
+- A run that ended because a person rejected a change shall say so, with their reason, in place of an error. It
+  shall offer Re-run and not Resume, because the rejected checkpoint stays rejected.
+- **Delivered by:** M2.19; edits and rejected runs in M2.18, with `Timeline.test.tsx`, `RunControls.test.tsx`,
+  `live.test.ts`, and `server.TestSummarizeNamesARejectedChange`. **Verified by:** `ui/src/core/approvals.test.ts`, the recorded-run case in
   `ui/src/components/ReviewPanel.test.tsx`, `server.TestEventsReplaysEveryFinishedSegment`, and the same
   browser pass.
 
@@ -456,16 +480,18 @@ be selected, in view, and named after its action, and adding it shall undo as on
 - **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`, `core/steps.test.ts`, `store.test.ts`.
 
 ### REQ-UI-51 — The assistant names what it changes
-Next to the message, the AI assistant shall state by name what the next request changes: the selected step,
-the whole open workflow, or a new workflow. It shall say what stays as it is, let the person switch, and show
-the same name on each sent request and on the button that saves. When a request was about one step and the
-draft changes other parts, the assistant shall list those parts before the draft can be saved.
-- **Rationale:** the step is an instruction to the model, not a limit WEE can enforce, so the person must see
-  both what was asked and what came back (REQ-AUTHOR-02).
+Next to the message, the AI assistant shall state by name what the next request changes: one step, the whole
+open workflow, or a new workflow. It shall say what stays as it is, let the person switch, and show the same
+name on each sent request and on the button that saves. Selecting a step on the canvas shall make it what the
+next request changes while the message is empty; leaving the step shall change nothing. When a request is about
+one step, only that step can change (REQ-AUTHOR-07): the assistant shall not save a draft that goes beyond it,
+and shall offer to ask again for the whole workflow.
+- **Rationale:** a person must know what a request can change before they send it.
 - **Delivered by:** M2.18. **Verified by:** `AssistantPanel.test.tsx`.
 
 ### REQ-UI-52 — Connections that explain the flow
-The canvas shall arrange connected steps from left to right and continue a long workflow on the next row. It
+The canvas shall arrange connected steps from left to right and continue a long workflow on the next row, in as
+few rows as the window shows whole. Only a connection with a condition shall take more room than others. It
 shall draw connections in right angles, around the steps whenever there is free space. A connection with a
 condition shall say it on the line in plain words, for example "if approved". After a run, the canvas shall
 show which connections the run followed, and mark the others and the steps it did not run without relying on
@@ -495,8 +521,11 @@ shall say what and start open. What few steps need shall be under one "Advanced"
   text from a local Markdown file read in the browser.
 - When the run on screen includes the step, its outcome, output, model, and events shall be under **Result**,
   apart from **Setup**. The setup of a step that failed shall say so and open the reason.
-- While an AI step has unsaved changes, the Editor shall say that a run uses its last saved version. The changes
+- While an AI step has unsaved changes, the Editor shall say that a run uses its last saved version, or, for a new
+  step that was never saved, that the workflow cannot run. The changes
   belong to that step only, even when another step uses the same definition, and stay with it when it is renamed.
+- An AI step shall show what an edit changes before it is saved, and what another version changes before the step
+  goes to it, as changes read in REQ-UI-39.
 - **Rationale:** the panel showed every field and the last run's output at once, so setting up a step meant
   finding the one field that mattered.
 - **Delivered by:** M2.18. A file fills the text in the expanded editor; it counts once applied. **Verified by:**
@@ -504,10 +533,178 @@ shall say what and start open. What few steps need shall be under one "Advanced"
   `App.test.tsx`.
 
 ### REQ-UI-39 — Step output viewer
-When a step has an output, the step shall offer to open it in a dialog that names the step and shows the
-output type, the cost of an AI step, and duration. The dialog shall render Markdown, format JSON, show diffs, and offer copy
-and download.
-- **Delivered by:** M2.18. **Verified by:** `NodeArtifactPreview.test.tsx`, `ArtifactViewer.test.tsx`.
+When a step has an output, the step shall say so on the canvas, show the start of it when the card has room, and
+open it in a dialog that names the step and shows the output type, the cost of an AI step, and duration. When
+the canvas card shows part of an output, it shall say how much of it, such as "3 of 8 fields".
+- The dialog, Run activity, and the step settings shall show an output the same way: Markdown rendered, a diff as
+  a diff, a file a step wrote as that file, a folder as files and folders, and a command, file, or Git result as
+  its text. The recorded JSON shall
+  stay one press away.
+- Each of them shall offer copy and download of what is on screen. A log entry shall offer copy too.
+- Every change of text, in an output, a review, a log, an evaluation case, a step, a version, or a draft of the
+  assistant, shall read as it does on a pull request: one box for each file with its name, state, and count of
+  added and removed lines, line numbers, removed lines in red with `−`, added lines in green with `+`, and the
+  changed words marked. A diff shall offer unified and split views where there is room for both.
+- A log row shall show, before it is opened, a mark at its start that says it opens, the start of what it carries,
+  and the number of lines folded, or of lines added and removed when it carries a diff. Retries in a row shall be
+  one row with their count.
+- The log of a run shall group its events by step, in the order the steps started, each group with the name, icon,
+  and state of the step's card, its number of events, and its duration. The step that failed shall start open, and
+  every step shall open or fold at once. Pointing at a group shall outline its card on the canvas, opening it shall
+  bring the card into view, and selecting a card shall open its group. Where the canvas is not on screen, the group
+  shall lead to it.
+- **Delivered by:** M2.18. **Verified by:** `NodeArtifactPreview.test.tsx`, `ArtifactViewer.test.tsx`,
+  `Timeline.test.tsx`, `RunLog.test.tsx`, `EventList.test.tsx`, `AssistantPanel.test.tsx`, `lineDiff.test.ts`.
+
+### REQ-UI-54 — Workflow version history
+The Editor shall list the saved versions of a workflow, newest first, with when each was saved, its short hash,
+and its version, and show what the selected one changed from the version before it. The definitions of its AI
+steps shall be part of what changed. The list shall open from the saved state in the header and from the file
+actions.
+- **Rationale:** every save keeps a version, but a person could not see them or tell one from the next.
+- **Delivered by:** M2.18. It reads versions; it does not restore one. **Verified by:** `VersionHistory.test.tsx`,
+  `definitionChanges.test.ts`.
+
+### REQ-UI-55 — What changed since it last worked
+A failed run shall say, in one line, whether its workflow, AI steps, or inputs differ from the last earlier run of
+the same workflow that succeeded, and open those changes and that run. When nothing differs, it shall say so. When
+the workflow never succeeded before, it shall say nothing.
+- **Rationale:** the first question about a failure is what changed. When nothing did, the cause is in what the
+  steps depend on.
+- **Delivered by:** M2.18. **Verified by:** `SinceItWorked.test.tsx`, `definitionChanges.test.ts`.
+
+### REQ-UI-56 — Each workflow keeps its own place
+Each open workflow shall keep its own run, the view of its panel and what is open and scrolled in it, its selected
+step, its place on the canvas, and its undo history. Going to another workflow shall change all of it together,
+and coming back shall find it as it was left. Runs of different workflows shall go on at the same time without
+changing each other.
+- The tab of each workflow shall say how its run stands, and whether AI is writing to it or left an unsaved draft.
+- A reload shall bring back each workflow's run, panel, selected step, and place on the canvas, and go on
+  following a run that is still going.
+- If the connection to the server drops, then the UI shall say so, keep what is on screen, and connect again by
+  itself.
+- **Rationale:** a person who works on two workflows at once must never lose their place in one because they
+  looked at the other, or read the status of one as the status of the other.
+- **Delivered by:** M2.18. **Verified by:** `sessions.test.ts`, `kept.test.tsx`, `store.test.ts`,
+  `liveStore.test.ts`, `WorkspaceTabs.test.tsx`.
+
+### REQ-UI-57 — Conversations that show the work
+Each saved workflow shall have its own conversation with the AI assistant, and a new workflow another. A request
+shall go on while the person works on something else, and two workflows may have one each at the same time. The
+person shall be able to start a new conversation at any time, and to find the earlier ones and their drafts.
+- While it works, the assistant shall show each thing it does as it happens (REQ-AUTHOR-06): what was sent, what
+  the model thinks and writes, the step it is on, what the checks found, and every further attempt, with time,
+  tokens, and cost. Afterwards these lines shall fold into one that opens again. The step being written shall be
+  marked on its card.
+- A request shall say by name what else it carries, such as the last run or unsaved edits, and let the person
+  leave each one out.
+- The person shall be able to stop a request, send it again, or take its text back to change it. A reload shall
+  bring back conversations and waiting drafts, and say when a request ended because the page closed.
+- The actions of a waiting draft shall stay in reach however long the conversation is. A request that fails shall
+  show the reason the model's provider or the server gave.
+- **Rationale:** a developer trusts what they can inspect. A spinner hides whether the model is slow, stuck, or on
+  its second attempt.
+- **Delivered by:** M2.18. The last 30 conversations stay in the browser. **Verified by:**
+  `AssistantPanel.test.tsx`, `assistantStore.test.ts`, `partialAnswer.test.ts`.
+
+### REQ-UI-58 — Edit inside a change
+Where a change is not final (an unsaved edit of an AI step, a draft of the assistant, a proposed write), the
+person shall be able to correct the new text in the diff, one change at a time or the whole file, and to undo one
+change and keep the others. If a text cannot be used, then the UI shall say why and keep it in the field. A
+change that is already saved or recorded shall offer nothing to edit.
+- **Rationale:** a person who sees a wrong line should fix it there, not look for its field somewhere else.
+- **Delivered by:** M2.18. **Verified by:** `DiffView.test.tsx`, `lineDiff.test.ts`, `ReviewPanel.test.tsx`,
+  `AssistantPanel.test.tsx`, `WorkerEditor.test.tsx`.
+
+### REQ-UI-59 — Act on each finding
+When a step returns findings, the UI shall show each one with its kind, place, and message, and with the lines of
+code it points at when only one place can be meant. Each finding shall offer what a person can do about it:
+- ask for a fix, while the run waits for a review that can still be sent back. It adds the finding to the change
+  request, which the person reads and sends;
+- dismiss it, which lowers the count shown for the step and can be undone. A dismissed finding shall offer to
+  improve the step that reported it, as a request to the assistant that the person reads and sends;
+- copy it with its place and code.
+- **Rationale:** a list of findings without actions leaves the person to carry each one by hand to the step, the
+  review, or another tool.
+- **Delivered by:** M2.18. Dismissed findings stay in this browser. **Verified by:** `Findings.test.tsx`,
+  `core/findings.test.ts`.
+
+### REQ-UI-60 — Back, Forward, and reload
+The browser's Back and Forward shall go through the places the person opened (views, workflows, run pages, Docs
+pages, datasets, and evaluations), one press for each, and a reload shall stay on the same place. A section of the
+page on screen is not a place of its own. A place whose run is gone from the server shall open without it.
+- **Rationale:** people press these buttons without thinking. When they leave the app, the work seems lost.
+- **Delivered by:** M2.18. **Verified by:** `browserHistory.test.ts`, `DocsView.test.tsx`, `EvalRuns.test.tsx`.
+
+### REQ-UI-61 — Every window size, and a way out of an error
+Every view, panel, and dialog shall work from a 320-pixel-wide phone to a wide monitor, in a low window, and while
+the window changes size: each control in reach, no text cut without a sign, and no page that scrolls sideways.
+- The canvas, the step panel or the review, and the assistant shall sit side by side, with Run activity under the
+  canvas. Where the canvas would keep less than 600 pixels, the panel opened last stands alone beside it (REQ-UI-64).
+  Where there is no room for the canvas and one panel, the panel shall take the place of the
+  canvas until it is closed. Where an open Run activity leaves the canvas low, the canvas shall show the whole
+  workflow smaller, without its tools.
+- A change of size shall keep the step that is selected, or that waits, in view, what the person typed, and their place in a list or a
+  conversation. The canvas shall frame the workflow again only while the person has not moved it.
+- If the UI itself stops on an error, then it shall show what happened, with a way to copy it and to reload,
+  instead of a blank page.
+- **Rationale:** people keep the app beside an editor or a terminal, in whatever space is left. A control that
+  leaves the window looks the same as one that does not exist.
+- **Delivered by:** M2.18. **Verified by:** `Canvas.test.tsx`, `kept.test.tsx`, `ReviewPanel.test.tsx`,
+  `Crash.test.tsx`, and a browser pass over 36 window sizes in both themes (see PHASE-2-PLAN.md M2.18).
+
+### REQ-UI-62 — What a workflow uses, and where its result went
+Before a run, the UI shall list what the open workflow uses from outside it: the model providers with their models
+and fallback models, the keys its steps name, the sites, the commands, and the workspace folder. Each line shall
+name the steps that use it and say whether it is ready. The list shall stand in **Prepare run** and in the
+workflow's details, and the settings of a step shall show the keys of that step.
+- If a step needs a key that is not set, then the UI shall name the key and the step above the canvas and in
+  **Prepare run**, without preventing the run, and let the person add the key in the list. A key a step can go
+  without shall not be called missing. The UI shall never show the value of a key.
+- Where a step uses a run input, its card and its settings shall show the value: the one of the run on screen, or
+  the one saved for the next run. The page of a run shall show its inputs. These values shall be plain text: only
+  what comes out of a run is a link.
+- When a web request answers with a page for people (`html_url`, `web_url`, or `links.html.href`), its output shall
+  link to that page and name the site; for a request that only reads, to the address it read. A finished run shall
+  link to the last page it published. Only `http` and `https` addresses shall become links.
+- **Rationale:** a missing key showed only after the AI steps were paid for, and nothing said which address a run
+  used or where to see what it published.
+- **Delivered by:** M2.18. **Verified by:** `core/needs.test.ts`, `core/artifactPresentation.test.ts`,
+  `WorkflowNeeds.test.tsx`, `ToolForm.test.tsx`, `NodeArtifactPreview.test.tsx`, `RunControls.test.tsx`.
+
+### REQ-UI-63 — The artifact on the step
+A step shall show what it made as the thing itself, not as the record around it: the text a request published,
+the file a step read or wrote, the page or data a site answered with, the text a command printed. The card shall
+show its name, its size and how it starts; the output viewer (REQ-UI-39) shall show it whole. Both shall read it
+by what it is: Markdown rendered, a diff in its colors, JSON and code in theirs, an image, a PDF, a folder.
+- A kind of file the browser does not draw shall be offered as a download with its type. Nothing that came from
+  outside shall run or load by itself in the page.
+- Each card shall have the same rows in the same order: name and action; what the action works on (address, path,
+  command or message) or what an AI step is for; state, with cost and time; and what it made, or what went wrong
+  and how to fix it. A row shall keep its height in every state, so that the cards beside each other line up.
+- When a command ends with an error code, or a site refuses a request, and the run goes on, the card shall say so
+  instead of "done".
+- **Rationale:** the card showed the record ("HTTP 200", "bytesWritten 106") where a person looks for the result,
+  and its rows moved with its content, so a workflow was hard to read at a glance.
+- **Delivered by:** M2.18. **Verified by:** `core/artifact.test.ts`, `core/live.test.ts`, `core/steps.test.ts`,
+  `ArtifactViewer.test.tsx`, `NodeArtifactPreview.test.tsx`, `Canvas.test.tsx`.
+
+### REQ-UI-64 — Panels that take turns
+The review, the settings of a step, the assistant and Run activity shall open, close and take each other's place in
+one movement. The panel opened last shall be in front. The one behind it shall wait as it was, with what the person
+typed and where they were in it, and come back when the front one closes.
+- The canvas shall keep the place and zoom that the person gave it. When a panel would hide the step in focus, the
+  canvas shall move only as far as it takes to show that step, and go back when the panel closes, also after a
+  review, a saved draft, a visit to another workflow, or a reload. Only the person changes that place, by moving
+  the canvas, arranging the steps, or adding one.
+- Focus shall go to what was opened, and back to what it was opened from. A panel that comes back by itself shall
+  take no focus.
+- When the system asks for reduced motion, panels shall only fade.
+- **Rationale:** panels appeared and vanished at once, a review took the place of the settings for good, and the
+  canvas stayed where a panel had pushed it, so each detour cost the person their place.
+- **Delivered by:** M2.18. **Verified by:** `panels.test.ts`, `App.live.test.tsx`, `Canvas.test.tsx`, and a browser
+  pass over each pair of panels in both themes, on a phone, in a low window and with reduced motion (see
+  PHASE-2-PLAN.md M2.18).
 
 ### REQ-UI-40 — Data-first home
 The Orchestrator home shall lead with run totals for the last seven days, each compared with the seven days
@@ -521,7 +718,7 @@ The Orchestrator shall chart the most recent finished runs. It shall open with t
 the result of each run in order. One flow shall follow them from workflow to
 result or, for failed runs, to the reason, measured in runs, spend, or working time. Beside it, the UI shall
 show the spend and time of each run, the cost of a successful run, the spend by step, the time split between
-AI steps, tools, and waiting for approval, and the share of money and time spent on failed runs. Each workflow
+AI steps, tools, and waiting for review, and the share of money and time spent on failed runs. Each workflow
 shall have one line with the outcome of each run, how many succeeded, the typical working time, and the spend.
 A chart shall lead with what it shows, such as the reason behind most failures, and name a reason or a
 workflow only when it stands out. Selecting a workflow shall
@@ -536,8 +733,9 @@ The UI shall keep navigation and workspace-wide controls in one dock that floats
 marks the view in use, and names each icon on hover or focus. In the Editor the header shall float over the
 canvas in one row: open workflows and runs, then the actions of the one in view. Exactly one tab shall be
 active. Nothing that floats shall cover the end of a page or another control.
-A run opened from its tab or the Orchestrator, or a run of another workflow, shall fill the Editor; a run
-started from a workflow shall stay under its canvas. Run activity shall appear only in the Editor.
+A run opened from another view, or a run of another workflow, shall fill the Editor on a page with its own tab;
+a run started from a workflow, or opened from its History, shall stay under its canvas. A notice shall lead to
+the workflow that has the run. Run activity shall appear only in the Editor.
 - **Rationale:** stacked bars took the space of the work, and a run shown under another workflow's canvas
   read as a run of that workflow.
 - **Verified by:** `Dock.test.tsx`, `Toolbar.test.tsx`, `RunControls.test.tsx`, `App.test.tsx`.
@@ -554,7 +752,8 @@ with too few cases shall say so in place of a result.
 ### REQ-UI-47 — A run on its own page
 A run that fills the Editor shall open with its outcome in words, when it ran, how long it took and how long
 it waited for a review, its steps done, spend, and tokens. The timeline shall place every step on the time of
-the run, with AI steps, tools, and waiting for approval told apart by a key. Selecting a step shall show
+the run, with one bar for each time the step ran, and AI steps, tools, and waiting for review told apart by a
+key. Selecting a step shall show
 its output or its error beside the steps, or below them where there is no room, and a failed run shall open
 on the step that failed.
 - **Rationale:** a list of step names and states does not show what ran together, what waited for a person,
@@ -571,6 +770,7 @@ On the same screen a person shall record their own verdict on a review: approve,
 and one sentence of why. The screen shall show which models gave each verdict and how many disagreements are
 reviewed, work from the keyboard, and open the next disagreement after saving. It shall not ask for a review
 verdict when the models answered something else.
+The page of a running evaluation shall become its report when it ends, also for a person who comes back later.
 - **Rationale:** the share of matching answers does not say which cases to read, and reading many of them is
   only realistic when each one is quick to compare and to decide.
 - **Verified by:** `CaseMap.test.tsx`, `Cases.test.tsx`, `core/findings.test.ts`, `EvalRuns.test.tsx`.
@@ -579,10 +779,11 @@ verdict when the models answered something else.
 Every control shall work with a mouse or a keyboard. Esc shall leave a field, then close or go back one level
 at a time, returning focus to what opened the level; it shall not discard typed text. Arrow keys, Home, and
 End shall move inside tabs, lists, and charts, and Alt/Option with 1 to 5 shall open a view. Help shall list
-the shortcuts. Before an action that loses work and cannot be undone, such as deleting a workflow, removing a
-watch, or closing a workflow with unsaved edits, the UI shall ask in a dialog that names the action and opens on
-**Cancel**. Changing screens shall animate in the direction of the move without delaying input; with
-reduced motion requested, screens shall only fade.
+the shortcuts. An action such as run, save, copy, or delete shall carry an icon beside its name. Before an
+action that loses work and cannot be undone, such as deleting a workflow, removing a watch, or closing a
+workflow with unsaved edits, the UI shall ask in a dialog that names the action and opens on **Cancel**.
+Changing screens shall animate in the direction of the move without delaying input; with reduced motion
+requested, screens shall only fade.
 - **Rationale:** a person who opens many runs and reports in a row should not have to aim for each one, or
   lose their place on the way back.
 - **Verified by:** `keyboard.test.tsx`, `App.test.tsx`, `Timeline.test.tsx`, `Orchestrator.test.tsx`,
@@ -599,7 +800,8 @@ The step settings shall edit a tool step through a form instead of raw JSON, kee
 and shall let a field take a workflow input or an
 earlier step's output. They shall show where the step runs, what the workflow allows it to use (commands
 for the terminal, hosts for HTTP), and its timeout, and shall warn before a run when the step names a
-command or host the workflow does not allow.
+command or host the workflow does not allow. They shall list what the step does without asking (REQ-RUNTIME-11)
+and offer to ask again.
 - **Rationale:** a tool step that fails only at run time, against an allowlist the editor never shows,
   cannot be built with confidence.
 - **Delivered by:** M2.18. A missing permission is explained with the text to add to `wee.yaml`; the UI does
