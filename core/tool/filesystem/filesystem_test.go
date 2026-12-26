@@ -1,7 +1,9 @@
 package filesystem_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -46,6 +48,38 @@ func TestReadWriteList(t *testing.T) {
 	}
 	if !containsName(out, "a.txt") {
 		t.Errorf("list did not include a.txt: %s", out)
+	}
+}
+
+// A PDF or an image is recorded whole; text stays text, in any character set.
+func TestReadBinaryFile(t *testing.T) {
+	root := t.TempDir()
+	fs := filesystem.New(root)
+	pdf := []byte("%PDF-1.4\n\xe2\xe3\xcf\xd3\x00")
+	read := func(data []byte) (out struct{ Content, ContentBase64, ContentType string }) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, "file"), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := run(t, fs, `{"op":"read","path":"file"}`)
+		if err != nil {
+			t.Fatalf("read: %v", err)
+		}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	out := read(pdf)
+	if got, err := base64.StdEncoding.DecodeString(out.ContentBase64); err != nil || !bytes.Equal(got, pdf) {
+		t.Errorf("contentBase64 = %q (%v), want the bytes of the file", got, err)
+	}
+	if out.ContentType != "application/pdf" || out.Content != "" {
+		t.Errorf("contentType = %q, content = %q", out.ContentType, out.Content)
+	}
+	if out := read([]byte("caf\xe9")); out.ContentBase64 != "" || out.Content == "" {
+		t.Errorf("text in another character set became binary: %+v", out)
 	}
 }
 

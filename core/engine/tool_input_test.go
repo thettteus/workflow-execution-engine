@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/base64"
 	"os"
 	"strings"
 	"testing"
@@ -180,6 +181,12 @@ func TestRedactBytesAndString(t *testing.T) {
 	b := redactBytes([]byte(`{"header":"Bearer sk-super-secret"}`), secrets)
 	if got := string(b); got != `{"header":"Bearer ${env:WEE_TEST_TOKEN}"}` {
 		t.Errorf("redactBytes = %s", got)
+	}
+	for _, before := range []string{"", "a", "ab"} {
+		binary := base64.StdEncoding.EncodeToString([]byte(before + "sk-super-secret" + "\x00\xff"))
+		if got := redactBytes([]byte(`{"bodyBase64":"`+binary+`"}`), secrets); !strings.Contains(string(got), "${env:") {
+			t.Errorf("a secret after %q stays readable in base64: %s", before, got)
+		}
 	}
 	s := redactString("request failed: token sk-super-secret rejected", secrets)
 	if s != "request failed: token ${env:WEE_TEST_TOKEN} rejected" {

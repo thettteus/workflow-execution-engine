@@ -92,6 +92,8 @@ func (t *Tool) OutputSchema() []byte {
   "properties": {
     "status": { "type": "integer" },
     "body": { "type": "string" },
+    "bodyBase64": { "type": "string" },
+    "contentType": { "type": "string" },
     "bodyJson": {}
   }
 }`)
@@ -177,6 +179,10 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 		if body, err = keepFields(body, req.Fields); err != nil {
 			return nil, fmt.Errorf("http: response from %s: %w", displayURL(u), err)
 		}
+	}
+
+	if encoded, contentType, ok := tool.Binary(body, resp.Header.Get("Content-Type")); ok {
+		return json.Marshal(map[string]any{"status": resp.StatusCode, "body": "", "bodyBase64": encoded, "contentType": contentType})
 	}
 
 	result := map[string]any{"status": resp.StatusCode, "body": string(body)}

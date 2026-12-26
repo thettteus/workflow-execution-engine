@@ -1,6 +1,7 @@
 package http_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
+	"github.com/thettteus/workflow-execution-engine/core/tool"
 	httptool "github.com/thettteus/workflow-execution-engine/core/tool/http"
 )
 
@@ -387,6 +389,42 @@ func TestBodyJSONResponseAbsentForNonJSONBody(t *testing.T) {
 	}
 	if _, present := r["bodyJson"]; present {
 		t.Error("bodyJson should be absent when the response body is not a JSON object/array")
+	}
+}
+
+// An image or a PDF is recorded whole, through the same schema check as text.
+func TestBinaryResponseKeepsItsBytes(t *testing.T) {
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00")
+	unknown := []byte("\x00\xff\xfe\x01")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/font" {
+			w.Header().Set("Content-Type", "font/woff2; v=1")
+			_, _ = w.Write(unknown)
+			return
+		}
+		_, _ = w.Write(png)
+	}))
+	defer srv.Close()
+
+	client := httptool.New([]string{hostOf(t, srv.URL)}, srv.Client())
+	for path, want := range map[string]struct {
+		bytes       []byte
+		contentType string
+	}{"/chart": {png, "image/png"}, "/font": {unknown, "font/woff2"}} {
+		out, err := tool.Invoke(context.Background(), client, json.RawMessage(`{"method":"GET","url":"`+srv.URL+path+`"}`), nil, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		var got struct {
+			Body, ContentType string
+			BodyBase64        []byte
+		}
+		if err := json.Unmarshal(out, &got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.BodyBase64, want.bytes) || got.ContentType != want.contentType || got.Body != "" {
+			t.Errorf("%s: got %+v", path, got)
+		}
 	}
 }
 

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -194,6 +195,17 @@ func redactBytes(b []byte, secrets map[string]string) []byte {
 			continue
 		}
 		b = bytes.ReplaceAll(b, []byte(val), []byte(ref))
+		// Binary output is recorded in base64, where a value reads in one of
+		// three ways, by where it starts. The characters at its ends also hold
+		// bits of the bytes around it, so they stay out.
+		for shift := range 3 {
+			encoded := base64.RawStdEncoding.EncodeToString(append(make([]byte, shift), val...))
+			inside := encoded[(shift*8+5)/6 : (shift+len(val))*8/6]
+			// A shorter one could be there by chance.
+			if len(inside) >= 8 {
+				b = bytes.ReplaceAll(b, []byte(inside), []byte(ref))
+			}
+		}
 	}
 	return b
 }
