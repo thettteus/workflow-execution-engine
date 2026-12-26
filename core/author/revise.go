@@ -147,6 +147,18 @@ func (a answer) apply(from Bundle, step string) (Bundle, []string) {
 
 func ref(w domain.Worker) string { return w.ID + "@" + w.Version }
 
+// blankSteps names each AI step that nobody has written yet, with the definition
+// it asks for. A person may have started one without choosing its model.
+func (b Bundle) blankSteps() []string {
+	var out []string
+	for _, n := range b.Workflow.Nodes {
+		if n.Worker != "" && !slices.ContainsFunc(b.Workers, func(w domain.Worker) bool { return ref(w) == n.Worker && w.Model.Model != "" }) {
+			out = append(out, fmt.Sprintf("%s (%s)", n.ID, n.Worker))
+		}
+	}
+	return out
+}
+
 // definition finds the Worker a returned one stands for: the same version, or
 // the only one with that id when the model chose a new number. -1 is a new one.
 func definition(all []domain.Worker, w domain.Worker) int {

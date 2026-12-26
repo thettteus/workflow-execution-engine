@@ -107,6 +107,59 @@ func TestEditorAuthoringDraftsReviewsAndSaves(t *testing.T) {
 	}
 }
 
+// An AI step a person just added has no definition yet (REQ-AUTHOR-09). The
+// assistant can write it, and it keeps nobody from changing another step.
+func TestAuthoringWritesAStepThatHasNoDefinitionYet(t *testing.T) {
+	ws, dir := t.TempDir(), t.TempDir()
+	reply := draftJSON
+	ts := httptest.NewServer(New(Config{Workspace: ws, Dir: dir,
+		EvalProviders: func(context.Context, []domain.ModelConfig) (*model.Registry, error) {
+			reg := model.NewRegistry()
+			reg.Register("local", replyModel{&reply})
+			return reg, nil
+		},
+	}).Handler())
+	defer ts.Close()
+
+	ask := authorRequest{Description: "Triage.", Provider: "local", Model: "qwen", MaxTokens: 10000}
+	var draft authorResponse
+	libraryCall(t, ts, "POST", "/api/author", ask, http.StatusOK, &draft)
+	wf := draft.Draft.Workflow
+	wf.Nodes = append(wf.Nodes, domain.Node{ID: "ai-step", Worker: "ai-step@1.0.0"})
+	wf.Edges = append(wf.Edges, domain.Edge{From: "classify", To: "ai-step"})
+	var saved LibraryEntry
+	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *draft.Draft, Provenance: draft.Provenance}, http.StatusOK, &saved)
+	libraryCall(t, ts, "PUT", "/api/workflows/"+saved.ID, librarySaveRequest{Workflow: wf}, http.StatusOK, &saved)
+	ask.LibraryID = saved.ID
+
+	// Another step: the blank one stays as it is.
+	reply = `{"reply":"Shorter.","workers":[` + strings.Replace(workerOf(draftJSON), "Classify the issue.", "Classify it.", 1) + `]}`
+	ask.Step = "classify"
+	var other authorResponse
+	libraryCall(t, ts, "POST", "/api/author", ask, http.StatusOK, &other)
+	if !other.Valid() || len(other.Draft.Workers) != 1 {
+		t.Fatalf("problems = %v, workers = %v", other.Problems, other.Draft.Workers)
+	}
+
+	reply = `{"reply":"It sums up the label.","workers":[` + strings.Replace(workerOf(draftJSON), `"id":"classifier","version":"0.1.0"`, `"id":"ai-step","version":"1.0.0"`, 1) + `]}`
+	ask.Step = "ai-step"
+	var written authorResponse
+	libraryCall(t, ts, "POST", "/api/author", ask, http.StatusOK, &written)
+	if !written.Valid() || len(written.Draft.Workers) != 2 {
+		t.Fatalf("problems = %v, workers = %v", written.Problems, written.Draft.Workers)
+	}
+	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *written.Draft, Provenance: written.Provenance, LibraryID: saved.ID, ExpectedHash: written.BaseHash}, http.StatusOK, &saved)
+	if _, err := os.Stat(filepath.Join(ws, libraryDir, saved.ID, "ai-step@1.0.0.worker.yaml")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// workerOf is the one Worker of a bundle.
+func workerOf(bundle string) string {
+	_, rest, _ := strings.Cut(bundle, `"workers":[`)
+	return strings.TrimSuffix(rest, "]}")
+}
+
 // TestAuthoringReportsItsProgress covers REQ-AUTHOR-06 to 08 over HTTP: each
 // thing arrives as it happens, a step request starts from the edits on screen,
 // and the model reads the context the person can see.

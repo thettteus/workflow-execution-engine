@@ -342,3 +342,17 @@ func TestDiffIgnoresHowANumberWasDecoded(t *testing.T) {
 		t.Fatalf("changes = %+v", got)
 	}
 }
+
+func TestTheModelIsToldWhichStepsHaveNoDefinition(t *testing.T) {
+	base := exampleBundle(t)
+	base.Workflow.Nodes = append(base.Workflow.Nodes, domain.Node{ID: "ai-step", Worker: "ai-step@1.0.0"})
+	s := &script{replies: []string{`{"reply":"What should it do?"}`}}
+	req := request(s, "Write it.")
+	req.Base, req.Step = &base, "ai-step"
+	if _, err := Draft(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if said := s.sent[0][0].Content; !strings.Contains(said, "have no complete Worker yet: ai-step (ai-step@1.0.0).") {
+		t.Fatalf("instructions = %s", said)
+	}
+}

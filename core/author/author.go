@@ -371,6 +371,9 @@ func authorWorker(req Request) (domain.Worker, error) {
 		} else {
 			c = append(c, `"workflow.edges" and "workflow.inputs" replace the whole list, so when one of them changes, return every edge or input that must exist. "removedSteps" lists the ids of the steps to delete.`)
 		}
+		if blank := req.revises().blankSteps(); len(blank) > 0 {
+			c = append(c, fmt.Sprintf(`These AI steps are new and have no complete Worker yet: %s. When the request is about one of them, return its whole Worker under that id and version.`, strings.Join(blank, ", ")))
+		}
 	}
 	c = append(c,
 		`Write "reply" first: one to three plain sentences for the person, in the language of the description, that say what you changed and why. When the person only asks a question or says hello, answer in "reply" and leave out everything else.`,

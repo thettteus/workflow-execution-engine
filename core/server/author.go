@@ -280,7 +280,8 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 }
 
 // libraryBundle is a saved workflow with the Workers its nodes use: its current
-// version, or the one with this hash.
+// version, or the one with this hash. An AI step a person just added has no
+// Worker yet, so the bundle has none for it either.
 func (s *Server) libraryBundle(id, hash string) (author.Bundle, error) {
 	dir := s.libraryEntryDir(id)
 	file := filepath.Join(dir, "workflow.yaml")
@@ -303,15 +304,11 @@ func (s *Server) libraryBundle(id, hash string) (author.Bundle, error) {
 		if err != nil {
 			return author.Bundle{}, err
 		}
-		found := false
 		for _, v := range versions {
 			if v.ID+"@"+v.Version == n.Worker {
-				b.Workers, found = append(b.Workers, v), true
+				b.Workers = append(b.Workers, v)
 				break
 			}
-		}
-		if !found {
-			return author.Bundle{}, fmt.Errorf("node %s: worker %s is not saved with this workflow", n.ID, n.Worker)
 		}
 	}
 	return b, nil
