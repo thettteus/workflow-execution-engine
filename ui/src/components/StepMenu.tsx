@@ -10,6 +10,7 @@ export function StepMenu({ stepId }: { stepId: string }) {
       items={[
         {
           label: 'Delete step',
+          icon: 'trash',
           danger: true,
           onSelect: () => useWorkspace.getState().removeNodes([stepId]),
         },

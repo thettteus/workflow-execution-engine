@@ -1,15 +1,20 @@
 import { useState } from 'react'
 
+import { Icon } from './Icon'
+
 export function CopyButton({
   text,
   label = 'Copy',
   primary,
+  iconOnly,
 }: {
   text: string
   label?: string
   primary?: boolean
+  /** Where there is no room for the label; it stays as the button's name. */
+  iconOnly?: boolean
 }) {
-  const [said, setSaid] = useState<string | null>(null)
+  const [said, setSaid] = useState<'Copied' | 'Could not copy' | null>(null)
 
   async function copy() {
     try {
@@ -24,10 +29,16 @@ export function CopyButton({
   return (
     <button
       type="button"
-      className={primary ? 'btn btn-primary' : 'btn'}
+      className={iconOnly ? 'icon-button' : primary ? 'btn btn-primary' : 'btn'}
+      title={iconOnly ? (said ?? label) : undefined}
       onClick={() => void copy()}
     >
-      <span aria-live="polite">{said ?? label}</span>
+      <Icon
+        name={said === 'Copied' ? 'check' : said ? 'close' : 'copy'}
+      />
+      <span className={iconOnly ? 'sr-only' : undefined} aria-live="polite">
+        {said ?? label}
+      </span>
     </button>
   )
 }

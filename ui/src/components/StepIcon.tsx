@@ -10,6 +10,7 @@ const paths: Record<Exclude<StepIconName, 'ai'>, string> = {
   bell: 'M4 11.5V7a4 4 0 0 1 8 0v4.5l1 .8H3zM6.7 14h2.6',
   limit: 'M2.7 11.5a6 6 0 1 1 10.6 0M8 9.5l2.5-3.5',
   app: 'M2.5 3.5h11v9h-11zM2.5 6.2h11',
+  key: 'M10.5 2.5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM8.4 7.6l-5.9 5.9M4.6 11.4l1.8 1.8',
   code: 'M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4',
 }
 

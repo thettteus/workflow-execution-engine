@@ -1,5 +1,6 @@
 import { workflowLabel } from '../core/labels'
 import type { ContextPolicy } from '../core/model'
+import { Icon } from './Icon'
 
 // ContextPolicyEditor sets what an AI step reads. "summary" is left out of the
 // list: the engine refuses it today (concepts/context-policy.md).
@@ -75,6 +76,7 @@ export function ContextPolicyEditor({
           onClick={() => onChange(undefined)}
           title="Go back to the default of this AI step"
         >
+          <Icon name="undo" />
           Reset
         </button>
       )}

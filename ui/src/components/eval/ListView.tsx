@@ -1,6 +1,7 @@
 import { type EvalJob, type EvalReportSummary, type EvalSource } from '../../liveClient'
 import { JobCard, ReportCard } from './Card'
 import { type View } from './shared'
+import { Icon } from '../Icon'
 
 export function ListView({
   sources,
@@ -36,6 +37,7 @@ export function ListView({
       onClick={onNew}
       disabled={sources === null}
     >
+      <Icon name="plus" />
       New evaluation
     </button>
   )

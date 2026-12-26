@@ -19,6 +19,7 @@ import {
   modelShortName,
   modelVersionDate,
 } from './shared'
+import { Icon } from '../Icon'
 
 interface ModelGroup {
   id: string
@@ -381,6 +382,7 @@ export function NewEvaluation({
                   disabled={!typedValid}
                   onClick={addTyped}
                 >
+                  <Icon name="plus" />
                   Add
                 </button>
               </div>
@@ -500,6 +502,7 @@ export function NewEvaluation({
             disabled={missing !== '' || saving}
             aria-describedby={missing ? `${id}-missing` : undefined}
           >
+            {step === 2 && <Icon name="play" />}
             {step < 2 ? 'Next' : saving ? 'Starting…' : 'Start evaluation'}
           </button>
           {missing && (

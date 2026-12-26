@@ -12,6 +12,7 @@ import { libraryChanged, openLibraryDocument } from '../workspacePersistence'
 import { toolIcon, type StepIconName } from '../core/steps'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
+import { Icon } from './Icon'
 
 const starterOrder: Record<string, number> = {
   'pr-review': 0,
@@ -210,6 +211,7 @@ export function TemplateGallery({
             </strong>
             <div>{listError}</div>
             <button type="button" className="btn" onClick={retry}>
+              <Icon name="refresh" />
               Try again
             </button>
           </div>
@@ -227,6 +229,7 @@ export function TemplateGallery({
                   className="btn"
                   onClick={() => setView('templates')}
                 >
+                  <Icon name="templates" />
                   Browse templates
                 </button>
               </div>
@@ -405,6 +408,7 @@ function TemplateCard({
           onClick={onOpen}
           aria-labelledby={`${id}-action ${id}`}
         >
+          <Icon name="open" />
           <span id={`${id}-action`}>
             {action === `template:${name}` ? 'Opening…' : 'Open'}
           </span>

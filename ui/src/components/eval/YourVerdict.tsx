@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { isEditableTarget } from '../../core/keyboard'
 import type { EvalAnnotation } from '../../liveClient'
 import { message, verdicts, type VerdictLabel } from './shared'
+import { Icon } from '../Icon'
 
 const labels = ['A', 'B', 'C'] as const
 
@@ -133,6 +134,7 @@ export function YourVerdict({
             title="⌘ or Ctrl + Enter"
             onClick={() => void save()}
           >
+            <Icon name={isSaved ? 'check' : 'save'} />
             {saving
               ? 'Saving…'
               : isSaved

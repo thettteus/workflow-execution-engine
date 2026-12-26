@@ -17,6 +17,7 @@ import {
   openCase,
   verdictLabel,
 } from './shared'
+import { Icon } from '../Icon'
 
 export function Cases({
   id,
@@ -201,6 +202,7 @@ export function Cases({
                     onClick={() => void onOpenSourceRun(id)}
                     aria-label={`Open recorded run ${id}`}
                   >
+                    <Icon name="open" />
                     Open the recorded run
                   </button>
                 </p>

@@ -201,7 +201,8 @@ input:is([type='checkbox'], [type='radio']):checked {
   background: var(--color-ai);
 }
 
-input:is([type='checkbox'], [type='radio']):disabled {
+/* Any rule wins over it, so one that hides its input keeps it hidden. */
+:where(input:is([type='checkbox'], [type='radio']):disabled) {
   cursor: not-allowed;
   opacity: 0.5;
 }
@@ -1567,18 +1568,6 @@ details[open] > summary::before {
   display: flex;
   align-items: center;
   gap: 6px;
-
-  & > .btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  & > .btn svg {
-    width: 12px;
-    height: 12px;
-    fill: currentColor;
-  }
 }
 
 .orchestrator-workflow-facts {
@@ -3233,11 +3222,6 @@ html:has(.workspace-dialog[open]) {
   border-top: 1px solid var(--color-border);
 }
 
-.dialog-footer a.btn {
-  display: inline-flex;
-  align-items: center;
-}
-
 /* A status line leads the footer; the actions sit at its right end. */
 .dialog-footer > :is(p, span):first-child {
   margin-right: auto;
@@ -3304,7 +3288,9 @@ html:has(.workspace-dialog[open]) {
 
 .dialog-error {
   margin-bottom: 12px;
-  border: 1px solid var(--color-border);
+  border: 1px solid color-mix(in srgb, var(--color-danger) 28%, transparent);
+  background: color-mix(in srgb, var(--color-danger) 7%, var(--color-surface));
+  color: var(--color-text);
 }
 
 .workflow-picker,
@@ -3656,6 +3642,10 @@ kbd {
   gap: 4px 16px;
   min-height: 40px;
   padding: 3px 12px;
+
+  & > .segmented {
+    margin-inline-end: auto;
+  }
 }
 
 .timeline-dock[data-expanded='true']:not(.flex-1) .activity-dock-header {
@@ -3670,6 +3660,8 @@ kbd {
   padding-inline: 6px;
   border-radius: var(--radius-sm);
   color: var(--color-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -3777,7 +3769,7 @@ kbd {
     height: 28px;
   }
 
-  & h2 {
+  & :is(h1, h2) {
     font-size: 22px;
     font-weight: 600;
     letter-spacing: -0.02em;
@@ -5387,6 +5379,24 @@ kbd {
     background var(--motion-fast),
     border-color var(--motion-fast),
     color var(--motion-fast);
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+.btn:has(> .icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
 }
 
 .btn:hover {
@@ -7620,6 +7630,7 @@ select.value-select:not([multiple], [size]) {
   background-color: transparent;
   color: var(--color-text-muted);
   font-size: 12px;
+  text-overflow: ellipsis;
   cursor: pointer;
 }
 
@@ -7668,7 +7679,9 @@ select.value-select:not([multiple], [size]) {
 }
 
 .step-menu-list :is(button, a) {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   width: 100%;
   min-height: 34px;
   padding: 7px 12px;
@@ -7678,6 +7691,12 @@ select.value-select:not([multiple], [size]) {
   text-align: left;
   white-space: nowrap;
   cursor: pointer;
+}
+
+.step-menu-list small {
+  display: block;
+  color: var(--color-text-subtle);
+  font-size: 12px;
 }
 
 .step-menu-list button[data-danger='true'] {

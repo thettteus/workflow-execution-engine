@@ -25,6 +25,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { Row, Switch } from './fields'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
+import { Icon } from './Icon'
 
 const short = (sha?: string) => (sha ? sha.slice(0, 7) : '')
 
@@ -278,6 +279,7 @@ export function BranchWatches({
                           act(w.id, () => checkWatch(baseUrl, w.id))
                         }
                       >
+                        <Icon name="refresh" />
                         Check now
                       </button>
                       <button
@@ -290,6 +292,7 @@ export function BranchWatches({
                           )
                         }
                       >
+                        <Icon name={w.paused ? 'play' : 'pause'} />
                         {w.paused ? 'Resume' : 'Pause'}
                       </button>
                       <button
@@ -298,6 +301,7 @@ export function BranchWatches({
                         disabled={busy === w.id}
                         onClick={() => setRemoving(w)}
                       >
+                        <Icon name="trash" />
                         Remove
                       </button>
                     </div>
@@ -313,6 +317,7 @@ export function BranchWatches({
             first.
             <div>
               <button type="button" className="btn" onClick={onBrowseTemplates}>
+                <Icon name="templates" />
                 Browse templates
               </button>
             </div>
@@ -555,6 +560,7 @@ function NewWatchForm({
         </p>
       )}
       <button type="submit" className="btn btn-primary" disabled={!canSave}>
+        <Icon name="view" />
         {saving ? 'Checking GitHub…' : 'Start watching'}
       </button>
     </form>

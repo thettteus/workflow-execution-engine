@@ -28,6 +28,7 @@ import { OrchestratorMetrics } from './OrchestratorMetrics'
 import { RunMark } from './RunMark'
 import type { SettingsPane } from './SettingsModal'
 import { StepIcon } from './StepIcon'
+import { Icon } from './Icon'
 
 type Result<T> = { server: string; data: T; error?: string }
 
@@ -37,7 +38,7 @@ const dateFormat = new Intl.DateTimeFormat(undefined, {
 })
 const states: Record<string, string> = {
   running: 'Running',
-  paused: 'Needs review',
+  paused: 'Waiting for review',
   completed: 'Completed',
   succeeded: 'Succeeded',
   failed: 'Failed',
@@ -224,6 +225,7 @@ export function Orchestrator({
               type="button"
               onClick={() => setReload((n) => n + 1)}
             >
+              <Icon name="refresh" />
               Retry
             </button>
           </div>
@@ -272,6 +274,7 @@ export function Orchestrator({
                         void act(entry.id, () => onOpenWorkflow(entry.id, false))
                       }
                     >
+                      <Icon name="open" />
                       {action === entry.id ? 'Opening…' : 'Open'}
                     </button>
                     <button
@@ -285,9 +288,7 @@ export function Orchestrator({
                         )
                       }
                     >
-                      <svg viewBox="0 0 16 16" aria-hidden="true">
-                        <path d="M5 3.4 12.4 8 5 12.6z" />
-                      </svg>
+                      <Icon name="play" />
                       {action === `run:${entry.id}` ? 'Opening…' : 'Prepare run'}
                     </button>
                     <Menu
@@ -295,6 +296,7 @@ export function Orchestrator({
                       items={[
                         {
                           label: 'Duplicate',
+                          icon: 'copy',
                           disabled: action !== null,
                           onSelect: () =>
                             void act(entry.id, async () => {
@@ -308,6 +310,7 @@ export function Orchestrator({
                         },
                         {
                           label: 'Delete',
+                          icon: 'trash',
                           danger: true,
                           disabled: action !== null,
                           onSelect: () =>
@@ -373,6 +376,7 @@ export function Orchestrator({
             browser
           </span>
           <button className="btn" type="button" onClick={onOpenDrafts}>
+            <Icon name="open" />
             Open editor
           </button>
         </div>
@@ -528,6 +532,7 @@ export function Orchestrator({
             type="button"
             onClick={onBrowse}
           >
+            <Icon name="templates" />
             Browse templates
           </button>
         }
@@ -577,6 +582,7 @@ export function Orchestrator({
                 type="button"
                 onClick={() => void loadExecutions()}
               >
+                <Icon name="refresh" />
                 Refresh
               </button>
             ),

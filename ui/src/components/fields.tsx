@@ -2,7 +2,9 @@ import { useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
 import { readReference, type ValueChoice } from '../core/steps'
+import { Breakable } from './Breakable'
 import { StepIcon } from './StepIcon'
+import { Icon } from './Icon'
 
 /** Keeps what is being typed while it still means the stored value, so a field
  *  that reads text into a list never eats a space or a new line. */
@@ -175,6 +177,7 @@ export function LinesField({
           className="btn"
           onClick={() => set(lines.length, 0, [''], lines.length)}
         >
+          <Icon name="plus" />
           Add {item}
         </button>
         {action}
@@ -236,11 +239,11 @@ export function ValueField({
   placeholder?: string
 }) {
   const used = readReference(value)
-  const icon = choices.find((choice) => choice.value === value)?.icon
+  const { icon, given } = choices.find((choice) => choice.value === value) ?? {}
   return (
     <Field
       label={label}
-      hint={used ? undefined : hint}
+      hint={used ? given === '' && 'Asked before each run.' : hint}
       action={
         <ValueSelect
           label={`Insert data for ${label}`}
@@ -254,7 +257,12 @@ export function ValueField({
         used ? (
           <div className="field-value" title={value}>
             {icon && <StepIcon name={icon} />}
-            <output id={id}>{used}</output>
+            <span>
+              <output id={id}>
+                <Breakable text={given || used} />
+              </output>
+              {given && <small>From {used}</small>}
+            </span>
             <button
               type="button"
               title="Type it instead"

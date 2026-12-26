@@ -9,6 +9,7 @@ import {
   usd,
   when,
 } from './shared'
+import { Icon } from '../Icon'
 
 type Tone = 'go' | 'wait' | 'stop'
 
@@ -232,6 +233,7 @@ export function ReportCard({
             .join(', ')}
         </p>
         <button type="button" className="btn" onClick={onOpen}>
+          <Icon name="view" />
           View results
         </button>
       </footer>
@@ -261,6 +263,7 @@ export function JobCard({ job, onOpen }: { job: EvalJob; onOpen: () => void }) {
             : 'the original model'}
         </p>
         <button type="button" className="btn" onClick={onOpen}>
+          <Icon name="view" />
           View evaluation
         </button>
       </footer>

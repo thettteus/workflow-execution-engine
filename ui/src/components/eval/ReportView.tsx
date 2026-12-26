@@ -32,6 +32,7 @@ import {
   verdictLabel,
   when,
 } from './shared'
+import { Icon } from '../Icon'
 
 export type OpenDataset = (
   id: string,
@@ -204,6 +205,7 @@ function ReportView({
                 disabled={openingDataset}
                 onClick={() => void openDataset()}
               >
+                <Icon name="open" />
                 {openingDataset ? 'Opening dataset…' : 'Open dataset'}
               </button>
             )}
@@ -220,6 +222,7 @@ function ReportView({
               items={[
                 {
                   label: 'Copy report ID',
+                  icon: 'copy',
                   onSelect: () =>
                     void copyText(report.id).then(
                       () => setActionStatus('Report ID copied.'),
@@ -228,6 +231,7 @@ function ReportView({
                 },
                 {
                   label: 'Copy evidence',
+                  icon: 'copy',
                   onSelect: () =>
                     void copyText(evidenceMarkdown).then(
                       () => setActionStatus('Evidence copied as Markdown.'),
@@ -243,6 +247,7 @@ function ReportView({
                     : reviewedCases === 0
                       ? 'Download labeled report (record a verdict first)'
                       : 'Download labeled report',
+                  icon: 'download',
                   disabled: reviewedCases === 0 || downloadingLabeled,
                   onSelect: () => void downloadLabeled(),
                 },
@@ -528,6 +533,7 @@ function ReportView({
             )
           }
         >
+          <Icon name="download" />
           Download report JSON
         </button>
       </details>

@@ -57,3 +57,7 @@ export function conditionLabel({ path, op, value }: Condition): string {
   const shown = typeof value === 'string' ? value : JSON.stringify(value)
   return `if ${field} ${compares[op] ?? op} ${shown}`
 }
+
+/** How many there are, such as "3 rules". */
+export const countOf = (items: unknown[], one: string, many = `${one}s`) =>
+  items.length === 0 ? 'None' : `${items.length} ${items.length === 1 ? one : many}`
