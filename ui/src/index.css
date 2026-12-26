@@ -9000,6 +9000,12 @@ select.value-select:not([multiple], [size]) {
   overflow-wrap: anywhere;
 }
 
+:is(.settings-field-help, .settings-feedback) > .icon {
+  display: inline;
+  margin-inline-end: 6px;
+  vertical-align: -3px;
+}
+
 [data-state='error']:is(.settings-field-help, .settings-feedback) {
   color: var(--color-danger);
 }
@@ -9011,6 +9017,10 @@ select.value-select:not([multiple], [size]) {
 .settings-feedback {
   color: var(--color-text-muted);
   font-size: 13px;
+
+  &[data-state] {
+    font-weight: 600;
+  }
 
   &[data-state='pending'] {
     color: var(--color-warning);

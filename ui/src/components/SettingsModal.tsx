@@ -17,6 +17,8 @@ import type { StepIconName } from '../core/steps'
 import { Row, Switch } from './fields'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
+import { normalizeSecretValue } from '../core/secrets'
+import { Icon } from './Icon'
 
 const CONNECTION_PRESETS = [
   {
@@ -125,11 +127,15 @@ export function SettingsModal({
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
   const [pane, setPane] = useState<SettingsPane>(initialSection)
-  // Each opening starts on the section it was opened for.
+  const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
+  // Each opening starts on the section it was opened for, with nothing to say yet.
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) setPane(initialSection)
+    if (open) {
+      setPane(initialSection)
+      setSettingsFeedback(null)
+    }
   }
   const local = useLocalModels(serverUrl, open)
   const [status, setStatus] = useState<Record<string, boolean>>({})
@@ -141,15 +147,13 @@ export function SettingsModal({
   // Durable, non-secret settings (persisted to settings.json, REQ-CTRL-05) —
   // distinct from the in-memory secrets above.
   const [settings, setSettings] = useState<Settings>({})
-  const [savedConnections, setSavedConnections] = useState<Connection[]>([])
+  const [savedSettings, setSavedSettings] = useState<Settings>({})
   const [settingsLoadedFor, setSettingsLoadedFor] = useState<string | null>(null)
   const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null)
   const [settingsReload, setSettingsReload] = useState(0)
   // The connections whose details are showing: the ones just added, at first.
   const [opened, setOpened] = useState<string[]>([])
   const [settingsBusy, setSettingsBusy] = useState(false)
-  const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null)
-  const savedSettings = useRef<Settings | null>(null)
   const settingsSave = useRef<Promise<boolean> | null>(null)
   const secretsStatusLoadSeq = useRef(0)
 
@@ -193,9 +197,8 @@ export function SettingsModal({
     fetchSettings(serverUrl)
       .then((s) => {
         if (cancelled) return
-        savedSettings.current = s
         setSettings(s)
-        setSavedConnections(s.connections ?? [])
+        setSavedSettings(s)
         setSettingsLoadedFor(serverUrl)
         setSettingsLoadError(null)
       })
@@ -212,17 +215,13 @@ export function SettingsModal({
   function saveDurable(force = false): Promise<boolean> {
     if (settingsSave.current) return settingsSave.current
     if (settingsLoadedFor !== serverUrl) return Promise.resolve(false)
-    if (!force && settings === savedSettings.current) return Promise.resolve(true)
-    setSettingsBusy(true)
-    setSettingsFeedback('Saving settings…')
+    if (!force && settings === savedSettings) return Promise.resolve(true)
     const pending = saveSettings(serverUrl, settings)
       .then((saved) => {
         if (useLive.getState().serverUrl !== serverUrl) return false
-        savedSettings.current = saved
         setSettings((current) => current === settings ? saved : current)
-        setSavedConnections(saved.connections ?? [])
+        setSavedSettings(saved)
         useLive.getState().settingsSaved()
-        setSettingsFeedback('Settings saved.')
         return true
       }, (e: unknown) => {
         const message = e instanceof Error ? e.message : String(e)
@@ -231,14 +230,12 @@ export function SettingsModal({
       })
       .finally(() => {
         settingsSave.current = null
-        setSettingsBusy(false)
       })
     settingsSave.current = pending
     return pending
   }
 
   function patchConnection(id: string, patch: Partial<Connection>) {
-    setSettingsFeedback('Unsaved changes.')
     setSettings((s) => ({
       ...s,
       connections: (s.connections ?? []).map((c) =>
@@ -250,7 +247,6 @@ export function SettingsModal({
   function addConnection(presetId: string) {
     const preset = CONNECTION_PRESETS.find((p) => p.id === presetId)
     if (!preset) return
-    setSettingsFeedback('Unsaved changes.')
     setOpened((ids) => [...ids, preset.id])
     setSettings((s) => {
       const existing = s.connections ?? []
@@ -260,7 +256,6 @@ export function SettingsModal({
   }
 
   function removeConnection(id: string) {
-    setSettingsFeedback('Unsaved changes.')
     setSettings((s) => ({
       ...s,
       connections: (s.connections ?? []).filter((c) => c.id !== id),
@@ -268,6 +263,16 @@ export function SettingsModal({
   }
 
   if (!open) return null
+
+  const unsaved =
+    settingsLoadedFor === serverUrl &&
+    (settings !== savedSettings ||
+      Object.values(drafts).some((draft) => draft.trim()))
+  // A change after a save takes the place of its confirmation.
+  const footerText =
+    unsaved && !settingsBusy && !settingsFeedback?.includes('failed')
+      ? 'Unsaved changes.'
+      : settingsFeedback
 
   function resetSecrets() {
     setDrafts({})
@@ -277,21 +282,25 @@ export function SettingsModal({
 
   /** Saves the settings and every key typed beside them. */
   async function saveAll(force = false) {
-    if (!(await saveDurable(force))) return false
-    for (const { id, label, secretEnv } of connections) {
-      if (!secretEnv || (await save(secretEnv))) continue
-      setSettingsFeedback(`Save failed: the key of ${label || id} was not saved.`)
-      return false
+    setSettingsBusy(true)
+    setSettingsFeedback('Saving settings…')
+    try {
+      if (!(await saveDurable(force))) return false
+      for (const { id, label, secretEnv } of connections) {
+        if (!secretEnv || (await save(secretEnv))) continue
+        setSettingsFeedback(`Save failed: the key of ${label || id} was not saved.`)
+        return false
+      }
+      setSettingsFeedback('Settings saved.')
+      return true
+    } finally {
+      setSettingsBusy(false)
     }
-    return true
   }
 
   // Stays open when something could not be saved, with the reason in it.
   async function close() {
-    const unsaved =
-      settings !== savedSettings.current ||
-      Object.values(drafts).some((draft) => draft.trim())
-    if (settingsLoadedFor === serverUrl && unsaved && !(await saveAll())) return
+    if (unsaved && !(await saveAll())) return
     resetSecrets()
     onOpenChange(false)
   }
@@ -309,7 +318,8 @@ export function SettingsModal({
       await setSecret(serverUrl, name, value)
       setStatus((s) => ({ ...s, [name]: true }))
       setDrafts((d) => ({ ...d, [name]: '' }))
-      setFieldFeedback((f) => ({ ...f, [name]: 'Saved.' }))
+      setFieldFeedback((f) => ({ ...f, [name]: 'Saved. Kept until the WEE server restarts.' }))
+      useLive.getState().settingsSaved()
       return true
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
@@ -335,6 +345,7 @@ export function SettingsModal({
       await unsetSecret(serverUrl, name)
       setStatus((s) => ({ ...s, [name]: false }))
       setFieldFeedback((f) => ({ ...f, [name]: 'Cleared.' }))
+      useLive.getState().settingsSaved()
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e)
       setFieldFeedback((f) => ({ ...f, [name]: `Clear failed: ${message}` }))
@@ -389,14 +400,15 @@ export function SettingsModal({
                 <input
                   id={`credential-${c.id}`}
                   type="password"
+                  // Closing saves what is here, so the browser must not fill it.
+                  autoComplete="new-password"
                   aria-label={`${c.label} secret`}
                   value={drafts[c.secretEnv] ?? ''}
-                  onChange={(e) =>
-                    setDrafts((d) => ({
-                      ...d,
-                      [c.secretEnv ?? '']: e.target.value,
-                    }))
-                  }
+                  onChange={(e) => {
+                    const name = c.secretEnv ?? ''
+                    setDrafts((d) => ({ ...d, [name]: e.target.value }))
+                    setFieldFeedback((f) => ({ ...f, [name]: '' }))
+                  }}
                   placeholder={
                     secretSet ? 'Enter a replacement' : c.secretEnv
                   }
@@ -410,6 +422,7 @@ export function SettingsModal({
                   }
                   onClick={() => void save(c.secretEnv ?? '')}
                 >
+                  <Icon name="save" />
                   {busy === c.secretEnv
                     ? 'Saving'
                     : secretSet
@@ -425,26 +438,15 @@ export function SettingsModal({
                   }
                   onClick={() => void clear(c.secretEnv ?? '')}
                 >
+                  <Icon name="trash" />
                   Clear
                 </button>
               </div>
-              {fieldFeedback[c.secretEnv] ? (
-                <p
-                  className="settings-field-help"
-                  data-state={
-                    fieldFeedback[c.secretEnv].includes('failed')
-                      ? 'error'
-                      : undefined
-                  }
-                  role="status"
-                >
-                  {fieldFeedback[c.secretEnv]}
-                </p>
-              ) : (
-                <p className="settings-field-help">
-                  Kept until the WEE server restarts. It is never written to disk.
-                </p>
-              )}
+              <SaveFeedback
+                className="settings-field-help"
+                text={fieldFeedback[c.secretEnv]}
+                otherwise="Kept until the WEE server restarts. It is never written to disk."
+              />
             </div>
           )}
           <label className="settings-field">
@@ -464,7 +466,7 @@ export function SettingsModal({
               serverUrl={serverUrl}
               connectionId={c.id}
               unsaved={
-                !savedConnections.some(
+                !savedSettings.connections?.some(
                   (entry) =>
                     entry.id === c.id &&
                     entry.baseUrl === c.baseUrl &&
@@ -516,6 +518,7 @@ export function SettingsModal({
             aria-label={`Remove ${c.label || c.id}`}
             onClick={() => removeConnection(c.id)}
           >
+            <Icon name="trash" />
             Remove connection
           </button>
         </div>
@@ -551,7 +554,10 @@ export function SettingsModal({
           {settingsLoadError && (
             <div className="dialog-message dialog-error" role="alert">
               <p>Could not load saved settings. {settingsLoadError}</p>
-              <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>Retry</button>
+              <button className="btn" type="button" onClick={() => setSettingsReload((n) => n + 1)}>
+                <Icon name="refresh" />
+                Retry
+              </button>
             </div>
           )}
           {loading && <p className="settings-empty">Checking credentials…</p>}
@@ -648,7 +654,7 @@ export function SettingsModal({
                 resetSecrets()
                 setStatus({})
                 setSettings({})
-                setSavedConnections([])
+                setSavedSettings({})
                 setSettingsFeedback(null)
                 setSettingsLoadError(null)
                 setSettingsLoadedFor(null)
@@ -664,10 +670,10 @@ export function SettingsModal({
           >
             <h3 id="settings-run-defaults">Run defaults</h3>
             <p className="token-muted">
-              What every run in this workspace starts with.
+              A change counts from the next run, or when you resume one.
             </p>
             <div className="rows">
-              <Row label="Default cost limit (USD)" help="0 uses the workflow’s limit.">
+              <Row label="Default cost limit (USD)" help="For workflows without a limit of their own. 0 is no limit.">
                 {(field) => (
                   <input {...field}
                     type="number"
@@ -706,8 +712,9 @@ export function SettingsModal({
                 label="Workspace root"
                 help={
                   <>
-                    Saved as a workspace preference. Workflows configure their
-                    tool checkout in <code>wee.yaml</code>.
+                    The folder that steps work in, for workflows whose{' '}
+                    <code>wee.yaml</code> asks for{' '}
+                    <code>{'${WEE_WORKSPACE_ROOT}'}</code>.
                   </>
                 }
               >
@@ -882,44 +889,33 @@ export function SettingsModal({
         </div>
       </div>
       <div className="dialog-footer settings-footer">
-        {settingsFeedback ? (
-          <span
-            className="settings-feedback"
-            data-state={
-              settingsFeedback.includes('failed')
-                ? 'error'
-                : settingsFeedback.includes('Unsaved')
-                  ? 'pending'
-                  : 'ok'
-            }
-            role="status"
-          >
-            {settingsFeedback}
-          </span>
-        ) : (
-          <span className="settings-feedback">
-            Closing Settings also saves your changes.
-          </span>
-        )}
+        <SaveFeedback
+          className="settings-feedback"
+          text={footerText}
+          otherwise="Closing Settings also saves your changes."
+        />
         <button
           type="button"
           className="btn btn-primary"
           disabled={settingsBusy || settingsLoadedFor !== serverUrl}
           onClick={() => void saveAll(true)}
         >
-          {settingsBusy ? 'Saving settings' : 'Save settings'}
+          <Icon name={footerText === 'Settings saved.' ? 'check' : 'save'} />
+          {settingsBusy
+            ? 'Saving settings'
+            : footerText === 'Settings saved.'
+              ? 'Saved'
+              : 'Save settings'}
         </button>
       </div>
     </WorkspaceDialog>
   )
 
   function patchSettings(patch: Partial<Settings>) {
-    setSettingsFeedback('Unsaved changes.')
     setSettings((s) => ({ ...s, ...patch }))
   }
 
   function patchNotifications(patch: NonNullable<Settings['notifications']>) {
-    setSettingsFeedback('Unsaved changes.')
     setSettings((s) => ({
       ...s,
       notifications: {
@@ -928,6 +924,33 @@ export function SettingsModal({
       },
     }))
   }
+}
+
+/** Says what happened to a change: a mark and a sentence, in one place that
+ *  screen readers follow. */
+function SaveFeedback({
+  className,
+  text,
+  otherwise,
+}: {
+  className: string
+  text?: string | null
+  otherwise: string
+}) {
+  const state = !text || text.endsWith('…')
+    ? undefined
+    : text.includes('failed')
+      ? 'error'
+      : text === 'Unsaved changes.'
+        ? 'pending'
+        : 'ok'
+  return (
+    <p className={className} data-state={state} role="status">
+      {state === 'ok' && <Icon name="check" />}
+      {state === 'error' && <Icon name="close" />}
+      {text || otherwise}
+    </p>
+  )
 }
 
 const NOTIFICATION_EVENTS: [NotificationEventKey, string][] = [
@@ -992,6 +1015,7 @@ function ModelCheck({
         title={unsaved ? 'Save settings first' : undefined}
         onClick={() => void check()}
       >
+        <Icon name="refresh" />
         {checking ? 'Checking…' : 'Check server'}
       </button>
       {result ? (
@@ -1063,19 +1087,13 @@ function ServerAddress({ current, onApply }: { current: string; onApply: (addres
         type="submit"
         disabled={address.trim() === current}
       >
+        <Icon name="check" />
         Use this server
       </button>
       </div>
       <p className="settings-field-help">This browser remembers the server address.</p>
     </form>
   )
-}
-
-function normalizeGitHubAuthHeader(value: string) {
-  const trimmed = value.trim()
-  if (!trimmed) return ''
-  if (/^(bearer|token)\s+/i.test(trimmed)) return trimmed
-  return `Bearer ${trimmed}`
 }
 
 function ConnectionCategory({
@@ -1126,11 +1144,6 @@ function ConnectionCategory({
       )}
     </section>
   )
-}
-
-function normalizeSecretValue(name: string, value: string) {
-  if (name === 'GITHUB_AUTH_HEADER') return normalizeGitHubAuthHeader(value)
-  return value.trim()
 }
 
 function secretNames(settings: Settings) {
