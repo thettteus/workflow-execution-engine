@@ -26,7 +26,8 @@ parallel. A step whose definition and inputs have not changed reuses its recorde
 calling the model again.
 
 Every event goes into an append-only log chained by hashes, so a run can be audited later or run again to
-see whether the result changes. A step that changes files or publishes to GitHub waits for your approval.
+see whether the result changes. A step that changes files or publishes to GitHub waits for your approval, and
+you can let that approval stand for the next runs.
 
 ## Three ways to work
 

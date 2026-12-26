@@ -64,7 +64,7 @@ WebSocket transport consumes (ADR 0010).
 | `--input`, `-i` | | workflow input `KEY=VALUE` (repeatable — see [concepts/workflow.md](concepts/workflow.md)'s Inputs section, REQ-INPUT-01) |
 | `--json` | | emit line-delimited event JSON instead of live status |
 | `--model` | | run every Worker on one model, as `provider:model`; the provider is `openai`, `anthropic`, or a model connection id from Settings (see [local-models.md](local-models.md), REQ-MODEL-07) |
-| `--resume` | | resume a prior execution by id instead of starting fresh |
+| `--resume` | | resume a prior execution by id instead of starting fresh; `--cache` applies to the rest of it |
 | `--workspace` | `".workflow"` | workspace state directory |
 | `--allow-mutations-without-approval` | | explicitly allow mutating tool calls without approval checkpoints |
 | `-h`, `--help` | | help for run |
@@ -81,7 +81,8 @@ wee run workflow.yaml --model local:mlx-community/Qwen3-4B-4bit
 ```
 
 `wee run` resolves providers from the workspace settings, like `wee serve`: a Worker or `--model` can name
-any model connection saved there (REQ-CLI-06).
+any model connection saved there (REQ-CLI-06). A `wee.yaml` that names `${WEE_WORKSPACE_ROOT}` gets the workspace
+root saved there too, unless the variable is set for the command.
 
 ## `wee eval <worker@version>`
 
@@ -360,6 +361,10 @@ changes, with budget, tool, approval and model changes marked `!`, and every pro
 **Nothing runs**: drafting never runs the workflow, calls its tools or approves anything
 ([ADR 0024](adr/0024-ai-authoring-boundary.md)). It never overwrites files, so the base version stays as
 it was; accept a draft by running or copying it. Exit code 3 means the draft has problems.
+
+With `--base`, the model returns only the parts it changes, and every other part stays exactly as it was
+([ADR 0025](adr/0025-revisions-return-only-what-changes.md)). It also says in a few words what it did. When it
+only answers a question, `wee draft` prints the answer and writes nothing.
 
 | Flag | Default | Meaning |
 |---|---|---|
