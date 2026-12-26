@@ -3431,9 +3431,16 @@ details[open] > summary::before {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: 100%;
   padding-block: 8px;
   text-align: start;
   cursor: pointer;
+
+  & > :last-child {
+    overflow: hidden;
+    min-width: 0;
+    text-overflow: ellipsis;
+  }
 }
 
 .activity-toolbar {
@@ -3459,21 +3466,136 @@ details[open] > summary::before {
   &:has(> select) {
     justify-content: flex-start;
   }
+
+  & > .btn:last-child {
+    margin-inline-start: auto;
+  }
+}
+
+.event-list {
+  container-type: inline-size;
+}
+
+.event-list > li + li {
+  border-top: 1px solid var(--color-border);
+}
+
+/* A run's log: one line for each step, in the step's own icon, and its events
+   under it. */
+.run-log {
+  container-type: inline-size;
+
+  & > [data-group] .event-row {
+    padding-inline-start: 22px;
+  }
+
+  & > [data-group] > .event-list {
+    border-top: 1px solid var(--color-border);
+    background: color-mix(in srgb, var(--color-text) 3%, transparent);
+  }
+}
+
+.log-group {
+  display: flex;
+  align-items: center;
+
+  & > button:first-child {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 46px;
+    padding: 6px 16px 6px 10px;
+    font-size: 14px;
+    text-align: start;
+    cursor: pointer;
+    transition: background var(--motion-fast);
+
+    &:hover {
+      background: var(--fill);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  & .event-fold {
+    flex: none;
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  /* Small marks, so the names lead. */
+  & .notice-mark {
+    width: 20px;
+    height: 20px;
+  }
+
+  & .step-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+  }
+
+  & .step-icon[data-step='ai'] {
+    border-radius: 50%;
+  }
+
+  & strong {
+    overflow: hidden;
+    color: var(--color-text);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & small {
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & [data-status] {
+    flex: none;
+    margin-inline-start: auto;
+    color: var(--color-text-muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & [data-status]::first-letter {
+    text-transform: uppercase;
+  }
+
+  & [data-status='failed'] {
+    color: var(--color-danger);
+    font-weight: 600;
+  }
+
+  & > .icon-button {
+    margin-inline-end: 10px;
+  }
 }
 
 .event-row {
   display: flex;
   width: 100%;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 2px 14px;
-  min-height: 42px;
-  padding: 6px 16px;
+  gap: 12px;
+  min-height: 40px;
+  padding: 6px 16px 6px 10px;
   color: var(--color-text);
   font-size: 13px;
   text-align: start;
   cursor: pointer;
   transition: background var(--motion-fast);
+
+  & > * {
+    flex: none;
+  }
 
   &:hover:enabled {
     background: var(--fill);
@@ -3487,42 +3609,89 @@ details[open] > summary::before {
     cursor: default;
   }
 
-  & time {
-    color: var(--color-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  & > span {
-    font-weight: 500;
-  }
-
+  & time,
   & small {
     color: var(--color-text-muted);
     font-size: 13px;
+    font-variant-numeric: tabular-nums;
   }
 
-  &:enabled::after {
-    width: 7px;
-    height: 7px;
-    margin-inline: auto 3px;
-    border: solid var(--color-text-muted);
-    border-width: 1.5px 1.5px 0 0;
-    transform: rotate(45deg);
-    transition: transform var(--motion-move);
-    content: '';
+  & > span:not(.diff-stat) {
+    font-weight: 500;
   }
 
-  &[aria-expanded='true']::after {
-    transform: rotate(135deg);
+  /* The start of what is folded, on the line that opens it. */
+  & > code {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* How much is folded ends the line, with or without room for its start. */
+  & > code ~ * {
+    margin-inline-start: auto;
   }
 }
 
-.event-list pre {
-  overflow: auto;
-  padding: 4px 16px 14px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-  line-height: 1.5;
+.event-fold {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border-radius: 6px;
+
+  .event-row:enabled > & {
+    border: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  & > .icon {
+    transition: transform var(--motion-move);
+  }
+
+}
+
+.output-fold[aria-expanded='true'] > .icon,
+[aria-expanded='true'] > .event-fold > .icon {
+  transform: rotate(90deg);
+}
+
+.event-payload {
+  display: grid;
+  gap: 12px;
+  padding: 4px 16px 16px 46px;
+
+  & > * {
+    position: relative;
+    min-width: 0;
+  }
+
+  & .btn:has(+ .code-block) {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    inset-inline-end: 8px;
+  }
+}
+
+/* In a narrow panel the count alone says that there is more. */
+@container (width < 640px) {
+  .event-row {
+    flex-wrap: wrap;
+    gap: 2px 10px;
+
+    & > code {
+      display: none;
+    }
+  }
+
+  .event-payload {
+    padding-inline: 10px;
+  }
 }
 
 .event-none {
@@ -4124,6 +4293,15 @@ kbd {
   max-height: none;
 }
 
+/* Enlarged in a short window, it takes the height under the header. */
+.timeline-dock[data-maximized='true'] {
+  min-height: min(640px, 100dvh - var(--header-space) - max(12px, var(--dock-bottom)));
+}
+
+.timeline-dock[data-expanded='true'] {
+  container: activity / inline-size;
+}
+
 .run-monitor {
   overflow: auto;
 }
@@ -4165,14 +4343,24 @@ kbd {
   background: var(--color-surface-muted);
 }
 
-.activity-dock-chevron,
-.activity-dock-status {
-  color: var(--color-text-muted);
+:is(.activity-dock-toggle, .review-panel-header > div, .review-waits) > .notice-mark {
+  width: 22px;
+  height: 22px;
+
+  & svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 
-.activity-dock-status {
+.activity-dock-toggle > small {
   font-size: 12px;
-  text-transform: capitalize;
+  font-weight: 400;
+}
+
+.activity-dock-toggle > small,
+.activity-dock-chevron {
+  color: var(--color-text-muted);
 }
 
 .activity-tab {
@@ -8491,13 +8679,59 @@ select.value-select:not([multiple], [size]) {
   left: var(--edge);
 }
 
-@container workspace (width < 800px) {
+/* History is a tab of Run activity too, so its button is the first to go. */
+@container workspace (width < 980px) {
   .timeline-dock:not([data-expanded='true']) .activity-dock-header > .btn {
     display: none;
   }
 }
 
+@container workspace (width < 1400px) {
+  .canvas-column:has(.inspector-dock:not([hidden]))
+    .timeline-dock:not([data-expanded='true'])
+    .activity-dock-header
+    > .btn {
+    display: none;
+  }
+}
+
+/* The run's numbers are in its Metrics too, so they are the first to go. */
+@container activity (width < 1000px) {
+  .activity-dock-header > .run-usage {
+    display: none;
+  }
+}
+
+/* The tabs stay where they are while the words before them change. */
+@container activity (width >= 1000px) {
+  .activity-dock-toggle {
+    min-width: 19rem;
+  }
+
+  .activity-dock-chevron {
+    margin-inline-start: auto;
+  }
+}
+
+@container activity (width < 480px) {
+  .activity-dock-header {
+    position: relative;
+
+    & > div:first-child {
+      padding-right: 32px;
+    }
+
+    /* On the first row, not on one of its own. */
+    & > .icon-button {
+      position: absolute;
+      top: 4px;
+      right: 10px;
+    }
+  }
+}
+
 @container workspace (width < 660px) {
+  .timeline-dock:not([data-expanded='true']) .activity-dock-toggle > small,
   .editor-tabs > .workspace-mark,
   .workflow-save-state:not([data-state='error']) {
     display: none;
@@ -8522,9 +8756,9 @@ select.value-select:not([multiple], [size]) {
   }
 }
 
-/* With a panel open beside it, the canvas has no middle to spare. */
+/* How the run goes stands on the same line, from the left. */
 @container workspace (width >= 660px) {
-  @container canvas (width < 760px) {
+  @container canvas (width < 1280px) {
     .step-dock {
       right: 12px;
       left: auto;
@@ -9478,8 +9712,7 @@ select.value-select:not([multiple], [size]) {
   margin-inline-start: 16px;
 }
 
-.run-timeline .run-key,
-.run-output :is(dt, dd) {
+.run-timeline .run-key {
   color: var(--color-text-muted);
   font-size: 13px;
 }
@@ -9491,7 +9724,7 @@ select.value-select:not([multiple], [size]) {
 .run-axis,
 .run-timeline ol button {
   display: grid;
-  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) 76px;
+  grid-template-columns: minmax(96px, 168px) minmax(0, 1fr) 112px;
   align-items: center;
   gap: 12px;
 }
@@ -9500,7 +9733,7 @@ select.value-select:not([multiple], [size]) {
   position: relative;
   grid-template-columns: repeat(3, auto);
   justify-content: space-between;
-  margin: 10px 96px 2px 188px;
+  margin: 10px 132px 2px 188px;
   color: var(--color-text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -9569,7 +9802,14 @@ select.value-select:not([multiple], [size]) {
 }
 
 .run-track i[data-running='true'] {
-  animation: assistant-working 1.6s ease-in-out infinite;
+  animation: still-running 1.6s ease-in-out infinite;
+}
+
+@keyframes still-running {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.86);
+  }
 }
 
 .run-output {
@@ -9583,21 +9823,25 @@ select.value-select:not([multiple], [size]) {
 .run-output > header {
   display: flex;
   align-items: center;
+  gap: 10px;
+  margin-block-end: 12px;
+
   justify-content: space-between;
 }
 
 .run-output h3 {
+  overflow: hidden;
   color: var(--color-text);
   font-size: 18px;
   font-weight: 600;
-}
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 
-.run-output > .eval-facts {
-  margin-block: 4px 14px;
-}
-
-.run-output dd {
-  color: var(--color-text);
+  & + p {
+    color: var(--color-text-muted);
+    font-size: 13px;
+  }
 }
 
 .run-error {

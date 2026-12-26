@@ -1,9 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
+import { publishedLink } from '../core/artifactPresentation'
+import { useNow } from '../core/now'
 import { bundleUrl, fetchRunCommand } from '../liveClient'
 import { useLive } from '../liveStore'
+import { replaceRun } from '../sessions'
 import { CommandDialog } from './CommandDialog'
 import { Menu } from './Menu'
+import { Icon } from './Icon'
+import { OpenPage } from './OpenPage'
 
 // RunControls is the durable control plane made visible (M2.2, REQ-CTRL-03): it
 // acts on the execution the Run monitor is currently showing (live or loaded
@@ -11,8 +16,9 @@ import { Menu } from './Menu'
 // + liveness readout; once terminal it offers Resume (continue the same
 // execution, reusing finished nodes), Re-run (a fresh execution reusing cache),
 // Clear cache, and Export bundle. Every action goes through wee serve — nothing
-// here re-derives engine state (PRIN-02).
-export function RunControls() {
+// here re-derives engine state (PRIN-02). `brief` leaves what the closed bar has
+// room for: stop the run, or go on with it.
+export function RunControls({ brief = false }: { brief?: boolean }) {
   const connected = useLive((s) => s.connected)
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
@@ -30,14 +36,7 @@ export function RunControls() {
   const [commandFor, setCommandFor] = useState<string | null>(null)
   const execId = live.executionId || audit?.executionId || null
 
-  // Tick while running so the "idle Ns" liveness readout advances between
-  // events; no timer once the run settles (a live tool, not a battery drain).
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!connected) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [connected])
+  const now = useNow(connected, 1000)
 
   // The next run recomputes the steps cleared here.
   async function clearCache(run: string) {
@@ -57,10 +56,18 @@ export function RunControls() {
 
   const cacheStatus = cacheAction?.run === execId ? cacheAction.state : null
   const idleMs = connected && lastEventAt ? now - lastEventAt : 0
+  // One that waits for a person is not over: its review decides what comes next.
   const terminal =
-    !connected && live.state !== 'idle' && live.state !== 'running'
+    !connected && !['idle', 'running', 'paused'].includes(live.state)
+  // The engine keeps a rejection: resuming would only be rejected again.
   const resumable =
-    terminal && (live.state === 'failed' || live.state === 'cancelled')
+    terminal &&
+    (live.state === 'failed' || live.state === 'cancelled') &&
+    !Object.values(live.nodes).some((n) => n.rejected)
+
+  const page = audit?.executionId === execId ? publishedLink(audit) : undefined
+
+  if (brief && !connected && !resumable && !page) return null
 
   return (
     <div className="run-actions">
@@ -69,7 +76,7 @@ export function RunControls() {
         role="group"
         aria-label="Execution controls"
       >
-        {idleMs > 3000 && (
+        {!brief && idleMs > 3000 && (
           <span className="run-waiting">
             Last update {Math.round(idleMs / 1000)}s ago
           </span>
@@ -81,6 +88,7 @@ export function RunControls() {
             onClick={() => void cancel()}
             title="Cancel this run"
           >
+            <Icon name="stop" />
             Cancel
           </button>
         )}
@@ -89,18 +97,23 @@ export function RunControls() {
             type="button"
             className="btn shrink-0"
             onClick={() => void retry()}
-            title="Resume this execution: reuse finished nodes, re-run the rest (does not re-pay for completed work)"
+            title="Continue this run with the Settings you have now. Finished steps are kept. A change to the workflow needs a new run."
           >
+            <Icon name="resume" />
             Resume
           </button>
         )}
-        {terminal && (
+        {terminal && page && <OpenPage href={page} />}
+        {terminal && !brief && (
           <button
             type="button"
             className="btn shrink-0"
-            onClick={() => void reexecute()}
-            title="Re-run the frozen workflow as a new execution; unchanged nodes are served from cache"
+            onClick={() =>
+              void reexecute().then((id) => id && replaceRun(execId, id))
+            }
+            title="Run the same workflow and inputs again, with the Settings you have now. A change to the workflow needs a new run."
           >
+            <Icon name="refresh" />
             Re-run
           </button>
         )}
@@ -110,25 +123,33 @@ export function RunControls() {
           {cacheStatus === 'clearing' ? 'Clearing cache…' : 'Run cache cleared'}
         </span>
       )}
-      <Menu
-        label="More run actions"
-        items={[
-          ...(terminal
-            ? [
-                {
-                  label: 'Clear run cache',
-                  disabled: cacheStatus === 'clearing',
-                  onSelect: () => void clearCache(execId),
-                },
-              ]
-            : []),
-          {
-            label: 'Run from the terminal',
-            onSelect: () => setCommandFor(execId),
-          },
-          { label: 'Download bundle', href: bundleUrl(serverUrl, execId) },
-        ]}
-      />
+      {!brief && (
+        <Menu
+          label="More run actions"
+          items={[
+            ...(terminal
+              ? [
+                  {
+                    label: 'Clear run cache',
+                    icon: 'trash' as const,
+                    disabled: cacheStatus === 'clearing',
+                    onSelect: () => void clearCache(execId),
+                  },
+                ]
+              : []),
+            {
+              label: 'Run from the terminal',
+              icon: 'terminal',
+              onSelect: () => setCommandFor(execId),
+            },
+            {
+              label: 'Download bundle',
+              icon: 'download',
+              href: bundleUrl(serverUrl, execId),
+            },
+          ]}
+        />
+      )}
       {commandFor && (
         <CommandDialog
           description="Runs the saved workflow with this run’s inputs, cost limit, cache and model."

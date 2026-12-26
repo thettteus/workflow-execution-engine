@@ -1,122 +1,123 @@
 import { useMemo, useState } from 'react'
 
+import { lineCount } from '../core/artifactPresentation'
+import { diffIn, diffStat } from '../core/lineDiff'
 import type { WFEvent } from '../core/live'
+import { Code } from './Code'
+import { CopyButton } from './CopyButton'
+import { DiffStat, DiffView } from './DiffView'
+import { Icon } from './Icon'
 
-// EventList is the shared event-log view (REQ-UI-03 events, M1.13's event log
-// task): filterable by node id and event type, raw payload expandable per row.
-// Used both scoped to one node (Inspector, fixedNodeId set — no filter chrome,
-// there is nothing to filter) and globally (Timeline's Logs tab, both filters
-// shown).
-export function EventList({
-  events,
-  nodeOptions,
-  fixedNodeId,
-}: {
-  events: WFEvent[]
-  nodeOptions?: string[]
-  fixedNodeId?: string
-}) {
-  const [nodeFilter, setNodeFilter] = useState('')
-  const [typeFilter, setTypeFilter] = useState('')
+/** Events in the order they were recorded, one line each. Retries in a row are
+ *  one line that says how many there were. */
+export function EventList({ events }: { events: WFEvent[] }) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
 
-  const activeNodeFilter = fixedNodeId ?? nodeFilter
-  const types = useMemo(
-    () => Array.from(new Set(events.map((e) => e.type))).sort(),
-    [events],
-  )
+  const rows: { at: number; event: WFEvent; times: number; payload: unknown }[] = []
+  events.forEach((event, at) => {
+    const last = rows.at(-1)
+    if (event.type === 'Retry' && last?.event.type === 'Retry') {
+      last.times++
+      last.payload = events.slice(last.at, at + 1).map((e) => e.payload)
+    } else rows.push({ at, event, times: 1, payload: event.payload })
+  })
 
-  const rows = events
-    .map((e, i) => ({ e, i }))
-    .filter(
-      ({ e }) =>
-        (!activeNodeFilter || e.nodeId === activeNodeFilter) &&
-        (!typeFilter || e.type === typeFilter),
-    )
-
-  function toggle(i: number) {
+  function toggle(at: number) {
     setExpanded((s) => {
       const next = new Set(s)
-      if (next.has(i)) next.delete(i)
-      else next.add(i)
+      if (!next.delete(at)) next.add(at)
       return next
     })
   }
 
   return (
-    <div>
-      {!fixedNodeId && (
-        <div className="activity-toolbar">
-          {nodeOptions && nodeOptions.length > 0 && (
-            <select
-              value={nodeFilter}
-              onChange={(e) => setNodeFilter(e.target.value)}
-              aria-label="filter by node"
-              className="workspace-input"
-            >
-              <option value="">All steps</option>
-              {nodeOptions.map((id) => (
-                <option key={id} value={id}>
-                  {id}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            aria-label="filter by event type"
-            className="workspace-input"
-          >
-            <option value="">All events</option>
-            {types.map((t) => (
-              <option key={t} value={t}>
-                {t}
-              </option>
-            ))}
-          </select>
-          <span className="token-muted">
-            {rows.length} of {events.length} events
-          </span>
+    <ul className="event-list">
+      {rows.map(({ at, ...row }) => (
+        <EventRow
+          key={at}
+          {...row}
+          open={expanded.has(at)}
+          onToggle={() => toggle(at)}
+        />
+      ))}
+    </ul>
+  )
+}
+
+/** One event: what happened, the start of what it carries, and how much more
+ *  there is to open. */
+function EventRow({
+  event,
+  times,
+  payload,
+  open,
+  onToggle,
+}: {
+  event: WFEvent
+  times: number
+  payload: unknown
+  open: boolean
+  onToggle: () => void
+}) {
+  const folded = useMemo(() => {
+    if (!payload) return undefined
+    const text = JSON.stringify(payload, null, 2)
+    const diff = diffIn(payload)
+    return {
+      text,
+      diff,
+      changes: diff ? diffStat(diff) : undefined,
+      start: JSON.stringify(payload).slice(0, 300),
+      // The diff is drawn on its own, so its text is not repeated here.
+      rest: diff
+        ? JSON.stringify(payload, (_, v) => (v === diff ? '(the changes above)' : v), 2)
+        : text,
+    }
+    // Merged retries are a new list on every render, with the same content.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event, times])
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={folded ? open : undefined}
+        className="event-row"
+        disabled={!folded}
+      >
+        <i className="event-fold">{folded && <Icon name="chevron" />}</i>
+        <time dateTime={event.timestamp}>
+          {new Date(event.timestamp).toLocaleTimeString()}
+        </time>
+        <span>{event.type}</span>
+        {times > 1 && <small>×{times}</small>}
+        {event.type === 'ModelEscalated' && (
+          <small className="text-[var(--color-warning)]">
+            {escalationSummary(event.payload)}
+          </small>
+        )}
+        {folded && (
+          <>
+            <code aria-hidden="true">{!open && folded.start}</code>
+            {folded.changes ? (
+              <DiffStat {...folded.changes} />
+            ) : (
+              <small>{lineCount(folded.text)}</small>
+            )}
+          </>
+        )}
+      </button>
+      {open && folded && (
+        <div className="event-payload">
+          {folded.diff && <DiffView text={folded.diff} />}
+          <div>
+            <CopyButton text={folded.text} />
+            <Code text={folded.rest} language="json" wrap />
+          </div>
         </div>
       )}
-      <ul className="rows event-list">
-        {rows.map(({ e, i }) => (
-          <li key={i}>
-            <button
-              type="button"
-              onClick={() => toggle(i)}
-              aria-expanded={expanded.has(i)}
-              className="event-row"
-              disabled={!e.payload}
-            >
-              <time dateTime={e.timestamp}>
-                {new Date(e.timestamp).toLocaleTimeString()}
-              </time>
-              <span>{e.type}</span>
-              {e.nodeId && <small>{e.nodeId}</small>}
-              {e.type === 'ModelEscalated' && (
-                <small className="text-[var(--color-warning)]">
-                  {escalationSummary(e.payload)}
-                </small>
-              )}
-            </button>
-            {expanded.has(i) && e.payload && (
-              <pre className="max-h-48">
-                {JSON.stringify(e.payload, null, 2)}
-              </pre>
-            )}
-          </li>
-        ))}
-        {rows.length === 0 && (
-          <li className="event-none">
-            {events.length > 0
-              ? 'No events match these filters.'
-              : 'No events recorded yet.'}
-          </li>
-        )}
-      </ul>
-    </div>
+    </li>
   )
 }
 

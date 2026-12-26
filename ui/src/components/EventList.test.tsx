@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import type { WFEvent } from '../core/live'
@@ -36,9 +36,6 @@ const events: WFEvent[] = [
   },
 ]
 
-// Row text (e.g. "WorkerStarted") also appears as an <option> in the type
-// filter <select> — every lookup below is scoped to the <span> a log row
-// renders its type in, never a bare getByText/getAllByText.
 function rowTypeSpans(text: string) {
   return screen.getAllByText(text, { selector: 'span' })
 }
@@ -56,56 +53,67 @@ describe('EventList', () => {
         to: { provider: 'openai', model: 'gpt-4.1' },
       },
     }
-    render(<EventList events={[escalated]} nodeOptions={['a']} />)
+    render(<EventList events={[escalated]} />)
     expect(screen.getByText('gpt-4o-mini → gpt-4.1')).toBeInTheDocument()
   })
 
-  it('lists every event when unfiltered', () => {
-    render(<EventList events={events} nodeOptions={['a', 'b']} />)
+  it('lists every event', () => {
+    render(<EventList events={events} />)
     expect(rowTypeSpans('WorkerStarted')).toHaveLength(2)
   })
 
-  it('filters by node id', () => {
-    render(<EventList events={events} nodeOptions={['a', 'b']} />)
-    fireEvent.change(screen.getByLabelText('filter by node'), {
-      target: { value: 'b' },
-    })
-    expect(rowTypeSpans('WorkerStarted')).toHaveLength(1)
-    expect(
-      screen.queryByText('WorkerFinished', { selector: 'span' }),
-    ).not.toBeInTheDocument()
-  })
-
-  it('filters by event type', () => {
-    render(<EventList events={events} nodeOptions={['a', 'b']} />)
-    fireEvent.change(screen.getByLabelText('filter by event type'), {
-      target: { value: 'WorkerFinished' },
-    })
-    expect(rowTypeSpans('WorkerFinished')).toHaveLength(1)
-    expect(
-      screen.queryByText('ExecutionStarted', { selector: 'span' }),
-    ).not.toBeInTheDocument()
-  })
-
   it('expands a row to show its raw payload on click', () => {
-    render(<EventList events={events} nodeOptions={['a', 'b']} />)
-    expect(screen.queryByText(/"costUsd"/)).not.toBeInTheDocument()
+    render(<EventList events={events} />)
+    expect(screen.queryByText(/"costUsd": 0.01/)).not.toBeInTheDocument()
     fireEvent.click(rowTypeSpans('WorkerFinished')[0])
     expect(screen.getByText(/"costUsd": 0.01/)).toBeInTheDocument()
   })
 
-  it('hides filter controls and ignores the node filter when fixedNodeId is set', () => {
-    render(<EventList events={events} fixedNodeId="a" />)
-    expect(screen.queryByLabelText('filter by node')).not.toBeInTheDocument()
-    expect(
-      screen.queryByLabelText('filter by event type'),
-    ).not.toBeInTheDocument()
-    expect(rowTypeSpans('WorkerStarted')).toHaveLength(1)
-    expect(rowTypeSpans('WorkerFinished')).toHaveLength(1)
+  it('shows the start of a folded payload and how many lines it has', () => {
+    render(<EventList events={events} />)
+    const row = screen.getByRole('button', { name: /WorkerFinished/ })
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+    expect(within(row).getByText('{"costUsd":0.01}')).toBeInTheDocument()
+    expect(within(row).getByText('3 lines')).toBeInTheDocument()
+    // Nothing to open: no mark that says there is.
+    const empty = screen.getAllByRole('button', { name: /WorkerStarted/ })[0]
+    expect(empty).toBeDisabled()
+    expect(empty).not.toHaveAttribute('aria-expanded')
+    expect(empty.querySelector('.icon')).toBeNull()
   })
 
-  it('shows a placeholder when nothing matches', () => {
-    render(<EventList events={[]} />)
-    expect(screen.getByText('No events recorded yet.')).toBeInTheDocument()
+  it('counts and draws the changes of a result that is a diff', () => {
+    const body = '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1,2 @@\n-a\n+b\n+c\n'
+    render(
+      <EventList
+        events={[
+          { ...events[2], type: 'ToolResult', payload: { output: { body } } },
+        ]}
+      />,
+    )
+    const row = screen.getByRole('button', { name: /ToolResult/ })
+    expect(
+      within(row).getByRole('img', { name: '2 added, 1 removed' }),
+    ).toBeInTheDocument()
+    fireEvent.click(row)
+    expect(screen.getByText('x.txt')).toBeInTheDocument()
+    expect(screen.getByText(/"body": "\(the changes above\)"/)).toBeInTheDocument()
+  })
+
+  it('shows retries in a row as one line that holds them all', () => {
+    const retry = (attempt: number): WFEvent => ({
+      ...events[1],
+      type: 'Retry',
+      payload: { attempt },
+    })
+    render(
+      <EventList events={[events[1], retry(1), retry(2), retry(3), events[2], retry(4)]} />,
+    )
+    const rows = screen.getAllByRole('button')
+    expect(rows).toHaveLength(4)
+    expect(within(rows[1]).getByText('×3')).toBeInTheDocument()
+    expect(within(rows[3]).queryByText(/×/)).not.toBeInTheDocument()
+    fireEvent.click(rows[1])
+    expect(screen.getByText(/"attempt": 1/)).toHaveTextContent('"attempt": 3')
   })
 })

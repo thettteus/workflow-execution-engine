@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { Audit } from '../core/audit'
@@ -39,11 +39,38 @@ describe('Timeline run controls', () => {
     const step = screen.getByRole('button', { name: /^read-fixture, / })
     fireEvent.click(step)
     expect(screen.getByRole('region', { name: 'Recorded step output' })).toBeInTheDocument()
-    expect(screen.getByText('recorded-hash')).toBeInTheDocument()
+    expect(screen.getByText(/recorded-hash/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'read-fixture.json')
 
     fireEvent.keyDown(step, { key: 'Escape' })
     expect(screen.queryByRole('region', { name: 'Recorded step output' })).not.toBeInTheDocument()
     expect(step).toHaveFocus()
+  })
+
+  it('switches to the output of another step in one press', () => {
+    const output = (text: string) => ({ state: 'succeeded', hash: text, type: 'markdown', content: btoa(text) })
+    useLive.setState({
+      live: { ...emptyLive(['one', 'two']), executionId: 'exec-1', state: 'succeeded' },
+      audit: {
+        executionId: 'exec-1',
+        workflow: { nodes: [{ id: 'one' }, { id: 'two' }] },
+        nodes: { one: output('first'), two: output('second') },
+      } as unknown as Audit,
+    })
+    render(<Timeline />)
+    // What a mouse does: press, which focuses, then click.
+    const press = (step: HTMLElement) => {
+      fireEvent.pointerDown(step)
+      act(() => step.focus())
+      fireEvent.click(step)
+    }
+    press(screen.getByRole('button', { name: /^one, / }))
+    expect(screen.getByText('first')).toBeInTheDocument()
+    press(screen.getByRole('button', { name: /^two, / }))
+    expect(screen.getByText('second')).toBeInTheDocument()
+    press(screen.getByRole('button', { name: /^two, / }))
+    expect(screen.queryByText('second')).not.toBeInTheDocument()
   })
 
   it('opens the failed step on the page of a run, with its error once', () => {
@@ -65,11 +92,34 @@ describe('Timeline run controls', () => {
       connected: false,
     })
 
-    render(<Timeline page={{ onBack: () => {}, backLabel: 'Orchestrator' }} />)
+    render(<Timeline page={{ onBack: () => {}, backLabel: 'Orchestrator', onShowStep: () => {} }} />)
     expect(screen.getByRole('heading', { name: 'Failed at Review' })).toBeInTheDocument()
     expect(screen.getAllByText('no such file')).toHaveLength(1)
     fireEvent.keyDown(document.body, { key: 'Escape' })
     expect(screen.queryByText('no such file')).not.toBeInTheDocument()
+  })
+
+  it('says that a person stopped the run, not that something broke', () => {
+    useLive.setState({
+      live: {
+        ...emptyLive(['push']),
+        executionId: 'exec-1',
+        state: 'failed',
+        nodes: {
+          push: {
+            ...emptyLive(['push']).nodes.push,
+            status: 'failed',
+            rejected: true,
+            error: 'You rejected this change: too risky',
+          },
+        },
+      },
+    })
+    render(<Timeline />)
+    const notice = screen.getByText('Stopped at Push').closest('.run-notice')
+    expect(notice).toHaveAttribute('data-tone', 'neutral')
+    expect(notice).toHaveTextContent('You rejected this change: too risky. The step changed nothing.')
+    expect(screen.queryByText('Push failed')).not.toBeInTheDocument()
   })
 
   it('Resume continues a failed execution via the durable retry action', () => {
