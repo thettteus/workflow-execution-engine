@@ -3,8 +3,10 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
@@ -178,5 +180,21 @@ func TestToolExecutorEmitsEventPair(t *testing.T) {
 	}
 	if len(events) != 2 || events[0] != domain.ToolCalled || events[1] != domain.ToolResult {
 		t.Errorf("events = %v, want [ToolCalled ToolResult]", events)
+	}
+}
+
+// A step that cannot be filled in says what the person can do, and when a
+// resume is enough.
+func TestUnfilledInputSaysWhatToDo(t *testing.T) {
+	for value, want := range map[string]string{
+		"${env:WEE_TEST_UNSET_KEY}":       "save WEE_TEST_UNSET_KEY in Settings",
+		"token ${env:WEE_TEST_UNSET_KEY}": "start a new run",
+		"${gone.field}":                   "check artifact",
+	} {
+		node := domain.Node{ID: "send", Tool: &domain.ToolCall{ToolName: "fake", Input: map[string]any{"key": value}}}
+		_, err := engine.NewToolExecutor(registryWith(&fakeTool{name: "fake"})).Execute(context.Background(), engine.NodeRequest{Node: node})
+		if d, ok := diagnostic.From(err); !ok || !strings.Contains(d.LikelyFix, want) || strings.HasPrefix(value, "${env") && d.Message != "WEE_TEST_UNSET_KEY is not set" {
+			t.Errorf("%s: %v, want a hint with %q", value, err, want)
+		}
 	}
 }

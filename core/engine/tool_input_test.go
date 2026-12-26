@@ -2,6 +2,7 @@ package engine
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -76,6 +77,21 @@ func TestResolveToolInputEnvReference(t *testing.T) {
 	}
 	if secrets["sk-super-secret"] != "${env:WEE_TEST_TOKEN}" {
 		t.Errorf("secret not recorded for redaction: %v", secrets)
+	}
+}
+
+// TestResolveToolInputRefusesAReferenceInsideText: sent as written, GitHub
+// answers "Bad credentials" to a token that never left this machine.
+func TestResolveToolInputRefusesAReferenceInsideText(t *testing.T) {
+	t.Setenv("WEE_TEST_TOKEN", "sk-super-secret")
+	for _, v := range []string{"token ${env:WEE_TEST_TOKEN}", "Score: ${review.score}"} {
+		_, err := resolveToolInput(map[string]any{"value": v}, []NodeInput{{FromNode: "review", Content: []byte(`{"score":7}`)}}, nil, nil, map[string]string{}, nil)
+		if err == nil || !strings.Contains(err.Error(), "whole value") {
+			t.Errorf("%q: got %v", v, err)
+		}
+	}
+	if out, err := resolveToolInput("Hello ${user.name}", nil, nil, nil, map[string]string{}, nil); err != nil || out != "Hello ${user.name}" {
+		t.Errorf("text that is no reference should pass through, got %v, %v", out, err)
 	}
 }
 

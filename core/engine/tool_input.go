@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
 
 // placeholderRe matches a leaf value that is, in its entirety, a "${...}"
@@ -15,6 +18,15 @@ import (
 // workflow needing a composed multi-field string pushes that composition
 // into a Worker's Contract output instead, and references that one field.
 var placeholderRe = regexp.MustCompile(`^\$\{(.+)\}$`)
+
+// hinted is an error that says in few words what is wrong and what the person
+// can do about it.
+type hinted struct {
+	error
+	what, fix string
+}
+
+func (h hinted) Unwrap() error { return h.error }
 
 // resolveToolInput walks a ToolCall's Input tree, replacing whole-string
 // placeholders with resolved values (REQ-WORKER-06). It recurses into maps
@@ -78,6 +90,12 @@ func resolveToolInput(v any, inputs []NodeInput, wfInputs map[string]string, con
 // same package, no new parsing). An empty path (no ".", e.g. "${diff}")
 // returns that node's entire parsed output, per LookupPath's own contract.
 func resolvePlaceholder(s string, inputs []NodeInput, wfInputs map[string]string, connectionRefs map[string]ConnectionRef, secrets map[string]string, refHashes map[string]bool) (any, error) {
+	// Workflows saved before this was checked can still carry one.
+	if err := validate.MixedReference(s, func(id string) bool {
+		return slices.ContainsFunc(inputs, func(in NodeInput) bool { return in.FromNode == id })
+	}); err != nil {
+		return nil, hinted{err, "a reference is inside a longer text", "correct the step and start a new run: resuming keeps the workflow this run started with"}
+	}
 	m := placeholderRe.FindStringSubmatch(s)
 	if m == nil {
 		return s, nil
@@ -95,7 +113,11 @@ func resolvePlaceholder(s string, inputs []NodeInput, wfInputs map[string]string
 			if optional {
 				return fallback, nil
 			}
-			return nil, fmt.Errorf("placeholder %q: environment variable %q is not set", s, name)
+			return nil, hinted{
+				fmt.Errorf("placeholder %q: environment variable %q is not set", s, name),
+				name + " is not set",
+				"save " + name + " in Settings, or set it where WEE starts, then resume the run",
+			}
 		}
 		if val != "" {
 			secrets[val] = s

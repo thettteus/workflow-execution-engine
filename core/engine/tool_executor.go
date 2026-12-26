@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -68,8 +69,13 @@ func (e *ToolExecutor) execute(ctx context.Context, req NodeRequest, emit func(d
 	refHashes := make(map[string]bool)
 	resolved, err := resolveToolInput(call.Input, req.Inputs, req.WorkflowInputs, req.ConnectionRefs, secrets, refHashes)
 	if err != nil {
+		what, fix := "tool input reference could not be resolved", "check artifact, input, env, and connection placeholders"
+		var h hinted
+		if errors.As(err, &h) {
+			what, fix = h.what, h.fix
+		}
 		err = fmt.Errorf("engine: node %q: resolving tool input: %w", req.Node.ID, err)
-		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "tool_input_unresolved", req.Node.ID, "tool.input.resolve", "tool input reference could not be resolved", "check artifact, input, env, and connection placeholders"))
+		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "tool_input_unresolved", req.Node.ID, "tool.input.resolve", what, fix))
 	}
 	inputBytes, err := json.Marshal(resolved)
 	if err != nil {

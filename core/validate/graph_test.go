@@ -214,3 +214,27 @@ func TestGraphChecksReviseTarget(t *testing.T) {
 		}
 	}
 }
+
+// TestGraphRejectsAReferenceInsideText: only a whole value is replaced, so
+// "token ${env:X}" would reach the other side as written.
+func TestGraphRejectsAReferenceInsideText(t *testing.T) {
+	check := func(value string) error {
+		return validate.Graph(&domain.Workflow{
+			Nodes: []domain.Node{
+				{ID: "review", Worker: "reviewer@1.0.0"},
+				{ID: "post", Tool: &domain.ToolCall{ToolName: "http", Input: map[string]any{"headers": map[string]any{"X": value}}}},
+			},
+			Edges: []domain.Edge{{From: "review", To: "post"}},
+		}, nil)
+	}
+	for _, mixed := range []string{"token ${env:GITHUB_TOKEN}", "Score: ${review.score}\n\n${review.issues}", "${review.a}${review.b}", "${review.score}\n", "${connection:github.id}/x"} {
+		if err := check(mixed); err == nil || !strings.Contains(err.Error(), "whole value") {
+			t.Errorf("%q: got %v", mixed, err)
+		}
+	}
+	for _, fine := range []string{"${env:GITHUB_AUTH_HEADER:-}", "${review.score}", "Hello ${user.name}", "${{ secrets.TOKEN }} x", "costs $5"} {
+		if err := check(fine); err != nil {
+			t.Errorf("%q: got %v", fine, err)
+		}
+	}
+}
