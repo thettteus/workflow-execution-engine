@@ -16,11 +16,11 @@ event log, and artifact store — zero model calls, zero cost, byte-identical ar
 
 ### REQ-REPLAY-02 — Re-execution with identical configuration
 When asked to re-execute, the engine shall run the frozen workflow version with identical graph, contracts,
-and context policies; cached nodes are reused (REQ-CACHE-02) and only invalidated nodes reach a model.
+context policies, and inputs; cached nodes are reused (REQ-CACHE-02) and only invalidated nodes reach a model.
 - **Rationale:** PRIN-01 (same process) + PRIN-05 (pay only for what changed).
 - **Delivered by:** M1.7 (`replay.Reexecuter`, reads the frozen `engine.Snapshot` and runs it through the
   same `Scheduler`/cache/store). **Verified by:** `replay.TestReexecuteReusesCacheForUnchangedNodes`,
-  `replay.TestReexecuteUnknownOriginalErrors`.
+  `replay.TestReexecuteUnknownOriginalErrors`, `replay.TestReexecuteKeepsTheInputs`.
 
 ### REQ-REPLAY-03 — The two modes are never conflated
 The CLI and UI shall present audit replay and re-execution as distinct operations with distinct names and

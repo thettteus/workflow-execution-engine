@@ -91,3 +91,13 @@ object, or lacks a named field, then the call shall fail.
 - **Rationale:** a context policy admits a whole artifact, so an issue's labels would reach the AI step that is
   meant to predict them (REQ-OPT-01). Dropping them before recording also keeps them out of datasets.
 - **Delivered by:** M2.17. **Verified by:** `http.TestResponseFieldsKeepsOnlyWhatIsNamed`.
+
+### REQ-TOOL-09 — Files that are not text
+When a file or a response is not text, the filesystem and HTTP tools shall record its bytes unchanged, in base64,
+as `contentBase64` or `bodyBase64`, with its `contentType`. Then `content` is absent and `body` is empty. Text in
+any character set stays in `content` and `body`. The engine shall replace a resolved secret in base64 as it does in
+text.
+- **Rationale:** an output is JSON, whose strings replace the bytes of a PDF or an image, so the file was lost.
+- **Limits:** the HTTP tool keeps the first 8 MiB of a response, and an AI step reads the base64 as text.
+- **Delivered by:** M2.18. **Verified by:** `filesystem.TestReadBinaryFile`, `http.TestBinaryResponseKeepsItsBytes`,
+  `engine.TestRedactBytesAndString`.

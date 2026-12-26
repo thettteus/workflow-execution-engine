@@ -16,8 +16,12 @@ The engine shall emit only events from the versioned v1 catalog: `ExecutionStart
 `ModelEscalated` — extending the catalog is a schema change, not an ad-hoc string.
 - **Rationale:** PRIN-02; consumers can rely on the vocabulary.
 - **Delivered by:** M1.1 (catalog), M1.2 (log), M2.5 (approval events), M2.14 (`ModelEscalated`,
-  [ADR 0018](../adr/0018-model-cascade.md)). `ApprovalChangesRequested` is planned for M2.19
-  ([ADR 0019](../adr/0019-request-changes-at-approval-checkpoints.md)). **Verified by:** schema tests,
+  [ADR 0018](../adr/0018-model-cascade.md)), M2.19 (`ApprovalChangesRequested`,
+  [ADR 0019](../adr/0019-request-changes-at-approval-checkpoints.md)). M2.18 adds payload fields and no type:
+  `editedFrom` on `ArtifactCreated`, `edited` and `grants` on `ApprovalGranted`
+  ([ADR 0026](../adr/0026-approve-with-an-edit.md), proposed), `standingKey` on `ApprovalRequested`, and
+  `standing` on an `ApprovalGranted` that follows no request
+  ([ADR 0027](../adr/0027-approvals-that-stand.md), proposed). **Verified by:** schema tests,
   `TestSchemaDrift`, `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`.
 

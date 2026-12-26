@@ -47,9 +47,9 @@ When the engine escalates to a new tier, it shall emit `ModelEscalated`, right a
 with the attempt number, the `from` and `to` `{provider, model}`, the reason, and the rejected attempt's
 cost and tokens. `WorkerFinished` and `Failure` shall carry the `provider` and
 `model` of the attempt that produced (or last failed) the output, so "which model answered" is answerable
-from the log alone.
+from the log alone. The step on the canvas shall name the model that took over, and say why.
 - **Rationale:** PRIN-01. Without it, replay and audit cannot tell which tier produced an artifact.
-- **Delivered by:** M2.14. **Verified by:** `engine.TestCascadeEscalatesOnContractViolation`, `engine.TestCascadeStaysOnLastTier`, `engine.TestNoCascadeNamesTheModel`, `live.test.ts`, `EventList.test.tsx`.
+- **Delivered by:** M2.14. **Verified by:** `engine.TestCascadeEscalatesOnContractViolation`, `engine.TestCascadeStaysOnLastTier`, `engine.TestNoCascadeNamesTheModel`, `live.test.ts`, `EventList.test.tsx`, `Canvas.test.tsx`.
 
 ## Evaluation
 

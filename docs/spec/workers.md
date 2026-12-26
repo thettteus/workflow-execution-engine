@@ -63,10 +63,14 @@ artifact content (NFR-SEC-01) — a tool's real output can legitimately echo bac
 other placeholder syntax (embedded or concatenated within a larger string) is supported in v1 — a workflow
 needing a composed multi-field string pushes that composition into a Worker's Contract output instead, and
 the tool node references that one pre-composed field.
+- If a tool input holds a reference inside a longer text, such as `token ${env:NAME}`, then WEE shall refuse the
+  workflow when it is validated, drafted, saved, or run, and name the step and the reference. It is never sent as
+  written. `${...}` text that names no step, input, variable, or connection is ordinary text.
 - **Rationale:** PRIN-05/ADR 0008 — reuses the existing dotted-path walker (no new query library, matching
   the project's rejection of `gjson`); NFR-SEC-01 extended to this new code path.
 - **Delivered by:** M1.6a. **Verified by:** `engine.TestResolveToolInputArtifactReference`,
-  `engine.TestResolveToolInputEnvReference`, `engine.TestToolExecutionRecordNeverContainsEnvSecretValue`.
+  `engine.TestResolveToolInputEnvReference`, `engine.TestToolExecutionRecordNeverContainsEnvSecretValue`,
+  `validate.TestGraphRejectsAReferenceInsideText`, `engine.TestResolveToolInputRefusesAReferenceInsideText`.
 
 ### REQ-WORKER-07 — Tool-backed nodes are not cached (v1)
 `ToolExecutor` shall not implement `CacheKeyer`; `DispatchExecutor.CacheKey` shall return `ok=false` for
