@@ -403,6 +403,32 @@ func TestExecutionFilter(t *testing.T) {
 	}
 }
 
+// TestCasesKeepWhatTheStepSaw: a person who edits an earlier step's output
+// while approving a write (ADR 0026) changes that output after later steps
+// already read it. Those steps are still judged on what they read.
+func TestCasesKeepWhatTheStepSaw(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	record(t, base, f, 2)
+	edited, err := store.New(base).Put([]byte(`{"diff":"change-3"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eventlog.New(base).Append("pr-00", domain.Event{Type: domain.ArtifactCreated, ExecutionID: "pr-00", NodeID: "fetch",
+		Payload: map[string]any{"hash": edited, "type": "json"}}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Cases != 1 || len(rep.Skipped) != 0 {
+		t.Fatalf("cases = %d, skipped = %+v; want the one case, with its own input", rep.Cases, rep.Skipped)
+	}
+}
+
 // TestSourcesProgressAndValues: Sources lists what Run would compare, Progress
 // reports each call, and every row carries the compared values side by side.
 func TestSourcesProgressAndValues(t *testing.T) {
