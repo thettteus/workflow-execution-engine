@@ -29,16 +29,13 @@ func NewReexecuter(log *eventlog.Log, scheduler *engine.Scheduler) *Reexecuter {
 // Reexecute loads originalExecutionID's frozen snapshot — the exact
 // workflow, budget, and concurrency it ran with — and runs it again as
 // newExecutionID. Nothing is re-resolved live: the graph that runs is
-// byte-identical to the one that was recorded, per REQ-REPLAY-02.
-func (r *Reexecuter) Reexecute(ctx context.Context, originalExecutionID, newExecutionID string) (*engine.Result, error) {
+// byte-identical to the one that was recorded, per REQ-REPLAY-02. adjust changes
+// the other options, as for engine.Scheduler.Resume.
+func (r *Reexecuter) Reexecute(ctx context.Context, originalExecutionID, newExecutionID string, adjust ...func(*engine.RunOptions)) (*engine.Result, error) {
 	var snap engine.Snapshot
 	if err := r.log.ReadSnapshot(originalExecutionID, &snap); err != nil {
 		return nil, fmt.Errorf("replay: reexecute %s: %w", originalExecutionID, err)
 	}
-	opts := engine.RunOptions{
-		ExecutionID: newExecutionID,
-		Concurrency: snap.Concurrency,
-		Budget:      snap.Budget,
-	}
-	return r.scheduler.Run(ctx, &snap.Workflow, opts)
+	snap.AllowUnattendedMutations = false // a new run asks a person again
+	return r.scheduler.Run(ctx, &snap.Workflow, snap.Options(newExecutionID, adjust...))
 }

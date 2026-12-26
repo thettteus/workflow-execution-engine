@@ -34,13 +34,17 @@ type config struct {
 	} `yaml:"http"`
 }
 
+// RootEnv is the variable a wee.yaml names to let the person choose the folder.
+const RootEnv = "WEE_WORKSPACE_ROOT"
+
 // loadConfig reads wee.yaml from dir if present. A missing file is not an error
 // — it returns the defaults. WorkspaceRoot defaults to "." (the current
 // directory), preserving the original no-config behavior. When wee.yaml exists,
 // relative workspaceRoot values are resolved beside that file, so an imported
 // template carries its tool sandbox with it instead of depending on where
-// `wee serve` happened to start.
-func loadConfig(dir string) (*config, error) {
+// `wee serve` happened to start. root, when set, is the value of RootEnv: a
+// wee.yaml that does not name the variable keeps its own folder (ADR 0030).
+func loadConfig(dir, root string) (*config, error) {
 	var c config
 	configPath := filepath.Join(dir, "wee.yaml")
 	hasConfig := false
@@ -59,7 +63,7 @@ func loadConfig(dir string) (*config, error) {
 	if c.WorkspaceRoot == "" {
 		c.WorkspaceRoot = "."
 	}
-	expanded, err := expandRequiredEnv(c.WorkspaceRoot)
+	expanded, err := expandRequiredEnv(c.WorkspaceRoot, root)
 	if err != nil {
 		return nil, fmt.Errorf("workspaceRoot: %w", err)
 	}
@@ -72,20 +76,26 @@ func loadConfig(dir string) (*config, error) {
 
 var envDefaultRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*):-([^}]*)\}`)
 
-func expandRequiredEnv(s string) (string, error) {
+func expandRequiredEnv(s, root string) (string, error) {
+	lookup := func(name string) (string, bool) {
+		if name == RootEnv && root != "" {
+			return root, true
+		}
+		return os.LookupEnv(name)
+	}
 	s = envDefaultRe.ReplaceAllStringFunc(s, func(match string) string {
 		parts := envDefaultRe.FindStringSubmatch(match)
 		if len(parts) != 3 {
 			return match
 		}
-		if v, ok := os.LookupEnv(parts[1]); ok {
+		if v, ok := lookup(parts[1]); ok {
 			return v
 		}
 		return parts[2]
 	})
 	var missing []string
 	out := os.Expand(s, func(name string) string {
-		v, ok := os.LookupEnv(name)
+		v, ok := lookup(name)
 		if !ok {
 			missing = append(missing, name)
 		}
@@ -103,14 +113,14 @@ func cacheFor(baseDir string) *cache.Cache {
 }
 
 // ToolAccess is what the tools of the workflow at workflowPath may reach,
-// resolved exactly as a run resolves it.
-func ToolAccess(workflowPath string) (server.ToolAccess, error) {
+// resolved exactly as a run resolves it. root is loadConfig's.
+func ToolAccess(workflowPath, root string) (server.ToolAccess, error) {
 	dir := filepath.Dir(workflowPath)
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(dir, root)
 	if err != nil {
 		return server.ToolAccess{}, err
 	}
-	root, err := filepath.Abs(cfg.WorkspaceRoot)
+	folder, err := filepath.Abs(cfg.WorkspaceRoot)
 	if err != nil {
 		return server.ToolAccess{}, err
 	}
@@ -119,7 +129,7 @@ func ToolAccess(workflowPath string) (server.ToolAccess, error) {
 		return server.ToolAccess{}, err
 	}
 	return server.ToolAccess{
-		WorkspaceRoot: root,
+		WorkspaceRoot: folder,
 		ConfigFile:    file,
 		Commands:      append([]string{}, cfg.Terminal.Allow...),
 		Hosts:         append([]string{}, cfg.HTTP.Allow...),

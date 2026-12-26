@@ -521,6 +521,8 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 		Inputs:                        req.Inputs,
 		Cache:                         string(cacheMode),
 		BudgetUSD:                     budget.MaxCostUSD,
+		CacheFromSettings:             req.Cache == "",
+		BudgetFromSettings:            req.BudgetUsd == 0 && asm.Workflow.Budget.MaxCostUSD == 0,
 		AllowMutationsWithoutApproval: req.AllowMutationsWithoutApproval,
 		Trigger:                       trigger,
 		Model:                         model,

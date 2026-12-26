@@ -139,17 +139,22 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 	var req retryRequest
 	_ = json.NewDecoder(r.Body).Decode(&req) // empty body is fine (plain resume)
 
-	asm, _, err := s.assemblyFor(id)
+	asm, rp, err := s.assemblyFor(id)
 	if err != nil {
 		s.writeAssemblyError(w, err)
+		return
+	}
+	current := s.currentSettings(&rp)
+	if err := s.writeRunParams(id, rp); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	from := strings.TrimSpace(req.From)
 	s.launch(id, func(ctx context.Context) (*engine.Result, error) {
 		if from != "" {
-			return asm.Scheduler.ResumeFrom(ctx, id, from)
+			return asm.Scheduler.ResumeFrom(ctx, id, from, current)
 		}
-		return asm.Scheduler.Resume(ctx, id)
+		return asm.Scheduler.Resume(ctx, id, current)
 	})
 	writeJSON(w, http.StatusOK, runResponse{ExecutionID: id})
 }
@@ -171,13 +176,14 @@ func (s *Server) handleReexecute(w http.ResponseWriter, r *http.Request) {
 	}
 	newID := s.newID(asm.Workflow.ID)
 	rp.Trigger = nil // a re-execution is started by the user, not by the original watch
+	current := s.currentSettings(&rp)
 	if err := s.writeRunParams(newID, rp); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	rex := replay.NewReexecuter(s.log, asm.Scheduler)
 	s.launch(newID, func(ctx context.Context) (*engine.Result, error) {
-		return rex.Reexecute(ctx, id, newID)
+		return rex.Reexecute(ctx, id, newID, current)
 	})
 	writeJSON(w, http.StatusOK, runResponse{ExecutionID: newID})
 }
@@ -255,7 +261,7 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	}
 	// Assemble before recording: a decision this server cannot resume (an SDK
 	// run has no run params here) must leave the checkpoint pending.
-	asm, _, err := s.assemblyFor(id)
+	asm, rp, err := s.assemblyFor(id)
 	if err != nil {
 		s.writeAssemblyError(w, err)
 		return
@@ -274,11 +280,13 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	if !appended {
 		status = http.StatusOK
 	} else {
+		current := s.currentSettings(&rp)
+		_ = s.writeRunParams(id, rp) // the decision stands; the run goes on without this note
 		s.launch(id, func(ctx context.Context) (*engine.Result, error) {
 			if decision == domain.ApprovalChangesRequested {
-				return asm.Scheduler.ResumeFrom(ctx, id, approval.Revise)
+				return asm.Scheduler.ResumeFrom(ctx, id, approval.Revise, current)
 			}
-			return asm.Scheduler.Resume(ctx, id)
+			return asm.Scheduler.Resume(ctx, id, current)
 		})
 	}
 	writeJSON(w, status, approval)
@@ -347,6 +355,32 @@ func (s *Server) effectiveBudget(wf *domain.Workflow, override float64) domain.B
 	return b
 }
 
+// currentSettings applies what Settings say now to a recorded run that goes on
+// or starts again, and notes it in rp (REQ-CTRL-11, ADR 0030). What the run was
+// asked for, and a workflow's own cost limit, stay.
+func (s *Server) currentSettings(rp *runParams) func(*engine.RunOptions) {
+	if rp.CacheFromSettings {
+		rp.Cache = string(s.effectiveCache(""))
+	}
+	if rp.BudgetFromSettings {
+		rp.BudgetUSD = s.effectiveBudget(&domain.Workflow{}, 0).MaxCostUSD
+	}
+	run := *rp
+	set, _ := s.settings.Load()
+	return func(o *engine.RunOptions) {
+		o.Cache = engine.CacheMode(run.Cache)
+		if run.BudgetFromSettings {
+			o.Budget.MaxCostUSD = run.BudgetUSD
+		}
+		// A connection deleted since keeps what the run recorded.
+		for _, c := range set.Connections {
+			if _, used := o.ConnectionRefs[c.ID]; used {
+				o.ConnectionRefs[c.ID] = connectionRef(c)
+			}
+		}
+	}
+}
+
 func cacheModeFromString(s string) (engine.CacheMode, bool) {
 	switch s {
 	case "on":
@@ -366,12 +400,16 @@ func cacheModeFromString(s string) (engine.CacheMode, bool) {
 // non-secret by construction (REQ-INPUT-01), the workflow ref is a path, and
 // secrets stay "${env:...}" references resolved fresh at call time.
 type runParams struct {
-	Workflow                      string            `json:"workflow"`
-	Inputs                        map[string]string `json:"inputs,omitempty"`
-	Cache                         string            `json:"cache,omitempty"`
-	BudgetUSD                     float64           `json:"budgetUsd,omitempty"`
-	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
-	Trigger                       *RunTrigger       `json:"trigger,omitempty"`
+	Workflow  string            `json:"workflow"`
+	Inputs    map[string]string `json:"inputs,omitempty"`
+	Cache     string            `json:"cache,omitempty"`
+	BudgetUSD float64           `json:"budgetUsd,omitempty"`
+	// Neither the request nor the workflow chose these, so a resumed or repeated
+	// run reads them from Settings again. A run recorded before them keeps its own.
+	CacheFromSettings             bool        `json:"cacheFromSettings,omitempty"`
+	BudgetFromSettings            bool        `json:"budgetFromSettings,omitempty"`
+	AllowMutationsWithoutApproval bool        `json:"allowMutationsWithoutApproval,omitempty"`
+	Trigger                       *RunTrigger `json:"trigger,omitempty"`
 	// Model is the run's model override; resume, retry, re-run, and approval
 	// decisions assemble with it again (REQ-MODEL-07).
 	Model *domain.ModelConfig `json:"model,omitempty"`

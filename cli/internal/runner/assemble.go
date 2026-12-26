@@ -69,15 +69,15 @@ func Load(workflowPath, baseDir string) (*Assembly, error) {
 // It loads the workflow's sibling Workers (see LoadWorkers) and wires the four
 // sandboxed tools from an optional wee.yaml next to the workflow.
 func LoadWith(workflowPath, baseDir string, provReg *model.Registry) (*Assembly, error) {
-	return LoadWithModel(workflowPath, baseDir, provReg, nil)
+	return LoadWithModel(workflowPath, baseDir, provReg, nil, "")
 }
 
 // LoadWithModel is LoadWith with a run-level model override (REQ-MODEL-07,
 // ADR 0020): when override is set, every Worker of the run calls that provider
 // and model instead of its declared model and cascade, keeping its other
 // model parameters. An override naming an unregistered provider fails here,
-// before any node runs.
-func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, override *domain.ModelConfig) (*Assembly, error) {
+// before any node runs. root is the folder saved in Settings, "" for none.
+func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, override *domain.ModelConfig, root string) (*Assembly, error) {
 	if override != nil {
 		if override.Provider == "" || override.Model == "" {
 			return nil, fmt.Errorf("model override needs a provider and a model")
@@ -100,7 +100,7 @@ func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, overri
 		return nil, err
 	}
 
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(dir, root)
 	if err != nil {
 		return nil, err
 	}

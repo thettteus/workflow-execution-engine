@@ -251,3 +251,129 @@ func TestServeCommandRepeatsTheRun(t *testing.T) {
 		t.Errorf("recorded run lost its settings: %+v %+v", was.Budget, was.Inputs)
 	}
 }
+
+// TestSettingsReachTheNextRunAndResume is REQ-CTRL-11 through the real serve
+// wiring: a folder, a cache mode, a cost limit and a connection changed in
+// Settings count for a run that is resumed or run again, with no restart, while
+// the workflow and its inputs stay the ones the run recorded.
+func TestSettingsReachTheNextRunAndResume(t *testing.T) {
+	dir, first, second := t.TempDir(), t.TempDir(), t.TempDir()
+	workspace := filepath.Join(dir, ".workflow")
+	// What a step waits for is only in the second folder.
+	writeFile(t, filepath.Join(first, "a.txt"), "first")
+	writeFile(t, filepath.Join(second, "a.txt"), "second")
+	writeFile(t, filepath.Join(second, "b.txt"), "second")
+	writeFile(t, filepath.Join(dir, "wee.yaml"), "workspaceRoot: ${WEE_WORKSPACE_ROOT:-.}\n")
+	writeFile(t, filepath.Join(dir, "read.yaml"), `id: read-two
+version: 1.0.0
+inputs:
+  - name: file
+    required: true
+nodes:
+  - id: a
+    tool: {toolName: filesystem, input: {op: read, path: a.txt}}
+  - id: b
+    tool: {toolName: filesystem, input: {op: read, path: "${input:file}"}}
+edges: [{from: a, to: b}]
+budget: {maxCostUsd: 0, maxTokens: 0, maxDurationMs: 30000, maxRetriesPerNode: 0}
+`)
+	store := settings.New(workspace)
+	save := func(root, cache string, limit float64) {
+		t.Helper()
+		if err := store.Save(settings.Settings{WorkspaceRoot: root, CacheMode: cache, DefaultBudgetUSD: limit}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("WEE_WORKSPACE_ROOT", dir) // what the server started with
+	srv := server.New(server.Config{Workspace: workspace, Assemble: runAssembler(dir, workspace), NewID: runner.NewExecutionID, Dir: dir})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	log := eventlog.New(workspace)
+	post := func(path, body string) string {
+		t.Helper()
+		resp, err := http.Post(ts.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct {
+			ExecutionID string `json:"executionId"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		if resp.StatusCode != http.StatusOK || out.ExecutionID == "" {
+			t.Fatalf("%s: status %d", path, resp.StatusCode)
+		}
+		return out.ExecutionID
+	}
+	command := func(id string) string {
+		t.Helper()
+		resp, err := http.Get(ts.URL + "/api/executions/" + id + "/command")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out struct {
+			Command string `json:"command"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return out.Command
+	}
+
+	save(first, "off", 1)
+	id := post("/api/run", `{"workflow":"read.yaml","inputs":{"file":"b.txt"}}`)
+	waitFinished(t, log, id, 1, "failed")
+
+	save(second, "on", 2)
+	post("/api/executions/"+id+"/retry", "")
+	waitFinished(t, log, id, 2, "succeeded")
+	if got := command(id); !strings.Contains(got, "--budget 2") || strings.Contains(got, "--cache") {
+		t.Errorf("the resumed run still records the old settings: %s", got)
+	}
+
+	save(second, "off", 3)
+	again := post("/api/executions/"+id+"/reexecute", "")
+	waitFinished(t, log, again, 1, "succeeded")
+	if got := command(again); !strings.Contains(got, "--budget 3") || !strings.Contains(got, "--cache off") {
+		t.Errorf("the run started again records the old settings: %s", got)
+	}
+
+	// What the person asked for in one run is not a setting.
+	own := post("/api/run", `{"workflow":"read.yaml","inputs":{"file":"c.txt"},"budgetUsd":0.5,"cache":"off"}`)
+	waitFinished(t, log, own, 1, "failed")
+	writeFile(t, filepath.Join(second, "c.txt"), "second")
+	save(second, "on", 9)
+	post("/api/executions/"+own+"/retry", "")
+	waitFinished(t, log, own, 2, "succeeded")
+	if got := command(own); !strings.Contains(got, "--budget 0.5") || !strings.Contains(got, "--cache off") {
+		t.Errorf("resume dropped what the run asked for: %s", got)
+	}
+}
+
+func waitFinished(t *testing.T, log *eventlog.Log, id string, times int, want string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		events, _ := log.ReadAll(id)
+		seen, state := 0, ""
+		var last domain.Event
+		for _, ev := range events {
+			if ev.Type == domain.ExecutionFinished {
+				seen++
+				state, _ = ev.Payload["state"].(string)
+			}
+			if ev.Type == domain.Failure {
+				last = ev
+			}
+		}
+		if seen == times {
+			if state != want {
+				t.Fatalf("%s finished %q, want %q (%v)", id, state, want, last.Payload)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s finished %d times, want %d", id, seen, times)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

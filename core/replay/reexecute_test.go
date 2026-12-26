@@ -135,3 +135,26 @@ func TestReexecuteUnknownOriginalErrors(t *testing.T) {
 		t.Error("expected an error reexecuting a non-existent original execution")
 	}
 }
+
+// A run started again keeps the inputs the first one had: without them, a
+// workflow with a required input could not run again at all.
+func TestReexecuteKeepsTheInputs(t *testing.T) {
+	base := t.TempDir()
+	log := eventlog.New(base)
+	sched := engine.New(newCachingExecutor(), store.New(base), log, cache.New(base))
+	wf := chainWorkflow()
+	wf.Inputs = []domain.InputDecl{{Name: "pr", Required: true}}
+	if _, err := sched.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "orig", Inputs: map[string]string{"pr": "7"}, AllowUnattendedMutations: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := replay.NewReexecuter(log, sched).Reexecute(context.Background(), "orig", "again"); err != nil {
+		t.Fatal(err)
+	}
+	var snap engine.Snapshot
+	if err := log.ReadSnapshot("again", &snap); err != nil {
+		t.Fatal(err)
+	}
+	if snap.Inputs["pr"] != "7" || snap.AllowUnattendedMutations {
+		t.Errorf("inputs = %v, unattended = %v; want the same inputs, and a person asked again", snap.Inputs, snap.AllowUnattendedMutations)
+	}
+}

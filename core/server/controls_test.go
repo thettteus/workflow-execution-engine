@@ -501,3 +501,86 @@ func post2(t *testing.T, method, url, body string) int {
 	defer resp.Body.Close()
 	return resp.StatusCode
 }
+
+// TestResumeReadsAConnectionAgain is REQ-CTRL-11 for a step that names a
+// connection: the one saved now answers, not the one the run started with.
+func TestResumeReadsAConnectionAgain(t *testing.T) {
+	ws, root := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "new.txt"), []byte("ok"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wf := &domain.Workflow{ID: "conn", Version: "1.0.0", Nodes: []domain.Node{{ID: "read", Tool: &domain.ToolCall{
+		ToolName: "filesystem", Input: map[string]any{"op": "read", "path": "${connection:docs.file}"},
+	}}}}
+	asm := func(string, *domain.ModelConfig) (*Assembly, error) {
+		tools := tool.NewRegistry()
+		tools.Register(filesystem.New(root))
+		return &Assembly{Scheduler: engine.New(engine.NewToolExecutor(tools), store.New(ws), eventlog.New(ws), cache.New(ws)), Workflow: wf}, nil
+	}
+	s := New(Config{Workspace: ws, Assemble: asm, NewID: func(string) string { return "conn-e1" }})
+	point := func(file string) {
+		t.Helper()
+		if err := s.settings.Save(settings.Settings{Connections: []settings.Connection{{ID: "docs", Defaults: map[string]string{"file": file}}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	log := eventlog.New(ws)
+	point("old.txt")
+	post(t, ts.URL+"/api/run", `{"workflow":"conn.yaml","connections":["docs"]}`)
+	waitForState(t, log, "conn-e1", string(domain.ExecutionFailed))
+	point("new.txt")
+	post(t, ts.URL+"/api/executions/conn-e1/retry", ``)
+	waitForState(t, log, "conn-e1", string(domain.ExecutionSucceeded))
+}
+
+// keyedExec is countingExec with results the cache can hold.
+type keyedExec struct{ *countingExec }
+
+func (keyedExec) CacheKey(node domain.Node, _ []engine.NodeInput, _ map[string]string) (string, bool) {
+	return cache.Key(cache.Inputs{WorkerID: node.ID}), true
+}
+
+// TestResumeReadsTheCacheModeAgain is REQ-CTRL-11: turning the cache off in
+// Settings makes a step that is asked to run again really run.
+func TestResumeReadsTheCacheModeAgain(t *testing.T) {
+	ws := t.TempDir()
+	exec := &countingExec{starts: map[string]int{}, failFirst: map[string]bool{"B": true}}
+	wf := &domain.Workflow{ID: "chain", Version: "1.0.0", Nodes: []domain.Node{{ID: "A"}, {ID: "B"}}, Edges: []domain.Edge{{From: "A", To: "B"}}}
+	s := New(Config{Workspace: ws, Assemble: sharedAssembler(ws, keyedExec{exec}, wf), NewID: func(string) string { return "chain-e1" }})
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	log := eventlog.New(ws)
+	post(t, ts.URL+"/api/run", `{"workflow":"chain.yaml"}`)
+	waitForState(t, log, "chain-e1", string(domain.ExecutionFailed))
+	post2(t, http.MethodPut, ts.URL+"/api/settings", `{"cacheMode":"off"}`)
+	post(t, ts.URL+"/api/executions/chain-e1/retry", `{"from":"A"}`)
+	waitForState(t, log, "chain-e1", string(domain.ExecutionSucceeded))
+	if exec.count("A") != 2 {
+		t.Errorf("A ran %d times, want 2: the cache is off now", exec.count("A"))
+	}
+}
+
+// A workspace root that is no folder would only show up as a failed step.
+func TestSettingsRefuseAWorkspaceRootThatIsNoFolder(t *testing.T) {
+	ws, root := t.TempDir(), t.TempDir()
+	s := New(Config{Workspace: ws})
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	put := func(body string) int { return post2(t, http.MethodPut, ts.URL+"/api/settings", body) }
+	for _, bad := range []string{"repo", "~/repo", filepath.Join(root, "gone")} {
+		if got := put(`{"workspaceRoot":"` + bad + `"}`); got != http.StatusBadRequest {
+			t.Errorf("%q: status %d, want 400", bad, got)
+		}
+	}
+	if got := put(`{"workspaceRoot":"` + root + `"}`); got != http.StatusOK {
+		t.Fatalf("an existing folder: status %d", got)
+	}
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	if got := put(`{"workspaceRoot":"` + root + `","cacheMode":"off"}`); got != http.StatusOK {
+		t.Errorf("a folder removed later stops other settings: status %d", got)
+	}
+}

@@ -40,13 +40,14 @@ type Snapshot struct {
 // Resume restarts an execution from its recorded state. It reads the snapshot
 // and event log, treats every node with a recorded WorkerFinished as already
 // done (reusing its persisted artifact), and runs the rest — so finished nodes
-// are never re-executed. It appends to the same execution's log.
-func (s *Scheduler) Resume(ctx context.Context, executionID string) (*Result, error) {
+// are never re-executed. It appends to the same execution's log. adjust changes
+// the options the snapshot gives, for what may differ from the first run (ADR 0030).
+func (s *Scheduler) Resume(ctx context.Context, executionID string, adjust ...func(*RunOptions)) (*Result, error) {
 	snap, precompleted, err := s.reconstruct(executionID)
 	if err != nil {
 		return nil, err
 	}
-	return s.run(ctx, &snap.Workflow, resumeOpts(executionID, snap), precompleted, false)
+	return s.run(ctx, &snap.Workflow, snap.Options(executionID, adjust...), precompleted, false)
 }
 
 // ResumeFrom is Resume, but node fromNodeID and every node reachable from it are
@@ -55,7 +56,7 @@ func (s *Scheduler) Resume(ctx context.Context, executionID string) (*Result, er
 // (REQ-CTRL-03, ADR 0012): re-run this node and its downstream, keep the rest.
 // It pairs with a cache clear (or cache=off) when the intent is to genuinely
 // recompute rather than serve the same cached artifact for an unchanged key.
-func (s *Scheduler) ResumeFrom(ctx context.Context, executionID, fromNodeID string) (*Result, error) {
+func (s *Scheduler) ResumeFrom(ctx context.Context, executionID, fromNodeID string, adjust ...func(*RunOptions)) (*Result, error) {
 	snap, precompleted, err := s.reconstruct(executionID)
 	if err != nil {
 		return nil, err
@@ -66,7 +67,7 @@ func (s *Scheduler) ResumeFrom(ctx context.Context, executionID, fromNodeID stri
 	for id := range descendantsInclusive(&snap.Workflow, fromNodeID) {
 		delete(precompleted, id) // drop this node + its downstream so they re-run
 	}
-	return s.run(ctx, &snap.Workflow, resumeOpts(executionID, snap), precompleted, false)
+	return s.run(ctx, &snap.Workflow, snap.Options(executionID, adjust...), precompleted, false)
 }
 
 // reconstruct reads an execution's frozen snapshot and rebuilds the set of nodes
@@ -126,11 +127,11 @@ func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOu
 	return snap, precompleted, nil
 }
 
-// resumeOpts rebuilds the RunOptions a resumed run needs from the frozen
-// snapshot — concurrency, budget, inputs, and the definition/worker pins — so a
-// resumed run's remaining nodes see exactly what the original run resolved.
-func resumeOpts(executionID string, snap Snapshot) RunOptions {
-	return RunOptions{
+// Options rebuilds the RunOptions of a recorded run from its frozen snapshot —
+// concurrency, budget, inputs, and the definition/worker pins — so a resumed or
+// repeated run's nodes see what the original run resolved, then applies adjust.
+func (snap Snapshot) Options(executionID string, adjust ...func(*RunOptions)) RunOptions {
+	opts := RunOptions{
 		ExecutionID:              executionID,
 		Concurrency:              snap.Concurrency,
 		Budget:                   snap.Budget,
@@ -140,6 +141,10 @@ func resumeOpts(executionID string, snap Snapshot) RunOptions {
 		ConnectionRefs:           snap.ConnectionRefs,
 		AllowUnattendedMutations: snap.AllowUnattendedMutations,
 	}
+	for _, f := range adjust {
+		f(&opts)
+	}
+	return opts
 }
 
 // nodeByID finds a node in wf by id.

@@ -12,7 +12,7 @@ func TestLoadConfigResolvesWorkspaceRootBesideConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func TestLoadConfigExpandsWorkspaceRootEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestLoadConfigSupportsWorkspaceRootEnvironmentDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg, err := loadConfig(dir)
+	cfg, err := loadConfig(dir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestLoadConfigRejectsUnsetWorkspaceRootEnvironment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := loadConfig(dir)
+	_, err := loadConfig(dir, "")
 	if err == nil {
 		t.Fatal("loadConfig succeeded with an unset workspaceRoot env var")
 	}
@@ -70,7 +70,7 @@ func TestLoadConfigRejectsUnsetWorkspaceRootEnvironment(t *testing.T) {
 }
 
 func TestLoadConfigWithoutFileKeepsCurrentDirectoryDefault(t *testing.T) {
-	cfg, err := loadConfig(t.TempDir())
+	cfg, err := loadConfig(t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestLoadConfigWithoutFileKeepsCurrentDirectoryDefault(t *testing.T) {
 // and no host, and the editor needs empty lists to say so.
 func TestToolAccessMatchesWhatARunAllows(t *testing.T) {
 	dir := t.TempDir()
-	got, err := ToolAccess(filepath.Join(dir, "workflow.yaml"))
+	got, err := ToolAccess(filepath.Join(dir, "workflow.yaml"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestToolAccessMatchesWhatARunAllows(t *testing.T) {
 	if err := os.WriteFile(got.ConfigFile, []byte("terminal:\n  allow: [go]\nhttp:\n  allow: [api.github.com]\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err = ToolAccess(filepath.Join(dir, "workflow.yaml"))
+	got, err = ToolAccess(filepath.Join(dir, "workflow.yaml"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
