@@ -6,6 +6,7 @@ import (
 
 	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
 )
 
 // runTime splits a run's wall clock into AI steps, tools and waiting for a
@@ -72,6 +73,8 @@ func failureReason(ev domain.Event) string {
 		return false
 	}
 	switch {
+	case has(engine.ErrApprovalRejected.Error()):
+		return "Change rejected in review"
 	case kind == string(diagnostic.KindBudget):
 		return "Budget limit reached"
 	case has("is not on the workflow"):
