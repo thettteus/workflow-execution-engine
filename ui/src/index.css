@@ -7921,21 +7921,433 @@ select.value-select:not([multiple], [size]) {
     cursor: pointer;
 
     &:hover {
-      background: var(--color-surface-muted);
-      color: var(--color-text);
+      background: color-mix(in srgb, var(--color-text) 16%, transparent);
+    }
+  }
+
+  & .icon {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+/* What the step made, on a surface of its own so it stands out from what the
+   step is: its name and size, how it starts, and where it is. */
+.step-card-output,
+.step-card > .step-card-error {
+  margin: 0 -6px -4px;
+  border-radius: 10px;
+}
+
+.step-card-output {
+  display: flex;
+  height: 110px;
+  flex-direction: column;
+  padding: 2px 6px 6px 10px;
+  background: color-mix(in srgb, var(--color-text) 7%, transparent);
+}
+
+.step-card-output-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+
+  & strong {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & > span {
+    flex: 1 0 auto;
+    padding-inline: 6px 4px;
+    color: var(--color-text-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* The squares say less than the room they take here. */
+  & .diff-stat i {
+    display: none;
+  }
+
+  & .icon-button {
+    width: 24px;
+    height: 26px;
+    color: var(--color-text);
+  }
+
+  & .icon-button:hover {
+    background: color-mix(in srgb, var(--color-text) 12%, transparent);
+  }
+}
+
+.step-card-output-start {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: var(--color-text);
+  font-size: 12px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  /* What goes on fades, instead of stopping in the middle of a line. */
+  mask-image: linear-gradient(#000 calc(100% - 8px), transparent);
+
+  & pre,
+  & .code-block pre {
+    max-height: none;
+    padding: 0;
+    overflow: hidden;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 16px;
+  }
+
+  & pre:not(.code-block *, .artifact-lines) {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  & img {
+    max-width: 100%;
+    height: 100%;
+    border-radius: 6px;
+    object-fit: contain;
+    object-position: left;
+  }
+
+  &:has(> img) {
+    mask-image: none;
+  }
+
+  & dl > div {
+    display: flex;
+    gap: 8px;
+  }
+
+  & dt {
+    flex: none;
+    max-width: 45%;
+    overflow: hidden;
+    color: var(--color-text-muted);
+    text-overflow: ellipsis;
+  }
+
+  & dd {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & ul {
+    columns: 2;
+    column-gap: 10px;
+  }
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    break-inside: avoid;
+  }
+
+  & li > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & li > .icon {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--color-text-muted);
+  }
+
+  /* A page of text in four small lines: headings stand out by weight alone. */
+  & .markdown {
+    font-size: 12px;
+    line-height: 16px;
+    pointer-events: none;
+
+    & :is(h1, h2, h3, h4) {
+      margin-top: 2px;
+      font-size: 12.5px;
+      line-height: 16px;
+    }
+
+    & :is(p, ul, ol, table, blockquote, pre, li) {
+      margin-top: 0;
+    }
+
+    & > * + * {
+      margin-top: 3px;
+    }
+
+    & :is(ul, ol) {
+      columns: auto;
+      padding-inline-start: 15px;
+    }
+
+    & li {
+      display: list-item;
     }
   }
 }
 
-.step-card-run,
-.step-card-output {
-  margin-block-start: 7px;
-  padding-block-start: 6px;
-  border-block-start: 1px solid var(--color-border);
+.artifact-score {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  font-size: 12px;
+
+  & strong {
+    font-weight: 600;
+  }
+
+  & span {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
 }
 
-.step-card-run-line > * {
-  flex: none;
+.artifact-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  color: var(--color-text-muted);
+
+  & > .icon {
+    width: 34px;
+    height: 34px;
+    stroke-width: 0.7;
+  }
+
+  & strong {
+    display: block;
+    color: var(--color-text);
+    font-weight: 600;
+  }
+}
+
+/* A diff keeps its colors where only its first lines fit. */
+.artifact-lines > span {
+  display: block;
+  overflow: hidden;
+  margin-inline: -4px;
+  padding-inline: 4px;
+  text-overflow: ellipsis;
+  white-space: pre;
+
+  &[data-line='+'] {
+    background: var(--diff-add);
+  }
+
+  &[data-line='-'] {
+    background: var(--diff-cut);
+  }
+
+  &[data-line='@'] {
+    color: var(--color-text-muted);
+  }
+}
+
+/* What a step made, whole. */
+.artifact-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+
+  & > small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  & > .artifact-status {
+    margin-inline-start: auto;
+  }
+}
+
+.artifact-above {
+  margin-block-end: 8px;
+}
+
+.artifact-status {
+  color: var(--color-success);
+  font-size: 12px;
+  font-weight: 600;
+
+  &[data-failed='true'] {
+    color: var(--color-danger);
+  }
+}
+
+.artifact-note {
+  padding: 16px 18px;
+  color: var(--color-text-muted);
+}
+
+.artifact-image {
+  max-height: 60vh;
+  margin: 16px auto;
+  max-width: calc(100% - 32px);
+}
+
+.artifact-pdf {
+  display: block;
+  width: 100%;
+  height: 68vh;
+}
+
+/* An answer in fields: the short ones as a list, then each text. */
+.answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+
+  &:not(:first-child, :empty) {
+    margin-block-start: 14px;
+  }
+
+  & > dl {
+    display: grid;
+    gap: 6px;
+  }
+
+  & > dl > div {
+    display: grid;
+    grid-template-columns: minmax(80px, 160px) minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  & dt {
+    color: var(--color-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  & dd {
+    color: var(--color-text);
+    overflow-wrap: anywhere;
+  }
+}
+
+.output-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 10px;
+
+  & > span {
+    display: flex;
+    gap: 6px;
+  }
+
+  /* The record is another view of it, apart from what to do with it. */
+  & > .btn[aria-pressed] {
+    order: 1;
+    margin-inline-start: auto;
+  }
+
+  & > .btn[aria-pressed='true'] {
+    background: var(--color-text);
+    color: var(--color-surface);
+  }
+}
+
+.output-record {
+  margin-block-start: 10px;
+  color: var(--color-text-subtle);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.output-folder {
+  & > p {
+    margin-block-end: 6px;
+    color: var(--color-text-muted);
+    font-size: 13px;
+  }
+
+  & ul {
+    max-height: 52vh;
+    overflow: auto;
+    columns: 220px;
+    column-gap: 24px;
+  }
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 28px;
+    break-inside: avoid;
+    color: var(--color-text);
+    font-size: 13px;
+  }
+
+  & li > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & li > .sr-only {
+    flex: none;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  & .icon {
+    color: var(--color-text-muted);
+  }
+}
+
+.step-card-run {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+
+  & > * {
+    flex: none;
+  }
+}
+
+/* A chip begins where the rows above it do, so it must show on either card. */
+.step-card-chip {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+
+/* A long model name gives way; its status and its cost do not. */
+.step-card-run > .step-card-fallback {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.step-card-fallback > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* One line, so a failed step keeps its size; the title and Run activity have the rest. */
@@ -10057,6 +10469,31 @@ select.value-select:not([multiple], [size]) {
     position: sticky;
     top: 0;
     margin-top: 0;
+  }
+
+  /* Beside the title, so the output itself starts higher up. */
+  .run-output > header {
+    align-items: flex-start;
+    min-height: 40px;
+    padding-inline-end: 314px;
+  }
+
+  .run-output > header > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .run-output .dialog-close {
+    position: absolute;
+    top: 18px;
+    right: 18px;
+  }
+
+  .run-output .output-bar {
+    position: absolute;
+    top: 17px;
+    right: 60px;
+    margin: 0;
   }
 }
 

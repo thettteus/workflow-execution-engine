@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeRecord } from '../core/audit'
+import { emptyLive } from '../core/live'
+import { useLive } from '../liveStore'
 import { ArtifactViewer } from './ArtifactViewer'
 
 function b64(s: string): string {
@@ -28,12 +30,12 @@ describe('ArtifactViewer', () => {
     expect(screen.getByText('No output yet')).toBeInTheDocument()
   })
 
-  it('renders a JSON artifact as a tree by default, with a raw toggle', () => {
+  it('shows an answer by its fields, with the JSON itself one press away', () => {
     render(
       <ArtifactViewer record={record('json', '{"count":90,"items":[]}')} />,
     )
-    expect(screen.getByText('count:')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Raw' }))
+    expect(screen.getByText('count').nextSibling).toHaveTextContent('90')
+    fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
     expect(screen.getByText(/"count": 90/)).toBeInTheDocument()
   })
 
@@ -59,28 +61,47 @@ describe('ArtifactViewer', () => {
     expect(screen.getByText('request-changes')).toBeInTheDocument()
     expect(screen.getByText('78/100')).toBeInTheDocument()
     expect(screen.getByText('major')).toBeInTheDocument()
-    expect(screen.getByText('L42')).toBeInTheDocument()
+    expect(screen.getByText('line 42')).toBeInTheDocument()
     expect(screen.getByText('State can be lost here.')).toBeInTheDocument()
-    expect(screen.queryByText('verdict:')).not.toBeInTheDocument()
+    expect(screen.queryByText('verdict')).not.toBeInTheDocument()
   })
 
-  it('summarizes an HTTP response and reveals its bounded body on demand', () => {
-    render(
-      <ArtifactViewer
-        record={record(
-          'json',
-          JSON.stringify({ status: 200, body: 'hello\nworld' }),
-        )}
-      />,
-    )
-    expect(screen.getByText('HTTP 200')).toBeInTheDocument()
-    expect(screen.getByText('2 lines')).toBeInTheDocument()
-    expect(screen.queryByText(/hello/)).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'View body' }))
+  it('shows what a web request brought, and how the site answered', () => {
+    render(<ArtifactViewer record={record('json', JSON.stringify({ status: 404, body: 'hello\nworld' }))} />)
+    expect(screen.getByText('HTTP 404')).toHaveAttribute('data-failed', 'true')
     expect(screen.getByText(/hello/)).toBeInTheDocument()
-    expect(
-      screen.getByRole('button', { name: 'Hide body' }),
-    ).toBeInTheDocument()
+  })
+
+  it('shows a PDF and an image as themselves, ready to download whole (REQ-UI-63)', () => {
+    const show = (contentType: string, bodyBase64: string) =>
+      render(
+        <ArtifactViewer
+          name="get"
+          record={record('json', JSON.stringify({ status: 200, body: '', bodyBase64, contentType }))}
+        />,
+      )
+    const pdf = show('application/pdf', 'JVBERi0xLjQ=')
+    expect(pdf.container.querySelector('object')).toHaveAttribute('type', 'application/pdf')
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument()
+    const download = screen.getByRole('link', { name: 'Download' })
+    expect(download).toHaveAttribute('href', 'data:application/pdf;base64,JVBERi0xLjQ=')
+    expect(download).toHaveAttribute('download', 'get.pdf')
+    pdf.unmount()
+
+    show('image/png', 'iVBORw0KGgo=')
+    expect(screen.getByRole('img', { name: 'Image' })).toHaveAttribute('src', 'data:image/png;base64,iVBORw0KGgo=')
+    // A page from outside is a file to download, never a page inside this one.
+    show('application/xhtml+xml', 'AP8=')
+    expect(screen.getByText(/A file of type application\/xhtml\+xml, which has no preview/)).toBeInTheDocument()
+  })
+
+  it('reads the long texts of an answer as texts, below its short fields (REQ-UI-63)', () => {
+    const answer = { verdict: 'approve', score: 90, issues: [], prBody: '## Why\n\n- It was **slow**' }
+    render(<ArtifactViewer record={record('json', JSON.stringify(answer))} />)
+    expect(screen.getByText('90/100')).toBeInTheDocument()
+    expect(screen.getByText('PR Body')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Why' })).toBeInTheDocument()
+    expect(screen.getByRole('listitem')).toHaveTextContent('It was slow')
   })
 
   it('renders generated code with its language, path, and summary', () => {
@@ -110,7 +131,7 @@ describe('ArtifactViewer', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute(
       'download',
-      'pkg/widget_test.go',
+      'widget_test.go',
     )
     expect(screen.getByText(/1 line ·/)).toBeInTheDocument()
   })
@@ -197,7 +218,7 @@ describe('ArtifactViewer', () => {
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined()
   })
 
-  it('parses a unified diff into hunks', () => {
+  it('shows a diff file by file, with what it adds and removes', () => {
     const diff = [
       'diff --git a/a.txt b/a.txt',
       'index e69de29..4b825dc 100644',
@@ -207,10 +228,45 @@ describe('ArtifactViewer', () => {
       '-old line',
       '+new line',
       '+second line',
+      'diff --git a/gone.txt b/gone.txt',
+      'deleted file mode 100644',
+      '--- a/gone.txt',
+      '+++ /dev/null',
+      '@@ -1 +0,0 @@',
+      '-last words',
       '',
     ].join('\n')
-    render(<ArtifactViewer record={record('diff', diff)} />)
-    expect(screen.getByText(/new line/)).toBeInTheDocument()
+    // The same view, whether it is the output or the body of a web request.
+    for (const output of [
+      record('diff', diff),
+      record('json', JSON.stringify({ status: 200, body: diff })),
+    ]) {
+      const { container, unmount } = render(<ArtifactViewer record={output} />)
+      expect(screen.getByText('2 changed files').parentElement).toHaveTextContent(
+        '2 changed files with 2 additions and 2 deletions',
+      )
+      expect(screen.getByText('a.txt')).toBeInTheDocument()
+      expect(
+        screen.getByRole('img', { name: '2 added, 1 removed' }),
+      ).toBeInTheDocument()
+      expect(screen.getByText('@@ -1 +1,2 @@')).toBeInTheDocument()
+      expect(screen.getByText('gone.txt')).toBeInTheDocument()
+      expect(screen.getByText('Deleted')).toBeInTheDocument()
+      const lines = (kind: string) =>
+        [...container.querySelectorAll(`.diff-code-${kind}`)].map(
+          (line) => line.textContent,
+        )
+      expect(lines('insert')).toEqual(['new line', 'second line'])
+      expect(lines('delete')).toEqual(['old line', 'last words'])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Split' }))
+      expect(screen.getByRole('button', { name: 'Split' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+      expect(lines('insert')).toEqual(['new line', 'second line'])
+      unmount()
+    }
   })
 
   it('does not crash on diff content that is not a well-formed unified diff', () => {
@@ -243,10 +299,60 @@ describe('ArtifactViewer', () => {
     )
   })
 
+  it('lists a folder as files and folders, and copies the recorded output', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const output = {
+      entries: [
+        { name: 'AGENTS.md', isDir: false, size: 5175 },
+        { name: 'docs', isDir: true, size: 864 },
+      ],
+    }
+    render(<ArtifactViewer record={record('json', JSON.stringify(output))} />)
+    expect(screen.getByText('1 folder, 1 file')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'docsfolder',
+      'AGENTS.md5.1 KB',
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(JSON.parse(writeText.mock.calls[0][0])).toEqual(output)
+    vi.unstubAllGlobals()
+  })
+
+  it('shows what a command printed as text, and copies that text', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } })
+    const result = { command: 'go', exitCode: 1, passed: false, stdout: 'ok a\nFAIL b', stderr: 'exit status 1', durationMs: 3 }
+    render(<ArtifactViewer record={record('test-result', JSON.stringify(result))} name="test" />)
+    expect(screen.getByText('exit code 1')).toHaveAttribute('data-failed', 'true')
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'test.txt')
+    fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+    expect(await screen.findByText('Copied')).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith('ok a\nFAIL b\nexit status 1')
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the file that a step wrote, as it reads, and the output one press away', () => {
+    const input = { op: 'write', path: 'notes/review.md', content: '# Before you merge\n' }
+    const call = { type: 'ToolCalled' as const, timestamp: '', executionId: 'e1', prevHash: '', nodeId: 'save', payload: { input } }
+    useLive.setState({ live: { ...emptyLive(), events: [call] } })
+    const wrote = record('json', '{"bytesWritten":19}')
+    const { rerender } = render(<ArtifactViewer record={wrote} name="save" step="save" />)
+    expect(screen.getByRole('heading', { name: 'Before you merge' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'review.md')
+    fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
+    expect(screen.getByText(/"bytesWritten": 19/)).toBeInTheDocument()
+    // Another step, or a run that is not on screen: only what was recorded.
+    rerender(<ArtifactViewer record={wrote} name="other" key="other" />)
+    expect(screen.getByText('bytesWritten')).toBeInTheDocument()
+    useLive.setState({ live: emptyLive() })
+  })
+
   it('renders a File artifact as a download link', () => {
-    render(<ArtifactViewer record={record('file', 'binary-ish content')} />)
+    render(<ArtifactViewer record={record('file', 'binary-ish content')} name="build" />)
     const link = screen.getByRole('link', { name: 'Download' })
-    expect(link).toHaveAttribute('download', 'abc123')
+    expect(link).toHaveAttribute('download', 'build.bin')
     expect(link.getAttribute('href')).toMatch(
       /^data:application\/octet-stream;base64,/,
     )
