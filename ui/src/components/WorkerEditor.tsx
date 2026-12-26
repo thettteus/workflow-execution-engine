@@ -2,6 +2,7 @@ import type { RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { AnswerFields } from './AnswerFields'
+import { ChangesDialog } from './ChangesDialog'
 import { CrossIcon, Field, LinesField, ListField, Part } from './fields'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
@@ -13,7 +14,9 @@ import {
   saveWorker,
 } from '../liveClient'
 import type { Connection } from '../core/audit'
+import { definitionChanges, withFile } from '../core/definitionChanges'
 import { focusOnOpen } from '../core/keyboard'
+import { countOf } from '../core/labels'
 import type { ModelConfig, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
 import { useLive } from '../liveStore'
@@ -25,7 +28,8 @@ import {
   type ProviderOption,
   useLocalModels,
 } from '../modelSelection'
-import { rememberWorker, useUnsavedSteps } from '../workerModels'
+import { rememberWorker, useUnsavedSteps, useWorker } from '../workerModels'
+import { Icon } from './Icon'
 
 interface LongText {
   title: string
@@ -33,15 +37,36 @@ interface LongText {
   onSave: (value: string) => void
 }
 
-// isEdited is false for a draft unchanged from the version it was loaded from:
-// saving it would make nothing new.
+// isEdited is false for a draft unchanged from the version it was loaded from,
+// or from the empty form of a step with no version yet: saving it would make
+// nothing new.
 function isEdited(draft: Worker, schemaText: string, versions: Worker[] | null) {
-  const loaded = versions?.find((v) => v.version === draft.version)
+  const loaded =
+    versions?.length === 0
+      ? blankWorker(draft.id, draft.version)
+      : versions?.find((v) => v.version === draft.version)
   return (
     !loaded ||
     JSON.stringify(draft) !== JSON.stringify(loaded) ||
     schemaText !== JSON.stringify(loaded.contract.outputSchema, null, 2)
   )
+}
+
+/** The draft with the answer fields as they are typed, valid JSON or not. */
+function asTyped(draft: Worker, schemaText: string): Worker {
+  let outputSchema: unknown = schemaText
+  try {
+    outputSchema = JSON.parse(schemaText)
+  } catch {
+    // Shown as the text it is.
+  }
+  return {
+    ...draft,
+    contract: {
+      ...draft.contract,
+      outputSchema: outputSchema as Worker['contract']['outputSchema'],
+    },
+  }
 }
 
 // WorkerEditor sets up an AI step. What it should do comes first; everything
@@ -108,6 +133,8 @@ export function WorkerEditor({
     ),
   ]
   const [expandedEditor, setExpandedEditor] = useState<LongText | null>(null)
+  // The edit itself, or the version to go to, while its changes are on screen.
+  const [reviewing, setReviewing] = useState<'edit' | Worker | null>(null)
 
   // Live, informational schema validation — debounced so typing stays smooth.
   // Two independent checks, mirroring the server (see the header comment):
@@ -241,7 +268,7 @@ export function WorkerEditor({
   useEffect(() => {
     // Until another definition has loaded, the draft is still of the last one.
     if (draft?.id !== id) return
-    const edited = versions?.length && isEdited(draft, schemaText, versions)
+    const edited = versions && isEdited(draft, schemaText, versions)
     if (edited || useUnsavedSteps.getState()[unsavedKey])
       useUnsavedSteps.setState({
         [unsavedKey]: edited ? { draft, schemaText } : undefined,
@@ -249,16 +276,21 @@ export function WorkerEditor({
   }, [id, draft, schemaText, versions, unsavedKey])
 
   // A model changed on the canvas, or a saved AI edit, pins the step to a new
-  // version: follow it, keeping any unsaved edits to the rest of the draft.
+  // version, or writes the first one: follow it, keeping any unsaved edits to
+  // the rest of the draft.
+  const written = Boolean(useWorker(workerRef))
   useEffect(() => {
-    if (!draft || `${draft.id}@${draft.version}` === workerRef) return
+    if (!draft) return
+    const first = written && versions?.length === 0
+    if (`${draft.id}@${draft.version}` === workerRef && !first) return
     let cancelled = false
     fetchWorkerVersions(serverUrl, id, dir)
       .then((vs) => {
         const pinned = vs.find((v) => `${v.id}@${v.version}` === workerRef)
         if (cancelled || !pinned) return
         setVersions(vs)
-        if (!isEdited(draft, schemaText, versions)) {
+        // Edits that a saved AI draft carried are in this version already.
+        if (!useUnsavedSteps.getState()[unsavedKey]) {
           loadDraft(pinned)
           return
         }
@@ -277,7 +309,7 @@ export function WorkerEditor({
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workerRef])
+  }, [workerRef, written])
 
   function loadDraft(w: Worker) {
     setDraft(w)
@@ -287,9 +319,8 @@ export function WorkerEditor({
     onWorkerLoaded?.(w)
   }
 
-  function pickVersion(version: string) {
-    const w = versions?.find((v) => v.version === version)
-    if (!w || saving || `${w.id}@${w.version}` === workerRef) return
+  function pickVersion(w: Worker) {
+    if (saving || `${w.id}@${w.version}` === workerRef) return
     if (!persistVersion) {
       onWorkerRefChange(`${w.id}@${w.version}`)
       loadDraft(w)
@@ -419,6 +450,7 @@ export function WorkerEditor({
   const modelChosen =
     draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
   const edited = isEdited(draft, schemaText, versions)
+  const savedVersion = versions?.find((v) => v.version === draft.version)
   const { contract } = draft
   const setContract = (changes: Partial<Worker['contract']>) =>
     setDraft({ ...draft, contract: { ...contract, ...changes } })
@@ -481,7 +513,7 @@ export function WorkerEditor({
         {onAskAI && (
           <button type="button" className="btn draft-entry" onClick={onAskAI}>
             <StepIcon name="ai" />
-            Improve with AI
+            {versions?.length ? 'Improve with AI' : 'Write with AI'}
           </button>
         )}
       </div>
@@ -556,7 +588,7 @@ export function WorkerEditor({
             )}
           </Part>
           {reads}
-          <Part label="Rules" value={count(draft.constraints, 'rule')}>
+          <Part label="Rules" value={countOf(draft.constraints, 'rule')}>
             <LinesField
               label="Rules"
               item="rule"
@@ -576,7 +608,7 @@ export function WorkerEditor({
           </Part>
           <Part
             label="Success criteria"
-            value={count(contract.successCriteria, 'criterion', 'criteria')}
+            value={countOf(contract.successCriteria, 'criterion', 'criteria')}
           >
             <p className="field-hint">What a good answer has.</p>
             <LinesField
@@ -716,7 +748,11 @@ export function WorkerEditor({
           {versions?.length ? (
             <select
               value={draft.version}
-              onChange={(e) => pickVersion(e.target.value)}
+              onChange={(e) =>
+                setReviewing(
+                  versions.find((v) => v.version === e.target.value) ?? null,
+                )
+              }
               aria-label="Step version"
               title="Step version"
               disabled={saving}
@@ -732,12 +768,23 @@ export function WorkerEditor({
           ) : (
             <span />
           )}
+          {edited && savedVersion && (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setReviewing('edit')}
+            >
+              <Icon name="view" />
+              See changes
+            </button>
+          )}
           <button
             type="button"
             className={edited ? 'btn btn-primary' : 'btn'}
             onClick={() => void onSave()}
             disabled={saving || !modelChosen || !edited}
           >
+            <Icon name="save" />
             {saving ? 'Saving…' : 'Save step'}
           </button>
         </div>
@@ -745,7 +792,7 @@ export function WorkerEditor({
           <p className="text-xs text-red-600" role="alert">
             {saveError}
           </p>
-        ) : edited ? (
+        ) : edited || !modelChosen ? (
           <p className="field-hint">
             {modelChosen
               ? `Not saved yet. Saving makes version ${nextVersionAfter(versions)}${versions?.length ? ' and keeps the ones before it.' : '.'}`
@@ -760,6 +807,71 @@ export function WorkerEditor({
           )
         )}
       </div>
+      {reviewing && (
+        <ChangesDialog
+          title={
+            reviewing === 'edit'
+              ? 'Changes in this step'
+              : `Go to version ${reviewing.version}`
+          }
+          description={
+            reviewing === 'edit'
+              ? `Compared with version ${draft.version}. Nothing is saved until you choose to.`
+              : `What changes in this step.${edited ? ' Your edits that are not saved will be lost.' : ''}`
+          }
+          files={definitionChanges(
+            {
+              workers:
+                reviewing === 'edit' && savedVersion
+                  ? [savedVersion]
+                  : [asTyped(draft, schemaText)],
+            },
+            {
+              workers: [
+                reviewing === 'edit' ? asTyped(draft, schemaText) : reviewing,
+              ],
+            },
+          )}
+          onEdit={
+            reviewing === 'edit'
+              ? (name, text) => {
+                  try {
+                    const { workers } = withFile(
+                      { workers: [asTyped(draft, schemaText)] },
+                      name,
+                      text,
+                    )
+                    setDraft(workers[0])
+                    setSchemaText(
+                      JSON.stringify(workers[0].contract.outputSchema ?? {}, null, 2),
+                    )
+                  } catch (e) {
+                    return e instanceof Error ? e.message : String(e)
+                  }
+                }
+              : undefined
+          }
+          onClose={() => setReviewing(null)}
+        >
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={
+              saving || (reviewing === 'edit' && (!modelChosen || !edited))
+            }
+            onClick={() => {
+              setReviewing(null)
+              if (reviewing === 'edit') void onSave()
+              else pickVersion(reviewing)
+            }}
+          >
+            <Icon name={reviewing === 'edit' ? 'save' : 'history'} />
+            {reviewing === 'edit'
+              ? 'Save step'
+              : `Use version ${reviewing.version}`}
+          </button>
+        </ChangesDialog>
+      )}
       {expandedEditor && (
         <LongTextModal
           title={expandedEditor.title}
@@ -774,9 +886,6 @@ export function WorkerEditor({
     </div>
   )
 }
-
-const count = (items: string[], one: string, many = `${one}s`) =>
-  items.length === 0 ? 'None' : `${items.length} ${items.length === 1 ? one : many}`
 
 // The names of the fields an answer has, or that it is free text.
 function answerNames(schemaText: string): string {
@@ -1053,6 +1162,7 @@ function LongTextModal({
             className="btn"
             onClick={() => file.current?.click()}
           >
+            <Icon name="file" />
             Use a Markdown file
           </button>
           {fileError && (
@@ -1077,6 +1187,7 @@ function LongTextModal({
           className="btn btn-primary"
           onClick={() => onSave(draft)}
         >
+          <Icon name="check" />
           Apply
         </button>
       </div>

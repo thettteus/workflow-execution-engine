@@ -7948,6 +7948,15 @@ select.value-select:not([multiple], [size]) {
   min-height: 34px;
 }
 
+/* With changes to see, the version takes a line of its own. */
+.step-save-row:has(> :nth-child(3)) {
+  grid-template-columns: 1fr 1fr;
+
+  & > :first-child {
+    grid-column: 1 / -1;
+  }
+}
+
 
 /* A value that comes from the run instead of typed text. */
 .field-value {
@@ -10112,7 +10121,119 @@ select.value-select:not([multiple], [size]) {
   border-radius: 14px;
 }
 
-.assistant-draft > dl > div {
+.draft-parts > section {
+  padding: 10px 14px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+
+  & > h4 {
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.draft-parts > * + * {
+  border-top: 1px solid var(--color-border);
+}
+
+/* A step that is not on the canvas yet: read here the way its settings are. */
+.draft-step {
+  font-size: 13px;
+
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+
+    &::before {
+      order: 9;
+      margin-inline: auto 2px;
+    }
+
+    & strong {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+
+    & small {
+      color: var(--color-text-muted);
+      font-size: 12px;
+    }
+  }
+
+  & > :not(summary) {
+    margin: 0 14px 14px;
+  }
+
+  & > dl {
+    display: grid;
+    gap: 6px;
+
+    & > div {
+      display: grid;
+      grid-template-columns: 60px minmax(0, 1fr);
+      gap: 10px;
+    }
+  }
+
+  & dt {
+    color: var(--color-text-muted);
+  }
+
+  & > section > h4 {
+    margin-bottom: 2px;
+    font-weight: 600;
+  }
+
+  & > section > p {
+    white-space: pre-line;
+
+    &[data-whole='false'] {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 4;
+    }
+  }
+
+  & > section > button {
+    margin-top: 4px;
+  }
+
+  & ul {
+    display: grid;
+    gap: 8px;
+  }
+
+  & ul:not(.draft-answer) {
+    padding-inline-start: 16px;
+    list-style: disc;
+  }
+}
+
+.draft-answer {
+  color: var(--color-text-muted);
+
+  & code {
+    margin-inline-end: 6px;
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
+  & small {
+    display: block;
+    font-size: 12px;
+  }
+}
+
+.assistant-draft > h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-muted);

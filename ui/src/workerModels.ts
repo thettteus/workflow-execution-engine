@@ -80,6 +80,13 @@ export function rememberWorker(serverUrl: string, dir: string, w: Worker) {
   put(keyOf(serverUrl, dir, `${w.id}@${w.version}`), w)
 }
 
+/** Asks again for the definitions that were not there: a saved draft may have
+ *  just written them. */
+export const recheckWorkers = () =>
+  useWorkerModels.setState((s) => ({
+    byKey: Object.fromEntries(Object.entries(s.byKey).filter(([, worker]) => worker)),
+  }))
+
 /** useWorker returns the definition the ref names: undefined while unknown
  *  (loading, or no server answered), null when no saved Worker matches. */
 export function useWorker(ref: string | undefined): Worker | null | undefined {
@@ -109,7 +116,7 @@ export function useWorker(ref: string | undefined): Worker | null | undefined {
       // An unreachable server says nothing about the Worker: leave it unknown.
       .catch(() => {})
       .finally(() => inflight.delete(key))
-  }, [key, ref, serverUrl, dir])
+  }, [key, ref, serverUrl, dir, worker])
 
   return worker
 }
@@ -138,8 +145,3 @@ function useDeclared(refs: string[], pick: (m: ModelConfig) => string[]) {
 
 export const useDeclaredModelNames = (refs: string[]) =>
   useDeclared(refs, (m) => [m.model])
-
-// Every provider a cascade may reach, so a missing key is caught before the
-// escalation that needs it.
-export const useDeclaredProviders = (refs: string[]) =>
-  useDeclared(refs, (m) => [m, ...(m.cascade ?? [])].map((t) => t.provider))

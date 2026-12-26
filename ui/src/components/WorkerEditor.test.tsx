@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import type { Worker } from '../core/model'
-import { useUnsavedSteps } from '../workerModels'
+import { recheckWorkers, useUnsavedSteps } from '../workerModels'
 import { WorkerEditor } from './WorkerEditor'
 
 function demoWorker(version: string, objective = 'review code'): Worker {
@@ -154,7 +154,36 @@ describe('WorkerEditor', () => {
     expect(screen.getByRole('button', { name: 'Save step' })).toBeEnabled()
   })
 
-  it('switching the version select re-points the node and loads that version into the form', async () => {
+  it('keeps what is typed in a step that has no version yet, and shows the first one AI writes', async () => {
+    useLive.setState({ serverUrl: 'http://first' })
+    const versions = vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
+    const editor = (
+      <WorkerEditor workerRef="reviewer@1.0.0" dir="" serverUrl="http://first" unsavedKey="x" onAskAI={vi.fn()} onWorkerRefChange={vi.fn()} />
+    )
+    const text = () => screen.findByLabelText('Instructions')
+    const { unmount } = render(editor)
+    await text()
+    expect(screen.getByRole('button', { name: 'Write with AI' })).toBeInTheDocument()
+    expect(screen.getByText('Choose a model to save this step.')).toBeInTheDocument()
+    expect(useUnsavedSteps.getState().x).toBeUndefined()
+    fireEvent.change(await text(), { target: { value: 'Sum up the notes.' } })
+    unmount()
+    render(editor)
+    await waitFor(() => expect(screen.getByLabelText('Instructions')).toHaveValue('Sum up the notes.'))
+
+    // Saving the draft that carried this text writes version 1.0.0.
+    versions.mockResolvedValue([demoWorker('1.0.0', 'Sum up the notes in five sentences.')])
+    act(() => {
+      useUnsavedSteps.setState({}, true)
+      recheckWorkers()
+    })
+    await waitFor(() =>
+      expect(screen.getByLabelText('Instructions')).toHaveValue('Sum up the notes in five sentences.'),
+    )
+    expect(screen.getByRole('button', { name: 'Improve with AI' })).toBeInTheDocument()
+  })
+
+  it('shows what another version changes before the step goes to it', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0', 'old'),
       demoWorker('1.0.1', 'new'),
@@ -175,8 +204,49 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Step version'), {
       target: { value: '1.0.0' },
     })
+    const dialog = within(screen.getByRole('dialog', { name: 'Go to version 1.0.0' }))
+    const line = (text: string) =>
+      dialog.getByText((_, el) => el?.tagName === 'TD' && el.textContent === text)
+    expect(line('objective: new')).toHaveClass('diff-code-delete')
+    expect(line('objective: old')).toHaveClass('diff-code-insert')
+    expect(onWorkerRefChange).not.toHaveBeenCalled()
+
+    fireEvent.click(dialog.getByRole('button', { name: 'Use version 1.0.0' }))
     expect(onWorkerRefChange).toHaveBeenCalledWith('reviewer@1.0.0')
     expect(screen.getByDisplayValue('old')).toBeInTheDocument()
+  })
+
+  it('shows an edit against the saved version, takes more edits, and saves it from there', async () => {
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
+      demoWorker('1.0.0'),
+    ])
+    const save = vi
+      .spyOn(liveClient, 'saveWorker')
+      .mockResolvedValue(demoWorker('1.0.1', 'review only the diff'))
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.0"
+        dir=""
+        serverUrl="http://x" unsavedKey="x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+    const field = await screen.findByDisplayValue('review code')
+    expect(screen.queryByRole('button', { name: 'See changes' })).not.toBeInTheDocument()
+    fireEvent.change(field, { target: { value: 'review only the diff' } })
+    fireEvent.click(screen.getByRole('button', { name: 'See changes' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Changes in this step' }))
+    expect(dialog.getByText('reviewer.worker.yaml')).toBeInTheDocument()
+    expect(dialog.getAllByRole('img', { name: '1 added, 1 removed' })).toHaveLength(1)
+    // Writing in the change is the same as writing in the field.
+    fireEvent.click(dialog.getByRole('button', { name: 'Edit' }))
+    const lines = dialog.getByRole<HTMLTextAreaElement>('textbox')
+    fireEvent.change(lines, { target: { value: lines.value.replace('only the diff', 'the diff first') } })
+    expect(field).toHaveValue('review the diff first')
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: 'Save step' }))
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    expect(save.mock.calls[0][1].objective).toBe('review the diff first')
   })
 
   it('saves an edit as a new version, ignoring the client-side version field, and re-points the node', async () => {
