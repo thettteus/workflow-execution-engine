@@ -495,5 +495,9 @@ func libraryError(w http.ResponseWriter, err error) {
 		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	}
+	if conflict := conflictError(""); errors.As(err, &conflict) {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)
 }

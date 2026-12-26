@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/author"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
 const draftJSON = `{"workflow":{"id":"triage","version":"0.1.0","nodes":[{"id":"read","tool":{"toolName":"filesystem","input":{"op":"read","path":"${input:file}"}}},{"id":"classify","worker":"classifier@0.1.0"}],"edges":[{"from":"read","to":"classify"}],"inputs":[{"name":"file","required":true}],"budget":{"maxCostUsd":0.05,"maxTokens":8000,"maxDurationMs":60000,"maxRetriesPerNode":1}},"workers":[{"id":"classifier","version":"0.1.0","objective":"Classify the issue.","contextPolicy":{"mode":"parent-only"},"contract":{"goal":"A label.","outputSchema":{"type":"object","required":["label"],"properties":{"label":{"type":"string"}}}},"model":{"provider":"openai","model":"gpt-4.1-mini"}}]}`
@@ -66,31 +68,138 @@ func TestEditorAuthoringDraftsReviewsAndSaves(t *testing.T) {
 	reply = strings.Replace(draftJSON, `"model":"gpt-4.1-mini"`, `"model":"gpt-4.1"`, 1)
 	var revision authorResponse
 	libraryCall(t, ts, "POST", "/api/author", authorRequest{Description: "Use gpt-4.1.", Provider: "local", Model: "qwen", MaxTokens: 10000, LibraryID: saved.ID}, http.StatusOK, &revision)
+	if b := revision.Base; b == nil || len(b.Workers) != 1 || b.Workers[0].Model.Model != "gpt-4.1-mini" {
+		t.Fatalf("base = %+v, want the saved version to compare the draft with", b)
+	}
 	if revision.BaseHash != saved.Hash || len(revision.Changes) != 1 || revision.Changes[0].Concern != "model" {
 		t.Fatalf("revision = %+v", revision)
 	}
 
-	// Someone saves a newer version while the revision is under review.
+	// Someone saves another part while the revision is under review. Accepting
+	// keeps both, instead of refusing a draft the person already read.
 	wf := draft.Draft.Workflow
-	wf.Version = "0.2.0"
+	wf.Budget.MaxTokens = 9000
 	var newer LibraryEntry
 	libraryCall(t, ts, "PUT", "/api/workflows/"+saved.ID, librarySaveRequest{Workflow: wf}, http.StatusOK, &newer)
-	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *revision.Draft, Provenance: revision.Provenance, LibraryID: saved.ID, ExpectedHash: revision.BaseHash}, http.StatusConflict, nil)
-	libraryCall(t, ts, "POST", "/api/author", authorRequest{Description: "Keep going.", Provider: "local", Model: "qwen", MaxTokens: 10000, LibraryID: saved.ID, Draft: revision.Draft, BaseHash: revision.BaseHash}, http.StatusConflict, nil)
-	if _, err := os.Stat(filepath.Join(entryDir, "classifier@0.1.1.worker.yaml")); !os.IsNotExist(err) {
-		t.Fatal("a refused accept wrote a Worker")
-	}
 
 	var accepted LibraryEntry
-	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *revision.Draft, Provenance: revision.Provenance, LibraryID: saved.ID, ExpectedHash: newer.Hash}, http.StatusOK, &accepted)
+	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: *revision.Draft, Provenance: revision.Provenance, LibraryID: saved.ID, ExpectedHash: revision.BaseHash}, http.StatusOK, &accepted)
 	var got libraryWorkflowResponse
 	libraryCall(t, ts, "GET", "/api/workflows/"+saved.ID, nil, http.StatusOK, &got)
 	if got.Workflow.Nodes[1].Worker != "classifier@0.1.1" {
 		t.Fatalf("the changed Worker must be a new version, got %s", got.Workflow.Nodes[1].Worker)
 	}
+	if got.Workflow.Budget.MaxTokens != 9000 {
+		t.Fatalf("accepting dropped the newer edit: %+v", got.Workflow.Budget)
+	}
 	if old, _ := os.ReadFile(filepath.Join(entryDir, "classifier@0.1.0.worker.yaml")); !strings.Contains(string(old), "gpt-4.1-mini") {
 		t.Fatal("the saved Worker version changed")
 	}
+
+	// The same part changed on both sides: refused, and the saved one stays.
+	stale := *revision.Draft
+	stale.Workers = append([]domain.Worker(nil), stale.Workers...)
+	stale.Workers[0].Objective = "Classify it another way."
+	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: stale, Provenance: revision.Provenance, LibraryID: saved.ID, ExpectedHash: saved.Hash}, http.StatusConflict, nil)
+	libraryCall(t, ts, "POST", "/api/author", authorRequest{Description: "Keep going.", Provider: "local", Model: "qwen", MaxTokens: 10000, LibraryID: saved.ID, Draft: &stale, BaseHash: saved.Hash}, http.StatusConflict, nil)
+	if _, err := os.Stat(filepath.Join(entryDir, "classifier@0.1.2.worker.yaml")); !os.IsNotExist(err) {
+		t.Fatal("a refused accept wrote a Worker")
+	}
+}
+
+// TestAuthoringReportsItsProgress covers REQ-AUTHOR-06 to 08 over HTTP: each
+// thing arrives as it happens, a step request starts from the edits on screen,
+// and the model reads the context the person can see.
+func TestAuthoringReportsItsProgress(t *testing.T) {
+	m := &pacedModel{next: make(chan string)}
+	ts := httptest.NewServer(New(Config{Workspace: t.TempDir(), Dir: t.TempDir(),
+		EvalProviders: func(context.Context, []domain.ModelConfig) (*model.Registry, error) {
+			reg := model.NewRegistry()
+			reg.Register("local", m)
+			return reg, nil
+		},
+	}).Handler())
+	defer ts.Close()
+	var saved LibraryEntry
+	full := strings.NewReplacer(`"contextPolicy"`, `"constraints":[],"tools":[],"contextPolicy"`, `"goal":"A label."`, `"goal":"A label.","rules":[],"successCriteria":[]`).Replace(draftJSON)
+	libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{Draft: authorBundle(t, full)}, http.StatusOK, &saved)
+	libraryCall(t, ts, "PUT", "/api/settings", settings.Settings{Connections: []settings.Connection{
+		{ID: "github", Kind: settings.ConnectionKindChangeSource, SecretEnv: "GITHUB_AUTH_HEADER"},
+		{ID: "openai", Kind: settings.ConnectionKindModelProvider, SecretEnv: "OPENAI_API_KEY"},
+	}}, http.StatusOK, nil)
+
+	edited := authorBundle(t, full).Workers[0]
+	edited.Objective = "Not saved yet."
+	body, _ := json.Marshal(authorRequest{Description: "Shorter.", Provider: "local", Model: "qwen", MaxTokens: 10000, LibraryID: saved.ID,
+		Step: "classify", Edits: []stepEdit{{Step: "classify", Worker: edited}}, Context: []author.Note{{Name: "run on screen", Content: "it failed"}}})
+	req, _ := http.NewRequest("POST", ts.URL+"/api/author", strings.NewReader(string(body)))
+	req.Header.Set("Accept", ndjson)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != ndjson {
+		t.Fatalf("status = %d, type = %q", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	lines := json.NewDecoder(resp.Body)
+	read := func(kind string) authorLine {
+		t.Helper()
+		var l authorLine
+		if err := lines.Decode(&l); err != nil {
+			t.Fatal(err)
+		}
+		if kind != "" && (l.Progress == nil || l.Progress.Kind != kind) {
+			t.Fatalf("line = %+v, want %s", l, kind)
+		}
+		return l
+	}
+	messages := read("sent").Progress.Messages
+	sent := messages[1].Content
+	if !strings.Contains(sent, "Not saved yet.") || !strings.Contains(sent, "it failed") {
+		t.Fatalf("the model did not get what is on screen: %s", sent)
+	}
+	// It uses the key names Settings has, or it invents one nothing can set.
+	if all := messages[0].Content + sent; !strings.Contains(all, "GITHUB_AUTH_HEADER") || strings.Contains(all, "OPENAI_API_KEY") {
+		t.Error("the model must get the names of the keys a step can use, and no other")
+	}
+	// Each piece is read before the model writes the next one, so nothing waits
+	// for the end.
+	changed := `{"reply":"Done.","workers":[` + strings.Replace(full[strings.Index(full, `{"id":"classifier"`):len(full)-2], "Classify the issue.", "Classify.", 1) + `]}`
+	for _, piece := range []string{changed[:20], changed[20:]} {
+		m.next <- piece
+		if got := read("text").Progress.Text; got != piece {
+			t.Fatalf("text = %q", got)
+		}
+	}
+	close(m.next)
+	if p := read("answered").Progress; p.OutputTokens != 50 {
+		t.Fatalf("answered = %+v", p)
+	}
+	read("checked")
+	res := read("").Result
+	if res == nil || !res.Valid() || res.Reply != "Done." || res.BaseHash != saved.Hash || len(res.Changes) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	if b := res.Changes[0].Before; len(b) != 1 || b[0] != "Classify the issue." {
+		t.Fatalf("the change must compare with the saved version: %+v", res.Changes)
+	}
+}
+
+// pacedModel writes a piece of its answer each time the test hands it one.
+type pacedModel struct{ next chan string }
+
+func (m *pacedModel) Complete(context.Context, []model.Message, model.Params) (model.Response, error) {
+	return model.Response{}, errors.New("not used")
+}
+
+func (m *pacedModel) Stream(_ context.Context, _ []model.Message, _ model.Params, on func(model.Delta)) (model.Response, error) {
+	var text strings.Builder
+	for piece := range m.next {
+		text.WriteString(piece)
+		on(model.Delta{Text: piece})
+	}
+	return model.Response{Content: text.String(), InputTokens: 100, OutputTokens: 50}, nil
 }
 
 func TestAcceptRejectsAnInvalidDraft(t *testing.T) {
