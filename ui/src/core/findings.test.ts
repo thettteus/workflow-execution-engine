@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { placesOf, samePlace } from './findings'
+import { codeAt, placesOf, samePlace } from './findings'
+import { filesInDiff } from './lineDiff'
 
 it('groups findings by the line they point at, in order', () => {
   const places = placesOf([
@@ -26,4 +27,19 @@ it('matches places a few lines apart, in the same file when both name one', () =
   expect(samePlace(at(966, 'a.go'), at(966))).toBe(true)
   expect(samePlace(at(966, 'a.go'), at(966, 'b.go'))).toBe(false)
   expect(samePlace(at(), at())).toBe(false)
+})
+
+it('shows the code of a finding only when one place can be it', () => {
+  const file = (name: string) =>
+    `diff --git a/${name} b/${name}\n--- a/${name}\n+++ b/${name}\n@@ -1,2 +1,2 @@\n one\n-two\n+second\n`
+  const files = filesInDiff(file('src/a.go') + file('src/b.go'))
+  expect(codeAt(files, { line: 2 })).toBeUndefined()
+  expect(codeAt(files, { line: 2, file: 'b.go' })?.name).toBe('src/b.go')
+  expect(codeAt(files, { line: 2, file: 'src/a.go' })?.changes.map((c) => c.content)).toEqual([
+    'one',
+    'two',
+    'second',
+  ])
+  expect(codeAt(files, { line: 90, file: 'b.go' })).toBeUndefined()
+  expect(codeAt(files, { line: 2, file: 'other/b.go' })).toBeUndefined()
 })
