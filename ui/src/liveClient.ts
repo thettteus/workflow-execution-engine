@@ -347,6 +347,12 @@ export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ ent
   return requestJSON(baseUrl, 'GET', `/api/workflows/${encodeURIComponent(id)}`)
 }
 
+/** fetchLibraryVersion GETs /api/workflows/{id}/versions/{hash}: the workflow as it was saved then. */
+export async function fetchLibraryVersion(baseUrl: string, id: string, hash: string): Promise<Workflow> {
+  const path = `/api/workflows/${encodeURIComponent(id)}/versions/${hash}`
+  return (await requestJSON<{ workflow: Workflow }>(baseUrl, 'GET', path)).workflow
+}
+
 export function renameLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/rename`, { name })
 }
