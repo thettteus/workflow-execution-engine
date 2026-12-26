@@ -32,3 +32,35 @@ export function loadHighlighter(): Promise<HighlighterCore> {
   }
   return highlighterPromise
 }
+
+/** Colors for both themes at once; the style sheet picks the one on screen. */
+export const bothThemes = { light: 'github-light', dark: 'github-dark' }
+
+export const LANGUAGES = [
+  'text',
+  'go',
+  'typescript',
+  'javascript',
+  'json',
+  'yaml',
+  'bash',
+  'markdown',
+]
+
+const aliases: Record<string, string> = {
+  ts: 'typescript',
+  tsx: 'typescript',
+  js: 'javascript',
+  jsx: 'javascript',
+  shell: 'bash',
+  sh: 'bash',
+  md: 'markdown',
+  yml: 'yaml',
+  golang: 'go',
+}
+
+/** The language of a name or file extension, or plain text. */
+export function languageOf(name: string): string {
+  const language = aliases[name.toLowerCase()] ?? name.toLowerCase()
+  return LANGUAGES.includes(language) ? language : 'text'
+}

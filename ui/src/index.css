@@ -2403,21 +2403,506 @@ details[open] > summary::before {
   }
 }
 
-/* The diff viewer ships fixed light colors; these follow the theme. */
+/* Code wears the colors of the theme on screen. */
+.code-block span,
+.shiki-token {
+  color: var(--shiki-light);
+}
+
+:root[data-theme='dark'] :is(.code-block span, .shiki-token) {
+  color: var(--shiki-dark);
+}
+
+.code-block pre {
+  max-height: 52vh;
+  overflow: auto;
+  padding: 14px;
+  border-radius: 8px;
+  background: var(--fill);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.code-block[data-wrap='true'] pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Changes read as they do on a pull request. */
+:root {
+  --diff-add: #dafbe1;
+  --diff-add-number: #aceebb;
+  --diff-add-word: #8ce2a2;
+  --diff-cut: #ffebe9;
+  --diff-cut-number: #ffcecb;
+  --diff-cut-word: #ffb3ad;
+  --diff-at: #ddf4ff;
+  --diff-green: #116329;
+  --diff-red: #cf222e;
+}
+
+:root[data-theme='dark'] {
+  --diff-add: rgb(46 160 67 / 15%);
+  --diff-add-number: rgb(63 185 80 / 30%);
+  --diff-add-word: rgb(46 160 67 / 45%);
+  --diff-cut: rgb(248 81 73 / 12%);
+  --diff-cut-number: rgb(248 81 73 / 30%);
+  --diff-cut-word: rgb(248 81 73 / 45%);
+  --diff-at: rgb(56 139 253 / 14%);
+  --diff-green: #3fb950;
+  --diff-red: #ff7b72;
+}
+
+.diff-view {
+  display: grid;
+  gap: 14px;
+  container-type: inline-size;
+}
+
+.diff-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.diff-file {
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+
+  & > summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    padding: 6px 12px;
+    background: var(--color-surface-muted);
+    font-size: 13px;
+    cursor: pointer;
+  }
+
+  & > summary::before {
+    margin-inline: 2px 4px;
+  }
+
+  &[open] > summary {
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  & > summary > span:first-of-type {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  & > summary > small {
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  & > p {
+    padding: 14px;
+    color: var(--color-text-muted);
+    font-size: 13px;
+  }
+}
+
+.diff-stat {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  & > b {
+    margin-inline-end: 4px;
+    font-weight: 600;
+  }
+
+  & > [data-added] {
+    color: var(--diff-green);
+  }
+
+  & > [data-removed] {
+    color: var(--diff-red);
+  }
+
+  & > i {
+    width: 8px;
+    height: 8px;
+    border-radius: 1px;
+    background: var(--color-border);
+  }
+
+  & > [data-fill='added'] {
+    background: var(--diff-green);
+  }
+
+  & > [data-fill='removed'] {
+    background: var(--diff-red);
+  }
+}
+
 :root .diff {
-  --add: color-mix(in srgb, var(--color-success) 14%, var(--color-surface));
-  --cut: color-mix(in srgb, var(--color-danger) 14%, var(--color-surface));
-  --mark: color-mix(in srgb, var(--color-warning) 18%, var(--color-surface));
-  --diff-code-insert-background-color: var(--add);
-  --diff-gutter-insert-background-color: var(--add);
-  --diff-code-delete-background-color: var(--cut);
-  --diff-gutter-delete-background-color: var(--cut);
-  --diff-code-insert-edit-background-color: color-mix(in srgb, var(--color-success) 32%, var(--color-surface));
-  --diff-code-delete-edit-background-color: color-mix(in srgb, var(--color-danger) 32%, var(--color-surface));
-  --diff-code-selected-background-color: var(--mark);
-  --diff-gutter-selected-background-color: var(--mark);
-  --diff-selection-background-color: var(--mark);
-  --diff-omit-gutter-line-color: var(--color-danger);
+  --diff-font-family: var(--font-mono);
+  --diff-code-insert-background-color: var(--diff-add);
+  --diff-gutter-insert-background-color: var(--diff-add-number);
+  --diff-code-insert-edit-background-color: var(--diff-add-word);
+  --diff-code-delete-background-color: var(--diff-cut);
+  --diff-gutter-delete-background-color: var(--diff-cut-number);
+  --diff-code-delete-edit-background-color: var(--diff-cut-word);
+
+  font-size: 12px;
+
+  & .diff-line {
+    line-height: 20px;
+  }
+
+  & .diff-gutter-col {
+    width: 5ch;
+  }
+
+  & .diff-gutter {
+    color: var(--color-text-muted);
+    cursor: default;
+  }
+
+  & .diff-code {
+    position: relative;
+    padding-inline: 22px 10px;
+    word-break: normal;
+    overflow-wrap: anywhere;
+  }
+
+  & .diff-code-insert::before,
+  & .diff-code-delete::before {
+    position: absolute;
+    inset-inline-start: 8px;
+    content: '+';
+  }
+
+  & .diff-code-delete::before {
+    content: '−';
+  }
+
+  & .diff-code-edit {
+    border-radius: 3px;
+  }
+
+  /* Side by side, a line that only the other side has. */
+  & :is(.diff-gutter-omit, .diff-code-omit) {
+    background: var(--fill);
+  }
+
+  & .diff-gutter-omit::before {
+    display: none;
+  }
+
+  & .diff-hunk-edit .diff-decoration-content {
+    padding: 0;
+  }
+
+  & .diff-hunk-at .diff-decoration-content {
+    padding: 5px 12px;
+    background: var(--diff-at);
+    color: var(--color-text-muted);
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* What a person can do in a change that is not final yet. */
+.diff-hunk-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  & > span {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+:is(.diff-hunk-head, .diff-file-actions) > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--fill);
+  }
+
+  & .icon {
+    width: 13px;
+    height: 13px;
+  }
+}
+
+.diff-hunk-head > button {
+  font-family: system-ui, sans-serif;
+}
+
+.diff-file-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* The lines before, and a field with the lines after. The field lies over the
+   same text, which carries the green and gives it its height. */
+.diff-edit {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-block: 1px solid var(--color-border);
+  font-size: 12px;
+  line-height: 20px;
+
+  & > section + section {
+    border-inline-start: 1px solid var(--color-border);
+  }
+
+  & h5 {
+    padding: 4px 12px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  & section > div {
+    display: grid;
+  }
+
+  & :is(pre, textarea) {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 60px;
+    margin: 0;
+    padding: 0 12px 8px;
+    border: 0;
+    font: 12px / 20px var(--font-mono);
+    letter-spacing: normal;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    tab-size: 2;
+  }
+
+  & textarea {
+    overflow: hidden;
+    resize: none;
+    background: transparent;
+    color: var(--color-text);
+  }
+
+  /* Inside: the file around it would cut it off. */
+  & textarea:focus-visible {
+    outline-offset: -2px;
+  }
+
+  & div > pre {
+    color: transparent;
+  }
+
+  & pre > span {
+    display: block;
+    margin-inline: -12px;
+    padding-inline: 12px;
+  }
+
+  & [data-change='insert'] {
+    background: var(--diff-add);
+  }
+
+  & [data-change='delete'] {
+    background: var(--diff-cut);
+  }
+
+  & > footer {
+    display: flex;
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid var(--color-border);
+    background: var(--color-surface-muted);
+    font-family: system-ui, sans-serif;
+
+    & > p {
+      flex: 1 1 200px;
+      color: var(--color-text-muted);
+
+      &[role='alert'] {
+        color: var(--color-danger);
+      }
+    }
+  }
+}
+
+@container (width < 560px) {
+  .diff-edit {
+    grid-template-columns: minmax(0, 1fr);
+
+    & > section + section {
+      border-inline-start: 0;
+      border-top: 1px solid var(--color-border);
+    }
+  }
+}
+
+.diff-raw {
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Two columns of code do not fit on a phone. */
+@container (width < 560px) {
+  .diff-toolbar [data-view='split'],
+  .diff-toolbar > .segmented:not(:has([data-view='preview'])) {
+    display: none;
+  }
+}
+
+.diff-preview {
+  padding: 16px 18px 20px;
+
+  & .code-block pre {
+    max-height: none;
+    padding: 0;
+    background: none;
+  }
+}
+
+.diff-file-name {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  font: 600 13px/1.4 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* Markdown that came out of a run. */
+.markdown {
+  max-width: 72ch;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+
+  & :is(h1, h2, h3, h4) {
+    margin-top: 20px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+
+  & h1 {
+    font-size: 20px;
+  }
+
+  & h2 {
+    font-size: 17px;
+  }
+
+  & :is(p, ul, ol, table, blockquote, pre) {
+    margin-top: 10px;
+  }
+
+  & :is(h3, h4) + :is(p, ul, ol) {
+    margin-top: 4px;
+  }
+
+  & > :first-child {
+    margin-top: 0;
+  }
+
+  & :is(ul, ol) {
+    padding-inline-start: 22px;
+  }
+
+  & ul {
+    list-style: disc;
+  }
+
+  & ol {
+    list-style: decimal;
+  }
+
+  & li + li {
+    margin-top: 4px;
+  }
+
+  & strong {
+    font-weight: 600;
+  }
+
+  & a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  & code {
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--fill);
+    font-family: var(--font-mono);
+    font-size: 0.87em;
+  }
+
+  & pre {
+    overflow: auto;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--fill);
+  }
+
+  & pre code {
+    padding: 0;
+    background: none;
+  }
+
+  & blockquote {
+    padding-inline-start: 14px;
+    border-inline-start: 2px solid var(--color-border-strong);
+    color: var(--color-text-muted);
+  }
+
+  & table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  & :is(th, td) {
+    padding: 6px 16px 6px 0;
+    border-bottom: 1px solid var(--color-border);
+    text-align: start;
+    vertical-align: top;
+  }
 }
 
 /* The Editor's single row: what is open, then what to do with it. */
@@ -5194,15 +5679,6 @@ kbd {
 .evaluation-definition dd {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.evaluation-hunk {
-  max-height: 16rem;
-  overflow: auto;
-  padding: 10px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-muted);
-  font-size: 12px;
 }
 
 .evaluation-splits {
