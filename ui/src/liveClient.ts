@@ -316,21 +316,38 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
   return requestJSON(baseUrl, 'PUT', '/api/settings', settings)
 }
 
-async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** request sends one API call and turns a refusal into an error that says why,
+ *  with its HTTP status. */
+async function request(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal, accept?: string): Promise<Response> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (accept) headers.Accept = accept
   const res = await fetch(`${baseUrl}${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
+  }).catch((problem: unknown) => {
+    // All a browser says is "Failed to fetch".
+    if (problem instanceof TypeError)
+      throw new Error('The wee server did not answer. Check that it is running, then try again.')
+    throw problem
   })
   if (!res.ok) {
-    throw new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`)
+    throw Object.assign(
+      new Error((await res.text()).trim() || `${method} ${path} failed: ${res.status}`),
+      { status: res.status },
+    )
   }
   if (res.headers.get('Content-Type')?.toLowerCase().includes('text/html')) {
     throw new Error('The server returned the WEE page for an API request. Restart wee serve with the current build and refresh.')
   }
+  return res
+}
+
+async function requestJSON<T>(baseUrl: string, method: string, path: string, body?: unknown): Promise<T> {
   // An empty body (a 202 or 204 with nothing to say) resolves to undefined.
-  const text = await res.text()
+  const text = await (await request(baseUrl, method, path, body)).text()
   return (text ? JSON.parse(text) : undefined) as T
 }
 
@@ -760,43 +777,106 @@ export interface AuthorProvenance {
   costUsd: number
   baseHash?: string
   descriptionHash: string
+  /** A person changed the draft before saving it. */
+  edited?: boolean
 }
 
 export interface AuthorBundle {
   workflow: Workflow
-  workers: unknown[]
+  workers: Worker[]
 }
 
 export interface AuthorDraft {
+  /** What the model says about the draft, or its answer to a question. */
+  reply?: string
+  /** The model only replied; the draft is what it started from. */
+  unchanged?: boolean
   draft?: AuthorBundle
   problems?: string[]
   changes?: AuthorChange[]
   provenance: AuthorProvenance
+  /** The saved version it changes, to compare with. */
+  base?: AuthorBundle
   baseHash?: string
 }
 
+export interface AuthorRequest {
+  description: string
+  provider: string
+  model: string
+  /** What new AI steps run on, unless the description names another. */
+  executionModel?: { provider: string; model: string }
+  maxTokens: number
+  libraryId?: string
+  /** The one step that may change. */
+  step?: string
+  /** An unsaved draft to keep revising, and the saved version it is based on. */
+  draft?: AuthorBundle
+  baseHash?: string
+  /** AI steps changed on screen and not saved, for the model to start from. */
+  edits?: { step: string; worker: Worker }[]
+  /** What else the person is looking at. */
+  context?: { name: string; content: string }[]
+}
+
+/** One thing the server did while drafting (core/author.Progress). Tokens and
+ *  cost add up over the attempts. */
+export interface AuthorProgress {
+  kind: 'sent' | 'thinking' | 'text' | 'answered' | 'checked'
+  attempt: number
+  attempts: number
+  /** sent: exactly what the model receives. */
+  messages?: { role: string; content: string }[]
+  /** thinking, text: the next words. */
+  text?: string
+  inputTokens?: number
+  outputTokens?: number
+  costUsd?: number
+  /** checked: what goes back to the model. None means the draft passed. */
+  problems?: string[]
+}
+
 /** draftWorkflow POSTs /api/author: a model drafts a workflow, or revises the
- *  saved libraryId. Nothing is written and nothing runs (ADR 0024). */
-export function draftWorkflow(
+ *  saved libraryId, and onProgress hears each thing it does (REQ-AUTHOR-06).
+ *  Nothing is written and nothing runs (ADR 0024). Aborting stops the model
+ *  call, and its spend. */
+export async function draftWorkflow(
   baseUrl: string,
-  request: {
-    description: string
-    provider: string
-    model: string
-    maxTokens: number
-    libraryId?: string
-    /** An unsaved draft to keep revising, and the saved version it is based on. */
-    draft?: AuthorBundle
-    baseHash?: string
-  },
-  /** Stops the model call, and its spend, when aborted. */
+  body: AuthorRequest,
   signal?: AbortSignal,
+  onProgress?: (progress: AuthorProgress) => void,
 ): Promise<AuthorDraft> {
-  return requestJSON(baseUrl, 'POST', '/api/author', request, signal)
+  const type = 'application/x-ndjson'
+  const res = await request(baseUrl, 'POST', '/api/author', body, signal, type)
+  // A server from before the stream answers once, at the end.
+  if (!res.body || !res.headers.get('Content-Type')?.includes(type)) return res.json()
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let rest = ''
+  for (;;) {
+    const { done, value } = await reader.read().catch((problem: unknown) => {
+      // A connection lost on the way. Stopping it is another kind of error.
+      if (problem instanceof TypeError) return { done: true, value: undefined } as const
+      throw problem
+    })
+    if (done) throw new Error('The connection to the server closed before the draft was ready.')
+    const lines = (rest + value).split('\n')
+    rest = lines.pop() ?? ''
+    for (const line of lines) {
+      const { progress, result, error } = JSON.parse(line) as {
+        progress?: AuthorProgress
+        result?: AuthorDraft
+        error?: string
+      }
+      if (error !== undefined) throw new Error(error)
+      if (result) return result
+      if (progress) onProgress?.(progress)
+    }
+  }
 }
 
 /** acceptDraft POSTs /api/author/accept: saves a reviewed draft as a library
- *  version, refused with 409 when the base changed since drafting. */
+ *  version. Edits saved since the draft was made are kept, and it is refused
+ *  only when both changed the same part. */
 export function acceptDraft(
   baseUrl: string,
   draft: AuthorDraft,
