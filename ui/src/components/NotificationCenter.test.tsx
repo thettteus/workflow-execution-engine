@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as liveClient from '../liveClient'
-import { emptyLive, reduceAll, type WFEvent } from '../core/live'
+import { emptyLive, reduceAll, type LiveState, type WFEvent } from '../core/live'
 import { useLive } from '../liveStore'
+import { useWorkspace } from '../store'
 import { NotificationCenter } from './NotificationCenter'
 
 function ev(partial: Partial<WFEvent> & Pick<WFEvent, 'type'>): WFEvent {
@@ -23,6 +24,24 @@ const finished = () =>
     }),
     ev({ type: 'ExecutionFinished', payload: { state: 'succeeded' } }),
   ])
+/** The runs the app follows. The first one is on screen. */
+const follow = (...runs: LiveState[]) => {
+  const tabs = runs.map((live) => ({
+    id: live.executionId ?? 'exec-1',
+    label: '',
+    live,
+    connected: false,
+    error: null,
+    stop: null,
+    audit: null,
+    lastEventAt: null,
+  }))
+  useLive.setState({
+    tabs,
+    activeTabId: tabs[0]?.id ?? null,
+    live: runs[0] ?? emptyLive(),
+  })
+}
 const press = (target: Element) =>
   fireEvent(target, new MouseEvent('pointerdown', { bubbles: true }))
 const bell = () => screen.getByRole('button', { name: /^Notifications/ })
@@ -30,7 +49,8 @@ const bell = () => screen.getByRole('button', { name: /^Notifications/ })
 describe('NotificationCenter', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
-    useLive.setState({ serverUrl: 'http://127.0.0.1:7676', live: emptyLive() })
+    useLive.setState({ serverUrl: 'http://127.0.0.1:7676' })
+    follow()
   })
 
   it('shows a toast and retains it in the notification list', async () => {
@@ -39,7 +59,7 @@ describe('NotificationCenter', () => {
     })
     render(<NotificationCenter notificationApi={undefined} />)
 
-    act(() => useLive.setState({ live: finished() }))
+    act(() => follow(finished()))
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
     fireEvent.click(
@@ -56,7 +76,7 @@ describe('NotificationCenter', () => {
     ['its own button', () => fireEvent.click(screen.getByRole('button', { name: 'Hide notification' }))],
   ])('hides the toast on %s and keeps it unread in the list', async (_, hide) => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    useLive.setState({ live: finished() })
+    follow(finished())
     render(<NotificationCenter notificationApi={undefined} />)
 
     press(await screen.findByText('Run finished'))
@@ -70,7 +90,7 @@ describe('NotificationCenter', () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     vi.useFakeTimers()
     try {
-      useLive.setState({ live: finished() })
+      follow(finished())
       render(<NotificationCenter notificationApi={undefined} />)
       await act(async () => {})
       expect(screen.getByText('Run finished')).toBeInTheDocument()
@@ -78,15 +98,13 @@ describe('NotificationCenter', () => {
       expect(screen.queryByText('Run finished')).not.toBeInTheDocument()
 
       await act(async () =>
-        useLive.setState({
-          live: reduceAll([
+        follow(reduceAll([
             ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
             ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
-          ]),
-        }),
+          ])),
       )
       act(() => vi.advanceTimersByTime(60_000))
-      expect(screen.getByText('Review needed')).toBeInTheDocument()
+      expect(screen.getByText('Waiting for your review')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -102,20 +120,18 @@ describe('NotificationCenter', () => {
       animate: () => ({ finished: finishedFading }),
     })
     try {
-      useLive.setState({ live: finished() })
+      follow(finished())
       render(<NotificationCenter notificationApi={undefined} />)
       await act(async () => {})
       act(() => vi.advanceTimersByTime(8_000))
       await act(async () =>
-        useLive.setState({
-          live: reduceAll([
+        follow(reduceAll([
             ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
             ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
-          ]),
-        }),
+          ])),
       )
       await act(async () => fade())
-      expect(screen.getByText('Review needed')).toBeInTheDocument()
+      expect(screen.getByText('Waiting for your review')).toBeInTheDocument()
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, 'animate')
       vi.useRealTimers()
@@ -124,27 +140,98 @@ describe('NotificationCenter', () => {
 
   it('does not point at a review that is already on screen', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    useLive.setState({
-      live: reduceAll([
+    follow(reduceAll([
         ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
         ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
-      ]),
-    })
-    const { rerender } = render(<NotificationCenter notificationApi={undefined} reviewShown />)
+      ]))
+    const { rerender } = render(<NotificationCenter notificationApi={undefined} runShown />)
+    await act(() => Promise.resolve())
+    expect(screen.queryByRole('status')).toBeNull()
 
-    expect(
-      await screen.findByRole('button', { name: 'Notifications, 1 unread' }),
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Review needed')).not.toBeInTheDocument()
-
+    // Seen once, it calls nobody back: it is in the list, and not as news.
     rerender(<NotificationCenter notificationApi={undefined} />)
-    expect(screen.getByText('Review needed')).toBeInTheDocument()
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    expect(screen.getByText('Waiting for your review')).toBeInTheDocument()
+  })
+
+  it('says nothing of how the run on screen ended, which the Editor says', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    follow(reduceAll([ev({ type: 'ExecutionFinished', payload: { state: 'failed' } })]))
+    render(<NotificationCenter notificationApi={undefined} runShown />)
+    await act(() => Promise.resolve())
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    expect(screen.getByRole('listitem')).toBeInTheDocument()
+  })
+
+  it('takes back the call for a review once it is answered', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    const waiting = [
+      ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
+      ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+    ]
+    follow(reduceAll(waiting))
+    render(<NotificationCenter notificationApi={undefined} />)
+    await screen.findByText('Waiting for your review')
+
+    act(() =>
+      follow(
+        reduceAll([
+          ...waiting,
+          ev({ type: 'ApprovalGranted', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
+        ]),
+      ),
+    )
+    expect(screen.queryByText('Waiting for your review')).not.toBeInTheDocument()
+    expect(bell()).toHaveAccessibleName('Notifications')
+    fireEvent.click(bell())
+    expect(screen.getByText('Nothing new')).toBeInTheDocument()
+  })
+
+  it('lists only the newest review of a run that asked twice', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    follow(
+      reduceAll([
+        ev({ type: 'ApprovalRequested', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
+        ev({ type: 'ApprovalGranted', nodeId: 'push', payload: { checkpointId: 'cp1' } }),
+        ev({ type: 'ApprovalRequested', nodeId: 'save', payload: { checkpointId: 'cp2' } }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
+      ]),
+    )
+    render(<NotificationCenter notificationApi={undefined} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Notifications, 1 unread' }))
+    expect(screen.getByText(/· Save$/)).toBeInTheDocument()
+  })
+
+  it('tells of a run of another workflow, by the name on its tab', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    useWorkspace.setState({
+      documents: [{ id: 'd', label: 'My demo', customLabel: 'My demo', meta: { id: 'demo' } }] as never,
+    })
+    const other = { executionId: 'exec-2' }
+    follow(
+      reduceAll([ev({ type: 'ExecutionStarted', payload: { workflow: 'here' } })]),
+      reduceAll([
+        ev({ type: 'ExecutionStarted', ...other, payload: { workflow: 'demo' } }),
+        ev({ type: 'ApprovalRequested', ...other, nodeId: 'push', payload: { checkpointId: 'cp1' } }),
+        ev({ type: 'ExecutionFinished', ...other, payload: { state: 'paused' } }),
+      ]),
+    )
+    const onOpenRun = vi.fn()
+    // The review on screen is the one of the first run.
+    render(<NotificationCenter notificationApi={undefined} onOpenRun={onOpenRun} runShown />)
+
+    expect(await screen.findByText('My demo · Push')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Waiting for your review/ }))
+    expect(onOpenRun).toHaveBeenCalledExactlyOnceWith('exec-2')
   })
 
   it('closes the list on Esc or a press outside, and opens the run of an item', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     const onOpenRun = vi.fn()
-    useLive.setState({ live: finished() })
+    follow(finished())
     render(<NotificationCenter notificationApi={undefined} onOpenRun={onOpenRun} />)
     await screen.findByText('Run finished')
 
@@ -167,19 +254,17 @@ describe('NotificationCenter', () => {
   it('keeps a removed item away when the run reports something new', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     const warning = ev({ type: 'BudgetWarning' })
-    useLive.setState({ live: reduceAll([warning]) })
+    follow(reduceAll([warning]))
     render(<NotificationCenter notificationApi={undefined} />)
     await screen.findByText('Budget warning')
     fireEvent.click(bell())
     fireEvent.click(screen.getByRole('button', { name: 'Remove notification' }))
 
     act(() =>
-      useLive.setState({
-        live: reduceAll([
+      follow(reduceAll([
           warning,
           ev({ type: 'ExecutionFinished', payload: { state: 'succeeded' } }),
-        ]),
-      }),
+        ])),
     )
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
     expect(screen.queryByText('Budget warning')).not.toBeInTheDocument()
@@ -210,16 +295,14 @@ describe('NotificationCenter', () => {
 
   it('shows the latest outcome when a resumed run is loaded from history', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    useLive.setState({
-      live: reduceAll([
+    follow(reduceAll([
         ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
         ev({
           type: 'ExecutionFinished',
           timestamp: new Date(Date.now() + 1000).toISOString(),
           payload: { state: 'succeeded' },
         }),
-      ]),
-    })
+      ]))
     render(<NotificationCenter notificationApi={undefined} />)
 
     expect(await screen.findByText('Run finished')).toBeInTheDocument()
@@ -233,21 +316,19 @@ describe('NotificationCenter', () => {
   it('stays quiet about an old run, unless it still waits for a review', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     const old = { timestamp: '2026-07-22T12:00:00.000Z' }
-    useLive.setState({ live: reduceAll([ev({ type: 'BudgetWarning', ...old }), ev({ type: 'ExecutionFinished', ...old, payload: { state: 'succeeded' } })]) })
+    follow(reduceAll([ev({ type: 'BudgetWarning', ...old }), ev({ type: 'ExecutionFinished', ...old, payload: { state: 'succeeded' } })]))
     render(<NotificationCenter notificationApi={undefined} />)
     await act(async () => {})
     expect(screen.queryByText('Run finished')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Notifications' })).toBeInTheDocument()
 
     act(() => {
-      useLive.setState({
-        live: reduceAll([
+      follow(reduceAll([
           ev({ type: 'ApprovalRequested', nodeId: 'push', ...old, payload: { checkpointId: 'cp1' } }),
           ev({ type: 'ExecutionFinished', ...old, payload: { state: 'paused' } }),
-        ]),
-      })
+        ]))
     })
-    expect(await screen.findByText('Review needed')).toBeInTheDocument()
+    expect(await screen.findByText('Waiting for your review')).toBeInTheDocument()
   })
 
   it('uses browser notification only when enabled, granted, and unfocused', async () => {
@@ -270,11 +351,9 @@ describe('NotificationCenter', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     act(() => {
-      useLive.setState({
-        live: reduceAll([
+      follow(reduceAll([
           ev({ type: 'ExecutionFinished', payload: { state: 'failed' } }),
-        ]),
-      })
+        ]))
     })
 
     await waitFor(() => expect(constructed).toHaveBeenCalled())

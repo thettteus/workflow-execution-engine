@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
+import { pendingApproval } from '../core/approvals'
 import type { NotificationEventKey } from '../core/audit'
 import { useEscape, useOutsidePress } from '../core/keyboard'
 import {
@@ -13,29 +14,39 @@ import {
 } from '../core/notifications'
 import { fetchSettings, saveSettings } from '../liveClient'
 import { useLive } from '../liveStore'
+import { useWorkflowName } from '../store'
 import { RunMark } from './RunMark'
 
 // The server's clock may run a little behind the browser's.
 const CLOCK_SKEW_MS = 60_000
 const TOAST_MS = 8_000
+// What the Editor says itself of the run on it.
+const said = new Set<NotificationEventKey>([
+  'approval-needed',
+  'finished',
+  'failed',
+  'cancelled',
+])
 
 export function NotificationCenter({
   notificationApi = globalThis.Notification as
     BrowserNotificationAPI | undefined,
   onOpenRun,
-  reviewShown = false,
+  runShown = false,
 }: {
   notificationApi?: BrowserNotificationAPI
   /** Opens the run an item is about, with its review if one waits. */
   onOpenRun?: (executionId: string) => void
-  /** The review of the run on screen is open, so nothing has to point at it. */
-  reviewShown?: boolean
+  /** The Editor is on screen, so nothing has to point at its run. */
+  runShown?: boolean
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
   const settingsRevision = useLive((s) => s.settingsRevision)
-  const live = useLive((s) => s.live)
+  const runs = useLive((s) => s.tabs)
+  const onScreen = useLive((s) => s.activeTabId)
+  const nameOf = useWorkflowName()
   const [settings, setSettings] = useState(() => mergeNotificationSettings())
-  const [items, setItems] = useState<AppNotification[]>([])
+  const [kept, setItems] = useState<AppNotification[]>([])
   const [toast, setToast] = useState<AppNotification | null>(null)
   const [held, setHeld] = useState(false)
   const [open, setOpen] = useState(false)
@@ -65,13 +76,38 @@ export function NotificationCenter({
   const [openedAt] = useState(Date.now)
   // Opening an old run is reading, not news. Only what happened since the app
   // opened notifies, and a run that still waits for a review.
-  const derived = useMemo(() => {
-    const all = deriveNotifications(live, settings)
-    const waiting = live.state === 'paused' ? all.at(-1) : undefined
-    return all.filter(
-      (item) => item === waiting || item.createdAt >= openedAt - CLOCK_SKEW_MS,
+  const derived = useMemo(
+    () =>
+      runs
+        .flatMap(({ live }) => {
+          const all = deriveNotifications(live, settings, undefined, nameOf)
+          const waiting = live.state === 'paused' ? all.at(-1) : undefined
+          return all.filter(
+            (item) =>
+              item === waiting || item.createdAt >= openedAt - CLOCK_SKEW_MS,
+          )
+        })
+        .sort((a, b) => a.createdAt - b.createdAt),
+    [runs, settings, nameOf, openedAt],
+  )
+
+  // A call for a review that was answered is not news any more.
+  const items = kept.filter((item) => {
+    const run = runs.find(({ id }) => id === item.executionId)
+    if (item.key !== 'approval-needed' || !run) return true
+    const last = kept.find(
+      ({ key, executionId }) => key === item.key && executionId === run.id,
     )
-  }, [live, settings, openedAt])
+    return item === last && pendingApproval(run.live.events) !== null
+  })
+
+  /** The person is looking at what it says. */
+  const inView = (item: AppNotification) =>
+    runShown && item.executionId === onScreen && said.has(item.key)
+  const asItComes = useEffectEvent((item: AppNotification) => ({
+    ...item,
+    read: inView(item),
+  }))
 
   // Every item this session has shown, so one that was removed stays removed.
   const known = useRef(new Set<string>())
@@ -88,8 +124,10 @@ export function NotificationCenter({
           notificationApi,
         )
       }
-      setItems((prev) => [...fresh.toReversed(), ...prev].slice(0, 50))
-      setToast(fresh.at(-1)!)
+      const news = fresh.toReversed().map(asItComes)
+      setItems((prev) => [...news, ...prev].slice(0, 50))
+      const unseen = news.find((item) => !item.read)
+      if (unseen) setToast(unseen)
     })
   }, [derived, notificationApi, settings.browserEnabled])
 
@@ -106,10 +144,13 @@ export function NotificationCenter({
   }
 
   // Everything a toast says stays in the list, so any way out may hide it.
+  const about = runs.find((run) => run.id === toast?.executionId)
   const showToast =
     toast !== null &&
     !open &&
-    !(reviewShown && toast.key === 'approval-needed')
+    !inView(toast) &&
+    (toast.key !== 'approval-needed' ||
+      (about !== undefined && pendingApproval(about.live.events) !== null))
   useEscape(showToast, hideToast)
   useOutsidePress(showToast, toastRef, hideToast)
   useEffect(() => {
@@ -132,7 +173,7 @@ export function NotificationCenter({
   })
   useOutsidePress(open, root, closeList)
 
-  const unread = items.filter((item) => !item.read).length
+  const unread = items.filter((item) => !item.read && !inView(item)).length
 
   function toggleList() {
     setItems((prev) => prev.map((item) => ({ ...item, read: true })))
@@ -176,7 +217,8 @@ export function NotificationCenter({
 
   return (
     <>
-      {/* On body: the dock's blur would otherwise hold it inside the dock. */}
+      {/* In the workspace, clear of the assistant: the dock's blur would
+          otherwise hold it inside the dock. */}
       {showToast &&
         createPortal(
           <div
@@ -196,7 +238,7 @@ export function NotificationCenter({
               onDismiss={hideToast}
             />
           </div>,
-          document.body,
+          document.querySelector('.workspace-column') ?? document.body,
         )}
       <div className="notification-slot" ref={root}>
         <button

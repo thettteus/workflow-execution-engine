@@ -42,7 +42,7 @@ describe('notifications', () => {
       ev({ type: 'ExecutionFinished', payload: { state: 'paused' } }),
     ])
     const items = deriveNotifications(live)
-    expect(items.map((item) => [item.key, item.title])).toEqual([['approval-needed', 'Review needed']])
+    expect(items.map((item) => [item.key, item.title])).toEqual([['approval-needed', 'Waiting for your review']])
   })
 
   it('applies event toggles, quiet hours, and success thresholds', () => {
