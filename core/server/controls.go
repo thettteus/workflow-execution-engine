@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -198,12 +200,14 @@ const (
 )
 
 // decisionRequest is the optional body of an approval decision: the reason
-// for a rejection, the feedback a change request needs, or the text a person
-// changed before approving a write (ADR 0026).
+// for a rejection, the feedback a change request needs, the text a person
+// changed before approving a write (ADR 0026), or that an approval also answers
+// in later runs (ADR 0027).
 type decisionRequest struct {
 	Feedback string  `json:"feedback,omitempty"`
 	Reason   string  `json:"reason,omitempty"`
 	Edit     *string `json:"edit,omitempty"`
+	Remember bool    `json:"remember,omitempty"`
 }
 
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
@@ -256,6 +260,9 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 	case body.Edit != nil && decision != domain.ApprovalGranted:
 		http.Error(w, "only an approval can carry an edited text", http.StatusBadRequest)
 		return
+	case body.Remember && decision != domain.ApprovalGranted:
+		http.Error(w, "only an approval can answer in later runs", http.StatusBadRequest)
+		return
 	}
 
 	s.decisionMu.Lock()
@@ -273,6 +280,12 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	checkpoint := r.PathValue("checkpoint")
+	if body.Remember {
+		if known, err := s.approvals(id); err != nil || known[checkpoint].StandingKey == "" {
+			http.Error(w, "only an approval of a saved workflow can answer in later runs; approve this one alone", http.StatusConflict)
+			return
+		}
+	}
 	var approval Approval
 	var appended bool
 	if body.Edit != nil {
@@ -301,12 +314,76 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 			return asm.Scheduler.Resume(ctx, id, current)
 		})
 	}
-
+	if body.Remember {
+		if err := s.keepApproval(rp.Workflow, id, approval); err != nil {
+			http.Error(w, "The step was approved, but later runs will ask again: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
 	writeJSON(w, status, approval)
 }
 
+// approvals lists a run's checkpoints. Only those of a saved workflow say what
+// they would cover in later runs: nothing else has a place to keep it.
 func (s *Server) approvals(execID string) (map[string]Approval, error) {
-	return engine.Approvals(s.log, execID)
+	out, err := engine.Approvals(s.log, execID)
+	if err != nil {
+		return nil, err
+	}
+	rp, _ := s.readRunParams(execID) // an SDK run has none
+	if _, ok := s.savedWorkflow(rp.Workflow); !ok {
+		for id, a := range out {
+			a.StandingKey = ""
+			out[id] = a
+		}
+	}
+	return out, nil
+}
+
+// savedWorkflow returns the library entry whose workflow ref is, if any.
+func (s *Server) savedWorkflow(ref string) (LibraryEntry, bool) {
+	e, err := s.readLibraryEntry(filepath.Base(filepath.Dir(ref)))
+	return e, err == nil && e.Path == ref
+}
+
+// keepApproval lets an approval answer in later runs of its workflow (ADR 0027).
+func (s *Server) keepApproval(ref, execID string, a Approval) error {
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	e, ok := s.savedWorkflow(ref)
+	if !ok {
+		return errUnknownWorkflow
+	}
+	if slices.ContainsFunc(e.Standing, func(st LibraryStanding) bool { return st.Key == a.StandingKey }) {
+		return nil
+	}
+	what := maps.Clone(a.Mutation)
+	delete(what, "diff")
+	e.Standing = append(e.Standing, LibraryStanding{
+		Key: a.StandingKey, NodeID: a.NodeID, Mutation: what,
+		Standing: engine.Standing{ExecutionID: execID, ApprovedAt: time.Now().UTC()},
+	})
+	return s.writeLibraryEntry(e)
+}
+
+// assembleRun assembles a run that the approvals kept with its workflow also
+// answer in (ADR 0027).
+func (s *Server) assembleRun(ref string, model *domain.ModelConfig) (*Assembly, error) {
+	asm, err := s.assemble(ref, model)
+	if err != nil {
+		return nil, err
+	}
+	asm.Scheduler.Standing = func(key string) (engine.Standing, bool) {
+		if e, ok := s.savedWorkflow(ref); ok {
+			for _, st := range e.Standing {
+				if st.Key == key {
+					return st.Standing, true
+				}
+			}
+		}
+		return engine.Standing{}, false
+	}
+	return asm, nil
 }
 
 // assemblyFor rebuilds the engine for a recorded execution from its persisted
@@ -317,7 +394,7 @@ func (s *Server) assemblyFor(execID string) (*Assembly, runParams, error) {
 	if err != nil {
 		return nil, runParams{}, err
 	}
-	asm, err := s.assemble(rp.Workflow, rp.Model)
+	asm, err := s.assembleRun(rp.Workflow, rp.Model)
 	if err != nil {
 		return nil, runParams{}, err
 	}

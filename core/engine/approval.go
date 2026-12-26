@@ -71,6 +71,41 @@ func checkpointID(execID, nodeID, toolName string, mutation tool.Mutation, redac
 	})
 }
 
+// Standing is an approval that also answers in later runs (ADR 0027): the run a
+// person gave it in, and when.
+type Standing struct {
+	ExecutionID string    `json:"executionId"`
+	ApprovedAt  time.Time `json:"approvedAt"`
+}
+
+// standingKey identifies what a standing approval covers: one node doing one
+// operation with one input. The text a write carries is left out, so a new text
+// for the same file is covered and another file is not.
+func standingKey(nodeID, toolName string, mutation tool.Mutation, redactedInput []byte) (string, error) {
+	var input map[string]json.RawMessage
+	if err := json.Unmarshal(redactedInput, &input); err != nil {
+		return "", err
+	}
+	delete(input, mutation.Text)
+	return canonical.Hash(map[string]any{
+		"nodeId":    nodeID,
+		"tool":      toolName,
+		"operation": mutation.Operation,
+		"input":     input,
+	})
+}
+
+// sentBack says whether a person refused or returned nodeID's proposal in this
+// run. Its next one comes back to them, whatever stands.
+func sentBack(approvals map[string]Approval, nodeID string) bool {
+	for _, a := range approvals {
+		if a.NodeID == nodeID && (a.Status == approvalRejected || a.Status == approvalChangesRequested) {
+			return true
+		}
+	}
+	return false
+}
+
 // RevisionTarget names the Worker node that re-runs when a reviewer requests
 // changes at nodeID's checkpoint (ADR 0019): the node's revise field, or else
 // its only direct upstream Worker node. ok is false when there is none or more
@@ -162,7 +197,8 @@ func stringPayload(payload map[string]any, key string) string {
 // control plane and the SDK show it. Revise names the Worker node a change
 // request re-runs (ADR 0019); it is empty when the checkpoint offers only
 // approve and reject. Edit names the Worker node whose output holds the text
-// this checkpoint writes, when a person may change it (ADR 0026).
+// this checkpoint writes, when a person may change it (ADR 0026). StandingKey is
+// what the approval would cover if it also answered in later runs (ADR 0027).
 type Approval struct {
 	CheckpointID string         `json:"checkpointId"`
 	NodeID       string         `json:"nodeId"`
@@ -173,6 +209,7 @@ type Approval struct {
 	Revise       string         `json:"revise,omitempty"`
 	RoundsLeft   int            `json:"roundsLeft"`
 	Edit         string         `json:"edit,omitempty"`
+	StandingKey  string         `json:"standingKey,omitempty"`
 }
 
 // DecideApproval records a decision on one approval checkpoint of a paused
@@ -374,6 +411,7 @@ func Approvals(log *eventlog.Log, execID string) (map[string]Approval, error) {
 				Status:       approvalPending,
 				Mutation:     mapPayload(ev.Payload, "mutation"),
 				Input:        ev.Payload["input"],
+				StandingKey:  stringPayload(ev.Payload, "standingKey"),
 			}
 		case domain.ApprovalGranted, domain.ApprovalRejected, domain.ApprovalChangesRequested:
 			id := stringPayload(ev.Payload, "checkpointId")
@@ -387,6 +425,10 @@ func Approvals(log *eventlog.Log, execID string) (map[string]Approval, error) {
 			switch ev.Type {
 			case domain.ApprovalGranted:
 				a.Status = approvalGranted
+				// Nobody was asked: the grant itself says what a standing approval covered.
+				if ev.Payload["standing"] != nil {
+					a.Mutation, a.Input = mapPayload(ev.Payload, "mutation"), ev.Payload["input"]
+				}
 				// An edited proposal is another checkpoint, granted by the same decision.
 				if edited := stringPayload(ev.Payload, "grants"); edited != "" {
 					out[edited] = Approval{CheckpointID: edited, NodeID: a.NodeID, Tool: a.Tool, Status: approvalGranted}

@@ -153,13 +153,26 @@ func (e *ToolExecutor) checkApproval(req NodeRequest, t tool.Tool, inputBytes, r
 	case approvalPending:
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
 	default: // first time here, or changes were requested and the proposal is unchanged
-		emit(domain.ApprovalRequested, map[string]any{
+		key, err := standingKey(req.Node.ID, t.Name(), mutation, redactedInput)
+		if err != nil {
+			return Fatal(fmt.Errorf("engine: node %q: standing approval: %w", req.Node.ID, err))
+		}
+		payload := map[string]any{
 			"checkpointId": id,
 			"tool":         t.Name(),
 			"toolVersion":  t.Version(),
 			"mutation":     mutation,
 			"input":        json.RawMessage(redactedInput),
-		})
+		}
+		if req.Standing != nil && !sentBack(req.Approvals, req.Node.ID) {
+			if from, ok := req.Standing(key); ok {
+				payload["status"], payload["standing"] = approvalGranted, from
+				emit(domain.ApprovalGranted, payload)
+				return nil
+			}
+		}
+		payload["standingKey"] = key
+		emit(domain.ApprovalRequested, payload)
 		return Fatal(approvalRequiredError{CheckpointID: id, NodeID: req.Node.ID, Tool: t.Name(), Mutation: mutation})
 	}
 }

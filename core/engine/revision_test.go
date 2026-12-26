@@ -303,3 +303,26 @@ func TestOnlyAWholeWorkerOutputCanBeEdited(t *testing.T) {
 		t.Fatalf("a refused edit decided the checkpoint: %+v", approvals[id])
 	}
 }
+
+// TestAStepSentBackAsksWhateverStands: once a person asked for changes in a run,
+// the new proposal comes back to them, even if they let the same step stand in
+// another run meanwhile (ADR 0027).
+func TestAStepSentBackAsksWhateverStands(t *testing.T) {
+	prov := &fakeProvider{outputs: []string{`{"score":1,"issues":[]}`, `{"content":"v1"}`, `{"content":"v2"}`}}
+	s, log, _ := reviseScheduler(t, prov)
+	ctx := context.Background()
+	if _, err := s.Run(ctx, reviseWorkflow(), engine.RunOptions{ExecutionID: "e1"}); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Run err = %v", err)
+	}
+	first, _ := lastCheckpoint(t, log, "e1")
+	decide(t, log, "e1", domain.ApprovalChangesRequested, map[string]any{
+		"checkpointId": first, "tool": "filesystem", "revise": "fixer", "round": 1, "feedback": "Write v2 instead.",
+	})
+	s.Standing = func(string) (engine.Standing, bool) { return engine.Standing{ExecutionID: "e0"}, true }
+	if _, err := s.ResumeFrom(ctx, "e1", "fixer"); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("ResumeFrom err = %v, want the revised proposal to ask", err)
+	}
+	if second, requests := lastCheckpoint(t, log, "e1"); second == first || requests != 2 {
+		t.Fatalf("checkpoint %s after %d requests, want a second one", second, requests)
+	}
+}

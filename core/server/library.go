@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
 	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
@@ -25,7 +27,8 @@ import (
 //	workflows/<id>/workflow.yaml          current version, what POST /api/run loads
 //	workflows/<id>/*.worker.yaml          Workers, versioned per file as before
 //	workflows/<id>/versions/<hash>.yaml   every saved version, content-addressed
-//	workflows/<id>/meta.json              display name and version history
+//	workflows/<id>/meta.json              display name, version history, and
+//	                                      the approvals that stand (ADR 0027)
 //
 // Every file is written temp-then-rename (NFR-CTRL-01). Executions live apart
 // from the library, so deleting an entry never deletes a recorded run.
@@ -61,6 +64,19 @@ type LibraryEntry struct {
 	UpdatedAt  time.Time        `json:"updatedAt"`
 	Versions   []LibraryVersion `json:"versions,omitempty"`
 	RunSetup   *LibraryRunSetup `json:"runSetup,omitempty"`
+	// Standing lists the approvals that also answer in later runs (ADR 0027).
+	// They are kept here and not in the workflow: a file that is shared or
+	// copied must not bring a permission along.
+	Standing []LibraryStanding `json:"standing,omitempty"`
+}
+
+// LibraryStanding is one approval a person let stand for a step. Mutation is
+// what they approved, without its diff.
+type LibraryStanding struct {
+	Key      string         `json:"key"`
+	NodeID   string         `json:"nodeId"`
+	Mutation map[string]any `json:"mutation,omitempty"`
+	engine.Standing
 }
 
 // LibraryRunSetup stores reusable, non-secret run inputs (REQ-INPUT-01).
@@ -207,6 +223,10 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 			}
 			e.RunSetup.Inputs = inputs
 		}
+		// A step that takes the name of one that is gone must ask.
+		e.Standing = slices.DeleteFunc(e.Standing, func(st LibraryStanding) bool {
+			return !slices.ContainsFunc(wf.Nodes, func(n domain.Node) bool { return n.ID == st.NodeID })
+		})
 	}
 	e.WorkflowID = wf.ID
 	e.Version = wf.Version
@@ -406,6 +426,25 @@ func (s *Server) handleLibraryRunSetup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, e)
 }
 
+// handleLibraryStandingDelete takes a standing approval back: the next run asks
+// (ADR 0027).
+func (s *Server) handleLibraryStandingDelete(w http.ResponseWriter, r *http.Request) {
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	e, err := s.readLibraryEntry(r.PathValue("id"))
+	if err != nil {
+		libraryError(w, err)
+		return
+	}
+	key := r.PathValue("key")
+	e.Standing = slices.DeleteFunc(e.Standing, func(st LibraryStanding) bool { return st.Key == key })
+	if err := s.writeLibraryEntry(e); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
+}
+
 // handleLibraryRename changes the display name only: the id, the path a run
 // recorded, and the canonical definition stay the same.
 func (s *Server) handleLibraryRename(w http.ResponseWriter, r *http.Request) {
@@ -462,6 +501,7 @@ func (s *Server) handleLibraryDuplicate(w http.ResponseWriter, r *http.Request) 
 	now := time.Now().UTC()
 	e := src
 	e.ID, e.Name, e.CreatedAt, e.UpdatedAt = id, name, now, now
+	e.Standing = nil // nobody approved anything in the copy
 	if e.Path, err = filepath.Rel(s.dir, filepath.Join(dst, "workflow.yaml")); err == nil {
 		err = s.writeLibraryEntry(e)
 	}
