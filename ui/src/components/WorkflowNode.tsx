@@ -1,9 +1,11 @@
 import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { useState } from 'react'
 
+import { assistantOnStep, useAssistant } from '../assistantStore'
 import type { CanvasNode } from '../core/graph'
 import type { ModelConfig } from '../core/model'
-import type { NodeStatus } from '../core/live'
+import { duration } from '../core/chartData'
+import { errorParts, tookMs, type NodeStatus } from '../core/live'
 import { workflowLabel } from '../core/labels'
 import { STEP_WIDTH } from '../core/layout'
 import { PORT_Y } from '../core/route'
@@ -18,10 +20,15 @@ import {
   useWorkflowModel,
 } from '../modelSelection'
 import { persistStepModel } from '../workspacePersistence'
+import { showReview } from '../review'
+import { useInputValues } from '../runInputs'
+import { useArtifact } from '../stepArtifact'
 import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
-import { useWatchedRun } from '../watchedRun'
+import { usePointedStep, useWatchedRun } from '../watchedRun'
 import { useWorker } from '../workerModels'
+import { Breakable } from './Breakable'
+import { Icon } from './Icon'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
 import { PlusIcon } from './StepEdge'
 import { StepIcon } from './StepIcon'
@@ -43,17 +50,23 @@ export function WorkflowNode({
   const chosen = useWorkspace((s) => s.selectedNodeId)
   const selected = chosen ? chosen === id : marked
   const { kind, icon, label } = stepLook(node)
-  const action = describeStep(node)
+  const ai = kind === 'ai'
+  const server = useLive((s) => s.serverUrl)
+  const libraryId = useWorkspace(
+    (s) => s.documents.find((d) => d.id === s.activeDocumentId)?.libraryId,
+  )
+  const assistant = useAssistant((s) => assistantOnStep(s, server, libraryId, node))
+  const action = describeStep(node, useInputValues())
   const last = useWorkspace((s) => !s.edges.some((e) => e.source === id))
 
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
   const runTab = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
   const isWatching = useWatchedRun()
+  const pointed = usePointedStep((s) => s.id === id)
   const status: NodeStatus =
     (isWatching ? live.nodes[id]?.status : undefined) ?? 'pending'
   const statusSignal = signal(status)
-  const nodeStatusLabel = status === 'succeeded' ? 'done' : statusSignal.label
   const showStatus = isWatching && status !== 'pending'
   const notReached =
     isWatching &&
@@ -62,27 +75,37 @@ export function WorkflowNode({
     live.state !== 'paused'
   const record = isWatching ? audit?.nodes[id] : undefined
   const liveNode = isWatching ? live.nodes[id] : undefined
+  // A command that failed, or a site that refused, does not stop the run.
+  const artifact = useArtifact(record, id)
+  const answeredBadly = status !== 'failed' && artifact?.failed ? artifact.status : undefined
+  const nodeStatusLabel =
+    answeredBadly ??
+    (status === 'succeeded'
+      ? 'done'
+      : liveNode?.rejected
+        ? 'rejected'
+        : statusSignal.label)
+  const chip = answeredBadly ? signal('failed') : statusSignal
+  const ms = status === 'cached' ? undefined : liveNode && tookMs(liveNode)
   const cost = liveNode?.costUsd ?? record?.costUsd ?? 0
   const tokens = liveNode?.tokens ?? record?.tokens ?? 0
   const error = liveNode?.error
-  const worker = useWorker(kind === 'ai' ? node.worker : undefined)
+  const wrong = error ? errorParts(error) : undefined
+  const worker = useWorker(ai ? node.worker : undefined)
   const declared = worker && worker.model
   const purpose = worker?.description || worker?.objective
   const preference = useWorkflowModel()
   const actual =
     isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
   const effective = actual ?? preference ?? declared
-  const smallModel = Boolean(effective?.model && isSmallModel(effective.model))
+  const target = ai ? purpose : (action.needs ?? action.target)
+  const smallModel = ai && Boolean(effective?.model && isSmallModel(effective.model))
   const preview = (
     <NodeArtifactPreview
       stepId={id}
       record={record}
-      ai={kind === 'ai'}
-      ms={
-        liveNode?.startedAt !== undefined && liveNode.endedAt !== undefined
-          ? liveNode.endedAt - liveNode.startedAt
-          : undefined
-      }
+      ai={ai}
+      ms={ms}
       compact={data.compact}
     />
   )
@@ -93,7 +116,7 @@ export function WorkflowNode({
       // content (the artifact preview's expand button, M1.14b) above React
       // Flow's edge SVG layer — an edge's invisible, wider click-hit stroke
       // can otherwise sit on top of a card its bezier path passes close to.
-      className={`step-card relative z-10 px-3 py-2.5 text-sm ${
+      className={`step-card relative z-10 text-sm ${
         !selected && showStatus && status !== 'succeeded' && status !== 'cached'
           ? statusSignal.borderClass
           : ''
@@ -101,9 +124,17 @@ export function WorkflowNode({
       data-status={isWatching ? status : undefined}
       data-step={kind}
       data-selected={selected}
+      data-pointed={isWatching && pointed}
       data-reached={!notReached}
+      data-assistant={assistant}
       style={{ width: STEP_WIDTH }}
     >
+      {assistant && (
+        <span className="step-card-assistant">
+          <Icon name="ai" />
+          {assistant === 'writing' ? 'AI is writing' : 'Changed by AI'}
+        </span>
+      )}
       <Handle
         type="target"
         position={Position.Left}
@@ -112,13 +143,10 @@ export function WorkflowNode({
       <div className="step-card-heading">
         <StepIcon name={icon} />
         <div className="min-w-0">
-          <div
-            className="truncate font-semibold text-neutral-900"
-            title={node.id}
-          >
+          <div className="step-card-title" title={workflowLabel(node.id)}>
             {workflowLabel(node.id)}
           </div>
-          {kind === 'ai' ? (
+          {ai ? (
             <div
               className="step-card-model"
               role="group"
@@ -140,9 +168,7 @@ export function WorkflowNode({
                 </div>
               ) : (
                 <span className="token-muted">
-                  {declared === undefined
-                    ? 'Resolving model…'
-                    : 'Choose a model in step settings'}
+                  {declared === undefined ? 'Resolving model…' : 'Choose a model'}
                 </span>
               )}
               {(actual || preference) && (
@@ -150,74 +176,92 @@ export function WorkflowNode({
                   {actual ? 'this run' : 'next run'}
                 </span>
               )}
+              {smallModel && !isWatching && (
+                <span
+                  className="step-card-size"
+                  title="Small model. Use shorter inputs with it."
+                >
+                  small<span className="sr-only"> model</span>
+                </span>
+              )}
             </div>
           ) : (
-            <div className="step-card-kind">{label}</div>
+            <div className="step-card-kind">{action.action}</div>
           )}
         </div>
         <StepMenu stepId={id} />
       </div>
-      {kind === 'tool' && (
-        <p className="step-card-does" title={action.does} data-needs={!!action.needs}>
-          {action.needs ?? action.does}
-        </p>
-      )}
-      {kind === 'ai' && purpose && (
-        <p className="step-card-purpose" title={purpose}>
-          {purpose}
-        </p>
-      )}
-      {smallModel && (
-        <span
-          className="step-card-size"
-          title="Use shorter inputs with this model."
-        >
-          Small model
-        </span>
-      )}
+      <p
+        className="step-card-target"
+        title={target}
+        data-needs={!ai && !!action.needs}
+        data-exact={!ai && !action.needs && action.exact}
+      >
+        {target && <Breakable text={target} />}
+      </p>
       {isWatching && (
         <div
           className="step-card-run"
           role="group"
           aria-label={`Execution of step ${id}`}
         >
-          <div className="step-card-run-line">
-            <span className={statusSignal.badgeClass}>
-              <span aria-hidden="true">{statusSignal.icon}</span>
-              {showStatus ? nodeStatusLabel : notReached ? 'not run' : 'pending'}
+          <span className={`${chip.badgeClass} step-card-chip`}>
+            <span aria-hidden="true">{chip.icon}</span>
+            {showStatus ? nodeStatusLabel : notReached ? 'not run' : 'pending'}
+          </span>
+          {!!liveNode?.escalations && (
+            <span
+              className={`${signal('escalated').badgeClass} step-card-chip step-card-fallback`}
+              title={`The first model's answer did not have the format this step asks for, so ${liveNode.model || 'the next model'} ${status === 'succeeded' ? 'answered' : 'tries'} instead.`}
+            >
+              <span aria-hidden="true">{signal('escalated').icon}</span>
+              <span>{liveNode.model || 'next model'}</span>
             </span>
-            {!!liveNode?.escalations && (
-              <span
-                className={signal('escalated').badgeClass}
-                title={`Retried with ${liveNode.model ?? 'a fallback model'}`}
-              >
-                <span aria-hidden="true">{signal('escalated').icon}</span>
-                {signal('escalated').label}
-              </span>
-            )}
-            {data.compact && error ? (
-              <span className="step-card-problem" title={error}>
-                {error.replace(/^node "[^"]*": /, '')}
-              </span>
-            ) : (
-              kind === 'ai' &&
-              showStatus &&
-              cost + tokens > 0 && (
-                <span className="step-card-usage">
-                  ${cost.toFixed(4)} · {tokens} tok
-                </span>
-              )
-            )}
-            {data.compact && preview}
-          </div>
-          {error && !data.compact && (
-            <div className="step-card-error overflow-hidden" title={error}>
-              {error}
-            </div>
           )}
+          {data.compact && wrong ? (
+            <span className="step-card-problem" title={error}>
+              {wrong.what}
+            </span>
+          ) : (
+            showStatus && (
+              <span
+                className="step-card-usage"
+                title={ai && tokens > 0 ? `${tokens.toLocaleString('en-US')} tokens` : undefined}
+              >
+                {[
+                  ai && cost + tokens > 0 && `$${cost.toFixed(4)}`,
+                  // A small card has the output button here.
+                  !data.compact && status !== 'paused' && ms !== undefined && duration(ms),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            )
+          )}
+          {status === 'paused' && (
+            <button
+              type="button"
+              className="nodrag step-card-review"
+              onClick={(e) => {
+                e.stopPropagation()
+                showReview()
+              }}
+            >
+              Review
+            </button>
+          )}
+          {data.compact && preview}
         </div>
       )}
-      {!data.compact && preview}
+      {!data.compact &&
+        (wrong ? (
+          <p className="step-card-error" title={error}>
+            {wrong.what}
+            {wrong.fix && <span>To fix it, {wrong.fix}.</span>}
+          </p>
+        ) : (
+          preview
+        ))}
       <Handle
         type="source"
         position={Position.Right}
@@ -322,7 +366,7 @@ function StepModelPicker({
           Saving model…
         </span>
       )}
-      {error && <p className="step-card-error">{error}</p>}
+      {error && <p className="step-card-model-note">{error}</p>}
     </>
   )
 }
