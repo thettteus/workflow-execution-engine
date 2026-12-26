@@ -6102,6 +6102,46 @@ kbd {
   text-align: start;
 }
 
+.editor-tab .notice-mark {
+  width: 18px;
+  height: 18px;
+
+  & svg {
+    width: 12px;
+    height: 12px;
+    stroke-width: 2;
+  }
+
+  &[data-tone='run'] {
+    animation: still-running 1.6s ease-in-out infinite;
+  }
+}
+
+/* The name gives way before what goes on in the workflow does. */
+.editor-tab-status {
+  display: grid;
+  flex: none;
+  animation: pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+
+  &[data-ai] {
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--color-ai);
+    color: var(--color-ai-contrast);
+  }
+
+  & > svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  &[data-ai='writing'] > svg {
+    animation: still-running 1.6s ease-in-out infinite;
+  }
+}
+
 .editor-tab-icon-button {
   flex: none;
   display: grid;
@@ -6888,10 +6928,16 @@ kbd {
 }
 
 .palette {
+  --palette-top: min(8rem, 14dvh);
   width: min(36rem, calc(100vw - 24px));
+  margin-top: var(--palette-top);
   overflow: hidden;
   border-radius: 14px;
   font-size: 13px;
+
+  & [cmdk-list] {
+    max-height: min(360px, calc(100dvh - var(--palette-top) - 58px));
+  }
 
   & kbd {
     margin-inline-start: auto;
@@ -6917,6 +6963,7 @@ kbd {
   padding-inline: 4px;
 }
 
+.palette strong,
 .step-row strong {
   flex: 0 1 auto;
   overflow: hidden;
@@ -9761,12 +9808,47 @@ select.value-select:not([multiple], [size]) {
   }
 }
 
+/* The name takes what the figures leave, and is cut when that is little. */
+.run-history table {
+  table-layout: fixed;
+}
+
+.run-history thead th:nth-child(2) {
+  width: 124px;
+}
+
+.run-history thead th:nth-child(3) {
+  width: 164px;
+}
+
+.run-history thead th:nth-child(n + 4) {
+  width: 92px;
+}
+
+@container (width < 620px) {
+  .run-history :is(th, td):nth-child(n + 4) {
+    display: none;
+  }
+}
+
+/* The mark before the name says the status too. */
+@container (width < 440px) {
+  .run-history :is(th, td):nth-child(2) {
+    display: none;
+  }
+}
+
 .run-history tbody tr {
   position: relative;
 }
 
 .run-history tbody tr:has(button):hover {
   background: var(--color-surface-muted);
+}
+
+.run-history tbody tr[data-shown='true'] {
+  background: var(--fill);
+  box-shadow: inset 3px 0 var(--color-text);
 }
 
 /* The whole row opens the run. */

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { emptyLive } from '../core/live'
 import { useLive } from '../liveStore'
+import { useWorkspace } from '../store'
 import { HistoryTable } from './HistoryTable'
 
 function resetLive() {
@@ -14,6 +15,7 @@ function resetLive() {
     executionsError: null,
     error: null,
   })
+  useWorkspace.setState({ documents: [], activeDocumentId: null })
 }
 
 describe('HistoryTable', () => {
@@ -50,6 +52,15 @@ describe('HistoryTable', () => {
     expect(screen.getByText('wf-2')).toBeInTheDocument()
     expect(screen.getByText('$0.0200')).toBeInTheDocument()
     expect(screen.getByText('4s')).toBeInTheDocument()
+  })
+
+  it('reads the list again when the run on screen goes on or ends', () => {
+    const loadExecutions = vi.fn(async () => undefined)
+    useLive.setState({ loadExecutions, live: { ...emptyLive(), state: 'paused' } })
+    render(<HistoryTable />)
+    expect(loadExecutions).toHaveBeenCalledTimes(1)
+    act(() => useLive.setState({ live: { ...emptyLive(), state: 'succeeded' } }))
+    expect(loadExecutions).toHaveBeenCalledTimes(2)
   })
 
   it('shows the executionsError and a placeholder for an empty list', () => {
@@ -137,7 +148,34 @@ describe('HistoryTable', () => {
     render(<HistoryTable />)
 
     fireEvent.click(screen.getByText('wf-1'))
-    expect(loadHistorical).toHaveBeenCalledWith('wf-1')
+    expect(loadHistorical).toHaveBeenCalledWith('wf-1', true)
+  })
+
+  it('starts with the runs of the open workflow, and can list every run', () => {
+    const run = {
+      version: '1.0.0',
+      state: 'succeeded',
+      spentCostUsd: 0,
+      spentTokens: 0,
+      durationMs: 1,
+    } as const
+    useLive.setState({
+      executions: [
+        { ...run, id: 'mine', workflow: 'demo' },
+        { ...run, id: 'other', workflow: 'triage' },
+      ],
+    })
+    useWorkspace.setState({
+      documents: [{ id: 'd', label: 'demo', meta: { id: 'demo' }, fileName: null }] as never,
+      activeDocumentId: 'd',
+      meta: { ...useWorkspace.getState().meta, id: 'demo' },
+      fileName: null,
+    })
+    render(<HistoryTable />)
+    expect(screen.getByText('mine')).toBeInTheDocument()
+    expect(screen.queryByText('other')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'All workflows' }))
+    expect(screen.getByText('other')).toBeInTheDocument()
   })
 
   it('the refresh button re-fetches the list', () => {

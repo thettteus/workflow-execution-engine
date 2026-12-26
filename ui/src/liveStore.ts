@@ -63,6 +63,8 @@ export interface LiveStoreState {
   activeTabId: string | null
   live: LiveState
   connected: boolean
+  /** The connection dropped before the run ended. It is being tried again. */
+  lost?: boolean
   error: string | null
   stop: (() => void) | null
   /** The Inspector's source for Contract/resolved-context/artifact-content
@@ -85,17 +87,19 @@ export interface LiveStoreState {
    *  nodeIds so every node starts `pending` until its own WorkerStarted
    *  arrives. Also loads the audit response — once immediately (the frozen
    *  Workflow/Workers are available as soon as the run starts) and again once
-   *  the stream closes (to pick up final artifact content/cost). */
+   *  the stream closes (to pick up final artifact content/cost). A run that is
+   *  already open stays where it is: only a new one comes on screen. */
   watch: (execId: string, nodeIds: string[]) => void
-  /** POST /api/run, then watch() the execution id it returns. inputs supplies
-   *  values for the workflow's declared Inputs (REQ-INPUT-01), collected by
-   *  RunInputsModal before this is called; omit for a workflow with none. */
+  /** POST /api/run, then watch() the execution id it returns, and return it.
+   *  inputs supplies values for the workflow's declared Inputs (REQ-INPUT-01),
+   *  collected by RunInputsModal before this is called; omit for a workflow
+   *  with none. */
   run: (
     workflowRef: string,
     nodeIds: string[],
     inputs?: Record<string, string>,
     model?: RunModel,
-  ) => Promise<void>
+  ) => Promise<string | undefined>
   /** GET /api/executions/{execId} on demand — watch() already calls this at
    *  the right moments; exposed for a manual refresh or inspecting an
    *  execution outside the current live stream. */
@@ -107,13 +111,14 @@ export interface LiveStoreState {
   /** Load a past execution (from the History tab) into the same view the live
    *  stream feeds — the Timeline/Inspector/Metrics panels don't know or care
    *  whether `live` came from a WebSocket fold or a one-shot reduceAll over a
-   *  finished run's own recorded events. Disconnects any active watch first:
-   *  a historical load and a live watch are mutually exclusive views. */
-  loadHistorical: (execId: string) => Promise<void>
+   *  finished run's own recorded events. In the background it stays off screen. */
+  loadHistorical: (execId: string, background?: boolean) => Promise<void>
   /** Cancel the current execution (REQ-CTRL-03). The server cancels the run;
    *  the live stream closes on the resulting terminal event. */
   cancel: () => Promise<void>
-  approve: (checkpoint: string) => Promise<void>
+  /** With a text, approves what a person made of the proposal. With `remember`,
+   *  later runs do the same without asking. */
+  approve: (checkpoint: string, edit?: string, remember?: boolean) => Promise<void>
   reject: (checkpoint: string, reason?: string) => Promise<void>
   /** Ask for a revised proposal; the server re-runs the producing Worker. */
   requestChanges: (checkpoint: string, feedback: string) => Promise<void>
@@ -122,12 +127,12 @@ export interface LiveStoreState {
    *  downstream re-run too. Re-watches the same id so the new work streams in. */
   retry: (from?: string) => Promise<void>
   /** Re-execute the current execution's frozen workflow as a NEW execution
-   *  (cache reuses unchanged nodes) and watch it (REQ-CTRL-03). */
-  reexecute: () => Promise<void>
+   *  (cache reuses unchanged nodes), watch it (REQ-CTRL-03) and return its id. */
+  reexecute: () => Promise<string | undefined>
   /** Clear the current execution's cache — all its nodes, or one (REQ-CTRL-03).
    *  Refreshes the audit so the next retry/re-exec recomputes the cleared node. */
   clearNodeCache: (nodeId?: string) => Promise<void>
-  switchTab: (id: string) => void
+  switchTab: (id: string | null) => void
   closeTab: (id: string) => void
   disconnect: () => void
 }
@@ -139,21 +144,17 @@ export interface RunTab {
   label: string
   live: LiveState
   connected: boolean
+  lost?: boolean
   error: string | null
   stop: (() => void) | null
   audit: Audit | null
   lastEventAt: number | null
 }
 
-/** currentExecId is the execution the control actions operate on: the live
- *  stream's id if one is being watched, else the loaded audit's id. */
-function currentExecId(s: LiveStoreState): string | null {
-  return s.live.executionId || s.audit?.executionId || null
-}
-
 const emptyActive = {
   live: emptyLive(),
   connected: false,
+  lost: false,
   error: null,
   stop: null,
   audit: null,
@@ -166,12 +167,50 @@ function activeFields(tabs: RunTab[], activeTabId: string | null) {
   return {
     live: tab.live,
     connected: tab.connected,
+    lost: tab.lost ?? false,
     error: tab.error,
     stop: tab.stop,
     audit: tab.audit,
     lastEventAt: tab.lastEventAt,
   }
 }
+
+/** Changes one run, on screen or not. A run closed meanwhile stays closed. */
+function onTab(
+  s: LiveStoreState,
+  id: string,
+  change: (tab: RunTab) => Partial<RunTab>,
+) {
+  if (!s.tabs.some((t) => t.id === id)) return {}
+  const tabs = s.tabs.map((t) => (t.id === id ? { ...t, ...change(t) } : t))
+  return { tabs, ...activeFields(tabs, s.activeTabId) }
+}
+
+/** Does something to the run on screen. Why it could not is shown with that run,
+ *  wherever the person has gone meanwhile. */
+async function act<T>(
+  { getState: get, setState: set }: StoreApi<LiveStoreState>,
+  does: (server: string, id: string, watch: () => void) => Promise<T>,
+) {
+  const { serverUrl, activeTabId: id, live, audit } = get()
+  if (!id) return undefined
+  const nodeIds = audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(live.nodes)
+  set((s) => onTab(s, id, () => ({ error: null })))
+  try {
+    return await does(serverUrl, id, () => {
+      if (get().tabs.some((t) => t.id === id)) get().watch(id, nodeIds)
+    })
+  } catch (e) {
+    set((s) => onTab(s, id, () => ({ error: message(e) })))
+    return undefined
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+// The server is on this machine: it is back soon, or it was stopped.
+const RETRY_MS = 1000
+const MOST_RETRY_MS = 15_000
 
 function makeTab(execId: string, nodeIds: string[], stop: () => void): RunTab {
   return {
@@ -204,7 +243,7 @@ export function createLiveStore(
   deps: LiveDeps = defaultDeps,
   initialServerUrl = defaultServerUrl(),
 ): UseBoundStore<StoreApi<LiveStoreState>> {
-  return create<LiveStoreState>((set, get) => ({
+  return create<LiveStoreState>((set, get, store) => ({
     serverUrl: initialServerUrl,
     settingsRevision: 0,
     settingsSaved: () => set((s) => ({ settingsRevision: s.settingsRevision + 1 })),
@@ -237,37 +276,74 @@ export function createLiveStore(
     },
 
     watch: (execId, nodeIds) => {
-      const stop = deps.watchExecution(
-        execId,
-        {
-          onEvent: (ev) =>
-            set((s) => {
-              const tabs = s.tabs.map((t) =>
-                t.id === execId
-                  ? { ...t, live: reduce(t.live, ev), lastEventAt: Date.now() }
-                  : t,
+      const baseUrl = get().serverUrl
+      let close = () => {}
+      let retry: ReturnType<typeof setTimeout> | undefined
+      let stopped = false
+      let tries = 0
+
+      function connect() {
+        // The server tells the whole run again. What is on screen stays until
+        // this telling has more to say.
+        let told = emptyLive(nodeIds)
+        let over = false
+        close = deps.watchExecution(
+          execId,
+          {
+            onEvent: (ev) => {
+              if (stopped) return
+              tries = 0
+              told = reduce(told, ev)
+              set((s) =>
+                onTab(s, execId, (t) => ({
+                  live: told.events.length < t.live.events.length ? t.live : told,
+                  connected: true,
+                  lost: false,
+                  lastEventAt: Date.now(),
+                })),
               )
-              return { tabs, ...activeFields(tabs, s.activeTabId) }
-            }),
-          onDone: () => {
-            set((s) => {
-              const tabs = s.tabs.map((t) =>
-                t.id === execId ? { ...t, connected: false, stop: null } : t,
+            },
+            onDone: () => {
+              if (stopped || over) return
+              over = true
+              // The server closes only after a run's last event.
+              const ended = told.events.at(-1)?.type === 'ExecutionFinished'
+              set((s) =>
+                onTab(s, execId, (t) => ({
+                  connected: false,
+                  lost: !ended,
+                  stop: ended ? null : t.stop,
+                })),
               )
-              return { tabs, ...activeFields(tabs, s.activeTabId) }
-            })
-            void get().loadAudit(execId)
+              if (!ended)
+                retry = setTimeout(
+                  connect,
+                  Math.min(RETRY_MS * 2 ** tries++, MOST_RETRY_MS),
+                )
+              void get().loadAudit(execId)
+            },
           },
-        },
-        { baseUrl: get().serverUrl },
-      )
+          { baseUrl },
+        )
+      }
+
+      get().tabs.find((t) => t.id === execId)?.stop?.()
+      connect()
+      const stop = () => {
+        stopped = true
+        clearTimeout(retry)
+        close()
+      }
       set((s) => {
-        const existing = s.tabs.find((t) => t.id === execId)
-        existing?.stop?.()
-        const next = makeTab(execId, nodeIds, stop)
-        const tabs = existing
-          ? s.tabs.map((t) => (t.id === execId ? next : t))
-          : [...s.tabs, next]
+        if (s.tabs.some((t) => t.id === execId))
+          return onTab(s, execId, () => ({
+            connected: true,
+            lost: false,
+            error: null,
+            stop,
+            lastEventAt: Date.now(),
+          }))
+        const tabs = [...s.tabs, makeTab(execId, nodeIds, stop)]
         return { tabs, activeTabId: execId, ...activeFields(tabs, execId) }
       })
       void get().loadAudit(execId)
@@ -276,17 +352,7 @@ export function createLiveStore(
     loadAudit: async (execId) => {
       try {
         const audit = await deps.fetchAudit(get().serverUrl, execId)
-        set((s) => {
-          if (!s.tabs.some((t) => t.id === execId)) {
-            // A fetch can finish after its run tab was closed. It belongs to
-            // that tab, not the now-empty workspace.
-            return s
-          }
-          const tabs = s.tabs.map((t) =>
-            t.id === execId ? { ...t, audit } : t,
-          )
-          return { tabs, ...activeFields(tabs, s.activeTabId) }
-        })
+        set((s) => onTab(s, execId, () => ({ audit })))
       } catch {
         // Best-effort: the WS stream (or a retry via onDone) already surfaces
         // failures for a run in progress — a transient audit-fetch error
@@ -300,11 +366,11 @@ export function createLiveStore(
         const executions = await deps.fetchExecutions(server)
         if (get().serverUrl === server) set({ executions, executionsError: null })
       } catch (e) {
-        if (get().serverUrl === server) set({ executionsError: e instanceof Error ? e.message : String(e) })
+        if (get().serverUrl === server) set({ executionsError: message(e) })
       }
     },
 
-    loadHistorical: async (execId) => {
+    loadHistorical: async (execId, background = false) => {
       const server = get().serverUrl
       try {
         const audit = await deps.fetchAudit(server, execId)
@@ -312,6 +378,7 @@ export function createLiveStore(
         const nodeIds = audit.workflow.nodes.map((n) => n.id)
         const tab: RunTab = {
           id: execId,
+          workflowRef: get().executions.find((e) => e.id === execId)?.workflowPath,
           label: execId.length > 12 ? `${execId.slice(0, 8)}…` : execId,
           live: reduceAll(audit.events, nodeIds),
           connected: false,
@@ -324,10 +391,12 @@ export function createLiveStore(
           const tabs = s.tabs.some((t) => t.id === execId)
             ? s.tabs.map((t) => (t.id === execId ? tab : t))
             : [...s.tabs, tab]
-          return { tabs, activeTabId: execId, ...activeFields(tabs, execId) }
+          const activeTabId = background ? s.activeTabId : execId
+          return { tabs, activeTabId, ...activeFields(tabs, activeTabId) }
         })
       } catch (e) {
-        if (get().serverUrl === server) set({ error: e instanceof Error ? e.message : String(e) })
+        if (background) throw e
+        if (get().serverUrl === server) set({ error: message(e) })
       }
     },
 
@@ -336,7 +405,7 @@ export function createLiveStore(
         const templates = await deps.fetchTemplates(get().serverUrl)
         set({ templates, templatesError: null })
       } catch (e) {
-        set({ templatesError: e instanceof Error ? e.message : String(e) })
+        set({ templatesError: message(e) })
       }
     },
 
@@ -347,99 +416,56 @@ export function createLiveStore(
         const execId = model
           ? await deps.startRun(server, workflowRef, inputs, model)
           : await deps.startRun(server, workflowRef, inputs)
-        if (get().serverUrl !== server) return
+        if (get().serverUrl !== server) return undefined
         get().watch(execId, nodeIds)
-        set((s) => ({ tabs: s.tabs.map((tab) => tab.id === execId ? { ...tab, workflowRef, requestedModel: model } : tab) }))
+        set((s) => onTab(s, execId, () => ({ workflowRef, requestedModel: model })))
+        return execId
       } catch (e) {
-        if (get().serverUrl === server) set({ error: e instanceof Error ? e.message : String(e) })
+        if (get().serverUrl === server) set({ error: message(e) })
+        return undefined
       }
     },
 
-    cancel: async () => {
-      const id = currentExecId(get())
-      if (!id) return
-      try {
-        await deps.cancelExecution(get().serverUrl, id)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+    cancel: () => act(store, (server, id) => deps.cancelExecution(server, id)),
 
-    approve: async (checkpoint) => {
-      const id = currentExecId(get())
-      if (!id) return
-      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(get().live.nodes)
-      set({ error: null })
-      try {
-        await deps.approveExecution(get().serverUrl, id, checkpoint)
-        get().watch(id, nodeIds)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+    approve: (checkpoint, edit, remember) =>
+      act(store, async (server, id, watch) => {
+        await deps.approveExecution(server, id, checkpoint, edit, remember)
+        watch()
+      }),
 
-    reject: async (checkpoint, reason) => {
-      const id = currentExecId(get())
-      if (!id) return
-      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(get().live.nodes)
-      set({ error: null })
-      try {
-        await deps.rejectExecution(get().serverUrl, id, checkpoint, reason)
-        get().watch(id, nodeIds)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+    reject: (checkpoint, reason) =>
+      act(store, async (server, id, watch) => {
+        await deps.rejectExecution(server, id, checkpoint, reason)
+        watch()
+      }),
 
-    requestChanges: async (checkpoint, feedback) => {
-      const id = currentExecId(get())
-      if (!id) return
-      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(get().live.nodes)
-      set({ error: null })
-      try {
-        await deps.requestChanges(get().serverUrl, id, checkpoint, feedback)
-        get().watch(id, nodeIds)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+    requestChanges: (checkpoint, feedback) =>
+      act(store, async (server, id, watch) => {
+        await deps.requestChanges(server, id, checkpoint, feedback)
+        watch()
+      }),
 
-    retry: async (from) => {
-      const id = currentExecId(get())
-      if (!id) return
-      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? []
-      set({ error: null })
-      try {
-        await deps.retryExecution(get().serverUrl, id, from)
-        get().watch(id, nodeIds)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+    retry: (from) =>
+      act(store, async (server, id, watch) => {
+        await deps.retryExecution(server, id, from)
+        watch()
+      }),
 
-    reexecute: async () => {
-      const id = currentExecId(get())
-      if (!id) return
-      const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? []
-      set({ error: null })
-      try {
-        const newId = await deps.reexecuteExecution(get().serverUrl, id)
+    reexecute: () =>
+      act(store, async (server, id) => {
+        const nodeIds = get().audit?.workflow.nodes.map((n) => n.id) ?? []
+        const newId = await deps.reexecuteExecution(server, id)
+        if (get().serverUrl !== server) return undefined
         get().watch(newId, nodeIds)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
-    },
+        return newId
+      }),
 
     clearNodeCache: async (nodeId) => {
-      const id = currentExecId(get())
-      if (!id) return
-      set({ error: null })
-      try {
-        await deps.clearCache(get().serverUrl, { executionId: id, nodeId })
+      await act(store, async (server, id) => {
+        await deps.clearCache(server, { executionId: id, nodeId })
         await get().loadAudit(id)
-      } catch (e) {
-        set({ error: e instanceof Error ? e.message : String(e) })
-      }
+      })
     },
 
     switchTab: (id) =>

@@ -1,29 +1,24 @@
-import { workflowLabel } from '../core/labels'
 import { signal } from '../core/status'
 import { useLive } from '../liveStore'
+import { closePage, showPage, useSessions } from '../sessions'
+import { useWorkflowName } from '../store'
+import { RunMark } from './RunMark'
 import { TabItem } from './TabItem'
 
-export function RunTabs({
-  runShown,
-  onOpenRun,
-}: {
-  runShown: boolean
-  onOpenRun: () => void
-}) {
+/** The runs opened on a page of their own. */
+export function RunTabs() {
   const tabs = useLive((s) => s.tabs)
-  const activeTabId = useLive((s) => s.activeTabId)
-  const switchTab = useLive((s) => s.switchTab)
-  const closeTab = useLive((s) => s.closeTab)
-
-  if (tabs.length === 0) return null
+  const { page, pages } = useSessions()
+  const nameOf = useWorkflowName()
 
   return (
     <>
-      {tabs.map((tab) => {
-        const active = runShown && tab.id === activeTabId
+      {pages.map((id) => {
+        const tab = tabs.find((t) => t.id === id)
+        if (!tab) return null
         const state = tab.live.state
-        const tabSignal = signal(tab.connected ? 'watching' : state)
-        const name = workflowLabel(
+        const tabSignal = signal(state)
+        const name = nameOf(
           tab.live.workflow ||
             tab.audit?.workflow.id ||
             tab.id.replace(/-\d{8}T\d{6}-[^-]+$/, ''),
@@ -37,22 +32,14 @@ export function RunTabs({
         return (
           <TabItem
             key={tab.id}
-            active={active}
+            active={id === page}
             maxWidthClassName="max-w-60"
-            onSelect={() => {
-              switchTab(tab.id)
-              onOpenRun()
-            }}
+            onSelect={() => showPage(id)}
             selectTitle={`${name} · ${tabSignal.label} · ${tab.id}`}
-            leading={
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-full ${tabSignal.dotClass}`}
-                aria-hidden="true"
-              />
-            }
+            leading={<RunMark state={state} />}
             label={name}
             detail={time || undefined}
-            onClose={() => closeTab(tab.id)}
+            onClose={() => closePage(id)}
             closeTitle="Close run tab"
             closeAriaLabel={`Close run ${tab.id}`}
           />

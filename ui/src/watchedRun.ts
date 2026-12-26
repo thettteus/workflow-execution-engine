@@ -1,3 +1,5 @@
+import { create } from 'zustand'
+
 import { useLive } from './liveStore'
 import { useWorkspace } from './store'
 
@@ -13,3 +15,9 @@ export function useWatchedRun(): boolean {
   const workspaceId = useWorkspace((s) => s.meta.id)
   return !idle && (ref ? ref === path : !workflow || workflow === workspaceId)
 }
+
+/** The step the log points at. The canvas outlines its card, and brings it into
+ *  view when its group was opened. */
+export const usePointedStep = create<{ id: string | null; bring?: boolean }>(
+  () => ({ id: null }),
+)
