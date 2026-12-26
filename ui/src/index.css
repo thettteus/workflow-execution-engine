@@ -4597,19 +4597,6 @@ kbd {
   overflow: hidden;
 }
 
-@media (width < 48rem) {
-  .inspector-dock {
-    position: absolute;
-    z-index: 30;
-    inset: 0 0 0 12px;
-    width: auto;
-  }
-
-  .workspace-canvas[data-details-open='true'] {
-    visibility: hidden;
-  }
-}
-
 .timeline-dock[data-expanded='true'] {
   max-height: max(96px, calc(100dvh - 10rem));
 }
@@ -6478,7 +6465,18 @@ kbd {
 }
 
 :has(> .wee-flow) {
-  container: canvas / inline-size;
+  container: canvas / size;
+}
+
+/* While a panel moves, the canvas goes on under it, so no step is cut before the
+   panel is there. What lies under a panel does not show through. */
+:root:active-view-transition .wee-flow {
+  overflow: visible !important;
+}
+
+.inspector-dock.inspector-dock,
+.canvas-column > .timeline-dock[data-expanded='true'] {
+  background: var(--color-surface);
 }
 
 .wee-flow-minimap {
@@ -7442,7 +7440,9 @@ kbd {
 .step-picker {
   position: fixed;
   z-index: 60;
+  display: flex;
   width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
   overflow: hidden;
   border: 1px solid var(--color-border);
   border-radius: 14px;
@@ -7480,8 +7480,19 @@ kbd {
   font-weight: 600;
 }
 
+.step-picker > [cmdk-root] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+
+  & > :not([cmdk-list]) {
+    flex: none;
+  }
+}
+
 :is(.step-picker, .palette) [cmdk-list] {
-  max-height: min(360px, calc(100dvh - 140px));
+  max-height: 360px;
   padding: 4px 6px 6px;
   overflow: auto;
   overscroll-behavior: contain;

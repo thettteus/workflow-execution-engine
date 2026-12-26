@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { fromGraph, metaOf, toGraph } from './graph'
 import { COMPACT_HEIGHT, STEP_WIDTH } from './layout'
@@ -91,7 +91,15 @@ describe('shipped example', () => {
   // vitest runs with cwd at ui/, so the repo's examples/ is one level up.
   const path = resolve(process.cwd(), '../examples/pr-review/workflow.yaml')
 
-  it('lays out PR Review Autofix in bands with no line behind a card', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    [1024, 1800],
+    [1360, 1800],
+    [1500, 1600],
+    [1800, 1600],
+  ])('lays out PR Review Autofix in bands with no line behind a card, in a window %i wide', (window, tallest) => {
+    vi.stubGlobal('innerWidth', window)
     const path = resolve(
       process.cwd(),
       '../examples/pr-review-autofix/workflow.yaml',
@@ -102,7 +110,7 @@ describe('shipped example', () => {
     const ys = graph.nodes.map((node) => node.position.y)
     expect(Math.max(...xs) - Math.min(...xs) + STEP_WIDTH).toBeLessThan(2050)
     expect(Math.max(...ys) - Math.min(...ys) + COMPACT_HEIGHT).toBeLessThan(
-      1600,
+      tallest,
     )
     const boxes = new Map(
       graph.nodes.map((node) => [

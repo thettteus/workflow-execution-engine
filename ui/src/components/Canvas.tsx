@@ -4,18 +4,21 @@ import {
   MarkerType,
   MiniMap,
   ReactFlow,
+  useOnViewportChange,
   useReactFlow,
   useStore,
   type NodeTypes,
   type Viewport,
 } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 
 import {
   openingViewport,
   OVERVIEW_MIN_ZOOM,
-  READABLE_FIT_VIEW,
+  showsAStep,
+  viewWithStep,
+  wholeWorkflow,
 } from '../core/canvas'
 import { useLive } from '../liveStore'
 import { useLocalModels } from '../modelSelection'
@@ -23,16 +26,18 @@ import { useProviderKeys } from '../setupStatus'
 import { closeStepPicker, openStepPicker, useStepPicker } from '../core/stepPicker'
 import { stepActions, stepLook, type StepAction } from '../core/steps'
 import { conditionLabel, workflowLabel } from '../core/labels'
-import { COMPACT_HEIGHT, PREVIEW_HEIGHT, STEP_WIDTH } from '../core/layout'
+import { COMPACT_HEIGHT, STEP_WIDTH } from '../core/layout'
 import type { CanvasNode } from '../core/graph'
 import { impliedEdges, routeEdges } from '../core/route'
+import { arrangeSteps, editSession, sessionOf } from '../sessions'
 import { useWorkspace } from '../store'
-import { useWatchedRun } from '../watchedRun'
+import { usePointedStep, useWatchedRun } from '../watchedRun'
 import { createFirstStepWorkflow } from '../workspacePersistence'
 import { PlusIcon, StepEdge } from './StepEdge'
 import { StepIcon } from './StepIcon'
 import { StepPicker } from './StepPicker'
 import { WorkflowNode } from './WorkflowNode'
+import { Icon } from './Icon'
 
 const nodeTypes: NodeTypes = { workflow: WorkflowNode }
 const edgeTypes = { step: StepEdge }
@@ -50,6 +55,7 @@ export function Canvas({
   onOpenHistory,
   onOpenSettings,
   onWatchBranch,
+  focus,
 }: {
   onDraft?: () => void
   onBrowseTemplates?: () => void
@@ -59,6 +65,8 @@ export function Canvas({
   onOpenHistory?: () => void
   onOpenSettings?: () => void
   onWatchBranch?: () => void
+  /** The step to keep in view: the one a panel is about, or that waits. */
+  focus?: string
 }) {
   const nodes = useWorkspace((s) => s.nodes)
   const documentId = useWorkspace((s) => s.activeDocumentId)
@@ -73,7 +81,6 @@ export function Canvas({
   const onEdgesChange = useWorkspace((s) => s.onEdgesChange)
   const onConnect = useWorkspace((s) => s.onConnect)
   const selectNode = useWorkspace((s) => s.selectNode)
-  const relayout = useWorkspace((s) => s.relayout)
   const removeNodes = useWorkspace((s) => s.removeNodes)
 
   // Data actively flowing into a node currently running a live execution
@@ -196,9 +203,8 @@ export function Canvas({
       >
         <Background color="transparent" gap={18} />
         {nodes.length > MINIMAP_MIN_STEPS && <Overview />}
-        <CanvasToolbar onArrange={relayout} />
-        <OpeningView />
-        <FollowNewStep />
+        <CanvasToolbar />
+        <CanvasView focus={focus} />
       </ReactFlow>
       <StepPicker onAskAI={onDraft} />
       <RemovedToast />
@@ -304,16 +310,19 @@ function Welcome({
                 onClick={onDraft}
                 disabled={!server.trim()}
               >
+                <Icon name="ai" />
                 Draft with AI
               </button>
             )}
             {onBrowseTemplates && (
               <button type="button" className="btn" onClick={onBrowseTemplates}>
+                <Icon name="templates" />
                 Browse templates
               </button>
             )}
             {onImportWorkflow && (
               <button type="button" className="btn" onClick={onImportWorkflow}>
+                <Icon name="folder" />
                 Import workflow
               </button>
             )}
@@ -384,74 +393,99 @@ const firstSteps = ['ai-step', 'list-files', 'run-command', 'get-url', 'git-diff
   (id) => stepActions.find((action) => action.id === id)!,
 )
 
-// The workflow opens framed, and is framed again when the space changes height,
-// such as when Run activity opens, unless a person moved the canvas since.
-function OpeningView() {
+// Where the canvas looks. A workflow opens where the person left it, else framed,
+// and is framed again when the space changes height, such as when Run activity
+// opens. The step in focus is brought into view without changing that place: when
+// its panel closes, the canvas goes back to it. Only the person changes it, by
+// moving the canvas or adding a step.
+function CanvasView({ focus }: { focus?: string }) {
   const flow = useReactFlow()
+  const documentId = useWorkspace((s) => s.activeDocumentId) ?? ''
   const width = useStore((s) => s.width)
   const height = useStore((s) => s.height)
-  const framed = useRef<{ height: number; view: Viewport; until: number } | null>(null)
-  useEffect(() => {
-    if (!width || !height || framed.current?.height === height) return
-    const last = framed.current?.view
-    const now = flow.getViewport()
-    const moving = Date.now() < (framed.current?.until ?? 0)
-    if (
-      last &&
-      !moving &&
-      (Math.abs(last.x - now.x) > 1 ||
-        Math.abs(last.y - now.y) > 1 ||
-        last.zoom !== now.zoom)
-    )
-      return
-    const view = openingViewport(useWorkspace.getState().nodes, width, height)
-    framed.current = { height, view, until: Date.now() + 400 }
-    void flow.setViewport(view, { duration: last ? 260 : 0 })
-  }, [flow, width, height])
-  return null
-}
+  const box = useStore((s) => s.domNode)
+  const last = useRef<{
+    width: number
+    height: number
+    window: number
+    /** The place of the person. */
+    home: Viewport
+    /** Where it looks now. */
+    view: Viewport
+    until: number
+  } | null>(null)
 
-// A new step comes into view at the current zoom, however it was added.
-function FollowNewStep() {
-  const flow = useReactFlow()
-  const width = useStore((s) => s.width)
-  // A panel that opens beside the canvas must not cover the step it is about.
-  useEffect(() => {
-    const { nodes, selectedNodeId } = useWorkspace.getState()
-    const step = nodes.find((n) => n.id === selectedNodeId)
-    if (!step || !width) return
-    const { x, zoom } = flow.getViewport()
-    const left = step.position.x * zoom + x
-    if (left >= 0 && left + STEP_WIDTH * zoom <= width) return
-    void flow.setCenter(
-      step.position.x + STEP_WIDTH / 2,
-      step.position.y + PREVIEW_HEIGHT / 3,
-      { zoom, duration: 300 },
-    )
-  }, [flow, width])
+  useOnViewportChange({
+    onEnd: (now) => {
+      const at = last.current
+      if (!at || Date.now() < at.until) return
+      if (
+        Math.abs(at.view.x - now.x) <= 1 &&
+        Math.abs(at.view.y - now.y) <= 1 &&
+        Math.abs(at.view.zoom - now.zoom) <= 0.001
+      )
+        return
+      at.view = at.home = now
+      editSession({ viewport: now }, documentId)
+    },
+  })
+
+  const show = useEffectEvent((id: string | null | undefined, added = false) => {
+    if (!width || !height || !box?.clientWidth) return
+    const before = last.current
+    const { nodes } = useWorkspace.getState()
+    const sameHeight =
+      before?.height === height && before.window === window.innerWidth
+    const { viewport: left, framed } = sessionOf(documentId)
+    // A panel that was opened since changes the width, and not what fits it.
+    const space = `${window.innerWidth}×${height}, ${nodes.length} steps`
+    let home: Viewport
+    // The steps may be somewhere else since the last visit.
+    if (left && (before || showsAStep(nodes, left, width, height))) home = left
+    // A panel beside the canvas takes some of its width and moves nothing.
+    else if (before && sameHeight) home = before.home
+    else if (!before && framed?.space === space) home = framed.view
+    else {
+      home = openingViewport(nodes, width, height)
+      editSession({ framed: { view: home, space } }, documentId)
+    }
+    const step = nodes.find((n) => n.id === id)
+    // From step to step in the same space, it moves from where it is.
+    const from = before && sameHeight && before.width === width ? before.view : home
+    const view = step ? viewWithStep(step, from, width, height) : home
+    if (added) editSession({ viewport: view }, documentId)
+    last.current = {
+      width,
+      height,
+      window: window.innerWidth,
+      home: added ? view : home,
+      view,
+      until: Date.now() + 400,
+    }
+    void flow.setViewport(view, {
+      duration: before ? 260 : 0,
+      // The other way zooms out and back in on the way.
+      interpolate: 'linear',
+    })
+  })
+
+  useEffect(() => show(focus), [flow, documentId, width, height, box, focus])
+  // A step is not hidden while its part of the log is open.
+  useEffect(
+    () => usePointedStep.subscribe(({ id, bring }) => bring && show(id)),
+    [],
+  )
   useEffect(
     () =>
       useWorkspace.subscribe((next, previous) => {
         if (
-          next.activeDocumentId !== previous.activeDocumentId ||
-          next.nodes.length !== previous.nodes.length + 1 ||
-          next.selectedNodeId === previous.selectedNodeId
+          next.activeDocumentId === previous.activeDocumentId &&
+          next.nodes.length === previous.nodes.length + 1 &&
+          next.selectedNodeId !== previous.selectedNodeId
         )
-          return
-        const added = next.nodes.find((n) => n.id === next.selectedNodeId)
-        if (!added) return
-        // The settings open beside the canvas first and take part of its width.
-        window.setTimeout(
-          () =>
-            void flow.setCenter(
-              added.position.x + STEP_WIDTH / 2,
-              added.position.y + PREVIEW_HEIGHT / 3,
-              { zoom: flow.getZoom(), duration: 300 },
-            ),
-          60,
-        )
+          show(next.selectedNodeId, true)
       }),
-    [flow],
+    [],
   )
   return null
 }
@@ -490,9 +524,10 @@ function Overview() {
 
 // CanvasToolbar holds what acts on the whole canvas. Adding a step stays in
 // view, so it never depends on the command palette (REQ-UI-37).
-function CanvasToolbar({ onArrange }: { onArrange: () => void }) {
+function CanvasToolbar() {
   const flow = useReactFlow()
   const zoom = useStore((s) => Math.round(s.transform[2] * 100))
+  const height = useStore((s) => s.height)
   const open = useStepPicker((s) => s.place !== null)
   const move = { duration: 180 }
   const tools = [
@@ -501,13 +536,12 @@ function CanvasToolbar({ onArrange }: { onArrange: () => void }) {
     [
       'Show every step',
       'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
-      () =>
-        flow.fitView({ ...READABLE_FIT_VIEW, ...move, minZoom: OVERVIEW_MIN_ZOOM }),
+      () => flow.fitView({ ...wholeWorkflow(height), ...move }),
     ],
     [
       'Arrange steps',
       'M2 6.5h3.5v3H2zM10.5 2.5H14v3h-3.5zM10.5 10.5H14v3h-3.5zM5.5 8H8M10.5 4H8v8h2.5',
-      onArrange,
+      arrangeSteps,
     ],
   ] as const
   const button = ([label, path, run]: (typeof tools)[number]) => (

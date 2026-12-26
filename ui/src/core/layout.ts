@@ -1,11 +1,11 @@
 import type { CanvasEdge, CanvasNode } from './graph'
 import { conditionLabel } from './labels'
 
-// A compact card reserves room for a live status, a single error line and the
-// output control; a full one also shows the start of its output.
+// The heights of a card while a run is on it (.step-card): a compact one says how
+// the step went, a full one also shows what it made.
 export const STEP_WIDTH = 240
 export const COMPACT_HEIGHT = 132
-export const PREVIEW_HEIGHT = 200
+export const PREVIEW_HEIGHT = 246
 // Room for the lines between cards.
 const COLUMN_GAP = 72
 const ROW_GAP = 32
@@ -13,6 +13,39 @@ const BAND_GAP = 28
 const GROUP_GAP = 56
 const ROW_LENGTH = 3
 const STAGES_PER_BAND = 6
+// Wide graphs should pan instead of shrinking their cards past legibility.
+// The opening view keeps this reading floor. "Show every step" can go smaller.
+export const READABLE_ZOOM = 0.8
+
+/** What an open Run activity leaves is too low for the canvas tools, and for
+ *  cards to read: there the canvas shows where the run is. */
+export const isLow = (height: number) => height < 420
+
+/** Space the floating islands take from each side of the canvas, asked again
+ *  each time: they move when the window changes size. */
+export function room(height: number, width = window.innerWidth) {
+  const phone = window.innerWidth < 720
+  const low = isLow(height)
+  // The canvas tools stand one row up from Run activity and Ask AI.
+  const raised = width < 800 || window.innerWidth < 992
+  return {
+    left: phone ? 20 : 92,
+    right: phone ? 20 : 96,
+    top: low ? 74 : 112,
+    bottom: low ? 12 : phone ? 184 : raised ? 128 : 76,
+  }
+}
+
+/** How large steps that take this much room are when all of them are in view. */
+export function wholeZoom(
+  wide: number,
+  tall: number,
+  width = window.innerWidth,
+  height = window.innerHeight,
+) {
+  const { left, right, top, bottom } = room(height, width)
+  return Math.min(1, (width - left - right) / wide, (height - top - bottom) / tall)
+}
 
 /** Room for a condition written on a line. The label is 11px text and stops
  *  growing at 160px (.step-edge-condition). */
@@ -90,24 +123,26 @@ export function arrangeGraph(
       layers.length > ROW_LENGTH ||
       (group.length === 1 && groups.length > ROW_LENGTH)
     const stepHeight = compact ? COMPACT_HEIGHT : PREVIEW_HEIGHT
-    const column =
+    // A step and the room before the next column, wider where a condition is written.
+    const column = (next: (id: string) => boolean) =>
       STEP_WIDTH +
       Math.max(
         COLUMN_GAP,
         ...edges.map(({ target, data }) =>
-          data?.condition && depth.has(target)
+          data?.condition && next(target)
             ? conditionGap(conditionLabel(data.condition))
             : 0,
         ),
       )
     const row = stepHeight + ROW_GAP
-    const layout = new Map<string, CanvasNode['position']>()
+    let layout = new Map<string, CanvasNode['position']>()
 
     if (cyclic) {
       const columns = columnsFor(group.length)
+      const width = column((id) => depth.has(id))
       group.forEach((id, index) =>
         layout.set(id, {
-          x: (index % columns) * column,
+          x: (index % columns) * width,
           y: Math.floor(index / columns) * row,
         }),
       )
@@ -133,22 +168,41 @@ export function arrangeGraph(
         layers[rank].sort((a, b) => center.get(a)! - center.get(b)!)
       }
       // Bands of similar length, so the last one is not a lone step.
-      const bands = Math.ceil(layers.length / STAGES_PER_BAND)
-      const stages = Math.ceil(layers.length / bands)
-      let top = 0
-      for (let first = 0; first < layers.length; first += stages) {
-        const band = layers.slice(first, first + stages)
-        const lanes = Math.max(...band.map((layer) => layer.length))
-        band.forEach((layer, stage) =>
-          layer.forEach((id, index) =>
-            layout.set(id, {
-              x: stage * column,
-              y: top + (index + (lanes - layer.length) / 2) * row,
-            }),
-          ),
-        )
-        top += lanes * row + BAND_GAP
+      const inBands = (bands: number) => {
+        const stages = Math.ceil(layers.length / bands)
+        const places = new Map<string, CanvasNode['position']>()
+        // The columns are the same in every band, so that a line fits between them.
+        const lefts = [0]
+        while (lefts.length < stages) {
+          const width = column((id) => depth.get(id)! % stages === lefts.length)
+          lefts.push(lefts.at(-1)! + width)
+        }
+        let top = 0
+        for (let first = 0; first < layers.length; first += stages) {
+          const band = layers.slice(first, first + stages)
+          const lanes = Math.max(...band.map((layer) => layer.length))
+          band.forEach((layer, stage) =>
+            layer.forEach((id, index) =>
+              places.set(id, {
+                x: lefts[stage],
+                y: top + (index + (lanes - layer.length) / 2) * row,
+              }),
+            ),
+          )
+          top += lanes * row + BAND_GAP
+        }
+        const zoom = wholeZoom(lefts.at(-1)! + STEP_WIDTH, top - BAND_GAP - ROW_GAP)
+        return { places, zoom }
       }
+      // As few bands as this window shows whole and readable, or else the ones
+      // that show the steps largest.
+      let bands = Math.ceil(layers.length / STAGES_PER_BAND)
+      let best = inBands(bands)
+      while (best.zoom < READABLE_ZOOM && ++bands <= layers.length) {
+        const next = inBands(bands)
+        if (next.zoom > best.zoom) best = next
+      }
+      layout = best.places
     }
 
     const width =
