@@ -96,6 +96,13 @@ func runDraft(cmd *cobra.Command, description string, f draftFlags) error {
 	out := cmd.OutOrStdout()
 	p := res.Provenance
 	fmt.Fprintf(out, "drafted with %s:%s in %d attempt(s), %d tokens, $%.4f\n", p.Provider, p.Model, p.Attempts, p.InputTokens+p.OutputTokens, p.CostUSD)
+	if res.Reply != "" {
+		fmt.Fprintln(out, res.Reply)
+	}
+	if res.Unchanged && len(res.Problems) == 0 {
+		fmt.Fprintln(out, "nothing changed, so nothing was written")
+		return nil
+	}
 	if res.Draft == nil {
 		printProblems(cmd, res.Problems)
 		return coded(ExitValidation, errors.New("no draft; nothing was written"))
