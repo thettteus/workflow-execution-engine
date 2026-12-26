@@ -58,8 +58,8 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.18 is delivered** (2026-12-23, owner approval): Workflow Library & Guided Product. The owner cut its scope
-  the same day: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
+- **M2.18 is delivered** (2026-12-25, owner approval): Workflow Library & Guided Product. The owner cut its scope
+  on 2026-12-23: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
   [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone.
 - **M2.17 is delivered** (2026-12-22, owner approval), limited to GitHub issue triage.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
@@ -1067,11 +1067,13 @@ Acceptance:
 
 **Depends on:** M2.15. Independent of M2.14, M2.16, and M2.17.
 
-**Requirements:** REQ-CTRL-08..10 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and
-REQ-UI-37..64 ([UI spec](spec/ui.md)), REQ-AUTHOR-06..09 ([authoring](spec/authoring.md)), REQ-RUNTIME-10
-([runtime](spec/runtime.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md),
-[ADR 0025](adr/0025-revisions-return-only-what-changes.md) and
-[ADR 0026](adr/0026-approve-with-an-edit.md) (all proposed).
+**Requirements:** REQ-CTRL-08..11 ([control plane](spec/control-plane.md)), REQ-UI-26..29 and
+REQ-UI-37..64 ([UI spec](spec/ui.md)), REQ-AUTHOR-06..09 ([authoring](spec/authoring.md)), REQ-RUNTIME-10..11
+([runtime](spec/runtime.md)), REQ-TOOL-09 ([tools](spec/tools.md)), REQ-NOTIFY-02
+([notifications](spec/notifications.md)). **Decisions:** [ADR 0022](adr/0022-step-test-runs.md),
+[ADR 0025](adr/0025-revisions-return-only-what-changes.md), [ADR 0026](adr/0026-approve-with-an-edit.md),
+[ADR 0027](adr/0027-approvals-that-stand.md) and [ADR 0030](adr/0030-settings-reach-a-resumed-run.md)
+(all proposed).
 
 Tasks (each its own reviewed commit):
 
@@ -1143,33 +1145,31 @@ Tasks (each its own reviewed commit):
       agreement scale with its interval and threshold.
 - [x] Run page, evaluation report, keyboard and movement (REQ-UI-47..49, requested by the owner on
       2026-12-22): details as clear as the charts, Esc and arrows everywhere, animated screen changes.
-- [ ] Outputs, logs and changes (REQ-UI-39, REQ-UI-54..55, requested by the owner on 2026-12-23): the output on
+- [x] Outputs, logs and changes (REQ-UI-39, REQ-UI-54..55, requested by the owner on 2026-12-23): the output on
       the step, the log grouped by step, every change as on a pull request, version history, and what changed
-      since a workflow last worked. Built; waits for the owner's review.
-- [ ] Every window size (REQ-UI-61, requested by the owner on 2026-12-24): each view, panel and dialog checked in a
+      since a workflow last worked. Done 2026-12-25.
+- [x] Every window size (REQ-UI-61, requested by the owner on 2026-12-24): each view, panel and dialog checked in a
       browser at 36 window sizes in both themes, the assistant at 55, and random use while the window changes size.
-      Built; waits for the owner's review.
-- [ ] Work that keeps its place (REQ-UI-56..60, REQ-AUTHOR-06..08, REQ-RUNTIME-10, REQ-NOTIFY-02, requested by the
+      Done 2026-12-25.
+- [x] Work that keeps its place (REQ-UI-56..60, REQ-AUTHOR-06..08, REQ-RUNTIME-10, REQ-NOTIFY-02, requested by the
       owner on 2026-12-23): a run and a panel for each workflow, a conversation for each workflow that shows what
-      the model does, edits inside a diff, actions on each finding, and Back, Forward and reload. Built; waits for
-      the owner's review.
-- [ ] One line for a run, and the review beside the canvas (REQ-UI-22, REQ-UI-30, REQ-UI-61, REQ-NOTIFY-02,
+      the model does, edits inside a diff, actions on each finding, and Back, Forward and reload. Done 2026-12-25.
+- [x] One line for a run, and the review beside the canvas (REQ-UI-22, REQ-UI-30, REQ-UI-61, REQ-NOTIFY-02,
       requested by the owner on 2026-12-25): Run activity opens only when a person opens it and never carries the
-      review, one set of words for how a run stands, and a cancelled step told apart from a failed one. Built; waits
-      for the owner's review.
-- [ ] Settings without a restart (REQ-CTRL-11, requested by the owner on 2026-12-25): a change counts for the next
-      run and for one that goes on, once ADR 0030 is accepted. Built; waits for the owner's review.
-- [ ] What a workflow uses, and where its result went (REQ-UI-62, requested by the owner on 2026-12-25): models,
+      review, one set of words for how a run stands, and a cancelled step told apart from a failed one. Done 2026-12-25.
+- [x] Settings without a restart (REQ-CTRL-11, requested by the owner on 2026-12-25): a change counts for the next
+      run and for one that goes on (ADR 0030). Done 2026-12-25.
+- [x] What a workflow uses, and where its result went (REQ-UI-62, requested by the owner on 2026-12-25): models,
       keys, sites, commands and folder with their state before a run, the address a step uses, and a link to what
-      the run published. Built; waits for the owner's review.
-- [ ] The artifact on the step (REQ-UI-63, REQ-TOOL-09, requested by the owner on 2026-12-25): the result itself,
+      the run published. Done 2026-12-25.
+- [x] The artifact on the step (REQ-UI-63, REQ-TOOL-09, requested by the owner on 2026-12-25): the result itself,
       formatted by its kind, with its link; PDFs and images kept whole; and step cards whose rows line up in every
-      state. Built; waits for the owner's review.
-- [ ] A new AI step, whole (REQ-AUTHOR-09, requested by the owner on 2026-12-25): a draft describes the step it adds,
-      and the assistant can write a step added by hand. Built; waits for the owner's review.
-- [ ] Panels that take turns (REQ-UI-64, REQ-UI-30, requested by the owner on 2026-12-25): the review, step settings,
+      state. Done 2026-12-25.
+- [x] A new AI step, whole (REQ-AUTHOR-09, requested by the owner on 2026-12-25): a draft describes the step it adds,
+      and the assistant can write a step added by hand. Done 2026-12-25.
+- [x] Panels that take turns (REQ-UI-64, REQ-UI-30, requested by the owner on 2026-12-25): the review, step settings,
       assistant and Run activity open and close in one movement, the review comes and goes by itself, and the canvas
-      goes back to its place and zoom. Built; waits for the owner's review.
+      goes back to its place and zoom. Done 2026-12-25.
 - Replaced on 2026-12-23: the data-first home (REQ-UI-40) by the run charts of REQ-UI-44.
 - Resolved: hiding the Evaluations view (REQ-UI-41). `wee eval` and the app both produce reports now.
 
