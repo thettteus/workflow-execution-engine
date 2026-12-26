@@ -142,6 +142,7 @@ func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 		Summary:   fmt.Sprintf("write %d bytes to %s", len(req.Content), req.Path),
 		Paths:     []string{req.Path},
 		Diff:      t.writeDiff(req.Path, req.Content),
+		Text:      "content",
 	}, nil
 }
 

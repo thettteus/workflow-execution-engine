@@ -43,6 +43,9 @@ type Mutation struct {
 	URL       string   `json:"url,omitempty"`
 	// Diff is the unified diff a file write would apply, for review.
 	Diff string `json:"diff,omitempty"`
+	// Text names the input field a write takes its whole text from, so a person
+	// can change that text before approving it (ADR 0026).
+	Text string `json:"text,omitempty"`
 }
 
 // MutationDescriber is an optional tool capability used by the engine to pause

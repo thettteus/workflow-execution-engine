@@ -249,3 +249,30 @@ func TestRestartDuringARevisionLeavesTheRunResumable(t *testing.T) {
 		t.Fatalf("the revision saw feedback %q", got)
 	}
 }
+
+// TestApproveWithAnEdit is ADR 0026 at the control plane: the text the person
+// sends is what the step writes, and only an approval can carry one.
+func TestApproveWithAnEdit(t *testing.T) {
+	s, log, _, root := reviewServer(t)
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	post(t, ts.URL+"/api/run", `{"workflow":"fix.yaml"}`)
+	a := pendingApproval(t, s, log, 1)
+	if a.Edit != "fixer" {
+		t.Fatalf("approval = %+v, want the fixer's text open to an edit", a)
+	}
+	url := ts.URL + "/api/executions/fix-e1/approvals/" + a.CheckpointID
+	if got := post(t, url+"/reject", `{"edit":"mine"}`); got != http.StatusBadRequest {
+		t.Fatalf("a rejection with an edit = %d, want 400", got)
+	}
+	// A reviewed file is often larger than the notes the other decisions carry.
+	text := strings.Repeat("a line the person wrote\n", 10_000)
+	body, _ := json.Marshal(map[string]string{"edit": text})
+	if got := post(t, url+"/approve", string(body)); got != http.StatusAccepted {
+		t.Fatalf("approve with an edit = %d, want 202", got)
+	}
+	waitForState(t, log, "fix-e1", string(domain.ExecutionSucceeded))
+	if data, _ := os.ReadFile(filepath.Join(root, "out.txt")); string(data) != text {
+		t.Fatalf("out.txt has %d bytes, want the person's %d", len(data), len(text))
+	}
+}

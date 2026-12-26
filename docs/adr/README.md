@@ -39,6 +39,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0023](0023-local-dataset-storage.md) | Reviewed datasets live in the workspace as files: `dataset.json`, append-only `reviews.jsonl`, write-once digest-checked `versions/v<N>.json`; corrections go to the artifact store | Accepted | 2026-12-11 |
 | [0024](0024-ai-authoring-boundary.md) | AI authoring returns a full `{workflow, workers}` bundle; WEE validates it and computes the diff; drafts stay with the caller until accepted; provenance beside the saved version; the authoring function never receives a scheduler, tools, credentials, or approvals | Accepted | 2026-12-20 |
 | [0025](0025-revisions-return-only-what-changes.md) | A revision returns only the parts it changes, whole and by ID, and WEE puts them in place; a request about one step is a limit WEE enforces; newer saved edits are kept (amends 0024) | Proposed | 2026-12-23 |
+| [0026](0026-approve-with-an-edit.md) | A person can edit the proposed text and approve it in one decision; the text replaces the AI step's output as a new recorded output and must pass its contract | Proposed | 2026-12-23 |
 | [0030](0030-settings-reach-a-resumed-run.md) | A run that starts, goes on or is repeated uses the Settings of that moment; its workflow and inputs stay as recorded; the workspace root in Settings only reaches a `wee.yaml` that asks for it | Proposed | 2026-12-25 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:

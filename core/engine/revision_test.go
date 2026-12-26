@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/cache"
+	"github.com/thettteus/workflow-execution-engine/core/contract"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
@@ -35,6 +36,17 @@ func reviseWorkflow() *domain.Workflow {
 	}
 }
 
+func reviseWorkers() map[string]domain.Worker {
+	return map[string]domain.Worker{"reviewer@1.0.0": scoreWorker(0), "fixer@1.0.0": {
+		ID: "fixer", Version: "1.0.0", Objective: "write the fix",
+		Contract: domain.Contract{Goal: "fix", OutputSchema: map[string]any{
+			"type": "object", "required": []any{"content"},
+			"properties": map[string]any{"content": map[string]any{"type": "string", "minLength": 1}},
+		}},
+		Model: domain.ModelConfig{Model: "gpt-4o-mini"},
+	}}
+}
+
 func reviseScheduler(t *testing.T, prov *fakeProvider) (*engine.Scheduler, *eventlog.Log, string) {
 	t.Helper()
 	base := t.TempDir()
@@ -42,15 +54,7 @@ func reviseScheduler(t *testing.T, prov *fakeProvider) (*engine.Scheduler, *even
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	fixer := domain.Worker{
-		ID: "fixer", Version: "1.0.0", Objective: "write the fix",
-		Contract: domain.Contract{Goal: "fix", OutputSchema: map[string]any{
-			"type": "object", "required": []any{"content"},
-			"properties": map[string]any{"content": map[string]any{"type": "string"}},
-		}},
-		Model: domain.ModelConfig{Model: "gpt-4o-mini"},
-	}
-	workers := engine.MapWorkerSource{"reviewer@1.0.0": scoreWorker(0), "fixer@1.0.0": fixer}
+	workers := engine.MapWorkerSource(reviseWorkers())
 	tools := tool.NewRegistry()
 	tools.Register(filesystem.New(root))
 	d := engine.NewDispatchExecutor(engine.NewWorkerExecutor(workers, fakeRegistry(prov)), engine.NewToolExecutor(tools))
@@ -193,5 +197,109 @@ func TestResumeAfterAChangeRequestRevisesTheTarget(t *testing.T) {
 	}
 	if second, _ := lastCheckpoint(t, log, "e1"); second == first {
 		t.Fatal("Resume reused the output the reviewer asked to change")
+	}
+}
+
+// TestApprovingAnEditedWrite is ADR 0026: the person's text replaces the text
+// the model proposed, the write goes ahead without a second question, and a
+// later step that reads the same output gets the text the person approved.
+func TestApprovingAnEditedWrite(t *testing.T) {
+	prov := &fakeProvider{outputs: []string{`{"score":1,"issues":[]}`, `{"content":"v1","note":"<kept> 12345678901234567890"}`}}
+	s, log, root := reviseScheduler(t, prov)
+	wf := reviseWorkflow()
+	wf.Nodes = append(wf.Nodes, domain.Node{ID: "copy", Tool: &domain.ToolCall{ToolName: "filesystem", Input: map[string]any{
+		"op": "write", "path": "copy.txt", "content": "${fixer.content}",
+	}}})
+	wf.Edges = append(wf.Edges, domain.Edge{From: "write", To: "copy"}, domain.Edge{From: "fixer", To: "copy"})
+	ctx, st := context.Background(), store.New(filepath.Dir(root))
+
+	if _, err := s.Run(ctx, wf, engine.RunOptions{ExecutionID: "e1", Workers: reviseWorkers()}); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Run err = %v, want approval required", err)
+	}
+	first, _ := lastCheckpoint(t, log, "e1")
+	approvals, _ := engine.Approvals(log, "e1")
+	if got := approvals[first].Edit; got != "fixer" {
+		t.Fatalf("Edit = %q, want the step whose text is written", got)
+	}
+
+	var broken *contract.ViolationError
+	if _, _, err := engine.ApproveEdited(log, st, "e1", first, ""); !errors.As(err, &broken) {
+		t.Fatalf("an empty text breaks the fixer's contract: err = %v", err)
+	}
+	if approvals, _ = engine.Approvals(log, "e1"); approvals[first].Status != "pending" {
+		t.Fatalf("a refused edit decided the checkpoint: %+v", approvals[first])
+	}
+
+	const text = "<mine> & \u00e9\n"
+	a, appended, err := engine.ApproveEdited(log, st, "e1", first, text)
+	if err != nil || !appended || a.Status != "granted" {
+		t.Fatalf("ApproveEdited = %+v, %v, %v", a, appended, err)
+	}
+	if _, appended, err = engine.ApproveEdited(log, st, "e1", first, text); err == nil || appended {
+		t.Fatal("a decided checkpoint took a second edit")
+	}
+
+	if _, err := s.Resume(ctx, "e1"); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Resume err = %v, want the second write to ask", err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "out.txt")); string(data) != text {
+		t.Fatalf("out.txt = %q, want the person's text", data)
+	}
+	second, requests := lastCheckpoint(t, log, "e1")
+	if requests != 2 {
+		t.Fatalf("approvals requested = %d, want 2: the edited write must not ask twice", requests)
+	}
+	if _, _, err := engine.DecideApproval(log, "e1", second, domain.ApprovalGranted, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := s.Resume(ctx, "e1"); err != nil || res.State != domain.ExecutionSucceeded {
+		t.Fatalf("Resume = %v, %v; want succeeded", res, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "copy.txt")); string(data) != text {
+		t.Fatalf("copy.txt = %q, want the text the person approved", data)
+	}
+	if prov.callCount() != 2 {
+		t.Fatalf("model calls = %d, want 2: an edit runs no model", prov.callCount())
+	}
+
+	// The record says who wrote the text and keeps the model's own version.
+	events, _ := log.ReadAll("e1")
+	var hashes []string
+	for _, ev := range events {
+		if ev.Type == domain.ArtifactCreated && ev.NodeID == "fixer" {
+			hashes = append(hashes, ev.Payload["hash"].(string))
+		}
+	}
+	if len(hashes) != 2 {
+		t.Fatalf("fixer outputs = %d, want the model's and the edited one", len(hashes))
+	}
+	edited, _ := st.Get(hashes[1])
+	if !strings.Contains(string(edited), `"note":"<kept> 12345678901234567890"`) {
+		t.Fatalf("the edit changed another field: %s", edited)
+	}
+	if err := log.Verify("e1"); err != nil {
+		t.Fatalf("the log no longer verifies: %v", err)
+	}
+}
+
+// TestOnlyAWholeWorkerOutputCanBeEdited: a text the workflow itself writes has
+// no output to change, so the checkpoint offers no edit.
+func TestOnlyAWholeWorkerOutputCanBeEdited(t *testing.T) {
+	prov := &fakeProvider{outputs: []string{`{"score":1,"issues":[]}`, `{"content":"v1"}`}}
+	s, log, root := reviseScheduler(t, prov)
+	wf := reviseWorkflow()
+	wf.Nodes[2].Tool.Input["content"] = "written by the workflow"
+	if _, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Workers: reviseWorkers()}); !errors.Is(err, engine.ErrApprovalRequired) {
+		t.Fatalf("Run err = %v", err)
+	}
+	id, _ := lastCheckpoint(t, log, "e1")
+	if approvals, _ := engine.Approvals(log, "e1"); approvals[id].Edit != "" {
+		t.Fatalf("Edit = %q, want none", approvals[id].Edit)
+	}
+	if _, _, err := engine.ApproveEdited(log, store.New(filepath.Dir(root)), "e1", id, "mine"); err == nil {
+		t.Fatal("an edit without a step to change was accepted")
+	}
+	if approvals, _ := engine.Approvals(log, "e1"); approvals[id].Status != "pending" {
+		t.Fatalf("a refused edit decided the checkpoint: %+v", approvals[id])
 	}
 }

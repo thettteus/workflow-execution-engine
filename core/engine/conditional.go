@@ -74,6 +74,30 @@ func LookupPath(doc any, path string) (any, bool) {
 	return cur, true
 }
 
+// setPath replaces the value LookupPath finds at a non-empty path and reports
+// whether there was one.
+func setPath(doc any, path string, v any) bool {
+	parent, last := doc, path
+	if i := strings.LastIndex(path, "."); i >= 0 {
+		var ok bool
+		if parent, ok = LookupPath(doc, path[:i]); !ok {
+			return false
+		}
+		last = path[i+1:]
+	}
+	if _, ok := LookupPath(parent, last); !ok {
+		return false
+	}
+	switch p := parent.(type) {
+	case map[string]any:
+		p[last] = v
+	case []any:
+		i, _ := strconv.Atoi(last) // LookupPath just used it
+		p[i] = v
+	}
+	return true
+}
+
 // compare applies an ordering/equality operator between the value found at the
 // path (got) and the predicate's literal (want).
 func compare(got any, op domain.CompareOp, want any) (bool, error) {

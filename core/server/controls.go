@@ -198,10 +198,12 @@ const (
 )
 
 // decisionRequest is the optional body of an approval decision: the reason
-// for a rejection, or the feedback a change request needs.
+// for a rejection, the feedback a change request needs, or the text a person
+// changed before approving a write (ADR 0026).
 type decisionRequest struct {
-	Feedback string `json:"feedback,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Feedback string  `json:"feedback,omitempty"`
+	Reason   string  `json:"reason,omitempty"`
+	Edit     *string `json:"edit,omitempty"`
 }
 
 func (s *Server) handleListApprovals(w http.ResponseWriter, r *http.Request) {
@@ -235,7 +237,8 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	var body decisionRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+	// Room for the whole text of an edited file, escaped as JSON.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		http.Error(w, "invalid decision body", http.StatusBadRequest)
 		return
 	}
@@ -249,6 +252,9 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		return
 	case utf8.RuneCountInString(body.Reason) > maxReasonChars:
 		http.Error(w, fmt.Sprintf("reason is longer than %d characters", maxReasonChars), http.StatusBadRequest)
+		return
+	case body.Edit != nil && decision != domain.ApprovalGranted:
+		http.Error(w, "only an approval can carry an edited text", http.StatusBadRequest)
 		return
 	}
 
@@ -267,7 +273,13 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	checkpoint := r.PathValue("checkpoint")
-	approval, appended, err := engine.DecideApproval(s.log, id, checkpoint, decision, body.Reason, body.Feedback)
+	var approval Approval
+	var appended bool
+	if body.Edit != nil {
+		approval, appended, err = engine.ApproveEdited(s.log, s.store, id, checkpoint, *body.Edit)
+	} else {
+		approval, appended, err = engine.DecideApproval(s.log, id, checkpoint, decision, body.Reason, body.Feedback)
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "unknown or stale approval checkpoint", http.StatusConflict)
@@ -289,6 +301,7 @@ func (s *Server) handleApprovalDecision(w http.ResponseWriter, r *http.Request, 
 			return asm.Scheduler.Resume(ctx, id, current)
 		})
 	}
+
 	writeJSON(w, status, approval)
 }
 
