@@ -4793,6 +4793,15 @@ kbd {
   font-size: 13px;
 }
 
+/* In place of the app, when it cannot be drawn. */
+.crash {
+  height: 100dvh;
+  overflow: auto;
+  padding: 24px 16px;
+  background: var(--color-canvas);
+  color: var(--color-text);
+}
+
 .dataset-command {
   display: flex;
   width: 100%;
