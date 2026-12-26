@@ -6,11 +6,13 @@ import * as client from './liveClient'
 import { reduceAll } from './core/live'
 import type { Worker } from './core/model'
 import { useLive } from './liveStore'
+import { openRun, useSessions } from './sessions'
 import { useWorkspace } from './store'
 import { unsavedKeyOf, useUnsavedSteps } from './workerModels'
 
 function resetWorkspace() {
   localStorage.clear()
+  useSessions.setState({ byDocument: {}, page: undefined, pages: [] })
   const meta = {
     id: 'untitled',
     version: '0.1.0',
@@ -128,7 +130,7 @@ describe('App', () => {
     const create = vi
       .spyOn(client, 'createLibraryWorkflow')
       .mockResolvedValue(entry)
-    const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
+    const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue('started')
     try {
       render(<App />)
       fireEvent.click(screen.getByRole('button', { name: /^List a folder/ }))
@@ -152,7 +154,12 @@ describe('App', () => {
       expect(runButton).toBeEnabled()
       fireEvent.click(runButton)
       await waitFor(() =>
-        expect(run).toHaveBeenCalledWith(entry.path, ['list-files']),
+        expect(run).toHaveBeenCalledWith(
+          entry.path,
+          ['list-files'],
+          undefined,
+          undefined,
+        ),
       )
     } finally {
       run.mockRestore()
@@ -227,7 +234,7 @@ describe('App', () => {
     await waitFor(() => expect(help).not.toBeInTheDocument())
   })
 
-  it('shows a run on its own tab, then the workflow again (REQ-UI-45)', () => {
+  it('shows a run on its own tab, then the workflow again (REQ-UI-45)', async () => {
     const workflow =
       'id: demo\nversion: 1.0.0\nnodes:\n  - id: a\n    worker: wa@1.0.0\nedges: []\nbudget:\n  maxCostUsd: 1\n  maxTokens: 1\n  maxDurationMs: 1\n  maxRetriesPerNode: 0\n'
     useWorkspace.getState().importText(workflow, 'yaml', 'demo.yaml')
@@ -242,10 +249,8 @@ describe('App', () => {
     ])
     const previous = useLive.getState()
     render(<App />)
-    act(() =>
+    await act(async () => {
       useLive.setState({
-        live,
-        activeTabId: 'other-1',
         tabs: [
           {
             id: 'other-1',
@@ -258,8 +263,9 @@ describe('App', () => {
             lastEventAt: null,
           },
         ],
-      }),
-    )
+      })
+      await openRun('other-1')
+    })
     try {
       const pressed = () =>
         within(screen.getByLabelText('Open work'))
@@ -403,7 +409,7 @@ describe('App', () => {
         entry.hash = 'saved'
         return { ...entry }
       })
-    const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue(undefined)
+    const run = vi.spyOn(useLive.getState(), 'run').mockResolvedValue('started')
     try {
       const first = render(<App />)
       fireEvent.click(screen.getByRole('button', { name: 'Orchestrator' }))
