@@ -80,7 +80,7 @@ it('follows runs from workflow to result and cause, then what they cost', () => 
     ),
   ).toBeInTheDocument()
   expect(screen.getByText('1 running')).toBeInTheDocument()
-  expect(screen.getByText('1 waiting for approval')).toBeInTheDocument()
+  expect(screen.getByText('1 waiting for review')).toBeInTheDocument()
 
   for (const node of [
     'review 2',
@@ -110,7 +110,7 @@ it('follows runs from workflow to result and cause, then what they cost', () => 
     items(
       within(screen.getByRole('region', { name: 'Time' })).getAllByRole('list')[0],
     ),
-  ).toEqual(['AI steps1m 1s · 90%', 'Tools2s · 3%', 'Waiting for approval5s · 7%'])
+  ).toEqual(['AI steps1m 1s · 90%', 'Tools2s · 3%', 'Waiting for review5s · 7%'])
 
   // Oldest first, and each bar says what happened and opens its run.
   const bars = within(

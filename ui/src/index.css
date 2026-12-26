@@ -7515,15 +7515,6 @@ select.value-select:not([multiple], [size]) {
   }
 }
 
-.run-overview {
-  display: flex;
-  flex: 1 1 360px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-}
-
-.run-progress,
 .run-usage,
 .run-usage > div,
 .run-actions {
@@ -7533,11 +7524,6 @@ select.value-select:not([multiple], [size]) {
   gap: 5px 8px;
 }
 
-.run-usage {
-  margin-inline-end: auto;
-}
-
-.run-progress,
 .run-usage {
   color: var(--color-text-muted);
   font-size: 13px;
@@ -9240,6 +9226,14 @@ select.value-select:not([multiple], [size]) {
 
 .run-history thead svg[data-dir='asc'] {
   transform: rotate(180deg);
+}
+
+.run-state {
+  display: inline-block;
+
+  &::first-letter {
+    text-transform: uppercase;
+  }
 }
 
 .run-state[data-state='succeeded'] {

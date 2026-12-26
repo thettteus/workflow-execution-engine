@@ -54,8 +54,8 @@ const times = [
     of: (run: ExecutionSummary) => run.toolMs ?? 0,
   },
   {
-    label: 'Waiting for approval',
-    phrase: 'waiting for approval',
+    label: 'Waiting for review',
+    phrase: 'waiting for review',
     kind: 'wait',
     of: (run: ExecutionSummary) => run.waitMs ?? 0,
   },
@@ -188,7 +188,7 @@ export function OrchestratorMetrics({
         <ul className="run-now">
           {running > 0 && <li data-state="running">{running} running</li>}
           {waiting > 0 && (
-            <li data-state="paused">{waiting} waiting for approval</li>
+            <li data-state="paused">{waiting} waiting for review</li>
           )}
           {workflow && (
             <li>

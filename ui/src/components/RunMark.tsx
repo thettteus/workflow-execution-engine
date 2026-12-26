@@ -7,6 +7,7 @@ const person =
 const marks: Record<string, [tone: string, path: string]> = {
   succeeded: ['ok', done],
   completed: ['ok', done],
+  cached: ['ok', done],
   failed: ['fail', cross],
   cancelled: ['none', 'M4 8h8'],
   paused: ['wait', person],

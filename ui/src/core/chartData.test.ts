@@ -47,7 +47,7 @@ it('lays out nothing when nothing was measured', () => {
 })
 
 it('keeps small amounts readable', () => {
-  expect([money(0), money(0.004), money(1.5)]).toEqual(['$0.00', '< $0.01', '$1.50'])
+  expect([money(0), money(0.004), money(1.5)]).toEqual(['$0.00', '<\u00a0$0.01', '$1.50'])
   expect([exactMoney(0), exactMoney(0.0005)]).toEqual(['$0.00', '$0.0005'])
   expect([duration(400), duration(61_000)]).toEqual(['< 1s', '1m 1s'])
   expect(foldRest([['a', 3], ['b', 2], ['c', 1]], 2, 'rest')).toEqual([['a', 3], ['rest', 3]])

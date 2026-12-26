@@ -1,3 +1,5 @@
+import { duration } from './chartData'
+import { workflowLabel } from './labels'
 import type { LiveState, NodeStatus } from './live'
 import { nodeKind, type Node } from './model'
 
@@ -5,13 +7,17 @@ export interface StepSpan {
   id: string
   kind: 'ai' | 'tool'
   status: NodeStatus
-  /** From start to finish, waiting included. Unset when the step never ran. */
+  /** Over all its turns, waiting included. Unset when the step never ran. */
   ms?: number
-  /** Fractions of the whole run. */
+  /** Each time it ran, as fractions of the whole run. */
+  turns: Part[]
+  /** What of that was spent waiting for approval. */
+  waits: Part[]
+}
+
+interface Part {
   left: number
   width: number
-  /** The parts spent waiting for approval, as fractions of the whole run. */
-  waits: { left: number; width: number }[]
 }
 
 const answered = [
@@ -36,24 +42,21 @@ export function runSteps(live: LiveState, nodes: Node[], now: number) {
       else if (answered.includes(event.type) && waits.length > 0)
         waits[waits.length - 1].to = at
     }
-    const from = Math.min(own?.startedAt ?? Infinity, waits[0]?.from ?? Infinity)
-    const base = {
-      id: node.id,
-      kind: nodeKind(node) === 'tool' ? ('tool' as const) : ('ai' as const),
-      status: own?.status ?? 'pending',
-      from,
-    }
-    if (!Number.isFinite(from)) return { ...base, left: 0, width: 0, waits: [] }
-    const to = Math.max(own?.endedAt ?? end, from)
-    return {
-      ...base,
-      ms: to - from,
+    const turns = (own?.turns ?? []).map(({ from, to = end }) => ({ from, to }))
+    const part = ({ from, to }: { from: number; to: number }) => ({
       left: (from - start) / span,
-      width: (to - from) / span,
-      waits: waits.map((wait) => ({
-        left: (wait.from - start) / span,
-        width: Math.max(Math.min(wait.to, to) - wait.from, 0) / span,
-      })),
+      width: Math.max(to - from, 0) / span,
+    })
+    return {
+      id: node.id,
+      kind: nodeKind(node) === 'tool' ? 'tool' : 'ai',
+      status: own?.status ?? 'pending',
+      from: turns[0]?.from ?? Infinity,
+      ms: turns.length
+        ? turns.reduce((sum, { from, to }) => sum + Math.max(to - from, 0), 0)
+        : undefined,
+      turns: turns.map(part),
+      waits: waits.map(part),
     }
   })
   return {
@@ -63,3 +66,31 @@ export function runSteps(live: LiveState, nodes: Node[], now: number) {
     ),
   }
 }
+
+/** How a run stands, in the same few words wherever it is shown. */
+export function headline(live: LiveState, now: number) {
+  const ms = (live.endedAt ?? now) - (live.startedAt ?? now)
+  const at = (status: NodeStatus) =>
+    Object.values(live.nodes).find((n) => n.status === status)
+  const failed = at('failed')
+  const paused = at('paused')
+  switch (live.state) {
+    case 'succeeded':
+      return `Succeeded in ${duration(ms)}`
+    case 'failed':
+      return failed
+        ? `${failed.rejected ? 'Rejected' : 'Failed'} at ${workflowLabel(failed.id)}`
+        : 'Failed'
+    case 'paused':
+      return paused ? `Paused at ${workflowLabel(paused.id)}` : 'Paused'
+    case 'cancelled':
+      return `Cancelled after ${duration(ms)}`
+    default:
+      return ms < 1000 ? 'Running' : `Running for ${duration(ms)}`
+  }
+}
+
+export const stepsDone = (live: LiveState) =>
+  Object.values(live.nodes).filter((n) =>
+    ['succeeded', 'cached'].includes(n.status),
+  ).length
