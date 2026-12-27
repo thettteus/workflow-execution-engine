@@ -1,34 +1,43 @@
 # Spec — Budgets
 
 **Prefix:** `REQ-BUDGET` · **Status:** partially DELIVERED (M1.3; real-cost wiring M1.4; REQ-BUDGET-04
-M2.14) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
+M2.14; REQ-BUDGET-05..06 M2.22) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
 
 Every execution declares a budget: max cost (USD), max tokens, max duration, max retries per node. The
 runtime enforces it and fails fast with a clear event. **No silent $40 executions.** A zero limit means
 unlimited (explicitly chosen, not defaulted into).
 
 ### REQ-BUDGET-01 — Enforcement before spend
-The engine shall check the budget before each node dispatch and before each model call, and shall halt the
-execution the moment a limit is crossed — emitting `BudgetExceeded` and returning the distinct
-`ErrBudgetExceeded` (CLI exit code 2).
-- **Rationale:** PRIN-05 — the halt happens *before* the next spend, not after the invoice.
-- **Implementation note:** spend changes only when a node completes, so the check runs on every
-  completion, successful or failed. That is the point where new nodes become dispatchable, so no node is
-  dispatched past a crossed limit. Two consequences follow. In-flight parallel nodes, and the retries inside
-  one node, are not interrupted by cost or token limits, so a run can overshoot by up to that work (duration
-  is checked per attempt, REQ-BUDGET-04). A resumed run (every approval is one) is the same execution: the
+The engine shall check the budget before each node dispatch and before each attempt of a node. Once a limit is
+crossed, it shall start no other node or attempt. When a node was still ready to start, or a running one was due
+another attempt, it shall emit `BudgetExceeded` and return the distinct `ErrBudgetExceeded` (CLI exit code 2). An
+attempt already running when a cost or token limit is crossed shall finish, and its result shall count. When nothing
+was left to start, the execution shall succeed with the warning of REQ-BUDGET-02. A node that gets no other attempt
+shall fail with the reason of its last one.
+- **Rationale:** PRIN-05 — the halt happens *before* the next spend, not after the invoice. Cancelling a call that is
+  billed anyway only throws its answer away ([ADR 0031](../adr/0031-a-limit-keeps-what-was-paid-for.md), proposed).
+- **Implementation note:** spend is counted at the end of each attempt, successful or failed. The check runs when
+  a node completes, which is when others can start, and before each further attempt of a node: before the wait
+  between attempts, and again after it. So a run can pass a cost or token limit by the attempts already running,
+  at most one for each node, plus one call to finish a cut answer (REQ-BUDGET-05). Duration cuts a call in the
+  middle (REQ-BUDGET-04). A resumed run (every approval is one) is the same execution: the
   cost and tokens recorded by earlier segments seed its tracker, and it halts before dispatching anything if
   they already cross a limit. Duration is seeded the same way (REQ-BUDGET-04); until M2.14 it restarted per
   segment. `BudgetExceeded` names the limit that was crossed in `dimension` (`cost`, `tokens`, `duration`).
 - **Delivered by:** M1.3 (halt mechanics), M1.4 (real cost feed). **Verified by:**
-  `TestBudgetExceededHalts`, `TestFailedSpendCanExhaustBudget`, `TestResumeContinuesRecordedBudget`;
+  `TestBudgetExceededHalts`, `TestFailedSpendCanExhaustBudget`, `TestResumeContinuesRecordedBudget`,
+  `TestALimitKeepsWhatWasPaidFor`, `TestALimitStopsFurtherAttempts`,
+  `TestALimitCrossedDuringAWaitStopsTheNextAttempt` (M2.22);
   _pending_ M1.4 real-cost test.
 
 ### REQ-BUDGET-02 — Early warning
 When cumulative spend crosses 80% of any budget dimension, the engine shall emit `BudgetWarning` exactly
-once for that dimension.
-- **Delivered by:** M1.3. **Verified by:** covered within scheduler tests (warn threshold in
-  `budgetTracker`); explicit test _pending_ M1.4.
+once for that dimension. When an execution ends above a limit that stopped nothing, it shall emit one more
+`BudgetWarning`, with that limit in `dimension`, also when it failed or was cancelled. One that pauses shall not: it
+goes on, and its limit still holds.
+- **Delivered by:** M1.3; the limit by name in M2.22. **Verified by:** covered within scheduler tests (warn threshold
+  in `budgetTracker`); explicit test _pending_ M1.4; `TestALimitKeepsWhatWasPaidFor`,
+  `TestAFailedRunSaysThatItPassedItsLimit`.
 
 ### REQ-BUDGET-03 — Accurate per-call accounting
 When a model call completes, the engine shall record input/output tokens and compute cost from the
@@ -71,3 +80,30 @@ validation, retries, and cascade tiers all draw from it; no attempt receives a f
 - **Delivered by:** M2.14 ([ADR 0018](../adr/0018-model-cascade.md)). **Verified by:**
   `engine.TestDurationAllowanceSpansContractRetries`, `engine.TestDeadlineMidCallIsNotAProviderTimeout`,
   `engine.TestProviderTimeoutWithAllowanceLeftStaysTransient`, `engine.TestActiveDurationSkipsPausedTime`.
+
+### REQ-BUDGET-05 — An answer cut at its limit is finished
+When a model stops because it reached the output limit of the call, the engine shall ask it once more for the rest and
+join the two parts before the Contract is checked. The second call shall count as part of the same attempt, in tokens
+and cost, and `WorkerFinished` shall carry `continued: true`. An answer cut twice shall fail with the diagnostic
+`output_limit`, which names the setting to raise. Drafting (REQ-AUTHOR-01) shall do the same.
+- **Rationale:** the first part is paid for. Asking again from the start pays for it twice and is cut in the same place.
+- **Limits:** a server that does not say why it stopped looks like a complete answer, and its Contract decides. An
+  answer marked as cut that is whole JSON is kept as it is, with no second call. Two parts that do not join into JSON
+  count as an answer cut twice. When the second call fails for a passing reason, the attempt is repeated from the
+  start and pays for the first part again.
+- **Delivered by:** M2.22. **Verified by:** `engine.TestCutAnswerIsFinished`, `engine.TestWholeAnswerIsNotAskedAgain`,
+  `engine.TestAnswerThatStaysCutFails`, `engine.TestSecondCallThatFailsCountsTheFirst`.
+
+### REQ-BUDGET-06 — Raise a limit and go on
+When a person resumes an execution with a higher limit, the engine shall record it as `BudgetRaised`, apply it to that
+execution only, and go on from where it stopped. It shall refuse a limit that is not above both the one in force and
+what is already spent, and a limit of a kind the execution does not have. A raised limit shall hold in every later
+resume, whatever the settings say. The definition of the workflow shall not change, and a repeated execution shall
+start from the limit of its definition.
+- **Rationale:** a run that stops one step before the end should not be paid for twice.
+- **Interfaces:** the app raises the limit the run stopped at, whichever it is, and so does `budget` in
+  `POST /api/executions/{id}/retry`. `wee run --resume --budget` raises the cost limit.
+- **Delivered by:** M2.22. **Verified by:** `engine.TestARaisedLimitGoesOn`, `engine.TestALimitIsRaisedFromTheOneInForce`,
+  `server.TestRetryWithARaisedLimit`, `server.TestARaiseFromTheCommandLineStands`,
+  `server.TestARaiseCountsFromTheLimitInForce`, `server.TestARaiseAloneStartsNothing`, `core/budget.test.ts`,
+  `Recovery.test.tsx`.

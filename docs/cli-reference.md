@@ -58,7 +58,7 @@ WebSocket transport consumes (ADR 0010).
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--budget` | `0` | override the workflow's max cost in USD (`0` = use the workflow's own; see [concepts/budget.md](concepts/budget.md) — this can loosen or tighten, no one-way ratchet) |
+| `--budget` | `0` | override the workflow's max cost in USD (`0` = use the workflow's own; see [concepts/budget.md](concepts/budget.md) — this can loosen or tighten, no one-way ratchet). With `--resume` it raises the cost limit of that run, and must be above both the present limit and what the run spent. A token or time limit is raised in the app |
 | `--cache` | `"on"` | cache mode: `on` \| `off` \| `readonly` |
 | `--concurrency` | `0` | max nodes to run in parallel (`0` = engine default) |
 | `--input`, `-i` | | workflow input `KEY=VALUE` (repeatable — see [concepts/workflow.md](concepts/workflow.md)'s Inputs section, REQ-INPUT-01) |
@@ -76,6 +76,7 @@ missing required Input — a malformed invocation, not a node failure), `130` SI
 wee run examples/hello.yaml
 wee run workflow.yaml --budget 0.01 --json > run.ndjson
 wee run workflow.yaml --resume exec-abc123
+wee run workflow.yaml --resume exec-abc123 --budget 0.50
 wee run examples/bug-investigation/workflow.yaml --input logPath=/var/log/app.log
 wee run workflow.yaml --model local:mlx-community/Qwen3-4B-4bit
 ```

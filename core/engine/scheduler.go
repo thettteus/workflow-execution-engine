@@ -7,6 +7,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/model"
 	"github.com/thettteus/workflow-execution-engine/core/store"
 )
 
@@ -144,6 +146,12 @@ type Scheduler struct {
 	// about to act, so an approval taken back stops answering at once. Set it
 	// before the first run.
 	Standing func(key string) (Standing, bool)
+
+	// Live, when set, receives what a model-backed node writes while it writes
+	// it, for a person who is watching. An empty delta starts an attempt. None of
+	// it is recorded or validated: only the whole answer is (REQ-RUNTIME-12). It
+	// is called from the nodes' goroutines. Set it before the first run.
+	Live func(execID, nodeID string, d model.Delta)
 }
 
 // New builds a Scheduler over the given executor, artifact store, event log, and
@@ -284,7 +292,6 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		budget.warned = warned
 		budget.seedElapsed(active)
 	}
-	deadline := budget.deadline()
 	backoff := exponentialBackoff(opts.RetryBackoff, opts.RetryBackoffMax)
 	cacheMode := s.normalizeCacheMode(opts.Cache)
 	approvals, _ := Approvals(s.log, execID) // a fresh execution has no log yet
@@ -408,25 +415,33 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		go func() {
 			defer wg.Done()
 			for t := range tasks {
-				res, err := s.executeNode(ctx, execID, t.node, t.attrTo, t.inputs, opts.Budget.MaxRetriesPerNode, backoff, deadline, cacheMode, wfInputs, opts.ConnectionRefs, approvals, opts.AllowUnattendedMutations)
+				res, err := s.executeNode(ctx, execID, t.node, t.attrTo, t.inputs, opts.Budget.MaxRetriesPerNode, backoff, budget, cacheMode, wfInputs, opts.ConnectionRefs, approvals, opts.AllowUnattendedMutations)
 				completions <- completion{id: t.attrTo, node: t.node, res: res, err: err}
 			}
 		}()
 	}
 
-	// checkBudget halts the run with BudgetExceeded once spend crosses a limit,
-	// or emits the one-time BudgetWarning as it approaches one.
 	haltBudget := func(id, dim string) {
 		payload := budget.status()
 		payload["dimension"] = dim
 		err := diagnostic.Wrap(ErrBudgetExceeded, diagnostic.KindBudget, "budget_exceeded", id, "budget.check", "execution exceeded its configured "+dim+" budget", "raise the budget or reduce workflow cost, tokens, or duration")
 		payload["diagnostic"] = diagnostic.Payload(err, id)
 		s.emit(execID, domain.BudgetExceeded, "", payload)
-		halt(err)
+		// Steps still running are paid for already: they finish, and only an
+		// exhausted duration cuts them, through their own deadline.
+		halted, haltErr = true, err
 	}
+	// checkBudget halts the run with BudgetExceeded once spend crosses a limit
+	// and a step still has to start, or emits the one-time BudgetWarning as it
+	// approaches one. It runs after every decision, before the next dispatch.
 	checkBudget := func(id string) {
+		if halted {
+			return
+		}
 		if dim := budget.exceeded(); dim != "" {
-			haltBudget(id, dim)
+			if len(ready) > 0 {
+				haltBudget(id, dim)
+			}
 		} else if budget.shouldWarn() {
 			s.emit(execID, domain.BudgetWarning, "", budget.status())
 		}
@@ -436,14 +451,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		inFlight--
 		if c.err != nil {
 			// A failed node can still have spent: model calls whose output its
-			// contract rejected (WithSpend). That spend counts toward the budget
-			// and the node's outcome exactly like a success's would.
-			budget.add(c.res.CostUSD, c.res.Tokens)
-			defer func() {
-				if !halted {
-					checkBudget(c.id)
-				}
-			}()
+			// contract rejected (WithSpend).
 			failed := func(st NodeState) NodeOutcome {
 				return NodeOutcome{State: st, Err: c.err.Error(), CostUSD: c.res.CostUSD, Tokens: c.res.Tokens}
 			}
@@ -453,13 +461,13 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 				halt(c.err)
 				return
 			}
-			// The node ran out of the execution's duration allowance: halt the run
-			// as budget-exceeded, never as a node failure a fallback could absorb
-			// (REQ-BUDGET-04).
+			// The node ran out of the execution's duration allowance, or a limit
+			// allowed it no other attempt: halt the run as budget-exceeded, never as
+			// a node failure a fallback could absorb (REQ-BUDGET-01, REQ-BUDGET-04).
 			if errors.Is(c.err, ErrBudgetExceeded) && !halted {
 				outcomes[c.id] = failed(StateFailed)
 				settle(c.id, StateFailed)
-				haltBudget(c.id, dimDuration)
+				haltBudget(c.id, cmp.Or(budget.exceeded(), dimDuration))
 				return
 			}
 			if errors.Is(c.err, ErrApprovalRejected) {
@@ -499,19 +507,15 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		}
 		output[c.id] = nodeOutput{Hash: c.res.Hash, Content: c.res.Content, Type: c.res.Type}
 		outcomes[c.id] = NodeOutcome{State: StateSucceeded, Hash: c.res.Hash, Type: c.res.Type, CostUSD: c.res.CostUSD, Tokens: c.res.Tokens}
-		budget.add(c.res.CostUSD, c.res.Tokens)
 		settle(c.id, StateSucceeded)
-		checkBudget(c.id)
 	}
 
 	// --- Coordinator loop. ---
+	processDecisions()
 	// A resumed run whose recorded spend already crosses a limit halts here,
 	// before dispatching anything (REQ-BUDGET-01: before the spend, not after).
 	if !fresh {
 		checkBudget("")
-	}
-	if !halted {
-		processDecisions()
 	}
 	ctxDone := ctx.Done()
 	for inFlight > 0 || (len(ready) > 0 && !halted) {
@@ -527,6 +531,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		case c := <-completions:
 			handleCompletion(c)
 			processDecisions()
+			checkBudget(c.id)
 		case <-ctxDone:
 			ctxDone = nil
 			cancelHalt()
@@ -549,11 +554,12 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 			outcomes[n.ID] = NodeOutcome{State: state[n.ID]}
 		}
 	}
+	cost, tokens := budget.spent()
 	result := &Result{
 		ExecutionID:  execID,
 		Nodes:        outcomes,
-		SpentCostUSD: budget.cost,
-		SpentTokens:  budget.tokens,
+		SpentCostUSD: cost,
+		SpentTokens:  tokens,
 	}
 	switch {
 	case errors.Is(haltErr, ErrApprovalRequired):
@@ -577,6 +583,13 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 				result.State = domain.ExecutionFailed
 			}
 		}
+	}
+	if dim := budget.exceeded(); dim != "" && !result.BudgetExceeded && result.State != domain.ExecutionPaused {
+		// The limit stopped nothing: the run keeps the work it paid for, and says
+		// which limit it passed.
+		payload := budget.status()
+		payload["dimension"] = dim
+		s.emit(execID, domain.BudgetWarning, "", payload)
 	}
 	s.emit(execID, domain.ExecutionFinished, "", map[string]any{"state": string(result.State)})
 	return result, haltErr

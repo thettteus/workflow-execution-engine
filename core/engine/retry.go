@@ -101,6 +101,14 @@ func attemptModelOf(err error) (attemptModelError, bool) {
 	return am, errors.As(err, &am)
 }
 
+// noAttemptLeft is the failure of a node that failed once a limit was crossed.
+// It says what went wrong in that attempt, which is what a person can correct;
+// the run stops at its limit, because errors.Is finds ErrBudgetExceeded too.
+type noAttemptLeft struct{ last error }
+
+func (e noAttemptLeft) Error() string   { return e.last.Error() }
+func (e noAttemptLeft) Unwrap() []error { return []error{e.last, ErrBudgetExceeded} }
+
 type errorClass int
 
 const (
@@ -151,11 +159,12 @@ func exponentialBackoff(base, max time.Duration) backoffFunc {
 // each violation's own contract.maxRetries (REQ-CONTRACT-02) — one loop, two
 // counters, so a flaky provider and a stubborn model don't share a budget.
 // onRetry is called before each retry with the running attempt number and the
-// classified error. Only transient retries back off (REQ-RUNTIME-03): a model
+// classified error; an error it returns ends the loop in place of the retry. Only
+// transient retries back off (REQ-RUNTIME-03): a model
 // fixing its own output gains nothing from waiting. A transient failure carrying
 // a server Retry-After hint raises the backoff for that attempt (REQ-MODEL-05).
 // Backoff sleeps respect ctx.
-func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn func() error, onRetry func(attempt int, err error)) error {
+func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn func() error, onRetry func(attempt int, err error) error) error {
 	transientN, contractN := 0, 0
 	for {
 		err := fn()
@@ -187,7 +196,9 @@ func withRetry(ctx context.Context, maxTransient int, backoff backoffFunc, fn fu
 		}
 		attempt := transientN + contractN
 		if onRetry != nil {
-			onRetry(attempt, err)
+			if stop := onRetry(attempt, err); stop != nil {
+				return stop
+			}
 		}
 		if hint, ok := retryAfterOf(err); ok && hint > d {
 			d = hint

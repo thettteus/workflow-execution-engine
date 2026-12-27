@@ -24,6 +24,9 @@ const (
 	CacheMiss         EventType = "CacheMiss"
 	BudgetWarning     EventType = "BudgetWarning"
 	BudgetExceeded    EventType = "BudgetExceeded"
+	// BudgetRaised: a person gave a stopped run a higher limit, which every later
+	// resume uses (ADR 0031, REQ-BUDGET-06).
+	BudgetRaised      EventType = "BudgetRaised"
 	ApprovalRequested EventType = "ApprovalRequested"
 	ApprovalGranted   EventType = "ApprovalGranted"
 	ApprovalRejected  EventType = "ApprovalRejected"

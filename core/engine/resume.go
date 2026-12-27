@@ -35,6 +35,9 @@ type Snapshot struct {
 	ConnectionRefs map[string]ConnectionRef `json:"connectionRefs,omitempty"`
 	// AllowUnattendedMutations records the explicit run-level opt-in, if used.
 	AllowUnattendedMutations bool `json:"allowUnattendedMutations,omitempty"`
+	// raised holds the limits a person raised for this run, from its log. A
+	// repeated run reads only the snapshot, so it starts without them.
+	raised []map[string]any
 }
 
 // Resume restarts an execution from its recorded state. It reads the snapshot
@@ -100,6 +103,8 @@ func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOu
 			}
 		case domain.WorkerFinished:
 			finished[ev.NodeID] = true
+		case domain.BudgetRaised:
+			snap.raised = append(snap.raised, ev.Payload)
 		case domain.ApprovalChangesRequested:
 			// A change request voids the revision target's output and everything
 			// downstream of it (ADR 0019), so any resume revises the target.
@@ -130,6 +135,7 @@ func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOu
 // Options rebuilds the RunOptions of a recorded run from its frozen snapshot —
 // concurrency, budget, inputs, and the definition/worker pins — so a resumed or
 // repeated run's nodes see what the original run resolved, then applies adjust.
+// A limit a person raised for this very run comes last (REQ-BUDGET-06).
 func (snap Snapshot) Options(executionID string, adjust ...func(*RunOptions)) RunOptions {
 	opts := RunOptions{
 		ExecutionID:              executionID,
@@ -143,6 +149,9 @@ func (snap Snapshot) Options(executionID string, adjust ...func(*RunOptions)) Ru
 	}
 	for _, f := range adjust {
 		f(&opts)
+	}
+	for _, limits := range snap.raised {
+		applyRaised(&opts.Budget, limits)
 	}
 	return opts
 }

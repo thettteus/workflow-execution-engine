@@ -58,7 +58,7 @@ func newRunCmd() *cobra.Command {
 	fl.StringVar(&f.cache, "cache", "on", "cache mode: on | off | readonly")
 	fl.IntVar(&f.concurrency, "concurrency", 0, "max nodes to run in parallel (0 = engine default)")
 	fl.StringVar(&f.resume, "resume", "", "resume a prior execution by id instead of starting fresh")
-	fl.Float64Var(&f.budget, "budget", 0, "override the workflow's max cost in USD (0 = use the workflow's)")
+	fl.Float64Var(&f.budget, "budget", 0, "override the workflow's max cost in USD (0 = use the workflow's); with --resume, raise the run's cost limit to it")
 	fl.StringVar(&f.workspace, "workspace", workspaceDir, "workspace state directory")
 	fl.StringToStringVarP(&f.inputs, "input", "i", nil, "workflow input KEY=VALUE (repeatable)")
 	fl.BoolVar(&f.allowMutationsWithoutApproval, "allow-mutations-without-approval", false, "explicitly allow mutating tool calls without approval checkpoints")
@@ -114,6 +114,11 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		execID = runner.NewExecutionID(asm.Workflow.ID)
 	} else if override == nil {
 		if err := sameModels(asm, execID); err != nil {
+			return coded(ExitValidation, err)
+		}
+	}
+	if !fresh && f.budget > 0 {
+		if err := asm.Scheduler.RaiseBudget(execID, domain.Budget{MaxCostUSD: f.budget}); err != nil {
 			return coded(ExitValidation, err)
 		}
 	}

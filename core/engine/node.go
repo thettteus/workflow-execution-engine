@@ -9,6 +9,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/cache"
 	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/model"
 )
 
 // NodeInput is one upstream artifact made available to a node, carried by an
@@ -55,6 +56,8 @@ type NodeRequest struct {
 	// Standing is the Scheduler's lookup of approvals that also answer in this
 	// run (ADR 0027).
 	Standing func(key string) (Standing, bool)
+	// Live, when set, receives the answer as the model writes it.
+	Live func(model.Delta)
 }
 
 // NodeResult is what a NodeExecutor returns for one node. Hash is filled in by
@@ -71,6 +74,9 @@ type NodeResult struct {
 	Hash          string // set by the engine, not the executor
 	Validated     bool
 	ContextHashes []string
+	// Continued marks an answer cut at its output limit and finished by one more
+	// call (REQ-BUDGET-05).
+	Continued bool
 	// Provider and Model name what answered, for model-backed nodes
 	// (REQ-ROUTE-03); empty otherwise.
 	Provider string
@@ -122,7 +128,7 @@ func (s *Scheduler) executeNode(
 	inputs []NodeInput,
 	maxRetries int,
 	backoff backoffFunc,
-	deadline time.Time,
+	budget *budgetTracker,
 	cacheMode CacheMode,
 	wfInputs map[string]string,
 	connectionRefs map[string]ConnectionRef,
@@ -172,14 +178,29 @@ func (s *Scheduler) executeNode(
 	// nodeCtx carries the execution's duration deadline (REQ-BUDGET-04) into
 	// every attempt, the model call inside it, and the backoff between them.
 	nodeCtx := ctx
+	deadline := budget.deadline()
 	if !deadline.IsZero() {
 		var cancel context.CancelFunc
 		nodeCtx, cancel = context.WithTimeout(ctx, deadline.Sub(s.now()))
 		defer cancel()
 	}
+	var last error // what the attempt before ran into
+	// Over a limit, a node finishes what it is doing and does not start over
+	// (REQ-BUDGET-01).
+	overLimit := func() error {
+		if budget.exceeded() == "" {
+			return nil
+		}
+		return noAttemptLeft{last}
+	}
 	err := withRetry(nodeCtx, maxRetries, backoff, func() error {
 		if err := nodeCtx.Err(); err != nil {
 			return err // no attempt starts once the allowance is spent
+		}
+		if last != nil {
+			if err := overLimit(); err != nil {
+				return err // crossed while this node waited to try again
+			}
 		}
 		var r NodeResult
 		var e error
@@ -195,6 +216,10 @@ func (s *Scheduler) executeNode(
 			AllowUnattendedMutations: allowUnattendedMutations,
 			Standing:                 s.Standing,
 		}
+		if s.Live != nil {
+			req.Live = func(d model.Delta) { s.Live(execID, logicalID, d) }
+			req.Live(model.Delta{}) // a new attempt starts over
+		}
 		if hasToolEmitter {
 			r, e = toolEmitter.ExecuteWithEmit(nodeCtx, req, func(t domain.EventType, payload map[string]any) {
 				s.emit(execID, t, logicalID, payload)
@@ -203,10 +228,13 @@ func (s *Scheduler) executeNode(
 			r, e = s.exec.Execute(nodeCtx, req)
 		}
 		if e == nil {
+			budget.add(r.CostUSD, r.Tokens)
 			res = r
 			return nil
 		}
+		last = e
 		c, t := spendOf(e)
+		budget.add(c, t)
 		failedCost += c
 		failedTokens += t
 		var cve contractViolationError
@@ -215,7 +243,7 @@ func (s *Scheduler) executeNode(
 			violations++
 		}
 		return e
-	}, func(attempt int, err error) {
+	}, func(attempt int, err error) error {
 		payload := map[string]any{
 			"attempt":    attempt,
 			"reason":     err.Error(),
@@ -229,6 +257,9 @@ func (s *Scheduler) executeNode(
 			payload["remainingDurationMs"] = max(deadline.Sub(s.now()).Milliseconds(), 0)
 		}
 		s.emit(execID, domain.Retry, logicalID, payload)
+		if err := overLimit(); err != nil {
+			return err // before the wait, and before a costlier model is announced
+		}
 		// A contract violation that moves the next attempt to another model is
 		// an escalation, recorded with both models (REQ-ROUTE-03).
 		if am, ok := attemptModelOf(err); ok && IsContractViolation(err) && am.Next != am.Used {
@@ -245,6 +276,7 @@ func (s *Scheduler) executeNode(
 			}
 			s.emit(execID, domain.ModelEscalated, logicalID, esc)
 		}
+		return nil
 	})
 	// The allowance ran out (mid-call, between attempts, or in backoff) while
 	// the run itself was live: that is the execution's deadline, not a
@@ -266,7 +298,7 @@ func (s *Scheduler) executeNode(
 		if failedCost != 0 || failedTokens != 0 {
 			failure["costUsd"], failure["tokens"] = failedCost, failedTokens
 		}
-		if am, ok := attemptModelOf(err); ok {
+		if am, ok := attemptModelOf(last); ok {
 			failure["provider"], failure["model"] = am.Used.Provider, am.Used.Model
 		}
 		s.emit(execID, domain.Failure, logicalID, failure)
@@ -300,6 +332,9 @@ func (s *Scheduler) executeNode(
 	finished := map[string]any{"costUsd": res.CostUSD, "tokens": res.Tokens}
 	if res.Model != "" {
 		finished["provider"], finished["model"] = res.Provider, res.Model
+	}
+	if res.Continued {
+		finished["continued"] = true
 	}
 	if len(res.ContextHashes) > 0 {
 		// What this Worker was actually allowed to see, by hash (REQ-CTXPOL-03).

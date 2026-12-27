@@ -21,10 +21,26 @@ type Budget struct {
 
 ## Enforced before the call, not after the invoice
 
-The engine checks the budget **before** dispatching a node and **before** each model call inside it — never
+The engine checks the budget **before** dispatching a node and **before** each attempt of it — never
 "we made the call, then noticed we're over." A `BudgetWarning` event fires at 80% of any tracked dimension;
 `BudgetExceeded` halts the run deterministically, with a distinct exit code (`2`, see
 [cli-reference.md](../cli-reference.md)) so it's scriptable in CI.
+
+## A limit keeps what was paid for
+
+A cost or token limit decides what may *start*. A call already running when it is crossed finishes, and its result
+counts. No other step starts, and no step gets another attempt. A run with nothing left to start succeeds, with a
+`BudgetWarning` that names the limit it passed.
+
+An answer cut at the model's output limit gets one more call, only for the rest. If it is cut again, the step fails
+and says which setting to raise.
+
+A run that stopped at its limit can go on. **Raise and resume** in the app gives that run a higher limit and keeps the
+steps that finished. The workflow keeps its own limit. For a cost limit, the terminal does the same:
+
+```sh
+wee run workflow.yaml --resume <id> --budget 0.50
+```
 
 ## Real cost, not an estimate
 

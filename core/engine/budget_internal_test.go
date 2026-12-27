@@ -23,6 +23,8 @@ func TestActiveDurationSkipsPausedTime(t *testing.T) {
 		at(domain.ApprovalGranted, 3_600_000),
 		at(domain.WorkerFinished, 3_600_200),
 		at(domain.ExecutionFinished, 3_600_250), // segment 2 used 250ms
+		at(domain.BudgetRaised, 7_200_000),
+		at(domain.WorkerStarted, 9_000_000), // the resume it was for came later
 	}
 	if got, want := activeDuration(events), 700*time.Millisecond; got != want {
 		t.Errorf("activeDuration = %v, want %v (an hour paused must not count)", got, want)
