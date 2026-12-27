@@ -4,12 +4,29 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 )
+
+// afterB makes A finish only once B has started: a limit that A crosses before
+// that rightly keeps B from starting. Each then takes its own time.
+func afterB(a, b time.Duration) func(id string) {
+	started := make(chan struct{})
+	start := sync.OnceFunc(func() { close(started) })
+	return func(id string) {
+		if id == "B" {
+			start()
+			time.Sleep(b)
+			return
+		}
+		<-started
+		time.Sleep(a)
+	}
+}
 
 // lastPayload returns the payload of the last event of typ in events.
 func lastPayload(t *testing.T, events []domain.Event, typ domain.EventType) map[string]any {
@@ -137,11 +154,7 @@ func TestALimitKeepsWhatWasPaidFor(t *testing.T) {
 	stub := newStub()
 	stub.cost["A"], stub.cost["B"] = 0.02, 0.02
 	stub.delay = 40 * time.Millisecond
-	stub.onStart = func(id string) {
-		if id == "B" {
-			time.Sleep(40 * time.Millisecond) // still running when A crosses the limit
-		}
-	}
+	stub.onStart = afterB(0, 40*time.Millisecond) // B is still running when A crosses the limit
 	s, log := newScheduler(t, stub)
 	limit := domain.Budget{MaxCostUSD: 0.01}
 
@@ -196,11 +209,7 @@ func TestALimitStopsFurtherAttempts(t *testing.T) {
 
 	stub := newStub()
 	stub.cost["A"], stub.fails["B"] = 0.02, 5
-	stub.onStart = func(id string) {
-		if id == "B" {
-			time.Sleep(40 * time.Millisecond) // still running when A crosses the limit
-		}
-	}
+	stub.onStart = afterB(0, 40*time.Millisecond) // B is still running when A crosses the limit
 	s, log = newScheduler(t, stub)
 	beside := &domain.Workflow{ID: "beside", Version: "1.0.0", Nodes: []domain.Node{node("A"), node("B")}}
 	// Nor does the run wait for an attempt that the limit does not allow.
@@ -218,14 +227,10 @@ func TestALimitStopsFurtherAttempts(t *testing.T) {
 func TestALimitCrossedDuringAWaitStopsTheNextAttempt(t *testing.T) {
 	stub := newStub()
 	stub.cost["A"], stub.fails["B"] = 0.02, 5
-	stub.onStart = func(id string) {
-		if id == "A" {
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
+	stub.onStart = afterB(20*time.Millisecond, 0)
 	s, _ := newScheduler(t, stub)
 	wf := &domain.Workflow{ID: "beside", Version: "1.0.0", Nodes: []domain.Node{node("A"), node("B")}}
-	_, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 2, RetryBackoff: 60 * time.Millisecond, Budget: domain.Budget{MaxCostUSD: 0.01, MaxRetriesPerNode: 5}})
+	_, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 2, RetryBackoff: 200 * time.Millisecond, Budget: domain.Budget{MaxCostUSD: 0.01, MaxRetriesPerNode: 5}})
 	if !errors.Is(err, engine.ErrBudgetExceeded) || stub.startCount("B") != 1 {
 		t.Errorf("err = %v, B started %d times; want 1", err, stub.startCount("B"))
 	}
@@ -236,11 +241,7 @@ func TestALimitCrossedDuringAWaitStopsTheNextAttempt(t *testing.T) {
 func TestAFailedRunSaysThatItPassedItsLimit(t *testing.T) {
 	stub := newStub()
 	stub.cost["A"], stub.fatal["B"] = 0.02, true
-	stub.onStart = func(id string) {
-		if id == "B" {
-			time.Sleep(40 * time.Millisecond)
-		}
-	}
+	stub.onStart = afterB(0, 40*time.Millisecond)
 	s, log := newScheduler(t, stub)
 	wf := &domain.Workflow{ID: "beside", Version: "1.0.0", Nodes: []domain.Node{node("A"), node("B")}}
 	res, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "e1", Concurrency: 2, Budget: domain.Budget{MaxCostUSD: 0.01}})
