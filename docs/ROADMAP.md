@@ -449,7 +449,7 @@ schema errors, denied permissions and resource limits. Reuse runtime services.
 
 ### E2 — Evidence-Based Routing **[LATER]**
 
-**Delivers:** REQ-OPT-06..07. Verify policy comparisons, capped fallback and rollback against frozen cases.
+**Delivers:** REQ-OPT-06..07 and REQ-OPT-10..11. Verify policy comparisons, capped fallback and rollback against frozen cases.
 
 **Objective:** recommend the cheapest model that meets quality and latency criteria without replacing production configuration automatically.
 
@@ -459,7 +459,11 @@ schema errors, denied permissions and resource limits. Reuse runtime services.
 - objective fallback based on contract, availability, and measured limits;
 - versioned model-change proposal with approval and rollback;
 - visual explanation of the reason: cases, interval, cost, latency, failures, and limitations;
-- watchers and evaluation jobs only if weekly use justifies continuous operation.
+- watchers and evaluation jobs only if weekly use justifies continuous operation;
+- comparative report with fallback and best-case bounds, cost-quality frontier and separate selection and report folds (REQ-OPT-10);
+- cascade escalation on a declared deterministic check, with an escalation ledger (REQ-OPT-11).
+
+**Scope addition (2026-12-21):** the owner approved REQ-OPT-10..11 for E2. They do not change the milestone order.
 
 **Rule:** structural cascade, semantic correctness, and availability are different signals; no model-provided confidence field is treated as a calibrated probability.
 
