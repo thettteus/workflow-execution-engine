@@ -1362,3 +1362,62 @@ Verification on 2026-12-26: `go vet ./...` and `go test -race ./...` (35 package
 `CI=true pnpm test` (607 tests). A browser pass with a stand-in model: a step whose answer has the wrong fields, a run
 that stops at 2,000 tokens and goes on at 4,000, a reviewed file with an edit, a step corrected after it failed, a key
 that is missing, and a draft corrected twice. At 1440 and 390 px, in light and dark.
+
+## M2.23 — An Assistant That Looks First
+
+**Goal:** the assistant answers from the project and from what happened, and a long conversation keeps its start.
+
+**Depends on:** M2.22. Requested by the owner on 2026-12-26, before E3.
+
+**Requirements:** REQ-AUTHOR-10..17 ([authoring](spec/authoring.md)), REQ-BUDGET-07 ([budgets](spec/budgets.md)), REQ-CTRL-10
+([control plane](spec/control-plane.md)). **Decisions:** [ADR 0032](adr/0032-the-assistant-may-look.md),
+[ADR 0033](adr/0033-the-assistant-keeps-its-history-in-the-project.md) and [ADR 0022](adr/0022-step-test-runs.md) (all
+proposed).
+
+Tasks:
+
+- [x] The model can ask to open things before it answers, up to a limit, with any provider.
+- [x] Files, lists of files, changes not committed and past runs of the workflow, without what usually holds secrets.
+- [x] **Can look at the project**, off at the start, kept for each project and model provider and checked by the server.
+- [x] Each thing opened or refused, in the conversation as it happens, and the names beside the saved version.
+- [x] Every earlier request and its decision goes with a new one, not only the last ten.
+- [ ] A try with a real model, hosted and local.
+- [ ] The owner accepts ADR 0022, ADR 0032 and ADR 0033, and closes M2.23.
+
+Added by the owner on 2026-12-27, in this order. The owner asked for all of them one after another, with one review at
+the end:
+
+- [x] Tokens (REQ-BUDGET-07): the answer's format without white space, the start of a prompt kept by the provider between
+      calls of the assistant, and cached tokens in the count and the cost.
+- [x] History (REQ-AUTHOR-12): conversations kept in the project and not in the browser, with search and names.
+- [x] Moving inside a conversation (REQ-AUTHOR-13): between requests, to the draft that waits, to the end, and a search. The steps, files
+      and runs an answer names open where they are.
+- [x] Context (REQ-AUTHOR-14): what goes with each request and how much of it there is. What the assistant opened stays known in the
+      requests after.
+- [x] Memory of the project (REQ-AUTHOR-15): short notes that hold in every conversation. The assistant suggests one, and the person
+      keeps, edits or deletes it.
+- [x] More of an agent (REQ-AUTHOR-16, 17): search in the project, a plan, a question when something is not clear, and
+      reading up to the budget and not three rounds. After a draft it offers to test a step, reads the result and
+      corrects. The person presses the button of every test. ADR 0032 was changed for it.
+- [x] Testing one step alone did not exist: ADR 0022 only proposed it. The part this needs was built (REQ-CTRL-10), and
+      the rest of UX1.3 stays in the backlog.
+- [x] Found on the way: prices of current models, and the last run that goes to the assistant, which had a step's result
+      in base64 and not as text.
+
+TOON was measured and left out on 2026-12-27. Against JSON without white space it takes 10 to 15% more tokens for four of
+the example workflows and 14% more for the answer's format. It takes 28% less for a table of ten runs, which is not worth
+a second format. On `pr-review-autofix`, one request that reads twice went from 35,275 to 32,320 input tokens, and with
+the prompt kept its input costs about 46% less on Anthropic, by its published prices. Tokens were counted with
+the `o200k_base` tokenizer, so they are close to and not equal to those of Anthropic.
+
+Verification on 2026-12-26: `go vet ./...`, `go test -race ./...`, `pnpm lint`, `pnpm typecheck` and
+`CI=true pnpm test` (611 tests). Each guard was removed in a copy to see a test fail. A browser pass with a stand-in
+model: a failed run, a file, the changes and a refused `.env`, at 1440 px, and the switch at 390 and 1280 px, in light
+and dark. No real model was used.
+
+Verification of the six additions on 2026-12-27: `go vet ./...` and `go test -race ./...` (35 packages),
+`pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck` and `CI=true pnpm test` (631 tests), on this computer
+with Node 24 and not the Node 20 of CI. The guards of a step test were removed in a copy to see a test fail. A browser
+pass with a stand-in model: a question and its choice, a plan, a search, a note, a draft, a step tested and its result
+read by the assistant, the run of the test, then history and notes, at 1440 and 390 px, in light and dark. No real model
+was used. Approval of a test that writes was tested in the engine, not in the browser.

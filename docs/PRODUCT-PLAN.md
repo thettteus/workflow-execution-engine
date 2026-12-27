@@ -624,8 +624,14 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | M2.22.2 | M2.22 | P0 | [x] Limits that keep what was paid for (REQ-BUDGET-05..06) | ADR 0031 | engine, server, CLI, UI | a cut answer is finished once; a stopped run goes on with a higher limit and pays for no step twice | M |
 | M2.22.3 | M2.22 | P0 | [x] A step seen while it writes (REQ-RUNTIME-12) | A1 streaming | engine, server, UI | same record with and without a reader | S |
 | M2.22.4 | M2.22 | P0 | [x] Commands without credentials (REQ-TOOL-10) | none | tools, `wee.yaml` | a command and a Git hook print their environment | S |
-| M2.23.1 | M2.23 | P0 | The assistant reads files, diffs and past runs | ADR 0029 accepted | authoring, server, UI | reads only, up to a limit, each read shown; a text that asks for more gets nothing | M |
+| M2.23.1 | M2.23 | P0 | The assistant reads files, diffs and past runs | ADR 0032 | authoring, server, UI | reads only, up to a limit, each read shown; a text that asks for more gets nothing | M |
 | M2.23.2 | M2.23 | P1 | Long conversations keep their decisions | M2.23.1 | authoring, UI | a request after many others still follows the first ones | M |
+| M2.23.3 | M2.23 | P0 | [x] Fewer tokens for the same request (REQ-BUDGET-07) | M2.23.1 | prompts, model clients, cost, UI | a repeated prompt is marked where the next call repeats it; cached tokens count and cost right | S |
+| M2.23.4 | M2.23 | P0 | [x] History in the project | ADR on history and memory | server, UI | two windows keep both conversations; one is found by its words | M |
+| M2.23.5 | M2.23 | P1 | [x] Moving inside a conversation | M2.23.4 | UI | go between requests, to the draft and to what an answer names, also by keyboard | M |
+| M2.23.6 | M2.23 | P1 | [x] What each request carries | M2.23.1 | authoring, UI | its size is shown; a second question does not open the same file again | M |
+| M2.23.7 | M2.23 | P1 | [x] Memory of the project | ADR on history and memory | server, authoring, UI | nothing is remembered that the person did not keep | M |
+| M2.23.8 | M2.23 | P0 | [x] More of an agent | ADR 0032 changed | authoring, server, UI | it searches, asks and plans; no test starts without the person | L |
 | M2.24.1 | M2.24 | P0 | Isolation ADR | none | docs/adr | the owner approves what is closed by default on macOS and Linux | S |
 | M2.24.2 | M2.24 | P0 | Terminal commands isolated by the system | M2.24.1 | terminal tool, `wee.yaml`, UI | a command fails to write outside, read a private folder and open a connection, on both systems | L |
 | E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
@@ -643,7 +649,7 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E2.4 | E2 | P2 | Watch/evaluation jobs | E2.1 | server/watch | only if weekly use justifies it; restart/cap tested | M |
 | UX1.1 | Unscheduled | P2 | Recorded demo without credentials (REQ-UI-27) | replay, catalog | UI, server, examples | plays to completion on a fresh workspace, log verifies, no outbound request | M |
 | UX1.2 | Unscheduled | P2 | Action-driven tour (REQ-UI-26) | UX1.1 | UI | template to result from the tour alone, keyboard only, both themes | M |
-| UX1.3 | Unscheduled | P2 | Test one step on its own (REQ-CTRL-10, REQ-UI-43) | ADR 0022 accepted | engine, server, UI | excluded from metrics and datasets; refuses without a source | M |
+| UX1.3 | Unscheduled | P2 | Test one step from its settings, with typed values or a chosen run (REQ-UI-43); testing from the assistant came with M2.23.8 | ADR 0022 accepted | engine, server, UI | excluded from metrics and datasets; refuses without a source | M |
 | UX1.4 | Unscheduled | P3 | Tool listing with schemas (REQ-CTRL-09) | none | server | matches the schemas the engine enforces; no secrets | S |
 | E5.1 | E5 | P3 | SDK API review | E0.1 | SDK/docs | compare packages/namespaces/builders using real examples | S |
 | E5.2 | E5 | P3 | Local node registration | E5.1 | SDK/registry/schemas | custom node testable, documented, and permissioned | M |
