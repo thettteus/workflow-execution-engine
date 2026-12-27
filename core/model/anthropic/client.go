@@ -51,10 +51,13 @@ func WithBaseURL(u string) Option { return func(c *Client) { c.baseURL = strings
 // WithAPIKey sets the x-api-key value explicitly, overriding ANTHROPIC_API_KEY.
 func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey = k } }
 
-// WithHTTPClient supplies a custom *http.Client.
+// WithHTTPClient supplies a custom *http.Client. See WithTimeout for what its
+// Timeout means to a stream.
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
 
 // WithTimeout sets the HTTP client timeout when a custom client is not supplied.
+// It bounds a whole answer. A stream has no total time: it ends when the model
+// sends nothing for this long, or for sse.Silence when that is longer.
 func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = d } }
 
 // New builds a Client reading ANTHROPIC_API_KEY, targeting the public API with a
@@ -115,6 +118,9 @@ type streamEvent struct {
 // cut is the stop reason of an answer that reached the output limit.
 const cut = "max_tokens"
 
+// errTooLong is fatal: a model that never stops would do the same again.
+var errTooLong = &model.FatalError{Err: fmt.Errorf("anthropic: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
+
 // Complete implements model.Provider.
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
 	req, err := c.request(ctx, messages, params, false)
@@ -140,12 +146,17 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: request failed: %w", err)}
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return readWhole(resp)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		out, err := readWhole(resp) // a refusal, or a server that ignores "stream"
+		if err == nil {
+			onDelta(model.Delta{Text: out.Content})
+		}
+		return out, err
 	}
 
 	var out model.Response
 	var text strings.Builder
+	var size int64 // of the answer and the reasoning
 	finished := false
 	err = sse.Events(resp.Body, func(data []byte) error {
 		var ev streamEvent
@@ -158,6 +169,9 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		case "message_start":
 			out.InputTokens = ev.Message.Usage.InputTokens
 		case "content_block_delta":
+			if size += int64(len(ev.Delta.Thinking) + len(ev.Delta.Text)); size > maxResponseBytes {
+				return errTooLong
+			}
 			if ev.Delta.Thinking != "" {
 				onDelta(model.Delta{Text: ev.Delta.Thinking, Thinking: true})
 			}
@@ -171,13 +185,13 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 			finished = true
 			return io.EOF
 		}
-		if int64(text.Len()) > maxResponseBytes {
-			return fmt.Errorf("response exceeded %d bytes; refusing partial output", maxResponseBytes)
-		}
 		return nil
 	})
 	if err == nil && !finished {
 		err = errors.New("the connection closed before the answer was complete")
+	}
+	if errors.Is(err, errTooLong) {
+		return model.Response{}, errTooLong
 	}
 	if err != nil {
 		return model.Response{}, &model.TransientError{Err: fmt.Errorf("anthropic: %w", err)}
@@ -255,7 +269,7 @@ func readWhole(resp *http.Response) (model.Response, error) {
 		return model.Response{}, classifyStatus(resp, respBody)
 	}
 	if truncated {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("anthropic: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
+		return model.Response{}, errTooLong
 	}
 
 	var parsed messagesResponse

@@ -54,7 +54,8 @@ func WithBaseURL(u string) Option { return func(c *Client) { c.baseURL = strings
 // key means no Authorization header is sent (keyless local endpoints).
 func WithAPIKey(k string) Option { return func(c *Client) { c.apiKey, c.keySet = k, true } }
 
-// WithHTTPClient supplies a custom *http.Client (timeouts, transport).
+// WithHTTPClient supplies a custom *http.Client (timeouts, transport). See
+// WithTimeout for what its Timeout means to a stream.
 func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h } }
 
 // WithExtra adds request keys this endpoint needs on every call. A Worker's own
@@ -62,6 +63,8 @@ func WithHTTPClient(h *http.Client) Option { return func(c *Client) { c.http = h
 func WithExtra(extra map[string]any) Option { return func(c *Client) { c.extra = extra } }
 
 // WithTimeout sets the HTTP client timeout when a custom client is not supplied.
+// It bounds a whole answer. A stream has no total time: it ends when the model
+// sends nothing for this long, or for sse.Silence when that is longer.
 func WithTimeout(d time.Duration) Option { return func(c *Client) { c.timeout = d } }
 
 // New builds a Client. By default it reads OPENAI_API_KEY and targets the public
@@ -120,6 +123,9 @@ type chatChunk struct {
 // cut is the finish reason of an answer that reached the output limit.
 const cut = "length"
 
+// errTooLong is fatal: a model that never stops would do the same again.
+var errTooLong = &model.FatalError{Err: fmt.Errorf("openai: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
+
 // Complete implements model.Provider.
 func (c *Client) Complete(ctx context.Context, messages []model.Message, params model.Params) (model.Response, error) {
 	req, err := c.request(ctx, messages, params, nil)
@@ -159,12 +165,13 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		// Some compatible servers refuse the streaming fields. Any other cause
 		// fails the same way again, with the server's own words.
 		return whole(c.Complete(ctx, messages, params))
-	case !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"):
+	case resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream"):
 		return whole(readWhole(resp))
 	}
 
 	var out model.Response
 	var text strings.Builder
+	var size int64 // of the answer and the reasoning
 	finished := false
 	err = sse.Events(resp.Body, func(data []byte) error {
 		if string(data) == "[DONE]" {
@@ -185,7 +192,11 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 			return nil
 		}
 		choice := chunk.Choices[0]
-		if thought := choice.Delta.Reasoning + choice.Delta.ReasoningContent; thought != "" {
+		thought := choice.Delta.Reasoning + choice.Delta.ReasoningContent
+		if size += int64(len(thought) + len(choice.Delta.Content)); size > maxResponseBytes {
+			return errTooLong
+		}
+		if thought != "" {
 			onDelta(model.Delta{Text: thought, Thinking: true})
 		}
 		if choice.Delta.Content != "" {
@@ -195,13 +206,13 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		if choice.FinishReason != "" {
 			finished, out.Truncated = true, choice.FinishReason == cut
 		}
-		if int64(text.Len()) > maxResponseBytes {
-			return fmt.Errorf("response exceeded %d bytes; refusing partial output", maxResponseBytes)
-		}
 		return nil
 	})
 	if err == nil && !finished {
 		err = errors.New("the connection closed before the answer was complete")
+	}
+	if errors.Is(err, errTooLong) {
+		return model.Response{}, errTooLong
 	}
 	if err != nil {
 		return model.Response{}, &model.TransientError{Err: fmt.Errorf("openai: %w", err)}
@@ -269,7 +280,7 @@ func readWhole(resp *http.Response) (model.Response, error) {
 		return model.Response{}, classifyStatus(resp, respBody)
 	}
 	if truncated {
-		return model.Response{}, &model.FatalError{Err: fmt.Errorf("openai: response exceeded %d bytes; refusing partial output", maxResponseBytes)}
+		return model.Response{}, errTooLong
 	}
 
 	var parsed chatResponse
