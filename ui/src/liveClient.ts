@@ -5,11 +5,13 @@
 // (ADR 0010, github.com/coder/websocket on the server side).
 
 import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, LibraryRunSetup, Settings, Template, WatchEvent } from './core/audit'
+import type { RaisedLimits } from './core/budget'
 import type { WFEvent } from './core/live'
 import type { Workflow, Worker } from './core/model'
 
 export interface WatchHandlers {
   onEvent: (ev: WFEvent) => void
+  onWords?: (words: StepWords) => void
   /** Called once the connection closes — either the server closed it on the
    *  execution's terminal event, or the connection dropped. Unlike
    *  EventSource, a browser WebSocket never auto-reconnects, so onDone always
@@ -24,18 +26,30 @@ export interface WatchOptions {
   WebSocketImpl?: typeof WebSocket
 }
 
+/** StepWords is what a step's model has written so far: the end of it, and how
+ *  long all of it is. It is not an event, and no log has it (REQ-RUNTIME-12). */
+export interface StepWords {
+  type: 'StepWriting'
+  nodeId: string
+  text: string
+  thinking: string
+  chars: number
+}
+
 /** watchExecution opens the WebSocket stream for one execution id and returns
  *  a disposer that closes it. onDone fires once, when the connection closes
  *  for any reason (the server closes cleanly after ExecutionFinished —
  *  core/server/server.go). */
 export function watchExecution(execId: string, handlers: WatchHandlers, opts: WatchOptions = {}): () => void {
   const WS = opts.WebSocketImpl ?? WebSocket
-  const url = `${toWsUrl(opts.baseUrl ?? '')}/api/executions/${encodeURIComponent(execId)}/events`
+  const url = `${toWsUrl(opts.baseUrl ?? '')}/api/executions/${encodeURIComponent(execId)}/events?words=1`
   const ws = new WS(url)
 
   ws.onmessage = (m: MessageEvent<string>) => {
     try {
-      handlers.onEvent(JSON.parse(m.data) as WFEvent)
+      const frame = JSON.parse(m.data) as WFEvent | StepWords
+      if (frame.type === 'StepWriting') handlers.onWords?.(frame)
+      else handlers.onEvent(frame)
     } catch {
       // A malformed frame is dropped, not fatal — the stream continues.
     }
@@ -217,10 +231,16 @@ export async function cancelExecution(baseUrl: string, id: string): Promise<void
 
 /** retryExecution POSTs /api/executions/{id}/retry: resumes the SAME execution,
  *  reusing completed nodes and re-running the rest. With `from`, that node and
- *  its downstream re-run too (retry-from-node). Returns the same id it acts on. */
-export async function retryExecution(baseUrl: string, id: string, from?: string): Promise<string> {
+ *  its downstream re-run too (retry-from-node). `budget` gives a run that stopped
+ *  at a limit a higher one (REQ-BUDGET-06). Returns the same id it acts on. */
+export async function retryExecution(
+  baseUrl: string,
+  id: string,
+  from?: string,
+  budget?: RaisedLimits,
+): Promise<string> {
   const path = `/api/executions/${encodeURIComponent(id)}/retry`
-  return (await requestJSON<RunResponse>(baseUrl, 'POST', path, from ? { from } : {})).executionId
+  return (await requestJSON<RunResponse>(baseUrl, 'POST', path, { from, budget })).executionId
 }
 
 /** reexecuteExecution POSTs /api/executions/{id}/reexecute: re-runs the frozen

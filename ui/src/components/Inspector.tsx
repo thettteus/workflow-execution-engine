@@ -34,7 +34,9 @@ import { persistStepVersion } from '../workspacePersistence'
 import { dirOf, unsavedKeyOf } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { Breakable } from './Breakable'
+import { StepRecovery } from './Recovery'
 import { StepMenu } from './StepMenu'
+import { StepWriting } from './StepWriting'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
 import { CrossIcon, Field as FormField, Part } from './fields'
@@ -430,6 +432,7 @@ function NodeInspector({
             </span>
           </button>
         )}
+        {status === 'failed' && <StepRecovery stepId={node.id} />}
         {kind === 'worker' && <ModelOverride />}
         {kind === 'worker' && node.worker ? (
           <WorkerEditor
@@ -544,8 +547,12 @@ function StepResult({
         </span>
       </div>
       {live?.status === 'failed' && live.error && (
-        <pre className="step-error">{live.error}</pre>
+        <>
+          <pre className="step-error">{live.error}</pre>
+          <StepRecovery stepId={node.id} />
+        </>
       )}
+      {isAI && <StepWriting stepId={node.id} />}
       {refused > 0 && (
         <p className="field-hint">
           {refused === 1 ? 'One answer' : `${refused} answers`} did not have the

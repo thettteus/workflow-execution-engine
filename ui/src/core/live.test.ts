@@ -20,6 +20,11 @@ describe('errorParts', () => {
         'node "get": tool call failed: x.test did not accept the key: http: request returned status 401 for https://x.test/a/b: Bad credentials; likely fix: save a valid one',
       ),
     ).toEqual({ what: 'x.test did not accept the key (HTTP 401): Bad credentials', fix: 'save a valid one' })
+    expect(
+      errorParts(
+        `node "classify": output failed the node's Contract: output failed schema validation:\n  - /: missing properties 'label'; likely fix: adjust the goal`,
+      ).what,
+    ).toBe(`The answer does not have the format this step asks for:\n  - missing properties 'label'`)
     expect(errorParts('You rejected this change: not now').what).toBe('You rejected this change: not now')
   })
 })
@@ -153,6 +158,20 @@ describe('live reduce', () => {
       ['a'],
     )
     expect(live.state).toBe('cancelled')
+  })
+
+  it('leaves no step running in a run the server closed', () => {
+    const live = reduceAll(
+      [
+        ev({ type: 'ExecutionStarted', payload: { workflow: 'wf' } }),
+        ev({ type: 'WorkerFinished', nodeId: 'a', payload: {} }),
+        ev({ type: 'WorkerStarted', nodeId: 'b' }),
+        ev({ type: 'Cancelled' }),
+        ev({ type: 'ExecutionFinished', payload: { state: 'cancelled' } }),
+      ],
+      ['a', 'b', 'c'],
+    )
+    expect(Object.values(live.nodes).map(({ status }) => status)).toEqual(['succeeded', 'cancelled', 'pending'])
   })
 
   it('tells a step that a cancel stopped from one that failed', () => {

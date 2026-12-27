@@ -7,6 +7,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand'
 
 import type { Audit, ExecutionSummary, Template } from './core/audit'
+import type { RaisedLimits } from './core/budget'
 import { emptyLive, reduce, reduceAll, type LiveState } from './core/live'
 import {
   cancelExecution as defaultCancelExecution,
@@ -21,6 +22,7 @@ import {
   retryExecution as defaultRetryExecution,
   startRun as defaultStartRun,
   type RunModel,
+  type StepWords,
   watchExecution as defaultWatchExecution,
 } from './liveClient'
 
@@ -62,6 +64,8 @@ export interface LiveStoreState {
   tabs: RunTab[]
   activeTabId: string | null
   live: LiveState
+  /** What the steps that run are writing right now, by step. */
+  writing: Record<string, StepWords>
   connected: boolean
   /** The connection dropped before the run ended. It is being tried again. */
   lost?: boolean
@@ -124,8 +128,9 @@ export interface LiveStoreState {
   requestChanges: (checkpoint: string, feedback: string) => Promise<void>
   /** Resume/retry the current execution in place (REQ-CTRL-03/04): completed
    *  nodes are reused, the rest re-run. With `from`, that node and its
-   *  downstream re-run too. Re-watches the same id so the new work streams in. */
-  retry: (from?: string) => Promise<void>
+   *  downstream re-run too. `budget` raises the limit the run stopped at.
+   *  Re-watches the same id so the new work streams in. */
+  retry: (from?: string, budget?: RaisedLimits) => Promise<void>
   /** Re-execute the current execution's frozen workflow as a NEW execution
    *  (cache reuses unchanged nodes), watch it (REQ-CTRL-03) and return its id. */
   reexecute: () => Promise<string | undefined>
@@ -143,6 +148,7 @@ export interface RunTab {
   requestedModel?: RunModel
   label: string
   live: LiveState
+  writing?: Record<string, StepWords>
   connected: boolean
   lost?: boolean
   error: string | null
@@ -151,8 +157,11 @@ export interface RunTab {
   lastEventAt: number | null
 }
 
+const nothing: Record<string, StepWords> = {}
+
 const emptyActive = {
   live: emptyLive(),
+  writing: nothing,
   connected: false,
   lost: false,
   error: null,
@@ -166,6 +175,7 @@ function activeFields(tabs: RunTab[], activeTabId: string | null) {
   if (!tab) return emptyActive
   return {
     live: tab.live,
+    writing: tab.writing ?? nothing,
     connected: tab.connected,
     lost: tab.lost ?? false,
     error: tab.error,
@@ -250,6 +260,7 @@ export function createLiveStore(
     tabs: [],
     activeTabId: null,
     live: emptyLive(),
+    writing: nothing,
     connected: false,
     error: null,
     stop: null,
@@ -299,6 +310,15 @@ export function createLiveStore(
                   live: told.events.length < t.live.events.length ? t.live : told,
                   connected: true,
                   lost: false,
+                  lastEventAt: Date.now(),
+                })),
+              )
+            },
+            onWords: (words) => {
+              if (stopped) return
+              set((s) =>
+                onTab(s, execId, (t) => ({
+                  writing: { ...t.writing, [words.nodeId]: words },
                   lastEventAt: Date.now(),
                 })),
               )
@@ -446,9 +466,9 @@ export function createLiveStore(
         watch()
       }),
 
-    retry: (from) =>
+    retry: (from, budget) =>
       act(store, async (server, id, watch) => {
-        await deps.retryExecution(server, id, from)
+        await deps.retryExecution(server, id, from, budget)
         watch()
       }),
 

@@ -84,7 +84,7 @@ describe('watchExecution', () => {
     )
 
     expect(created?.url).toBe(
-      'ws://127.0.0.1:7676/api/executions/wf-123/events',
+      'ws://127.0.0.1:7676/api/executions/wf-123/events?words=1',
     )
   })
 
@@ -100,7 +100,7 @@ describe('watchExecution', () => {
       { baseUrl: 'https://example.test', WebSocketImpl: WSImpl },
     )
 
-    expect(created?.url).toBe('wss://example.test/api/executions/wf-123/events')
+    expect(created?.url).toBe('wss://example.test/api/executions/wf-123/events?words=1')
   })
 
   it('parses each message frame and forwards it as a WFEvent', () => {
@@ -125,6 +125,20 @@ describe('watchExecution', () => {
     fake!.emit(ev)
 
     expect(onEvent).toHaveBeenCalledWith(ev)
+  })
+
+  it('tells what a step is writing from the events of the run (REQ-UI-66)', () => {
+    let fake: FakeWebSocket | undefined
+    const WSImpl = fakeWebSocketImpl((socket) => {
+      fake = socket
+    })
+    const onEvent = vi.fn()
+    const onWords = vi.fn()
+    watchExecution('wf-123', { onEvent, onWords, onDone: () => {} }, { WebSocketImpl: WSImpl })
+    const words = { type: 'StepWriting', nodeId: 'a', text: '{"label":', thinking: '', chars: 9 }
+    fake!.emit(words as unknown as WFEvent)
+    expect(onWords).toHaveBeenCalledWith(words)
+    expect(onEvent).not.toHaveBeenCalled()
   })
 
   it('drops a malformed frame without calling onEvent or throwing', () => {
@@ -636,6 +650,15 @@ describe('run controls', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     await expect(retryExecution('http://s', 'e1', 'nodeB')).resolves.toBe('e1')
+  })
+
+  it('retryExecution sends a raised limit (REQ-BUDGET-06)', async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      expect(JSON.parse(String(init?.body))).toEqual({ budget: { maxTokens: 60000 } })
+      return new Response(JSON.stringify({ executionId: 'e1' }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(retryExecution('http://s', 'e1', undefined, { maxTokens: 60000 })).resolves.toBe('e1')
   })
 
   it('reexecuteExecution returns the new execution id', async () => {

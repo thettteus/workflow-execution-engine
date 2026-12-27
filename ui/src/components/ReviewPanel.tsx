@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 
 import {
   budgetLeft,
@@ -8,6 +9,7 @@ import {
   type DecisionEntry,
   type PendingApproval,
 } from '../core/approvals'
+import { raisedLimits } from '../core/budget'
 import { useEscape } from '../core/keyboard'
 import { workflowLabel } from '../core/labels'
 import { textHunks } from '../core/lineDiff'
@@ -67,6 +69,7 @@ function ReviewCard({
   const connected = useLive((s) => s.connected)
   const answer = useAnswer(pending.id)
   const budget = useLive((s) => s.audit?.workflow?.budget)
+  const raised = useLive(useShallow((s) => raisedLimits(s.live)))
   const spentCost = useLive((s) => s.live.totalCostUsd)
   const spentTokens = useLive((s) => s.live.totalTokens)
   const approve = useLive((s) => s.approve)
@@ -100,7 +103,7 @@ function ReviewCard({
   const texts = useMemo(() => sentTexts(pending.input), [pending])
 
   const fixer = info?.revise && workflowLabel(info.revise)
-  const left = budgetLeft(budget, spentCost, spentTokens)
+  const left = budgetLeft({ ...budget, ...raised }, spentCost, spentTokens)
   const canRevise = Boolean(fixer) && (info?.roundsLeft ?? 0) > 0
   const cannotRevise = !info
     ? ''

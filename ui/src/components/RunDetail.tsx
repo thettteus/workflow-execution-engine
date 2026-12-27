@@ -15,7 +15,9 @@ import { ArtifactViewer } from './ArtifactViewer'
 import { BackLink } from './BackLink'
 import { Breakable } from './Breakable'
 import { Icon } from './Icon'
+import { StepRecovery } from './Recovery'
 import { RunControls } from './RunControls'
+import { StepWriting } from './StepWriting'
 
 const count = new Intl.NumberFormat()
 const dateTime = new Intl.DateTimeFormat(undefined, {
@@ -258,10 +260,13 @@ function StepOutput({
         </button>
       </header>
       {error && <pre className="run-error">{error}</pre>}
+      <StepRecovery stepId={step.id} />
+      {step.kind === 'ai' && <StepWriting stepId={step.id} />}
       {record?.hash ? (
         <ArtifactViewer record={record} name={step.id} step={step.id} />
       ) : (
-        !error && (
+        !error &&
+        step.status !== 'running' && (
           <p className="token-muted">No output was recorded for this step.</p>
         )
       )}

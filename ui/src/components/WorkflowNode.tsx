@@ -25,14 +25,17 @@ import { useInputValues } from '../runInputs'
 import { useArtifact } from '../stepArtifact'
 import { useWorkspace } from '../store'
 import { useLive } from '../liveStore'
+import { useAskingSteps } from '../toolAccess'
 import { usePointedStep, useWatchedRun } from '../watchedRun'
 import { useWorker } from '../workerModels'
 import { Breakable } from './Breakable'
 import { Icon } from './Icon'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
+import { StepRecovery } from './Recovery'
 import { PlusIcon } from './StepEdge'
 import { StepIcon } from './StepIcon'
 import { StepMenu } from './StepMenu'
+import { StepWriting } from './StepWriting'
 
 // WorkflowNode renders one graph node. An AI step is a round card in the other
 // theme's colors with its model; a tool step is a squarer card that says what it
@@ -57,11 +60,13 @@ export function WorkflowNode({
   )
   const assistant = useAssistant((s) => assistantOnStep(s, server, libraryId, node))
   const action = describeStep(node, useInputValues())
+  const asks = useAskingSteps().includes(id)
   const last = useWorkspace((s) => !s.edges.some((e) => e.source === id))
 
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
-  const runTab = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId))
+  // Not the tab: it is new with each frame of a step's words.
+  const requested = useLive((s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.requestedModel)
   const isWatching = useWatchedRun()
   const pointed = usePointedStep((s) => s.id === id)
   const status: NodeStatus =
@@ -95,10 +100,11 @@ export function WorkflowNode({
   const declared = worker && worker.model
   const purpose = worker?.description || worker?.objective
   const preference = useWorkflowModel()
-  const actual =
-    isWatching && live.state === 'running' ? runTab?.requestedModel : undefined
+  const actual = isWatching && live.state === 'running' ? requested : undefined
   const effective = actual ?? preference ?? declared
   const target = ai ? purpose : (action.needs ?? action.target)
+  // A small card says what went wrong where it said what the step is for.
+  const problem = data.compact ? wrong?.what : undefined
   const smallModel = ai && Boolean(effective?.model && isSmallModel(effective.model))
   const preview = (
     <NodeArtifactPreview
@@ -191,13 +197,23 @@ export function WorkflowNode({
         </div>
         <StepMenu stepId={id} />
       </div>
+      {asks && (
+        <span
+          className="step-card-asks"
+          title="The run stops here and shows you the change before it makes it."
+        >
+          <Icon name="lock" />
+          Asks first
+        </span>
+      )}
       <p
         className="step-card-target"
-        title={target}
+        title={problem ?? target}
+        data-problem={!!problem}
         data-needs={!ai && !!action.needs}
         data-exact={!ai && !action.needs && action.exact}
       >
-        {target && <Breakable text={target} />}
+        {(problem ?? target) && <Breakable text={(problem ?? target)!} />}
       </p>
       {isWatching && (
         <div
@@ -219,9 +235,9 @@ export function WorkflowNode({
             </span>
           )}
           {data.compact && wrong ? (
-            <span className="step-card-problem" title={error}>
-              {wrong.what}
-            </span>
+            <StepRecovery stepId={id} small />
+          ) : data.compact && ai && status === 'running' ? (
+            <StepWriting stepId={id} card="small" />
           ) : (
             showStatus && (
               <span
@@ -255,10 +271,15 @@ export function WorkflowNode({
       )}
       {!data.compact &&
         (wrong ? (
-          <p className="step-card-error" title={error}>
-            {wrong.what}
-            {wrong.fix && <span>To fix it, {wrong.fix}.</span>}
-          </p>
+          <>
+            <p className="step-card-error" title={error}>
+              {wrong.what}
+              {wrong.fix && <span>To fix it, {wrong.fix}.</span>}
+            </p>
+            <StepRecovery stepId={id} small />
+          </>
+        ) : ai && status === 'running' ? (
+          <StepWriting stepId={id} card="full" />
         ) : (
           preview
         ))}

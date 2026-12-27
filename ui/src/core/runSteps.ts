@@ -1,3 +1,4 @@
+import { limitStop } from './budget'
 import { duration } from './chartData'
 import { workflowLabel } from './labels'
 import type { LiveState, NodeStatus } from './live'
@@ -78,6 +79,7 @@ export function headline(live: LiveState, now: number) {
     case 'succeeded':
       return `Succeeded in ${duration(ms)}`
     case 'failed':
+      if (limitStop(live)) return 'Stopped at its limit'
       return failed
         ? `${failed.rejected ? 'Rejected' : 'Failed'} at ${workflowLabel(failed.id)}`
         : 'Failed'
