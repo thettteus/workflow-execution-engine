@@ -27,7 +27,7 @@ Today you can use local or hosted models. Start from a template or build a workf
 - ✓ **Model cascade and read-only watches** — configure escalation between model tiers and trigger workflows from GitHub PR or branch changes.
 - ✓ **Counterfactual evaluation** — compare candidate models on the same recorded inputs with contract pass rates, agreement intervals, latency, and cost.
 - ✓ **Ground truth and dataset export** — save independent verdicts and reasons, trace them to source runs, and export labeled reports or routing examples as JSONL.
-- ✓ **Evidence-based model selection** — review a model recommendation before making an explicit Worker change. [M2.14 proof using 19 PostHog PRs](examples/pr-review/proof/README.md)
+- ✓ **Evidence-based model selection** — review a model recommendation before making an explicit Worker change. [M2.14 proof using 19 public PRs](examples/pr-review/proof/README.md)
 - ✓ **[Go SDK](docs/sdk-reference.md) (DX1)** — depend on the published module, `v0.1.0`, and run the same workflow from Go, the CLI, or the Editor.
 - ✓ **[AI Workflow Builder](docs/cli-reference.md#wee-draft-description) (A1)** — describe a workflow with a hosted or local model, review the checked draft and its changes, then save it. Drafting never runs it or grants access.
 - ✓ **[Versioned datasets and lineage](docs/cli-reference.md#wee-dataset) (E1)** — review and deduplicate examples, freeze train/validation/test splits, and retain a manifest of their sources.

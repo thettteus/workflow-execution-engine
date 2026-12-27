@@ -116,8 +116,6 @@ Gate 0 must inspect, before implementation: `AGENTS.md`, `README.md`, `VISION.md
 
 The first complete experiment should solve one narrow, real, measurable problem: classify public issues from open-source repositories.
 
-This is also the focus of the near-term technical demonstration of non-frontier models and AI engineering infrastructure. The original briefing targeted the PostHog conversation on 2026-12-10 at 14:00 America/Vancouver; that historical deadline no longer governs delivery.
-
 ### 3.1 Workflow
 
 1. Fetch a real public GitHub issue.

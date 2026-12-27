@@ -827,7 +827,7 @@ Tasks (each its own reviewed commit):
         candidate. Done when the report is in the workspace, not `partial`, with sample size, Contract
         pass rate, agreement with its interval, and zero cost. Owner: compare one report row with its
         original execution (`wee inspect`): same input, sensible output.
-  - [x] Reference runs (at most US$ 0.40): 19 distinct PostHog PRs approved by the owner and run with GPT-4.1.
+  - [x] Reference runs (at most US$ 0.40): 19 distinct public PRs approved by the owner and run with GPT-4.1.
         `examples/pr-review/proof/check-reference-runs.sh` verified the successful HTTP 200 fetches, aggregate
         spend, and all hash chains. The owner confirmed the provider billing check on 2026-12-09.
   - [x] Reviewer 1.2.0 (owner decision 2026-12-08, before the reference runs): each issue also carries
@@ -836,7 +836,7 @@ Tasks (each its own reviewed commit):
         US$ 0.03 per-run cap is unchanged. The Evaluations results show both full answers per case,
         compare only single-value fields (`verdict`, `score`), and name a failed call with its error.
   - [x] Real evaluation (at most US$ 0.10 actual candidate spend): the owner accepted the recorded
-        PostHog scorecard with two local Qwen candidates on 2026-12-09. The report is complete and
+        scorecard with two local Qwen candidates on 2026-12-09. The report is complete and
         includes 19 cases per candidate, agreement intervals, mean cost, and independent verdicts.
   - [x] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
         interval says and why agreement is not correctness.
@@ -848,7 +848,7 @@ Tasks (each its own reviewed commit):
 
 Recorded proof on 2026-12-09 (`reviewer-20261209T162948-b1d853`):
 
-- The owner selected 19 PostHog PRs across languages. The reference checker found 19 successful runs on
+- The owner selected 19 public PRs across languages. The reference checker found 19 successful runs on
   distinct PRs with fetched diffs, verified all 38 recorded hash chains, and recorded US$0.151114 in
   reference spend. The OpenAI organization Costs API returned HTTP 403 with the available key.
   Billing acceptance is based on the owner's confirmation. The provider amount was not supplied.
@@ -881,7 +881,7 @@ Recorded proof on 2026-12-09 (`reviewer-20261209T162948-b1d853`):
   ledger and polled the real GitHub branch. The compare returned HTTP 200, both GPT-4o-mini steps
   completed for US$0.00345075, and the same head still had one execution after restart. Replay verified
   the hash chain. The [public comparison](https://github.com/octocat/Hello-World/compare/553c2077f0edc3d5dc5d17262f6aa498e69d6f8e...7fd1a60b01f91b314f59955a4e4d4e80d8edf11d)
-  and local `workspace/watch-proof-live` ledger identify the run. An initial PostHog attempt dispatched
+  and local `workspace/watch-proof-live` ledger identify the run. An initial attempt on another public repository dispatched
   correctly and fetched its compare, then failed the extraction Contract with a context that exceeded
   the token allowance on that call. That attempt cost US$0.00748920. Total recorded proof spend
   including both attempts was US$0.16205395.

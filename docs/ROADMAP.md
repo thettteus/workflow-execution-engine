@@ -94,7 +94,7 @@ These decisions prevent the old roadmap from promising a larger platform than cu
 
 **Progress:** the minimal external consumer was implemented and verified in `examples/sdk-external` with `go test ./...` and `go run .`, using a credential-free fixture provider. The first friction recorded was the need for a consumer-owned `go.sum`; the example documentation covers the flow without changing the runtime.
 
-**Closure (2026-12-09):** report `reviewer-20261209T162948-b1d853` covers 19 distinct PostHog PRs with
+**Closure (2026-12-09):** report `reviewer-20261209T162948-b1d853` covers 19 distinct public PRs with
 19 saved verdicts. Qwen3 1.7B matched the reference in 0/19 cases and Qwen3 4B in 1/19. The report
 recommended retaining the reference. WEE recorded US$0.16205395 for the full proof, including the
 watcher attempts, within the US$0.50 cap. The owner accepted the billing check and the recorded proof.
@@ -578,4 +578,4 @@ MCP, advanced routing, node extensions and a training UI are unnecessary for tha
 - [spec/](spec/README.md) remains the source of testable requirements; new behavior receives a stable `REQ-*/NFR-*` before implementation.
 - [PHASE-2-PLAN.md](PHASE-2-PLAN.md) stores the detailed M1/M2 history and verification commands; E1–E5 retain their original IDs.
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes the built system; when it diverges from code, code wins and the diagram must be corrected.
-- The former private roadmap is represented publicly by this document; `docs/private/` is reserved for briefing and evidence that is not yet product documentation.
+- The former private roadmap is represented publicly by this document.
