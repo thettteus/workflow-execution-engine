@@ -39,7 +39,7 @@ version, a workflow file gets edited) without corrupting what a *past* execution
 
 ## Resumable, not just re-runnable
 
-`wee run --resume <id>` restarts a cancelled or crashed execution from its last complete node, reusing every
+`wee run workflow.yaml --resume <id>` restarts a cancelled or crashed execution from its last complete node, reusing every
 already-persisted Artifact — a genuinely different code path from re-execution above (it appends to the
 *same* execution's log rather than starting a new one), but the same underlying guarantee: nothing that
 already ran correctly re-runs.

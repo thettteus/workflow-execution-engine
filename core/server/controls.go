@@ -71,6 +71,7 @@ func (s *Server) launch(execID string, fn func(context.Context) (*engine.Result,
 	s.runs.add(execID, cancel)
 	go func() {
 		defer s.runs.done(execID)
+		defer s.words.done(execID)
 		defer cancel()
 		_, _ = fn(ctx)
 	}()
@@ -120,26 +121,35 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 // retryRequest is the body of POST resume/retry. From "" resumes (re-runs failed
 // and never-started nodes, reusing finished ones — this is retry-failed). A From
 // node re-runs that node and its downstream too (retry-from-node, REQ-CTRL-03).
+// Budget holds the limits a person raised for a run that stopped at one; a zero
+// keeps that limit (REQ-BUDGET-06).
 type retryRequest struct {
-	From string `json:"from,omitempty"`
+	From   string         `json:"from,omitempty"`
+	Budget *domain.Budget `json:"budget,omitempty"`
 }
 
 // handleRetry resumes or retries an execution (REQ-CTRL-03/04). It rebuilds the
 // engine from the recorded run params, then runs Resume — or ResumeFrom when a
 // node is named — so completed upstream work is reused, never repeated or
-// re-charged. Refuses if the run is already in flight.
+// re-charged. Refuses if the run is already in flight, or if it cannot read what
+// was asked: a limit it dropped would stop the run again.
 func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 	if s.assemble == nil {
 		http.Error(w, "run controls not configured on this server", http.StatusNotImplemented)
 		return
 	}
+	var req retryRequest // empty body is fine (plain resume)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "invalid retry body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.decisionMu.Lock()
+	defer s.decisionMu.Unlock()
 	id := r.PathValue("id")
 	if s.runs.running(id) {
 		http.Error(w, "execution is already running", http.StatusConflict)
 		return
 	}
-	var req retryRequest
-	_ = json.NewDecoder(r.Body).Decode(&req) // empty body is fine (plain resume)
 
 	asm, rp, err := s.assemblyFor(id)
 	if err != nil {
@@ -147,6 +157,12 @@ func (s *Server) handleRetry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current := s.currentSettings(&rp)
+	if req.Budget != nil {
+		if err := asm.Scheduler.RaiseBudget(id, *req.Budget, current); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	if err := s.writeRunParams(id, rp); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -383,6 +399,7 @@ func (s *Server) assembleRun(ref string, model *domain.ModelConfig) (*Assembly, 
 		}
 		return engine.Standing{}, false
 	}
+	asm.Scheduler.Live = s.words.add
 	return asm, nil
 }
 

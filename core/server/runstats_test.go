@@ -66,6 +66,24 @@ func TestSummarizeNamesARejectedChange(t *testing.T) {
 	}
 }
 
+// The reason is the one of the last stretch of a run, and what stopped it is not
+// hidden by a step that failed while the run was already stopping.
+func TestSummarizeNamesWhatStoppedTheRun(t *testing.T) {
+	failed := domain.Event{Type: domain.ExecutionFinished, Payload: map[string]any{"state": "failed"}}
+	boom := domain.Event{Type: domain.Failure, NodeID: "b", Payload: map[string]any{"error": "git add failed (exit 1): x"}}
+	limit := domain.Event{Type: domain.BudgetExceeded}
+	start := domain.Event{Type: domain.ExecutionStarted}
+	for want, events := range map[string][]domain.Event{
+		"Budget limit reached": {start, limit, boom, failed},
+		"Command failed":       {start, limit, failed, {Type: domain.BudgetRaised}, {Type: domain.WorkerStarted, NodeID: "b"}, boom, failed},
+		"Other error":          {start, boom, failed, {Type: domain.WorkerStarted, NodeID: "c"}, failed},
+	} {
+		if got := summarize("run", events); got.FailureReason != want {
+			t.Errorf("reason = %q, want %q", got.FailureReason, want)
+		}
+	}
+}
+
 func TestFailureReason(t *testing.T) {
 	coded := func(kind, code string) map[string]any {
 		// The likely fix is part of the text, so it must not decide the reason.
@@ -79,6 +97,7 @@ func TestFailureReason(t *testing.T) {
 		"AI provider rejected the request":        {Payload: coded("provider", "provider_fatal")},
 		"AI provider unavailable or rate limited": {Payload: map[string]any{"error": "openai: status 429: {}"}},
 		"AI output in the wrong format":           {Payload: coded("validation", "contract_violation")},
+		"AI answer cut at its output limit":       {Payload: coded("validation", "output_limit")},
 		"Missing input":                           {Payload: coded("validation", "tool_input_unresolved")},
 		"File not found":                          {Payload: map[string]any{"error": "open go.mod: no such file or directory"}},
 		"Command failed":                          {Payload: map[string]any{"error": "git add failed (exit 1): x"}},

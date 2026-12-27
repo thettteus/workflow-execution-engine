@@ -85,6 +85,8 @@ func failureReason(ev domain.Event) string {
 		return "AI provider rejected the request"
 	case kind == string(diagnostic.KindProvider), has("status 429"):
 		return "AI provider unavailable or rate limited"
+	case code == "output_limit":
+		return "AI answer cut at its output limit"
 	case code == "contract_violation":
 		return "AI output in the wrong format"
 	case code == "tool_input_unresolved", code == "workflow_input_missing", has(`placeholder "`):

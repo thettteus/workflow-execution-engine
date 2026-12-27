@@ -32,7 +32,8 @@ until the person takes it back.**
    address, header or body asks.
 2. **Who gives it.** A person, in the decision that approves the step. It is kept in the library entry
    (`meta.json`) and not in the workflow, so a definition, a template, a draft or a model output cannot carry one.
-   A copy of a workflow starts with none, and an approval goes when its step does.
+   A copy of a workflow starts with none, and an approval goes when its step does, or when a new version makes the step
+   do something else.
 3. **The record.** A step that goes on this way logs one `ApprovalGranted` with what it did and `standing`: the run
    the person approved it in, and when. There is no `ApprovalRequested`, because nobody was asked. No event type is
    added. A request now carries `standingKey`, what an approval of it would cover.

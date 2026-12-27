@@ -26,7 +26,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -41,6 +41,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
 	"github.com/thettteus/workflow-execution-engine/core/registry"
 	"github.com/thettteus/workflow-execution-engine/core/replay"
+	"github.com/thettteus/workflow-execution-engine/core/security"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
 	"github.com/thettteus/workflow-execution-engine/core/settings"
 	"github.com/thettteus/workflow-execution-engine/core/store"
@@ -75,6 +76,9 @@ type Assembler func(ref string, model *domain.ModelConfig) (*Assembly, error)
 // enough for a local dev tool. The client sees pushed frames, never this tail.
 const defaultPoll = 40 * time.Millisecond
 
+// wordTicks is how many polls pass between two looks at what a step is writing.
+const wordTicks = 3
+
 // Server is the local control plane over the workspace. Beyond the read side
 // (list/audit/stream) it owns the run lifecycle: `runs` holds the cancel handle
 // of each execution started in THIS process (the one bit of process-local
@@ -96,8 +100,9 @@ type Server struct {
 	newID         func(workflowID string) string
 	defaultCache  engine.CacheMode
 	runs          *runRegistry
+	words         *liveWords
 	libraryMu     sync.Mutex // serializes workflow library writes
-	decisionMu    sync.Mutex // makes check, append, and launch one step per approval decision
+	decisionMu    sync.Mutex // makes check, append, and launch one step per decision or resume
 	watchMu       sync.Mutex // serializes branch watch config and state
 	watchCheckMu  sync.Mutex // serializes branch checks so a head is dispatched once
 	github        githubClient
@@ -198,6 +203,7 @@ func New(cfg Config) *Server {
 		newID:         cfg.NewID,
 		defaultCache:  cfg.DefaultCache,
 		runs:          newRunRegistry(),
+		words:         newLiveWords(),
 		mux:           http.NewServeMux(),
 		poll:          defaultPoll,
 		github:        newGitHubClient(cfg.GitHubAPI),
@@ -390,7 +396,8 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 // surfaced — no event is lost or duplicated. OriginPatterns admits the same
 // loopback UI origins withCORS does (same-origin is always allowed by the
 // library): the origin check is WebSocket's own cross-origin gate — the CORS
-// headers withCORS sets have no effect on the upgrade itself.
+// headers withCORS sets have no effect on the upgrade itself. With ?words=1 the
+// stream also carries stepWriting frames, which are not events.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: loopbackOriginPatterns})
 	if err != nil {
@@ -404,7 +411,9 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	defer ticker.Stop()
 
 	sent := 0
-	for {
+	var seen map[string]stepWriting
+	wantWords := r.URL.Query().Get("words") == "1"
+	for tick := 0; ; tick++ {
 		if events, err := s.log.ReadAll(id); err == nil {
 			for ; sent < len(events); sent++ {
 				data, err := json.Marshal(events[sent])
@@ -415,15 +424,31 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 					return // client disconnected mid-write
 				}
 			}
-			// Close once the last recorded event is an ExecutionFinished and the
-			// run is not (again) in flight: a resumed run reuses its id and
-			// appends another ExecutionFinished, so an earlier one is not the end.
-			// Checked on every tick, because the run may still be registered when
-			// its ExecutionFinished is first sent.
-			if sent > 0 && events[sent-1].Type == domain.ExecutionFinished && !s.runs.running(id) {
+			// Close once the log says the run is over and it is not (again) in
+			// flight: a resumed run reuses its id and appends another
+			// ExecutionFinished, so an earlier one is not the end. Checked on every
+			// tick, because the run may still be registered when its
+			// ExecutionFinished is first sent.
+			if !inFlight(events) && !s.runs.running(id) {
 				_ = conn.Close(websocket.StatusNormalClosure, "")
 				return
 			}
+		}
+		if wantWords && tick%wordTicks == 0 {
+			now := s.words.of(id)
+			for node, words := range now {
+				if words == seen[node] {
+					continue
+				}
+				data, err := json.Marshal(words)
+				if err != nil {
+					return
+				}
+				if err := conn.Write(ctx, websocket.MessageText, data); err != nil {
+					return
+				}
+			}
+			seen = now
 		}
 		select {
 		case <-ctx.Done():
@@ -890,13 +915,11 @@ func (s *Server) handleSecretsStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
-// secretNameRE bounds which env vars /api/secrets may set or clear to names
-// shaped like credentials. The variables are inherited by every tool subprocess
-// (go, git, ...), so an unrestricted name would let a caller rewrite PATH,
-// GOFLAGS, GIT_*, proxy settings, or WEE_WORKSPACE_ROOT — process control, not a
-// secret.
-var secretNameRE = regexp.MustCompile(`^[A-Z][A-Z0-9_]*_(KEY|TOKEN|AUTH_HEADER|SECRET|PASSWORD)$`)
-
+// secretNameHint explains the bound on the env vars /api/secrets may set or
+// clear: names shaped like credentials. Every other variable is inherited by
+// the commands a workflow runs (go, git, ...), so an unrestricted name would let
+// a caller rewrite PATH, GOFLAGS, GIT_*, proxy settings, or WEE_WORKSPACE_ROOT —
+// process control, not a secret.
 func secretNameHint(name string) string {
 	return fmt.Sprintf("%q is not a credential env var name: use UPPER_SNAKE_CASE ending in _KEY, _TOKEN, _AUTH_HEADER, _SECRET or _PASSWORD", name)
 }
@@ -922,7 +945,7 @@ func (s *Server) handleSetSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	if !secretNameRE.MatchString(req.Name) {
+	if !security.IsCredentialName(req.Name) {
 		http.Error(w, secretNameHint(req.Name), http.StatusBadRequest)
 		return
 	}
@@ -941,7 +964,7 @@ func (s *Server) handleUnsetSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "name is required", http.StatusBadRequest)
 		return
 	}
-	if !secretNameRE.MatchString(name) {
+	if !security.IsCredentialName(name) {
 		http.Error(w, secretNameHint(name), http.StatusBadRequest)
 		return
 	}
@@ -1056,28 +1079,42 @@ func (s *Server) summarize(id string) ExecutionSummary {
 
 // inFlight reports whether a run is still going by its log alone: it has no
 // ExecutionFinished yet, or a resume (after a pause, a decision, or a failure)
-// recorded events after its last one.
+// recorded events after its last one. A raised limit alone starts nothing.
 func inFlight(events []domain.Event) bool {
-	return len(events) == 0 || events[len(events)-1].Type != domain.ExecutionFinished
+	for _, ev := range slices.Backward(events) {
+		if ev.Type != domain.BudgetRaised {
+			return ev.Type != domain.ExecutionFinished
+		}
+	}
+	return true
 }
 
 // summarize derives a run's summary from its events alone. State is the last
-// ExecutionFinished's state while the log ends with it, and "running" otherwise.
+// ExecutionFinished's state, or "running" while the run is in flight.
 func summarize(id string, events []domain.Event) ExecutionSummary {
 	sum := ExecutionSummary{ID: id, State: "running"}
 	var startedAt, finishedAt time.Time
 	var spent runTime
 	var failure *domain.Event
+	ended := false
 	for i, ev := range events {
 		spent.add(ev)
+		if ended && ev.Type != domain.BudgetRaised {
+			ended, failure = false, nil // it went on, and fails again only for a new reason
+		}
 		switch ev.Type {
 		case domain.Failure:
-			// Steps cancelled because another one failed are not the cause.
-			if text, _ := ev.Payload["error"].(string); !strings.Contains(text, "context canceled") {
+			// Neither a step cancelled because another one failed nor one that ends
+			// after the limit stopped the run is the cause.
+			text, _ := ev.Payload["error"].(string)
+			stopped := failure != nil && failure.Type == domain.BudgetExceeded
+			if !stopped && !strings.Contains(text, "context canceled") {
 				failure = &events[i]
 			}
 		case domain.BudgetExceeded, domain.ApprovalRejected:
 			failure = &events[i]
+		case domain.ExecutionFinished:
+			ended = true
 		}
 		switch ev.Type {
 		case domain.ExecutionStarted:

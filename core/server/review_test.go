@@ -279,7 +279,8 @@ func TestApproveWithAnEdit(t *testing.T) {
 
 // TestAnApprovalCanStandForLaterRuns is ADR 0027 at the control plane: an
 // approval of a saved workflow answers in its later runs, also after a restart,
-// until the person takes it back or the step is gone. A copy starts with none.
+// until the person takes it back, or the step is gone or does something else. A
+// copy starts with none.
 func TestAnApprovalCanStandForLaterRuns(t *testing.T) {
 	s, log, _, root := reviewServer(t)
 	runs := 0
@@ -336,17 +337,41 @@ func TestAnApprovalCanStandForLaterRuns(t *testing.T) {
 	}
 	paused := start(domain.ExecutionPaused)
 
-	// The step leaves the workflow and takes its approval along.
-	for _, a := range mustApprovals(t, s, paused) {
-		if got := post(t, ts.URL+"/api/executions/"+paused+"/approvals/"+a.CheckpointID+"/approve", `{"remember":true}`); got != http.StatusAccepted {
-			t.Fatalf("approve = %d, want 202", got)
+	// The approval stays while the step does the same thing. A step that does
+	// something else, or that leaves, takes it along.
+	keep := func(execID string) {
+		t.Helper()
+		for _, a := range mustApprovals(t, s, execID) {
+			if got := post(t, ts.URL+"/api/executions/"+execID+"/approvals/"+a.CheckpointID+"/approve", `{"remember":true}`); got != http.StatusAccepted {
+				t.Fatalf("approve = %d, want 202", got)
+			}
 		}
+		waitForState(t, log, execID, string(domain.ExecutionSucceeded))
 	}
-	waitForState(t, log, paused, string(domain.ExecutionSucceeded))
-	wf.Nodes, wf.Edges = wf.Nodes[:1], []domain.Edge{}
-	libraryCall(t, ts, "PUT", "/api/workflows/fix", librarySaveRequest{Workflow: wf}, http.StatusOK, &entry)
-	if len(entry.Standing) != 0 {
-		t.Fatalf("an approval outlived its step: %+v", entry.Standing)
+	save := func(nodes []domain.Node, edges []domain.Edge) int {
+		t.Helper()
+		next := wf
+		next.Nodes, next.Edges = nodes, edges
+		var saved LibraryEntry
+		libraryCall(t, ts, "PUT", "/api/workflows/fix", librarySaveRequest{Workflow: next}, http.StatusOK, &saved)
+		return len(saved.Standing)
+	}
+	keep(paused)
+	fixer, write := wf.Nodes[0], wf.Nodes[1]
+	other := fixer
+	other.Worker = "fixer@1.0.1"
+	if n := save([]domain.Node{other, write}, wf.Edges); n != 1 {
+		t.Fatalf("standing = %d after a change to another step, want 1", n)
+	}
+	moved := write
+	moved.Tool = &domain.ToolCall{ToolName: "filesystem", Input: map[string]any{"op": "write", "path": "other.txt", "content": "${fixer.content}"}}
+	if n := save([]domain.Node{fixer, moved}, wf.Edges); n != 0 {
+		t.Fatalf("standing = %d after the step writes another file, want 0", n)
+	}
+	save(wf.Nodes, wf.Edges)
+	keep(start(domain.ExecutionPaused))
+	if n := save([]domain.Node{fixer}, []domain.Edge{}); n != 0 {
+		t.Fatalf("standing = %d after its step left, want 0", n)
 	}
 }
 
