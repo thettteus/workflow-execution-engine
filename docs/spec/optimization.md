@@ -58,3 +58,25 @@ limit prevents evaluation, record the limit and reproduction details without cla
 - **Rationale:** Measure whether a fixed choice can handle enough cases to justify further work.
 - **Delivered by:** M2.17. **Verified by:** the [scorecard](../../examples/issue-triage/experiment/README.md)
   and its per-issue [answers](../../examples/issue-triage/experiment/validation.csv).
+
+### REQ-OPT-10 — Comparative evaluation report
+When a routing policy is evaluated on a frozen dataset version, WEE shall divide the held-out cases by
+group into a selection fold and a report fold and choose every threshold and policy parameter on the
+selection fold alone. On the report fold it shall show the always-fallback baseline, the per-case best
+candidate as an upper bound, the cost-quality frontier and the quality drop against the fallback with a
+95% interval. The report shall flag a fold too small to support its interval.
+- **Rationale:** A policy's value is the share of the gap it closes between always paying for the fallback
+  and the best achievable choice. Thresholds chosen on the reported cases overstate it.
+- **Delivered by:** E2. **Verified by:** _pending_.
+
+### REQ-OPT-11 — Escalation on a declared check, with an escalation ledger
+Where a Worker's cascade declares a deterministic check that the workflow already authorizes, when the check
+fails on a tier's output the runtime shall escalate to the next tier as it does for a contract violation.
+For every escalation the run shall record the trigger (contract or check), the tier, the spend of the
+failed attempt and whether the escalated attempt passed. Evaluation reports shall total escalation spend
+and the outcomes that escalations changed. Without a declared check, REQ-ROUTE-02 applies unchanged.
+- **Rationale:** A failing check is a cheap, observed escalation signal. Any predicted routing policy must
+  beat it after its own cost is counted.
+- **Before implementation:** amend [ADR 0018](../adr/0018-model-cascade.md), which escalates on contract
+  violation only.
+- **Delivered by:** E2. **Verified by:** _pending_.
