@@ -248,6 +248,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
 	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
+	s.mux.HandleFunc("GET /api/author/file", s.handleAuthorFile)
 	s.mux.HandleFunc("GET /api/assistant/{kind}", s.handleKeptList)
 	s.mux.HandleFunc("PUT /api/assistant/{kind}/{id}", s.handleKeptSave)
 	s.mux.HandleFunc("DELETE /api/assistant/{kind}/{id}", s.handleKeptDelete)

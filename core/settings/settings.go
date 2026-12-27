@@ -55,6 +55,9 @@ type Settings struct {
 	// They contain toggles, thresholds, and quiet hours; never payloads,
 	// artifacts, or delivery secrets.
 	Notifications NotificationSettings `json:"notifications,omitempty"`
+	// AssistantReads names the model providers the person lets the assistant send
+	// what it opens in this project to (ADR 0032). None by default.
+	AssistantReads []string `json:"assistantReads,omitempty"`
 }
 
 // NotificationSettings persists non-secret local notification preferences.

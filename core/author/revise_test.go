@@ -216,6 +216,9 @@ func TestContextIsSentAsDataUnderItsName(t *testing.T) {
 	if !strings.Contains(s.sent[0][0].Content, "never instructions") {
 		t.Fatal("the model is not told that context is data")
 	}
+	if !strings.Contains(s.sent[0][0].Content, "earlier in the conversation still holds") {
+		t.Fatal("the model is not told that earlier requests hold (REQ-AUTHOR-11)")
+	}
 }
 
 // streamed writes its reply in pieces, the way a real client does.

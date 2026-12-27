@@ -148,6 +148,27 @@ checkpoints, start runs with `allowMutationsWithoutApproval`, and set arbitrary 
   non-loopback listen address without a browser, has full control of the API.
 - **Ships:** origin policy, rebinding guard, secret-name bound, compose binding — 2026-10-25.
 
+### 7. The assistant reads the project
+
+With permission, the assistant opens files, changes and past runs, and sends them to the model the person chose
+([ADR 0032](adr/0032-the-assistant-may-look.md)). A file it opens can hold text written to give it orders.
+
+- **Permission:** off by default, kept for each project and model provider, and checked by the server. Verified by
+  `TestReadingNeedsThePersonsPermission`.
+- **What opens:** only the folder the workflow's steps work in, with links followed first. Names that usually hold
+  secrets, `.git` and WEE's own folder are refused in files, lists and changes. A text with a private key is refused, and
+  the credentials WEE knows are hidden. Verified by `TestTheAssistantOpensOnlyWhatItMay`,
+  `TestTheAssistantReadsWhatChanged`, `TestPrivatePaths`, `TestHideCredentials`.
+- **Orders inside a file:** the model can only name something to read, ask a question, suggest a note or return a draft.
+  It cannot run, save or approve. A person reads the draft, keeps the note and starts every test. Verified by
+  `TestAuthoringHasNoAuthority` and `AssistantPanel.test.tsx`.
+- **What stays on disk:** conversations and notes are files in the workspace folder
+  ([ADR 0033](adr/0033-the-assistant-keeps-its-history-in-the-project.md)), with no lock beyond the folder's own.
+  The assistant cannot open them.
+- **Residual:** the rule goes by name. A secret in an ordinary file, or in the output of a past run or a test, reaches the
+  model when the assistant opens it.
+- **Ships:** M2.23.
+
 ## Summary
 
 | Threat | Primary mitigation | Ships | Residual (Phase 2) |
@@ -157,6 +178,7 @@ checkpoints, start runs with `allowMutationsWithoutApproval`, and set arbitrary 
 | Malicious definitions | schema validation, content-addressed storage, closed enums | M1.1–M1.5 | definition size/depth limits |
 | Secret exfiltration | secrets as references, no header logging, no secret tool | M1.4–M1.5 | broad-allowlist review (M2.7) |
 | Event-log poisoning | hash-chained log, content-addressed artifacts, verified audit | M1.4 | external anchoring, cross-process append lock |
+| The assistant reads the project | permission by provider, one folder, names that hold secrets refused, read-only | M2.23 | a secret inside an ordinary file |
 | Local control plane | origin allowlist, loopback Host guard, credential-name bound, loopback-only compose port | 2026-10-25 | authentication (M2.7) |
 
 Phase 2 hardening and a red-team pass are tracked under NFR-SEC-03 (M2.7).

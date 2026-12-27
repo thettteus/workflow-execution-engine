@@ -81,14 +81,14 @@ type entry struct {
 	Size  int64  `json:"size"`
 }
 
-// Execute dispatches on op. Every op resolves its path through safePath first,
+// Execute dispatches on op. Every op resolves its path through Resolve first,
 // so a traversal or escape fails before any I/O.
 func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {
 		return nil, fmt.Errorf("filesystem: decode input: %w", err)
 	}
-	abs, err := t.safePath(req.Path)
+	abs, err := t.Resolve(req.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +154,7 @@ func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 // writeDiff is the review diff of a write against the file as it is now, or ""
 // when the path is unsafe, unreadable, binary, or too large to show.
 func (t *Tool) writeDiff(rel, content string) string {
-	path, err := t.safePath(rel)
+	path, err := t.Resolve(rel)
 	if err != nil || len(content) > maxDiffBytes || strings.ContainsRune(content, 0) {
 		return ""
 	}
@@ -165,12 +165,13 @@ func (t *Tool) writeDiff(rel, content string) string {
 	return unifiedDiff(rel, string(before), content)
 }
 
-// safePath resolves rel against the root and rejects anything that would escape
+// Resolve resolves rel against the root and rejects anything that would escape
 // it. It rejects absolute inputs outright (the tool's contract is
 // workspace-relative paths), neutralizes "." / ".." via Clean, and follows
 // symlinks on the longest existing prefix so a symlink pointing outside the root
-// cannot be used as an escape hatch.
-func (t *Tool) safePath(rel string) (string, error) {
+// cannot be used as an escape hatch. The assistant reads the project through it too
+// (ADR 0032).
+func (t *Tool) Resolve(rel string) (string, error) {
 	if filepath.IsAbs(rel) {
 		return "", fmt.Errorf("filesystem: path %q must be relative to the workspace root", rel)
 	}
