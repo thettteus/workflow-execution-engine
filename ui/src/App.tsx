@@ -9,6 +9,8 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 
+import { connectHistory } from './assistantHistory'
+import { connectNotes } from './assistantNotes'
 import { propose, useAssistant } from './assistantStore'
 import { useWorkspaceView } from './browserHistory'
 import { AssistantPanel } from './components/AssistantPanel'
@@ -86,6 +88,8 @@ export default function App() {
       connectWorkspacePersistence(serverUrl, replace),
       // Of the documents that were just opened.
       connectSessions(serverUrl),
+      connectHistory(serverUrl),
+      connectNotes(serverUrl),
     ]
     return () => stops.forEach((stop) => stop())
   }, [serverUrl])
@@ -379,6 +383,13 @@ export default function App() {
       showView('workflow')
       showReview()
     })
+  }
+
+  /** The step the assistant names, on the canvas with its settings. */
+  function showStep(id: string) {
+    leavePage()
+    openView('workflow')
+    selectNode(id)
   }
 
   async function openSavedWorkflow(id: string, prepare: boolean) {
@@ -680,6 +691,8 @@ export default function App() {
         onOpen={() => showAssistant(true)}
         onClose={() => showAssistant(false)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenStep={showStep}
+        onOpenRun={openNoticed}
       />
       <CommandPalette
         open={paletteOpen}

@@ -129,7 +129,7 @@ export const fieldArtifact = (field: string, text: string) =>
 export const isLong = (text: string) => text.includes('\n') || text.length > 160
 
 /** `titled` is for a name that says what the text is for, and is not a file's. */
-function textArtifact(name: string | undefined, text: string, titled = false): Artifact {
+export function textArtifact(name: string | undefined, text: string, titled = false): Artifact {
   const type = titled ? undefined : name?.split('.').pop()?.toLowerCase()
   // One with only plain characters in it arrives as text.
   if (/^%PDF-\p{ASCII}*$/u.test(text)) return binary(name, btoa(text), 'application/pdf')

@@ -202,6 +202,8 @@ export interface Settings {
   templatePaths?: string[]
   connections?: Connection[]
   notifications?: NotificationSettings
+  /** Model providers the assistant may send what it opens in this project to. */
+  assistantReads?: string[]
 }
 
 export interface NotificationSettings {

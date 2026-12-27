@@ -855,4 +855,5 @@ The step settings shall offer Test step, which starts a step test (REQ-CTRL-10) 
 will use: workflow inputs, the source of the upstream outputs, and, for an AI step, the model and the step's
 cost limit. When the test finishes, the UI shall show its output in the step output viewer (REQ-UI-39) and
 link to its record.
-- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted.
+- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted. The assistant offers the same test for the steps of
+  a draft it saved (REQ-AUTHOR-17, M2.23).

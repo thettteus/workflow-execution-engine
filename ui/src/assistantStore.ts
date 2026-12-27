@@ -1,8 +1,9 @@
 // The assistant's conversations. Each saved workflow has its own, with its own
 // message, target and requests, and one more describes a new workflow. They
 // live outside the panel: a request goes on while the person works on something
-// else, two workflows can have one each at the same time, and a reload brings
-// every conversation back.
+// else, and two workflows can have one each at the same time. What was said is
+// kept in the project (assistantHistory.ts); this browser keeps the message
+// being written and which conversation is on screen.
 
 import { create } from 'zustand'
 
@@ -13,12 +14,16 @@ import {
   draftWorkflow,
   type AuthorDraft,
   type AuthorProgress,
+  type OpenedThing,
 } from './liveClient'
 
 // Enough for a large workflow and its retries. The server stops there.
 const MAX_TOKENS = 30000
-const STORED = 'wee.assistant-conversations'
-const KEPT = 30
+// Each time the model reads something, the whole request is sent again.
+const MAX_TOKENS_LOOKING = 120000
+const WRITING = 'wee.assistant-writing'
+/** Where the browser kept whole conversations before the project did. */
+export const BEFORE = 'wee.assistant-conversations'
 // How often the words on screen follow the model, in ms.
 const PACE = 80
 
@@ -35,6 +40,14 @@ export interface Attempt {
   wrote: number
   tokens?: number
   costUsd?: number
+  /** What it asked to read, when it did that instead of answering. */
+  opened?: OpenedThing[]
+  /** What it said it will do, with that. */
+  plan?: string[]
+  /** What earlier requests opened, sent again as it was then. */
+  known?: OpenedThing[]
+  /** How much there was of each part of what was sent. */
+  parts?: { name: string; bytes: number }[]
   /** What WEE found in the answer. None means it passed. */
   problems?: string[]
   messages?: { role: string; content: string }[]
@@ -70,19 +83,42 @@ export interface Turn {
   carries?: Worker[]
   /** Replaced means a later draft continues this one. */
   outcome?: 'saving' | 'saved' | 'discarded' | 'replaced'
+  savedAt?: number
+  /** What the person did about the note it suggested. */
+  noted?: 'kept' | 'no'
+  /** The steps it changed, once saved, and the last test of each. */
+  changed?: string[]
+  tests?: StepTest[]
 }
+
+/** A step the person tested alone (assistantTests.ts). */
+export interface StepTest {
+  step: string
+  run: string
+  /** Unset while it runs. A paused test waits for an approval. */
+  state?: string
+  costUsd?: number
+  error?: string
+  /** The start of what it returned. */
+  output?: string
+}
+
+/** What goes with a request besides the workflow, and can be left out. */
+export type Extra = 'run' | 'edits' | 'notes' | 'conversation' | 'opened'
 
 export interface Conversation {
   id: string
   server: string
   /** The saved workflow it is about. Unset while it describes a new one. */
   libraryId?: string
+  /** Given by the person. Without one it goes by its first request. */
+  name?: string
   /** The message being written. */
   text: string
   /** The one step the next request may change. */
   step?: string
   /** Context the person left out of the next request. */
-  without: ('run' | 'edits')[]
+  without: Extra[]
   turns: Turn[]
   at: number
 }
@@ -97,21 +133,24 @@ export interface AssistantState {
   current: Record<string, string | undefined>
   /** Steps a saved draft just changed, for the canvas to point at. */
   landed?: { libraryId: string; steps: string[] }
+  /** Why the project does not have the last of what was said. */
+  unsaved?: string
 }
 
-const blank: Pick<Conversation, 'text' | 'without' | 'turns'> = {
+export const blank: Pick<Conversation, 'text' | 'without' | 'turns'> = {
   text: '',
   without: [],
   turns: [],
 }
 const running = new Map<string, AbortController>()
-let made = 0
-const newId = () => `${Date.now().toString(36)}-${made++}`
+// Two windows of the same project never make the same one.
+const newId = () =>
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 
 const keyOf = (server: string, libraryId?: string) =>
   JSON.stringify([server, libraryId ?? null])
 
-export const useAssistant = create<AssistantState>(() => stored())
+export const useAssistant = create<AssistantState>(() => written())
 
 /** The conversation on screen for a workflow, or for a new one. */
 export function conversationOf(
@@ -126,7 +165,7 @@ export function conversationOf(
 export const workingTurn = (c?: Pick<Conversation, 'turns'>) =>
   c?.turns.find((t) => t.state === 'working')
 
-const isPending = (t: Turn) =>
+export const isPending = (t: Turn) =>
   Boolean(t.result?.draft && !t.result.unchanged) &&
   (!t.outcome || t.outcome === 'saving')
 
@@ -192,7 +231,7 @@ export function edit(
   })
 }
 
-function editTurn(
+export function editTurn(
   conversation: string,
   turn: string,
   change: (t: Turn) => Partial<Turn>,
@@ -244,7 +283,7 @@ export function show(c: Conversation) {
   }))
 }
 
-/** Forgets a conversation and stops what it is doing. */
+/** Takes a conversation off the page and stops what it is doing. */
 export function remove(c: Conversation) {
   for (const turn of c.turns) running.get(turn.id)?.abort()
   useAssistant.setState((s) => ({
@@ -254,7 +293,13 @@ export function remove(c: Conversation) {
 
 export const stop = (turn: Turn) => running.get(turn.id)?.abort()
 
-/** What was said before, for a model that reads one request at a time. */
+// Requests told in full, and the characters shared by all the ones before them.
+const RECENT = 10
+const OLDER_CHARS = 12000
+
+/** What was said before, for a model that reads one request at a time. The last
+ *  requests are whole. Of each one before them it keeps what the person asked and
+ *  decided, shorter as there are more of them, so none is ever left out. */
 export function saidBefore(turns: Turn[]) {
   const ends: Partial<Record<string, string>> = {
     saved: 'The person saved this draft.',
@@ -262,22 +307,42 @@ export function saidBefore(turns: Turn[]) {
     stopped: 'The person stopped this request.',
     failed: 'This request failed.',
   }
+  const older = Math.max(0, turns.length - RECENT)
+  const most = Math.max(80, Math.min(600, Math.floor(OLDER_CHARS / (older || 1))))
   return turns
-    .slice(-10)
-    .map((t) => {
+    .map((t, i) => {
+      const old = i < older
+      const text = old && t.text.length > most ? `${t.text.slice(0, most)}…` : t.text
       const changes = (t.result?.changes ?? [])
         .map((c) => `${c.op} ${c.target}${c.detail ? `: ${c.detail}` : ''}`)
         .join('; ')
       return [
-        `Person${t.step ? ` (about the step ${t.step})` : ''}: ${t.text}`,
-        t.result?.reply && `Assistant: ${t.result.reply}`,
-        changes && !t.result?.unchanged && `Changed: ${changes}`,
+        `Person${t.step ? ` (about the step ${t.step})` : ''}: ${text}`,
+        !old && t.result?.reply && `Assistant: ${t.result.reply}`,
+        !old &&
+          t.result?.ask &&
+          `Assistant asked: ${t.result.ask.question} (${t.result.ask.options.join(' / ')})`,
+        !old && changes && !t.result?.unchanged && `Changed: ${changes}`,
         ends[t.outcome ?? t.state],
       ]
         .filter(Boolean)
         .join('\n')
     })
     .join('\n\n')
+}
+
+const REMEMBERED = 8
+
+/** What the requests before opened, each once, the last ones. The server opens
+ *  them again: a file may have changed since. */
+export function openedBefore(turns: Turn[]) {
+  const all = new Map<string, OpenedThing>()
+  for (const thing of turns.flatMap((t) => t.attempts).flatMap((a) => a.opened ?? [])) {
+    if (thing.refused || !thing.of) continue
+    all.delete(thing.name)
+    all.set(thing.name, thing)
+  }
+  return [...all.values()].slice(-REMEMBERED)
 }
 
 export interface Ask {
@@ -288,6 +353,10 @@ export interface Ask {
   context?: { name: string; content: string }[]
   /** AI steps changed on screen and not saved yet. */
   edits?: { step: string; worker: Worker }[]
+  /** The person lets this model read the project first. */
+  look?: boolean
+  /** What the person left out of what was said and opened before. */
+  without?: Extra[]
   /** The request this one repeats, which leaves the conversation. */
   again?: Turn
   /** Saves what is on screen first, so AI starts from it. */
@@ -327,7 +396,11 @@ export async function ask(server: string, libraryId: string | undefined, a: Ask)
   let end: Partial<Turn>
   try {
     if (!from) await a.before?.()
-    const said = saidBefore(before)
+    const left = a.without ?? []
+    const said = left.includes('conversation') ? '' : saidBefore(before)
+    const known = left.includes('opened')
+      ? []
+      : openedBefore(before).flatMap(({ of }) => of ?? [])
     const result = await draftWorkflow(
       server,
       {
@@ -336,7 +409,10 @@ export async function ask(server: string, libraryId: string | undefined, a: Ask)
         // A local model needs no key, and what its steps read stays here. Left to
         // choose, it names a hosted one.
         executionModel: a.model.provider.startsWith('local-') ? a.model : undefined,
-        maxTokens: MAX_TOKENS,
+        maxTokens: a.look ? MAX_TOKENS_LOOKING : MAX_TOKENS,
+        look: a.look || undefined,
+        known: a.look && known.length ? known : undefined,
+        talks: true,
         libraryId,
         step: a.step,
         draft: from?.draft,
@@ -432,6 +508,8 @@ function follower(conversation: string, turn: string) {
             thought: 0,
             wrote: 0,
             messages,
+            known: p.opened,
+            parts: p.parts,
           },
         ],
       }))
@@ -447,6 +525,8 @@ function follower(conversation: string, turn: string) {
           costUsd: (p.costUsd ?? 0) - spent((a) => a.costUsd),
         }
       })
+    } else if (p.kind === 'opened') {
+      last(() => ({ opened: p.opened ?? [], plan: p.plan }))
     } else {
       last(() => ({ problems: p.problems ?? [] }))
     }
@@ -480,8 +560,9 @@ export async function save(c: Conversation) {
   }))
   try {
     const entry = await acceptDraft(c.server, turn.result, c.libraryId)
-    editTurn(c.id, turn.id, () => ({ outcome: 'saved' }))
-    const landed = { libraryId: entry.id, steps: changedSteps(turn.result) }
+    const changed = changedSteps(turn.result)
+    editTurn(c.id, turn.id, () => ({ outcome: 'saved', savedAt: Date.now(), changed }))
+    const landed = { libraryId: entry.id, steps: changed }
     useAssistant.setState((s) => ({
       landed,
       // A new workflow keeps its conversation once it has a place to live.
@@ -538,69 +619,52 @@ export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
 
-function stored(): AssistantState {
+type Writing = Omit<Conversation, 'turns' | 'name'>
+
+/** What this browser had: the messages being written, without what was said. */
+function written(): AssistantState {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORED) ?? '') as AssistantState
+    const { current, conversations } = JSON.parse(
+      localStorage.getItem(WRITING) ?? localStorage.getItem(BEFORE) ?? '',
+    ) as { current: AssistantState['current']; conversations: Writing[] }
     return {
       asked: 0,
-      current: saved.current,
-      conversations: saved.conversations.map((c) => ({
-        ...c,
-        turns: c.turns.map((t) => ({
-          ...t,
-          state: t.state === 'working' ? 'interrupted' : t.state,
-          outcome: t.outcome === 'saving' ? undefined : t.outcome,
-        })),
-      })),
+      current,
+      conversations: conversations.map((c) => ({ ...c, turns: [] })),
     }
   } catch {
     return { asked: 0, conversations: [], current: {} }
   }
 }
 
-/** What outlives the page: not the raw words, and no draft already decided on. */
-const slim = (t: Turn): Turn => ({
-  ...t,
-  partial: undefined,
-  carries: undefined,
-  attempts: t.attempts.map((a) => ({
-    ...a,
-    messages: undefined,
-    thinking: undefined,
-    text: undefined,
-  })),
-  follows: isPending(t) ? t.follows : undefined,
-  result:
-    t.result && !isPending(t)
-      ? { ...t.result, draft: undefined, base: undefined }
-      : t.result,
-})
-
 let writing: ReturnType<typeof setTimeout> | undefined
 
-// shortcut: two windows on the same server keep only the last one's
-// conversations; store them on the server if people work that way.
 function write() {
   clearTimeout(writing)
   writing = undefined
   const { conversations, current } = useAssistant.getState()
-  const latest = conversations.toSorted((a, b) => b.at - a.at)
-  // A full storage keeps fewer of them.
-  for (let keep = KEPT; keep > 0; keep = Math.floor(keep / 2))
-    try {
-      localStorage.setItem(
-        STORED,
-        JSON.stringify({
-          current,
-          conversations: latest
-            .slice(0, keep)
-            .map((c) => ({ ...c, turns: c.turns.map(slim) })),
-        }),
-      )
-      return
-    } catch {
-      // Try again with half of them.
-    }
+  const shown = new Set(Object.values(current))
+  try {
+    localStorage.setItem(
+      WRITING,
+      JSON.stringify({
+        current,
+        conversations: conversations
+          .filter((c) => c.text || shown.has(c.id))
+          .map(({ id, server, libraryId, text, step, without, at }): Writing => ({
+            id,
+            server,
+            libraryId,
+            text,
+            step,
+            without,
+            at,
+          })),
+      }),
+    )
+  } catch {
+    // Full or not allowed: the message lasts until the page closes.
+  }
 }
 
 useAssistant.subscribe(() => {

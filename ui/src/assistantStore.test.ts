@@ -10,12 +10,14 @@ import {
   editDraft,
   pendingTurn,
   save,
+  saidBefore,
   show,
   startNew,
   stop,
   useAssistant,
   workingTurn,
   type Ask,
+  type Turn,
 } from './assistantStore'
 import * as liveClient from './liveClient'
 
@@ -202,23 +204,37 @@ describe('assistant conversations', () => {
     expect(assistantOnStep(useAssistant.getState(), server, 'issues', step)).toBeUndefined()
   })
 
-  it('comes back after a reload, without the raw words', async () => {
+  it('keeps the first requests of a long conversation (REQ-AUTHOR-11)', () => {
+    const turn = (text: string, more: Partial<Turn> = {}) =>
+      ({ id: text, text, target: 'W', with: [], model: 'm', startedAt: 0, state: 'done', attempts: [], result: draftOf(`Reply to ${text}`), ...more }) as Turn
+    const many = Array.from({ length: 40 }, (_, i) => turn(`Request ${i}.`))
+    const said = saidBefore([turn('Always answer in French.', { outcome: 'saved' }), turn('Use Slack.', { outcome: 'discarded' }), ...many])
+    expect(said).toContain('Person: Always answer in French.\nThe person saved this draft.')
+    expect(said).toContain('Person: Use Slack.\nThe person discarded this draft.')
+    for (const { text } of many) expect(said).toContain(text)
+    // Only the last ones come with what the assistant said and changed.
+    expect(said).not.toContain('Reply to Request 29.')
+    expect(said).toContain('Reply to Request 30.')
+
+    const long = Array.from({ length: 60 }, (_, i) => turn(`${i}: ${'x'.repeat(5000)}`, { result: undefined }))
+    expect(saidBefore(long).length).toBeLessThan(65_000)
+    expect(saidBefore(long)).toContain('Person: 0: xxx')
+  })
+
+  it('keeps the message being written in the browser, and nothing that was said', async () => {
     const calls = model_()
-    const done = ask(server, 'a', request('Fix.'))
+    const done = ask(server, 'a', request('Fix the private thing.'))
     await vi.waitFor(() => expect(calls).toHaveLength(1))
-    calls[0].say({ kind: 'sent', attempt: 1, attempts: 3, messages: [{ role: 'user', content: 'a private file' }] })
     calls[0].end(draftOf('Done.'))
     await done
-    void ask(server, 'b', request('Working on it.'))
     edit(server, 'c', () => ({ text: 'Not sent yet' }))
     window.dispatchEvent(new Event('pagehide'))
-    expect(localStorage.getItem('wee.assistant-conversations')).not.toContain('a private file')
+    expect(localStorage.getItem('wee.assistant-writing')).not.toContain('private thing')
 
     vi.resetModules()
     const again = await import('./assistantStore')
     const back = (id: string) => again.conversationOf(again.useAssistant.getState(), server, id)
-    expect(again.pendingTurn(back('a'))?.result?.draft).toEqual(draftOf('').draft)
-    expect(back('b')?.turns[0]).toMatchObject({ text: 'Working on it.', state: 'interrupted' })
+    expect(back('a')?.turns).toEqual([])
     expect(back('c')?.text).toBe('Not sent yet')
   })
 })

@@ -10334,18 +10334,237 @@ select.value-select:not([multiple], [size]) {
   border-radius: 15px;
 }
 
-.assistant-header .step-menu-button {
+.assistant .step-menu-button {
   width: 32px;
   height: 32px;
 }
 
-/* What was asked, not one word of it: it takes two lines, then is cut. The list
-   hangs from the header, so it is never wider than the panel. */
-.assistant-header .step-menu {
+/* From one request to another. The names in the list take two lines, then are
+   cut. The list hangs from the bar, so it is never wider than the panel. */
+.assistant-moves {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 10px 4px;
+  color: var(--color-text-muted);
+  font-size: 12px;
+
+  & > span {
+    flex: 1;
+  }
+
+  & > .btn {
+    min-height: 28px;
+    padding-inline: 10px;
+    border-radius: 14px;
+    font-size: 12px;
+  }
+
+  & > .toolbar-icon-button svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+  }
+}
+
+.assistant-unsaved {
+  margin: 0 16px 8px;
+  color: var(--color-danger);
+  font-size: 12px;
+}
+
+/* Over the conversation, which stays where it was under it. */
+.assistant-history {
+  position: absolute;
+  z-index: 2;
+  inset: 56px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 16px 0;
+  background: var(--color-surface);
+
+  & h3 {
+    padding: 12px 0 4px;
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-inline: -8px;
+    border-radius: var(--radius-sm);
+  }
+
+  & li:is(:hover, :focus-within, [data-current='true']) {
+    background: var(--color-surface-muted);
+  }
+
+  & li > button:not(.toolbar-icon-button) {
+    display: grid;
+    flex: 1;
+    gap: 2px;
+    min-width: 0;
+    padding: 8px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  & li > button:not(.toolbar-icon-button) > span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+  }
+
+  & li small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  & li > form {
+    display: flex;
+    flex: 1;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  & li > form > input {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.assistant-history-list {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 16px;
+  overflow-y: auto;
+  font-size: 14px;
+}
+
+.assistant-notes {
+  & > p {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  & li {
+    padding-inline: 8px;
+  }
+
+  & li > p {
+    flex: 1;
+    min-width: 0;
+    padding-block: 8px;
+    overflow-wrap: anywhere;
+  }
+
+  & .toolbar-icon-button svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+  }
+
+  & form {
+    display: grid;
+    flex: 1;
+    justify-items: start;
+    gap: 6px;
+    padding: 8px 3px;
+  }
+
+  & textarea {
+    width: 100%;
+    resize: vertical;
+  }
+}
+
+/* Each answer is a line of its own: some are whole sentences. */
+.assistant-choices {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+
+  & > .btn {
+    height: auto;
+    min-height: 34px;
+    padding: 7px 14px;
+    border-radius: 17px;
+    text-align: left;
+    white-space: normal;
+  }
+
+  & > small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+}
+
+.assistant-suggested {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+
+  & small {
+    display: block;
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  & [role='alert'] {
+    color: var(--color-danger);
+    font-size: 12px;
+  }
+}
+
+.assistant-test {
+  display: grid;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+
+  & pre {
+    max-height: 240px;
+    overflow: auto;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.assistant-trace > .assistant-plan {
+  padding-left: 20px;
+  list-style: decimal;
+}
+
+.assistant-mention {
+  border-radius: 4px;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-border-strong);
+  text-underline-offset: 3px;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+.assistant-moves .step-menu {
   position: static;
 }
 
-.assistant-header .step-menu-list {
+.assistant-moves .step-menu-list {
   top: calc(100% - 6px);
   right: 10px;
   width: min(300px, 100% - 20px);
@@ -10353,7 +10572,7 @@ select.value-select:not([multiple], [size]) {
   overflow-y: auto;
 }
 
-.assistant-header .step-menu-list span {
+.assistant-moves .step-menu-list span {
   display: -webkit-box;
   min-width: 0;
   overflow: hidden;
@@ -10765,6 +10984,7 @@ select.value-select:not([multiple], [size]) {
 .assistant-next {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 
@@ -10829,7 +11049,8 @@ select.value-select:not([multiple], [size]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 4px;
-  padding: 10px;
+  position: relative;
+  padding: 8px 10px 10px;
   border: 1px solid var(--color-border);
   border-radius: 20px;
   background: color-mix(in srgb, var(--color-surface-muted) 55%, var(--color-surface));
@@ -10848,14 +11069,14 @@ select.value-select:not([multiple], [size]) {
 
 .assistant-box textarea {
   width: 100%;
-  min-height: 46px;
+  min-height: 58px;
   max-height: min(220px, 30dvh);
-  padding: 2px 6px;
+  padding: 2px 6px 6px;
   field-sizing: content;
   resize: none;
   outline: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.5;
 }
 
@@ -10863,25 +11084,22 @@ select.value-select:not([multiple], [size]) {
   color: var(--color-text-subtle);
 }
 
-/* Who the request changes is part of the message, not a setting beside it. */
+/* What the request changes: one quiet line over the message. */
 .assistant-target {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 2px 2px 8px;
-  font-size: 13px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding-inline: 6px;
+  color: var(--color-text-muted);
+  font-size: 12px;
   line-height: 1.4;
-}
-
-.assistant-target > div {
-  flex: 1;
-  min-width: 0;
 }
 
 .assistant-target label {
   display: flex;
+  flex: 0 1 auto;
   align-items: center;
-  gap: 5px;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -10892,13 +11110,12 @@ select.value-select:not([multiple], [size]) {
   min-width: 0;
   max-width: 100%;
   height: 24px;
-  margin-block: -3px;
-  padding-inline: 7px 24px;
+  padding-inline: 5px 22px;
   border-radius: 7px;
   background-color: transparent;
   color: var(--color-text);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   text-overflow: ellipsis;
   cursor: pointer;
 }
@@ -10907,60 +11124,138 @@ select.value-select:not([multiple], [size]) {
   background-color: var(--color-surface-muted);
 }
 
-.assistant-target small {
-  display: block;
-  color: var(--color-text-muted);
+.assistant-target small:not(.sr-only) {
+  flex-basis: 100%;
   font-size: 12px;
 }
 
-.assistant-target > .step-icon {
-  animation: view-in 220ms cubic-bezier(0.32, 0.72, 0, 1);
+.assistant-target .toolbar-icon-button {
+  width: 24px;
+  height: 24px;
 }
 
-/* What goes with the message besides the workflow. */
+.assistant-target .toolbar-icon-button svg {
+  width: 12px;
+  height: 12px;
+}
+
+/* What goes with the message, behind one button of the bar. */
 .assistant-sends {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 0 2px 8px;
+  flex: none;
 }
 
-.assistant-sends button {
+.assistant-sends > button {
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: 100%;
-  padding: 3px 10px 3px 7px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-surface);
+  height: 32px;
+  padding-inline: 8px 10px;
+  border-radius: 16px;
+  color: var(--color-text-muted);
   font-size: 12px;
-  text-align: left;
   cursor: pointer;
 }
 
-.assistant-sends button:hover {
-  border-color: var(--color-border-strong);
-}
-
-.assistant-sends button[aria-pressed='false'] {
-  border-style: dashed;
-  background: transparent;
-  color: var(--color-text-subtle);
-  text-decoration: line-through;
+.assistant-sends > button:is(:hover, [aria-expanded='true']) {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
 .assistant-sends .icon {
   flex: none;
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
-.assistant-sends button > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.assistant-sends > div {
+  position: absolute;
+  z-index: 3;
+  inset-inline: 0;
+  bottom: calc(100% + 6px);
+  display: grid;
+  max-height: 50dvh;
+  padding: 6px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+
+  & > p {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 12px;
+    padding: 6px 8px;
+    font-weight: 600;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  & > button {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  & > button:hover {
+    background: var(--color-surface-muted);
+  }
+
+  & > button > i {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 4px;
+  }
+
+  & > button > i .icon {
+    width: 12px;
+    height: 12px;
+  }
+
+  & > button > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & > button[aria-pressed='false'] > span {
+    color: var(--color-text-muted);
+  }
+}
+
+/* What the model may read by itself, and where that goes. */
+.assistant-look {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+  padding: 10px 8px 6px;
+  border-top: 1px solid var(--color-border);
+  line-height: 1.4;
+}
+
+.assistant-look small {
+  grid-column: 1 / -1;
+}
+
+.assistant-look small[role='alert'] {
+  color: var(--color-danger);
 }
 
 .assistant-bar {
@@ -11024,13 +11319,8 @@ select.value-select:not([multiple], [size]) {
     height: 46px;
   }
 
-  .assistant :is(.assistant-note, .assistant-target small) {
+  .assistant .assistant-note {
     display: none;
-  }
-
-  .assistant-target {
-    align-items: center;
-    padding-bottom: 2px;
   }
 
   .assistant-box textarea {
@@ -11038,7 +11328,7 @@ select.value-select:not([multiple], [size]) {
   }
 
   /* On one line, which scrolls. */
-  .assistant :is(.assistant-ideas, .assistant-sends) {
+  .assistant .assistant-ideas {
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;

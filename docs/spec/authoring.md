@@ -54,10 +54,25 @@ Where the person allowed it for the chosen model provider in that project, the a
 - **Rationale:** an assistant that never saw the file or the run could only guess, and what it opens goes to the model the person chose.
 - **Delivered by:** M2.23 ([ADR 0032](../adr/0032-the-assistant-may-look.md), proposed). **Verified by:** `TestTheModelLooksBeforeItAnswers`, `TestLookingHasLimits`, `TestARoundFitsInTheBudget`, `TestAModelThatMayNotLookGetsNothing` (core/author), `TestTheAssistantOpensOnlyWhatItMay`, `TestTheAssistantReadsWhatChanged`, `TestTheAssistantReadsPastRunsOfThisWorkflowOnly`, `TestTheAssistantSearchesTheProject`, `TestReadingNeedsThePersonsPermission` (core/server), `TestPrivatePaths`, `TestHideCredentials` (core/security), `AssistantPanel.test.tsx`.
 
+### REQ-AUTHOR-11 — A long conversation keeps its start
+Each request shall carry the conversation before it. The last ten requests shall go with what the assistant said and changed. Of every earlier one WEE shall send what the person asked, cut when it is long, and whether they saved or discarded the draft. The model shall be told that what the person asked for still holds unless they changed it later.
+- **Rationale:** only the last ten requests were sent, so a rule the person gave at the start stopped holding without a word.
+- **Delivered by:** M2.23. **Verified by:** `assistantStore.test.ts`, `TestContextIsSentAsDataUnderItsName` (core/author).
+
 ### REQ-AUTHOR-12 — Conversations stay with the project
 WEE shall keep each conversation with the assistant in the workspace folder, as one file: requests, answers, decisions, times, tokens and cost. When two windows wrote the same conversation, WEE shall keep the requests of both. The person shall be able to find a conversation by its words, name it, open it at the request that has them, and delete it. A new conversation shall delete nothing. If a conversation cannot be kept, then the assistant shall say so.
 - **Rationale:** the browser kept thirty conversations for all projects, two windows overwrote each other, and another browser had none.
 - **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `assistantHistory.test.ts`, `AssistantPanel.test.tsx`.
+
+### REQ-AUTHOR-13 — Moving inside a conversation
+The assistant shall let the person go to the request before or after, to any request from a list, to the draft that waits and to the end, also with the keyboard. When an answer names a step of the open workflow, or a file or run the assistant opened, the name shall open it. A file shall open under the rules of REQ-AUTHOR-10.
+- **Rationale:** in a long conversation, the draft that waits and the reason for it are many screens apart.
+- **Delivered by:** M2.23. **Verified by:** `core/mentions.test.ts`, `AssistantPanel.test.tsx`, `TestAFileOpensForThePersonToo` (core/server).
+
+### REQ-AUTHOR-14 — What each request carries
+Before a request is sent, the assistant shall show, one press from the message, what goes with it besides the workflow and about how much of it there is, and let the person leave out each part: the last run, unsaved edits, notes, the conversation and what was opened before. That the model may look at the project (REQ-AUTHOR-10) shall always be on screen beside the message. A request shall carry the last eight things that the conversation opened, up to 30,000 bytes, read again as they are now. The record of the request shall show the size of each part sent.
+- **Rationale:** the person pays for what is sent. Without what was opened before, a second question opened the same file again, or was answered from memory.
+- **Delivered by:** M2.23. **Verified by:** `TestWhatWasOpenedStaysKnown` (core/author), `assistantStore.test.ts`, `AssistantPanel.test.tsx`.
 
 ### REQ-AUTHOR-15 — Notes that hold in every conversation
 WEE shall keep up to twenty notes of up to 300 characters for a project, and send them with every request of the assistant unless the person leaves them out. The assistant may suggest a note. WEE shall keep a note only when the person asks for it, and the person shall be able to change it first, edit it later and delete it.
@@ -68,3 +83,8 @@ WEE shall keep up to twenty notes of up to 300 characters for a project, and sen
 While the assistant looks (REQ-AUTHOR-10), it may say its plan, and the person shall see it. Where a person reads the answer, the assistant may ask one question with two to four choices instead of a draft. A choice, or the person's own words, shall go as the next request. A caller that nobody reads, such as `wee draft`, shall get no question.
 - **Rationale:** a wrong guess costs a whole draft. A question costs one line.
 - **Delivered by:** M2.23. **Verified by:** `TestTheModelPlansAndAsks` (core/author), `AssistantPanel.test.tsx`.
+
+### REQ-AUTHOR-17 — Test what changed, and correct it
+When a draft is saved, the assistant shall offer to test each step it changed (REQ-CTRL-10), and say the model, the cost limit and the run whose results the test uses, or why the step cannot be tested. A test shall start only when the person asks for it. When it ends, the assistant shall show how, what the step returned and what it cost. The result shall go to the model once: by itself where the person allowed REQ-AUTHOR-10 for that provider, and otherwise only when the person sends it. A correction shall be a draft like any other.
+- **Rationale:** a draft that passed every check can still give a wrong answer. Only running the step shows it.
+- **Delivered by:** M2.23. **Verified by:** `AssistantPanel.test.tsx`, `TestAStepRunsAlone` (core/server).
