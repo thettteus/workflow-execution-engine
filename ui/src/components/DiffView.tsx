@@ -69,16 +69,19 @@ export type EditFile = (name: string, text: string) => string | undefined
 export function DiffFiles({
   files,
   onEdit,
+  plain = false,
 }: {
   files: FileChange[]
   onEdit?: EditFile
+  /** Only the changes, where the room is small and their number is beside. */
+  plain?: boolean
 }) {
   const canPreview =
     files.length > 0 &&
     files.every(({ type, after }) => type !== 'delete' && after !== undefined)
   // A new file has nothing to compare with: it opens as it reads.
   const [chosen, setView] = useState<View>(
-    canPreview && files.every(({ type }) => type === 'add') ? 'preview' : 'unified',
+    !plain && canPreview && files.every(({ type }) => type === 'add') ? 'preview' : 'unified',
   )
   const view = chosen === 'preview' && !canPreview ? 'unified' : chosen
   // The files while one is written in: it stays, even once nothing in it differs.
@@ -92,7 +95,7 @@ export function DiffFiles({
     return <p className="token-muted">Nothing is different.</p>
   return (
     <div className="diff-view">
-      <div className="diff-toolbar">
+      {!plain && <div className="diff-toolbar">
         <p>
           <b>
             {files.length} changed {files.length === 1 ? 'file' : 'files'}
@@ -115,7 +118,7 @@ export function DiffFiles({
               </button>
             ))}
         </div>
-      </div>
+      </div>}
       {shown.map((file, i) => (
         <FileDiff
           key={`${i} ${file.name}`}

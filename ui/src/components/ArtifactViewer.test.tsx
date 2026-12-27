@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeRecord } from '../core/audit'
@@ -37,6 +37,46 @@ describe('ArtifactViewer', () => {
     expect(screen.getByText('count').nextSibling).toHaveTextContent('90')
     fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
     expect(screen.getByText(/"count": 90/)).toBeInTheDocument()
+  })
+
+  it('opens a file that was there before at what changed in it (REQ-UI-67)', () => {
+    const diff = '--- a/main.go\n+++ b/main.go\n@@ -1,2 +1,2 @@\n one\n-old\n+two\n'
+    const input = { op: 'write', path: 'main.go', content: 'one\ntwo\n' }
+    useLive.setState({
+      live: {
+        ...emptyLive(['save']),
+        events: [
+          {
+            type: 'ApprovalRequested',
+            nodeId: 'save',
+            payload: { checkpointId: 'c', mutation: { operation: 'filesystem.write', paths: ['main.go'], text: 'content', diff }, input },
+          },
+          { type: 'ToolCalled', nodeId: 'save', payload: { input } },
+        ] as never,
+      },
+    })
+    render(<ArtifactViewer record={record('json', '{"bytesWritten":8}')} step="save" />)
+    expect(screen.getByRole('button', { name: 'Changes', pressed: true })).toBeInTheDocument()
+    expect(screen.getByText('old')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Formatted' }))
+    expect(screen.queryByText('old')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'JSON' }))
+    expect(screen.getByText(/"bytesWritten": 8/)).toBeInTheDocument()
+
+    // The AI step that wrote the file shows the same change, not a new file.
+    cleanup()
+    const answer = JSON.stringify({ summary: 'Renames it.', content: 'one\ntwo\n' })
+    render(<ArtifactViewer record={record('json', answer)} step="fixer" />)
+    expect(screen.getByText('Renames it.')).toBeInTheDocument()
+    expect(screen.getByText('old')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('download', 'main.go')
+
+    // An answer that is only the text has no other fields.
+    cleanup()
+    const { container } = render(<ArtifactViewer record={record('json', '"one\\ntwo\\n"')} step="fixer" />)
+    expect(screen.getByText('old')).toBeInTheDocument()
+    expect(container.querySelector('dt')).toBeNull()
+    useLive.setState({ live: emptyLive() })
   })
 
   it('renders a review result as a verdict and findings instead of a JSON tree', () => {

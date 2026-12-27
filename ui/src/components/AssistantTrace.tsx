@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 
 import type { Attempt, Turn } from '../assistantStore'
 import { duration, exactMoney } from '../core/chartData'
@@ -6,6 +6,7 @@ import { workflowLabel } from '../core/labels'
 import { useNow } from '../core/now'
 import type { PartialAnswer } from '../core/partialAnswer'
 import { Icon } from './Icon'
+import { Words } from './Words'
 
 const count = new Intl.NumberFormat('en')
 const characters = (n: number) => `${count.format(n)} chars`
@@ -243,27 +244,5 @@ function Line({
         <p>{line}</p>
       )}
     </li>
-  )
-}
-
-/** The words as they are. While they arrive it stays at the end, unless the
- *  person scrolled up to read. */
-function Words({ text, follow }: { text: string; follow: boolean }) {
-  const box = useRef<HTMLPreElement>(null)
-  const atEnd = useRef(true)
-  useEffect(() => {
-    if (follow && atEnd.current && box.current)
-      box.current.scrollTop = box.current.scrollHeight
-  }, [text, follow])
-  return (
-    <pre
-      ref={box}
-      tabIndex={0}
-      onScroll={({ currentTarget: at }) => {
-        atEnd.current = at.scrollHeight - at.scrollTop - at.clientHeight < 24
-      }}
-    >
-      {text}
-    </pre>
   )
 }

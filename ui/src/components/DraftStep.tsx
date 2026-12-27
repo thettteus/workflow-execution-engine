@@ -1,29 +1,71 @@
 import { useState } from 'react'
 
 import { answerFields } from '../core/answerSchema'
+import type { FileChange } from '../core/definitionChanges'
 import { countOf, workflowLabel } from '../core/labels'
+import { countChanges } from '../core/lineDiff'
 import type { Edge, Node, Worker } from '../core/model'
 import { whatItReads } from '../core/steps'
+import { DiffFiles, DiffStat } from './DiffView'
 import { Part } from './fields'
 import { StepIcon } from './StepIcon'
 
 const LONG = 240
 
-/** An AI step that a draft adds, in the words of the step's settings: what it is
- *  for, where it runs, on which model, and what it is told, returns and is
- *  measured by. */
+/** An AI step in a draft. What is different comes first, in red and green; the
+ *  whole step is beside it in the words of its settings: what it is for, where
+ *  it runs, on which model, and what it is told, returns and is measured by. */
 export function DraftStep({
   node,
   worker,
   edges,
+  about,
+  changes,
   open,
 }: {
   node: Node
   worker: Worker
   edges: Edge[]
+  /** What the draft does to it, in a line. */
+  about: string
+  /** What is different in its definition. Empty for one without a version to
+   *  compare with. */
+  changes: FileChange[]
   /** Whether it starts open. */
   open: boolean
 }) {
+  const [whole, setWhole] = useState(false)
+  const changed = changes.length > 0
+  return (
+    <details className="draft-step" open={open}>
+      <summary>
+        <StepIcon name="ai" />
+        <span>
+          <strong>{workflowLabel(node.id)}</strong>
+          <small>{about}</small>
+        </span>
+        {changed && <DiffStat {...countChanges(changes.flatMap((file) => file.hunks))} />}
+      </summary>
+      {changed && (
+        <div className="segmented" role="group" aria-label="What to show" data-arrows="x">
+          <button type="button" aria-pressed={!whole} onClick={() => setWhole(false)}>
+            Changes
+          </button>
+          <button type="button" aria-pressed={whole} onClick={() => setWhole(true)}>
+            Whole step
+          </button>
+        </div>
+      )}
+      {changed && !whole ? (
+        <DiffFiles files={changes} plain />
+      ) : (
+        <WholeStep node={node} worker={worker} edges={edges} />
+      )}
+    </details>
+  )
+}
+
+function WholeStep({ node, worker, edges }: { node: Node; worker: Worker; edges: Edge[] }) {
   const { contract, model } = worker
   const before = edges.filter((e) => e.to === node.id).map((e) => e.from)
   const after = edges.filter((e) => e.from === node.id).map((e) => e.to)
@@ -55,14 +97,7 @@ export function DraftStep({
   ].filter((fact) => fact !== false)
 
   return (
-    <details className="draft-step" open={open}>
-      <summary>
-        <StepIcon name="ai" />
-        <span>
-          <strong>{workflowLabel(node.id)}</strong>
-          <small>New AI step</small>
-        </span>
-      </summary>
+    <>
       <p>{worker.description || contract.goal}</p>
       <dl>
         {facts.map(([name, value]) => (
@@ -100,7 +135,7 @@ export function DraftStep({
           </Part>
         )}
       </div>
-    </details>
+    </>
   )
 }
 

@@ -1,6 +1,12 @@
-import { useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 
-import { SHOWN_FIELDS, writtenAnswer } from '../core/artifact'
+import {
+  artifactURL,
+  downloadName,
+  SHOWN_FIELDS,
+  writtenAnswer,
+  type Artifact,
+} from '../core/artifact'
 import type { NodeRecord } from '../core/audit'
 import {
   compactText,
@@ -17,7 +23,7 @@ import {
 import { duration, exactMoney } from '../core/chartData'
 import { workflowLabel } from '../core/labels'
 import { useDismissed, useOpenFindings } from '../dismissed'
-import { useArtifact } from '../stepArtifact'
+import { useArtifact, useTextChange } from '../stepArtifact'
 import { ArtifactSize, ArtifactStart, Fields } from './ArtifactView'
 import { ArtifactViewer } from './ArtifactViewer'
 import { CopyButton } from './CopyButton'
@@ -44,6 +50,8 @@ export function NodeArtifactPreview({
 }) {
   const [expanded, setExpanded] = useState(false)
   const artifact = useArtifact(record, stepId)
+  const answer = useMemo(() => (record?.hash ? parsedJSON(record) : undefined), [record])
+  const change = useTextChange(artifact?.base64 ? undefined : (artifact?.text ?? answer), stepId)
   if (!record?.hash) return null
 
   const page = artifact?.link
@@ -81,13 +89,17 @@ export function NodeArtifactPreview({
       </div>
     )
 
-  const answer = parsedJSON(record)
-  const shown = artifact
+  // A file that was there before starts at what changed in it.
+  const drawn: Artifact | undefined = change
+    ? { name: change.name.split('/').pop()!, format: 'diff', text: change.diff }
+    : artifact
+  const shown: Start = drawn
     ? {
-        name: artifact.name,
-        detail: <ArtifactSize artifact={artifact} />,
-        start: <ArtifactStart artifact={artifact} />,
-        text: artifact.text,
+        name: drawn.name,
+        detail: <ArtifactSize artifact={drawn} />,
+        start: <ArtifactStart artifact={drawn} />,
+        text: change?.after ?? drawn.text,
+        file: drawn.name,
       }
     : { text: JSON.stringify(answer, null, 2), ...answerStart(answer, record.hash) }
   return (
@@ -101,6 +113,19 @@ export function NodeArtifactPreview({
         <strong title={shown.name}>{shown.name}</strong>
         <span>{shown.detail}</span>
         {shown.text && <CopyButton text={shown.text} label="Copy output" iconOnly />}
+        <a
+          className="icon-button"
+          title="Download output"
+          aria-label="Download output"
+          href={
+            artifact
+              ? artifactURL(artifact)
+              : `data:text/plain;charset=utf-8,${encodeURIComponent(shown.text ?? '')}`
+          }
+          download={artifact ? downloadName(artifact, stepId) : (shown.file ?? `${stepId}.json`)}
+        >
+          <Icon name="download" />
+        </a>
         <button
           type="button"
           className="icon-button"
@@ -128,6 +153,8 @@ interface Start {
   start: ReactNode
   /** What to copy, when it is not the whole record. */
   text?: string
+  /** What a downloaded copy is called. */
+  file?: string
 }
 
 /** The start of an answer in fields: each kind says the most with its own. */
@@ -149,6 +176,7 @@ function answerStart(answer: unknown, output: string): Start {
       detail: generated.language,
       start: generated.summary,
       text: generated.code,
+      file: generated.path.split('/').pop(),
     }
   const risk = riskReport(answer)
   if (risk)

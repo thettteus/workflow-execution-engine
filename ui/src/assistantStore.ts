@@ -64,6 +64,8 @@ export interface Turn {
   /** The save was refused: the same part has changed since. */
   conflict?: boolean
   result?: AuthorDraft
+  /** The draft it went on from, to show what this answer changed in it. */
+  follows?: AuthorDraft['draft']
   /** The person's unsaved step edits the draft carries, until the page closes. */
   carries?: Worker[]
   /** Replaced means a later draft continues this one. */
@@ -226,7 +228,11 @@ export function propose(
   { text, step }: { text?: string; step?: string },
 ) {
   edit(server, libraryId, (c) => ({
-    text: [c.text.trim(), text].filter(Boolean).join('\n\n'),
+    // Asked for twice, it is there once.
+    text:
+      text && c.text.includes(text)
+        ? c.text
+        : [c.text.trim(), text].filter(Boolean).join('\n\n'),
     step,
   }))
   useAssistant.setState((s) => ({ asked: s.asked + 1, besides: undefined }))
@@ -310,6 +316,7 @@ export async function ask(server: string, libraryId: string | undefined, a: Ask)
     startedAt: Date.now(),
     state: 'working',
     attempts: [],
+    follows: from?.draft,
     carries: [...(draft?.carries ?? []), ...edits.map((e) => e.worker)],
   }
   edit(server, libraryId, () => ({ turns: [...before, turn], at: turn.startedAt }))
@@ -562,6 +569,7 @@ const slim = (t: Turn): Turn => ({
     thinking: undefined,
     text: undefined,
   })),
+  follows: isPending(t) ? t.follows : undefined,
   result:
     t.result && !isPending(t)
       ? { ...t.result, draft: undefined, base: undefined }

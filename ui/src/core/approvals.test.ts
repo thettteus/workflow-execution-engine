@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { decisionHistory, editableChange, pendingApproval, standingScope } from './approvals'
+import { changeOf, decisionHistory, editableChange, pendingApproval, standingScope } from './approvals'
 import type { WFEvent, WFEventType } from './live'
 
 function ev(type: WFEventType, payload: Record<string, unknown>, at = '2026-12-05T10:00:00Z'): WFEvent {
@@ -28,6 +28,58 @@ describe('approvals', () => {
   it('asks again when an unchanged proposal is requested again', () => {
     const events = [write('cp1', 'v1'), ev('ApprovalChangesRequested', { checkpointId: 'cp1', revise: 'fixer', round: 1, feedback: 'x' }), write('cp1', 'v1')]
     expect(pendingApproval(events)?.id).toBe('cp1')
+  })
+
+  it('finds what a file had before a step wrote to it (REQ-UI-67)', () => {
+    const asked = (diff: string) =>
+      ev('ApprovalRequested', {
+        checkpointId: 'cp1',
+        mutation: { operation: 'filesystem.write', paths: ['main.go'], text: 'content', diff },
+        input: { op: 'write', path: 'main.go', content: 'one\ntwo\n' },
+      })
+    const diff = '--- a/main.go\n+++ b/main.go\n@@ -1,2 +1,2 @@\n one\n-old\n+two\n'
+    expect(changeOf([asked(diff)], 'apply-fix', ['one\ntwo\n'])).toEqual({
+      name: 'main.go',
+      before: 'one\nold\n',
+      after: 'one\ntwo\n',
+      diff,
+    })
+    // The AI step that wrote the text shows the same change.
+    expect(changeOf([asked(diff)], 'fixer', ['A longer summary.', 'one\ntwo\n'])?.before).toBe('one\nold\n')
+    expect(changeOf([asked(diff)], 'reviewer', ['another text'])).toBeUndefined()
+    const created = '--- /dev/null\n+++ b/main.go\n@@ -0,0 +1,2 @@\n+one\n+two\n'
+    expect(changeOf([asked(created)], 'apply-fix', ['one\ntwo\n'])).toBeUndefined()
+
+    // A person changed the text in the review: the file has theirs, for both steps.
+    const input = { op: 'write', path: 'main.go', content: 'one\nthree\n' }
+    const edited = [asked(diff), ev('ApprovalGranted', { checkpointId: 'cp1', edited: { nodeId: 'fixer' } }), ev('ToolCalled', { input })]
+    for (const [step, texts] of [
+      ['fixer', ['An explanation that is longer than the file itself.', 'one\nthree\n']],
+      ['apply-fix', ['one\nthree\n']],
+    ] as const)
+      expect(changeOf(edited, step, [...texts])).toEqual({
+        name: 'main.go',
+        before: 'one\nold\n',
+        after: 'one\nthree\n',
+        diff: '--- a/main.go\n+++ b/main.go\n@@ -1,2 +1,2 @@\n one\n-old\n+three\n',
+      })
+  })
+
+  it('tells two files that got the same text apart', () => {
+    const wrote = (nodeId: string, path: string, diff: string) => ({
+      ...ev('ApprovalRequested', {
+        checkpointId: nodeId,
+        mutation: { operation: 'filesystem.write', paths: [path], text: 'content', diff },
+        input: { op: 'write', path, content: 'new\n' },
+      }),
+      nodeId,
+    })
+    const events = [
+      wrote('write-a', 'a.txt', '--- a/a.txt\n+++ b/a.txt\n@@ -1,1 +1,1 @@\n-old a\n+new\n'),
+      wrote('write-b', 'b.txt', '--- /dev/null\n+++ b/b.txt\n@@ -0,0 +1,1 @@\n+new\n'),
+    ]
+    expect(changeOf(events, 'write-a', ['new\n'])).toMatchObject({ name: 'a.txt', before: 'old a\n' })
+    expect(changeOf(events, 'write-b', ['new\n'])).toBeUndefined()
   })
 
   it('lists every request and decision in order with round and notes', () => {

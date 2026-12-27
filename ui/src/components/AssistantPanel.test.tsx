@@ -248,6 +248,48 @@ describe('AssistantPanel', () => {
     expect(screen.getByText('Removes Classify → Save')).toBeInTheDocument()
   })
 
+  it('shows a corrected step by what changed since the draft before, not as new (REQ-UI-67)', async () => {
+    const next = { ...draft, draft: { ...draft.draft!, workers: [worker('Kept line.\nNewest line.')] } }
+    const call = drafts().mockResolvedValueOnce(draft).mockResolvedValueOnce(next)
+    open({ workflow: triage })
+    ask('First change.')
+    await screen.findByRole('button', { name: 'Discard' })
+    const step = () => [...document.querySelectorAll<HTMLElement>('.draft-step')].at(-1)!
+    expect(step()).toHaveTextContent('Changed instructions, rules, rules for the answer')
+    expect(step()).toHaveTextContent('Old line.')
+
+    ask('Shorter.')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    await screen.findByText('Continued by the next draft')
+    expect(step()).toHaveTextContent('changed since the draft before')
+    expect(step()).toHaveTextContent('New line.')
+    expect(step()).toHaveTextContent('Newest line.')
+    expect(step()).not.toHaveTextContent('Old line.')
+    fireEvent.click(within(step()).getByRole('button', { name: 'Whole step' }))
+    expect(within(step()).getByText('Instructions')).toBeInTheDocument()
+
+    fireEvent.click(button('See changes'))
+    const dialog = screen.getByRole('dialog')
+    expect(dialog).not.toHaveTextContent('Old line.')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Since the saved version' }))
+    expect(dialog).toHaveTextContent('Old line.')
+  })
+
+  it('says that a step changed when only its settings in the workflow did', async () => {
+    const narrow = [{ ...steps[0], contextPolicy: { mode: 'none' } }, steps[1]]
+    const same: liveClient.AuthorDraft = { ...draft, changes: [{ op: 'changed', target: 'node classify', detail: 'context policy' }] }
+    const next = { ...same, draft: { ...draft.draft!, workflow: { ...(workflow as object), nodes: narrow } as never } }
+    const call = drafts().mockResolvedValueOnce(draft).mockResolvedValueOnce(same).mockResolvedValueOnce(next)
+    open({ workflow: triage })
+    const about = () => [...document.querySelectorAll('.draft-step > summary small')].at(-1)
+    for (const [round, words] of [undefined, 'as in the draft before', 'changed since the draft before'].entries()) {
+      ask(`Round ${round}.`)
+      await waitFor(() => expect(call).toHaveBeenCalledTimes(round + 1))
+      await screen.findByRole('button', { name: 'Discard' })
+      if (words) await waitFor(() => expect(about()).toHaveTextContent(words))
+    }
+  })
+
   it('writes a step nobody has written yet, from what the person started', async () => {
     edit('triage', [...steps, { id: 'ai-step', worker: 'ai-step@1.0.0' }])
     const { serverUrl } = useLive.getState()

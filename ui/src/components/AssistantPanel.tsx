@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { deepEquals } from '@rjsf/utils'
+import { memo, useEffect, useId, useRef, useState } from 'react'
 
 import {
   dropSavedEdits,
@@ -24,7 +25,7 @@ import {
   type Conversation,
   type Turn,
 } from '../assistantStore'
-import { definitionChanges, withFile } from '../core/definitionChanges'
+import { definitionChanges, withFile, type FileChange } from '../core/definitionChanges'
 import { useEscape } from '../core/keyboard'
 import { workflowLabel } from '../core/labels'
 import { stepLook } from '../core/steps'
@@ -165,6 +166,7 @@ export function AssistantPanel({
   const [chosen, setChosen] = useState(savedModel)
   const choices = useModelChoices(serverUrl, open, localServers, chosen)
   const [viewing, setViewing] = useState(false)
+  const [sinceSaved, setSinceSaved] = useState(false)
   const [deleting, setDeleting] = useState<Conversation>()
   const input = useRef<HTMLTextAreaElement>(null)
   const { nodes, run, edits } = useOnScreen()
@@ -410,9 +412,29 @@ export function AssistantPanel({
           title="Changes in this draft"
           description="Nothing is saved until you choose to, and nothing runs. Use Edit to correct the draft yourself."
           files={definitionChanges(
-            pending.result.base ?? { workers: [] },
+            (!sinceSaved && pending.follows) || pending.result.base || { workers: [] },
             pending.result.draft,
           )}
+          compare={
+            pending.follows && (
+              <div className="segmented" role="group" aria-label="Compared with" data-arrows="x">
+                <button
+                  type="button"
+                  aria-pressed={!sinceSaved}
+                  onClick={() => setSinceSaved(false)}
+                >
+                  Since the draft before
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sinceSaved}
+                  onClick={() => setSinceSaved(true)}
+                >
+                  {pending.result.base ? 'Since the saved version' : 'The whole draft'}
+                </button>
+              </div>
+            )
+          }
           onEdit={(name, words) => {
             try {
               editDraft(c, withFile(pending.result!.draft!, name, words))
@@ -821,14 +843,23 @@ function LineIcon({ d }: { d: string }) {
 interface Group {
   title: string
   changes: AuthorChange[]
-  /** Set for an AI step the draft adds or writes for the first time: there is no
-   *  version to compare with. */
-  added?: { node: Node; worker: Worker }
+  /** The step it is about. */
+  node?: Node
+  /** Its definition, for an AI step. */
+  worker?: Worker
+  /** The draft adds it, or writes it for the first time. */
+  added?: boolean
+  /** Whether it is the same as in the draft this one goes on from, when it was
+   *  in there. */
+  since?: 'same' | 'changed'
+  /** What is different in the definition since the answer before this one, or
+   *  since the saved version. */
+  files: FileChange[]
 }
 
 /** grouped collects changes under the step they belong to: an AI step's
  *  definition and the step itself are one thing to the person reading. */
-function grouped(result: AuthorDraft): Group[] {
+function grouped(result: AuthorDraft, follows?: AuthorDraft['draft']): Group[] {
   const { nodes = [] } = result.draft?.workflow ?? {}
   const groups = new Map<string, AuthorChange[]>()
   for (const c of result.changes ?? []) {
@@ -846,15 +877,47 @@ function grouped(result: AuthorDraft): Group[] {
     result.base?.workers.some((w) => `${w.id}@${w.version}` === worker),
   )
   return [...groups].map(([title, changes]) => {
-    const node = nodes.find(
-      ({ id, worker }) =>
-        worker && workflowLabel(id) === title && !written.some((n) => n.id === id),
-    )
-    const worker = result.draft?.workers.find(
-      (w) => `${w.id}@${w.version}` === node?.worker,
-    )
-    return { title, changes, added: node && worker && { node, worker } }
+    const node = nodes.find(({ id }) => workflowLabel(id) === title)
+    const worker = definitionIn(result.draft, node?.id)
+    const last = definitionIn(follows, node?.id)
+    const before = last ?? definitionIn(result.base, node?.id)
+    const files =
+      worker && before ? definitionChanges({ workers: [before] }, { workers: [worker] }) : []
+    // What a step reads can be set on the step, not in its definition.
+    const same = files.length === 0 && deepEquals(stepIn(follows, node?.id), node)
+    return {
+      title,
+      changes,
+      node,
+      worker,
+      added: worker && !written.some((n) => n.id === node?.id),
+      since: last && (same ? 'same' : 'changed'),
+      files,
+    }
   })
+}
+
+const stepIn = (bundle: AuthorDraft['draft'], step?: string) =>
+  bundle?.workflow.nodes.find((n) => n.id === step)
+
+/** The definition an AI step has in a draft or a saved version. */
+function definitionIn(bundle: AuthorDraft['draft'], step?: string) {
+  const ref = stepIn(bundle, step)?.worker
+  return bundle?.workers.find((w) => `${w.id}@${w.version}` === ref)
+}
+
+/** What a draft does to an AI step, in a line. The rest is in its changes. */
+function aboutStep({ added, since, changes }: Group) {
+  const reworded = changes.filter((c) => c.before || c.after)
+  const words = [
+    added
+      ? 'New AI step'
+      : reworded.length > 0 &&
+        `Changed ${reworded.map(({ detail = '' }) => texts[detail] ?? detail).join(', ')}`,
+    ...(added ? [] : changes.filter((c) => !c.before && !c.after).map(plain)),
+    since && (since === 'same' ? 'as in the draft before' : 'changed since the draft before'),
+  ]
+  return words.filter(Boolean).join(' · ')
 }
 
 /** The connections a revision adds and takes away, instead of how many exist. */
@@ -911,8 +974,9 @@ const outcomes: Partial<Record<NonNullable<Turn['outcome']>, string>> = {
 
 /** The model's turn: what it says, then the draft with each part that changes.
  *  Budget, tool, approval and model changes are always spelled out
- *  (REQ-AUTHOR-02). A draft already decided on is one line. */
-function Reply({
+ *  (REQ-AUTHOR-02). A draft already decided on is one line. Kept while the person
+ *  types: it compares whole definitions. */
+const Reply = memo(function Reply({
   turn,
   result,
   waits,
@@ -922,19 +986,23 @@ function Reply({
   /** Its draft waits for the person to save or discard it. */
   waits: boolean
 }) {
-  const groups = grouped(result)
+  const groups = grouped(result, turn.follows)
   const problems = result.problems ?? []
   const parts = `${groups.length} ${groups.length === 1 ? 'part' : 'parts'}`
-  const steps = groups.filter(({ added }) => added).length
+  const steps = groups.filter(({ worker }) => worker).length
   const list = groups.length > 0 && (
     <div className="draft-parts">
-      {groups.map(({ title, changes, added }) => {
-        if (added)
+      {groups.map((group) => {
+        const { title, changes, node, worker, files } = group
+        if (node && worker)
           return (
             <DraftStep
               key={title}
-              {...added}
+              node={node}
+              worker={worker}
               edges={result.draft!.workflow.edges}
+              about={aboutStep(group)}
+              changes={files}
               open={waits && steps === 1}
             />
           )
@@ -990,7 +1058,7 @@ function Reply({
           {list}
           {result.provenance.edited && (
             <p>
-              {steps > 0 && 'A new AI step is shown with your corrections. '}
+              {steps > 0 && 'AI steps are shown with your corrections. '}
               The rest of this list is what AI wrote. See changes has your corrections too.
             </p>
           )}
@@ -1008,4 +1076,4 @@ function Reply({
       )}
     </div>
   )
-}
+})

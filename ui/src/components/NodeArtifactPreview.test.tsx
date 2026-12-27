@@ -2,6 +2,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { NodeRecord } from '../core/audit'
+import { emptyLive } from '../core/live'
+import { useLive } from '../liveStore'
 import { NodeArtifactPreview } from './NodeArtifactPreview'
 
 function b64(s: string): string {
@@ -74,6 +76,31 @@ describe('NodeArtifactPreview', () => {
     expect(screen.getByText('-old')).toHaveAttribute('data-line', '-')
     expect(screen.getByText('+new')).toHaveAttribute('data-line', '+')
     expect(screen.queryByText(/diff --git/)).not.toBeInTheDocument()
+  })
+
+  it('starts at what changed in a file that was there, with the words a person approved (REQ-UI-67)', () => {
+    const input = (content: string) => ({ op: 'write', path: 'src/main.go', content })
+    const mutation = {
+      paths: ['src/main.go'],
+      text: 'content',
+      diff: '--- a/src/main.go\n+++ b/src/main.go\n@@ -1,2 +1,2 @@\n one\n-old\n+two\n',
+    }
+    const events = [
+      { type: 'ApprovalRequested', nodeId: 'save', payload: { checkpointId: 'c', mutation, input: input('one\ntwo\n') } },
+      { type: 'ApprovalGranted', nodeId: 'save', payload: { checkpointId: 'c', edited: { nodeId: 'fixer' } } },
+      { type: 'ToolCalled', nodeId: 'save', payload: { input: input('one\nthree\n') } },
+    ]
+    useLive.setState({ live: { ...emptyLive(['fixer', 'save']), events: events as never } })
+    const answer = { summary: 'It renames the second line, because it was old.', content: 'one\nthree\n' }
+    render(<NodeArtifactPreview stepId="fixer" record={record('json', JSON.stringify(answer))} ai />)
+    expect(screen.getByText('main.go')).toBeInTheDocument()
+    expect(screen.getByText('-old')).toBeInTheDocument()
+    expect(screen.getByText('+three')).toBeInTheDocument()
+    expect(screen.queryByText('+two')).not.toBeInTheDocument()
+    const download = screen.getByRole('link', { name: 'Download output' })
+    expect(download).toHaveAttribute('download', 'main.go')
+    expect(download).toHaveAttribute('href', 'data:text/plain;charset=utf-8,one%0Athree%0A')
+    useLive.setState({ live: emptyLive() })
   })
 
   it('shows a PDF as a file to open, not as its code (REQ-UI-63)', () => {
