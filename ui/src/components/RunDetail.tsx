@@ -71,13 +71,21 @@ export function RunHeading({
           live.startedAt && dateTime.format(live.startedAt),
           live.state === 'failed' && `ran for ${duration(ms)}`,
           waited >= 1000 && `${duration(waited)} waiting for review`,
-          `${stepsDone(live)} of ${(audit?.workflow.nodes ?? nodes).length} steps ${live.state === 'succeeded' ? 'ran' : 'done'}`,
+          !audit?.stepTest &&
+            `${stepsDone(live)} of ${(audit?.workflow.nodes ?? nodes).length} steps ${live.state === 'succeeded' ? 'ran' : 'done'}`,
           exactMoney(live.totalCostUsd),
           `${count.format(live.totalTokens)} tokens`,
         ]
           .filter(Boolean)
           .join(' · ')}
       </p>
+      {audit?.stepTest && (
+        <p>
+          A test of {workflowLabel(audit.stepTest.step)} alone.
+          {audit.stepTest.source &&
+            ` The results of the steps before it come from the run ${audit.stepTest.source}.`}
+        </p>
+      )}
       {Object.entries(audit?.inputs ?? {}).map(([name, value]) => (
         <p key={name} className="setup-value">
           {inputLabel(name)}: <Breakable text={value} />

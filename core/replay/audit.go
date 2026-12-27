@@ -50,6 +50,8 @@ type Timeline struct {
 	// pinned record, immune to any registry change made since the run. nil if the
 	// run pinned nothing (not registry-driven).
 	DefinitionHashes map[string]string `json:"definitionHashes,omitempty"`
+	// StepTest is set when the execution ran one step alone (REQ-CTRL-10).
+	StepTest *engine.StepTest `json:"stepTest,omitempty"`
 	// Workers is the full resolved Worker definition (goal, contract,
 	// contextPolicy) behind each DefinitionHashes entry, pinned the same way
 	// (REQ-UI-03) — the Inspector's source for a node's Contract.
@@ -95,6 +97,11 @@ func (a *Auditor) Audit(executionID string) (Timeline, error) {
 	}
 
 	nodes := make(map[string]NodeRecord, len(snap.Workflow.Nodes))
+	if snap.StepTest != nil {
+		for id, r := range snap.StepTest.Reused {
+			nodes[id] = NodeRecord{State: engine.StateSucceeded, Hash: r.Hash, Type: r.Type}
+		}
+	}
 	finished := false
 	for _, ev := range events {
 		if ev.Type == domain.ExecutionFinished {
@@ -174,5 +181,6 @@ func (a *Auditor) Audit(executionID string) (Timeline, error) {
 		Workers:          snap.Workers,
 		Inputs:           snap.Inputs,
 		ConnectionRefs:   snap.ConnectionRefs,
+		StepTest:         snap.StepTest,
 	}, nil
 }

@@ -466,3 +466,24 @@ func TestSourcesProgressAndValues(t *testing.T) {
 		t.Errorf("row 0 = agree %v, reference %v, candidate %v; want a disagreement approve vs request-changes", r.Agree, r.ReferenceValues, r.Values)
 	}
 }
+
+// A step tested alone is neither a case nor a source (REQ-CTRL-10).
+func TestStepTestsAreNotCases(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{diff: 7}
+	s := engine.New(engine.NewWorkerExecutor(engine.MapWorkerSource(workers), registry(f)), store.New(base), eventlog.New(base), cache.New(base))
+	wf, test, _, err := s.StepTest(flow, "fetch", "", workers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "test", Workers: workers, StepTest: test}); err != nil {
+		t.Fatal(err)
+	}
+	if srcs, err := eval.Sources(base); err != nil || len(srcs) != 0 {
+		t.Errorf("sources = %+v, err = %v", srcs, err)
+	}
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{Worker: "source@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"change"}})
+	if err != nil || rep.Cases != 0 {
+		t.Errorf("an evaluation used a step test: %+v, err = %v", rep, err)
+	}
+}

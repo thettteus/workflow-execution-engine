@@ -35,6 +35,9 @@ type Snapshot struct {
 	ConnectionRefs map[string]ConnectionRef `json:"connectionRefs,omitempty"`
 	// AllowUnattendedMutations records the explicit run-level opt-in, if used.
 	AllowUnattendedMutations bool `json:"allowUnattendedMutations,omitempty"`
+	// StepTest is set for an execution that ran one step alone. omitempty for the
+	// same byte-identical-when-unused reason as DefinitionHashes.
+	StepTest *StepTest `json:"stepTest,omitempty"`
 	// raised holds the limits a person raised for this run, from its log. A
 	// repeated run reads only the snapshot, so it starts without them.
 	raised []map[string]any
@@ -66,6 +69,9 @@ func (s *Scheduler) ResumeFrom(ctx context.Context, executionID, fromNodeID stri
 	}
 	if _, ok := nodeByID(&snap.Workflow, fromNodeID); !ok {
 		return nil, fmt.Errorf("engine: resume-from %s: node %q not in workflow", executionID, fromNodeID)
+	}
+	if snap.StepTest != nil && fromNodeID != snap.StepTest.Step {
+		return nil, fmt.Errorf("engine: resume-from %s: this run tests only the step %q", executionID, snap.StepTest.Step)
 	}
 	for id := range descendantsInclusive(&snap.Workflow, fromNodeID) {
 		delete(precompleted, id) // drop this node + its downstream so they re-run
@@ -116,7 +122,13 @@ func (s *Scheduler) reconstruct(executionID string) (Snapshot, map[string]nodeOu
 		}
 	}
 
-	precompleted := make(map[string]nodeOutput, len(finished))
+	precompleted, err := s.outputs(snap.StepTest)
+	if err != nil {
+		return Snapshot{}, nil, err
+	}
+	if precompleted == nil {
+		precompleted = make(map[string]nodeOutput, len(finished))
+	}
 	for nodeID := range finished {
 		hash := hashByNode[nodeID]
 		if hash == "" {
@@ -146,6 +158,7 @@ func (snap Snapshot) Options(executionID string, adjust ...func(*RunOptions)) Ru
 		Workers:                  snap.Workers,
 		ConnectionRefs:           snap.ConnectionRefs,
 		AllowUnattendedMutations: snap.AllowUnattendedMutations,
+		StepTest:                 snap.StepTest,
 	}
 	for _, f := range adjust {
 		f(&opts)

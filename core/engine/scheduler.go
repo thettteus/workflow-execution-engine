@@ -117,6 +117,9 @@ type RunOptions struct {
 	// mutating tool calls pause before ToolCalled until a matching approval event
 	// is recorded (REQ-RUNTIME-07).
 	AllowUnattendedMutations bool
+	// StepTest makes this a test of one step (Scheduler.StepTest). The outputs it
+	// names are used as they are, and only that step runs.
+	StepTest *StepTest
 }
 
 // ConnectionRef is snapshot provenance for a resolved Connection. It contains
@@ -175,7 +178,11 @@ func (s *Scheduler) normalizeCacheMode(m CacheMode) CacheMode {
 
 // Run executes wf from scratch.
 func (s *Scheduler) Run(ctx context.Context, wf *domain.Workflow, opts RunOptions) (*Result, error) {
-	return s.run(ctx, wf, opts, nil, true)
+	reused, err := s.outputs(opts.StepTest)
+	if err != nil {
+		return nil, err
+	}
+	return s.run(ctx, wf, opts, reused, true)
 }
 
 // emit appends one event to the log (best-effort: a log write failure must not
@@ -310,7 +317,7 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 	}
 
 	if fresh {
-		if err := s.log.WriteSnapshot(execID, Snapshot{Workflow: *wf, Budget: opts.Budget, Concurrency: opts.Concurrency, DefinitionHashes: opts.DefinitionHashes, Workers: opts.Workers, Inputs: wfInputs, ConnectionRefs: opts.ConnectionRefs, AllowUnattendedMutations: opts.AllowUnattendedMutations}); err != nil {
+		if err := s.log.WriteSnapshot(execID, Snapshot{Workflow: *wf, Budget: opts.Budget, Concurrency: opts.Concurrency, DefinitionHashes: opts.DefinitionHashes, Workers: opts.Workers, Inputs: wfInputs, ConnectionRefs: opts.ConnectionRefs, AllowUnattendedMutations: opts.AllowUnattendedMutations, StepTest: opts.StepTest}); err != nil {
 			return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, fmt.Errorf("engine: write snapshot: %w", err)
 		}
 		s.emit(execID, domain.ExecutionStarted, "", map[string]any{"workflow": wf.ID, "version": wf.Version})

@@ -244,6 +244,8 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
 	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("DELETE /api/workflows/{id}/standing/{key}", s.handleLibraryStandingDelete)
+	s.mux.HandleFunc("GET /api/workflows/{id}/steps/{step}/test", s.handleStepTestPlan)
+	s.mux.HandleFunc("POST /api/workflows/{id}/steps/{step}/test", s.handleStepTest)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
@@ -360,13 +362,17 @@ type ExecutionSummary struct {
 	FailureReason string `json:"failureReason,omitempty"`
 	// Trigger names the branch watch that started the run, when one did.
 	Trigger *RunTrigger `json:"trigger,omitempty"`
+	// StepTest is the step the run tested alone. GET /api/executions leaves these out.
+	StepTest string `json:"stepTest,omitempty"`
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
 	ids := s.listExecutionIDs()
 	out := make([]ExecutionSummary, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, s.summarize(id))
+		if sum := s.summarize(id); sum.StepTest == "" {
+			out = append(out, sum)
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -1069,7 +1075,7 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	}
 	sum := summarize(id, events)
 	if rp, err := s.readRunParams(id); err == nil {
-		sum.Trigger = rp.Trigger
+		sum.Trigger, sum.StepTest = rp.Trigger, rp.StepTest
 		if rp.Workflow != "" {
 			sum.WorkflowPath = filepath.Clean(rp.Workflow)
 			if filepath.IsAbs(sum.WorkflowPath) {

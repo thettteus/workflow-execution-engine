@@ -455,7 +455,7 @@ func recorded(log *eventlog.Log, st *store.Store, workspace, ref string) ([]invo
 		}
 		id := e.Name()
 		var snap engine.Snapshot
-		if log.ReadSnapshot(id, &snap) != nil {
+		if log.ReadSnapshot(id, &snap) != nil || snap.StepTest != nil {
 			continue
 		}
 		w, ok := snap.Workers[ref]

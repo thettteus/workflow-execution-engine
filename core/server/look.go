@@ -398,6 +398,9 @@ func (s *Server) pastRuns(e *LibraryEntry) (string, error) {
 	var out strings.Builder
 	for _, r := range runs[:min(len(runs), mostRuns)] {
 		fmt.Fprintf(&out, "- %s: %s, version %s, started %s, took %s, cost $%.4f", r.ID, r.State, r.Version, r.StartedAt, time.Duration(r.DurationMs)*time.Millisecond, r.SpentCostUSD)
+		if r.StepTest != "" {
+			fmt.Fprintf(&out, ", a test of the step %s alone", r.StepTest)
+		}
 		if r.FailedStep != "" {
 			fmt.Fprintf(&out, ", failed at %s: %s", r.FailedStep, r.FailureReason)
 		}
@@ -426,6 +429,9 @@ func (s *Server) pastRun(e *LibraryEntry, id string) (string, error) {
 	}
 	var out strings.Builder
 	fmt.Fprintf(&out, "Run %s of version %s: %s.\n", id, runs[i].Version, runs[i].State)
+	if step := runs[i].StepTest; step != "" {
+		fmt.Fprintf(&out, "It tested the step %s alone, with what the steps before it returned in an earlier run.\n", step)
+	}
 	for _, name := range slices.Sorted(maps.Keys(tl.Inputs)) {
 		fmt.Fprintf(&out, "Input %s: %s\n", name, tl.Inputs[name])
 	}

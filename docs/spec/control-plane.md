@@ -110,11 +110,14 @@ HTTP hosts, and the timeout. The listing shall be read-only and shall never incl
 
 ### REQ-CTRL-10 — Step test runs
 When a client asks to test one step of a workflow, the service shall record a new execution that runs only
-that step, with its upstream steps treated as finished using outputs from a recorded execution of the same
-workflow version or values the client supplies, as ADR 0022 describes. The execution shall record which
+that step, with its upstream steps treated as finished using their outputs from the newest recorded execution of the
+workflow in which they did the same thing as now, as ADR 0022 describes. The execution shall record which
 source it used, keep approval checkpoints and budget limits, and be excluded from run metrics, evaluation
 cohorts, and dataset exports. When no source exists, the service shall refuse with the reason.
-- **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted.
+- **Delivered by:** M2.23, with ADR 0022 proposed. Values the client supplies stay in the backlog (UX1.3).
+  **Verified by:** `TestStepTestRunsOneStep`, `TestStepTestRefusesOutputsThatNoLongerFit`,
+  `TestStepTestAllowsAnotherModelBefore`, `TestStepTestKeepsApprovals` (core/engine), `TestAStepRunsAlone`
+  (core/server), `TestStepTestsAreNotCases` (core/eval).
 
 ### REQ-CTRL-11 — Settings reach the next run and a resumed run
 When an execution starts, resumes, continues after a decision, or is re-executed, the service shall use the
