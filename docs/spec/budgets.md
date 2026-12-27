@@ -1,7 +1,7 @@
 # Spec — Budgets
 
 **Prefix:** `REQ-BUDGET` · **Status:** partially DELIVERED (M1.3; real-cost wiring M1.4; REQ-BUDGET-04
-M2.14; REQ-BUDGET-05..06 M2.22) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
+M2.14; REQ-BUDGET-05..06 M2.22; REQ-BUDGET-07 M2.23) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
 
 Every execution declares a budget: max cost (USD), max tokens, max duration, max retries per node. The
 runtime enforces it and fails fast with a clear event. **No silent $40 executions.** A zero limit means
@@ -107,3 +107,8 @@ start from the limit of its definition.
   `server.TestRetryWithARaisedLimit`, `server.TestARaiseFromTheCommandLineStands`,
   `server.TestARaiseCountsFromTheLimitInForce`, `server.TestARaiseAloneStartsNothing`, `core/budget.test.ts`,
   `Recovery.test.tsx`.
+
+### REQ-BUDGET-07 — Do not pay twice for the same prompt
+A prompt shall state the answer's format without indentation. When the assistant calls a model again with the same start, WEE shall ask the provider to keep that start, when the provider needs to be asked. A step of a workflow, which usually calls once, shall not ask, because keeping a prompt costs more than sending it. The input tokens of a call shall count everything the model read, from the provider's cache or not, and its cost shall use the price of each part. The assistant shall show how many tokens were reused.
+- **Rationale:** the format of an answer was half white space, and each round of the assistant paid in full for what the one before had sent. Anthropic counts cached tokens apart, so a limit would miss them.
+- **Delivered by:** M2.23. **Verified by:** `TestOfPricesWhatWasCached` (core/cost), `TestAPromptThatRepeatsIsKept` (core/model/anthropic), `TestStreamHandsOverTheTextAsItIsWritten` (core/model/openai), `TestEachCallRepeatsWhatTheOneBeforeKept` (core/author), `TestCompileSystemStatesSchema` (core/contract), `AssistantPanel.test.tsx`.

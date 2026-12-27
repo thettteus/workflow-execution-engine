@@ -44,13 +44,13 @@ func TestStreamHandsOverTheTextAsItIsWritten(t *testing.T) {
 			`{"choices":[{"delta":{"content":"{\"a\""}}]}`,
 			`{"choices":[{"delta":{"content":":1}"}}]}`,
 			`{"choices":[{"delta":{},"finish_reason":"stop"}]}`,
-			`{"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":4}}`,
+			`{"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":6,"cache_write_tokens":99}}}`,
 			`[DONE]`)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resp.Content != `{"a":1}` || resp.InputTokens != 9 || resp.OutputTokens != 4 || resp.Truncated {
+	if resp.Content != `{"a":1}` || resp.InputTokens != 9 || resp.CachedTokens != 6 || resp.CacheWriteTokens != 3 || resp.OutputTokens != 4 || resp.Truncated {
 		t.Fatalf("response = %+v", resp)
 	}
 	want := []model.Delta{{Text: "Let me see.", Thinking: true}, {Text: `{"a"`}, {Text: ":1}"}}

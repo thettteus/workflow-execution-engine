@@ -43,6 +43,8 @@ func Finish(msgs []model.Message, params model.Params, call func([]model.Message
 	resp.Content += rest.Content
 	resp.InputTokens += rest.InputTokens
 	resp.OutputTokens += rest.OutputTokens
+	resp.CachedTokens += rest.CachedTokens
+	resp.CacheWriteTokens += rest.CacheWriteTokens
 	resp.Truncated = !json.Valid([]byte(resp.Content))
 	return resp, true, err
 }

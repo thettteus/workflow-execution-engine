@@ -64,6 +64,10 @@ func TestCompileSystemStatesSchema(t *testing.T) {
 	if !strings.Contains(msgs[0].Content, "score") || !strings.Contains(msgs[0].Content, "JSON Schema") {
 		t.Errorf("system message should state the output schema:\n%s", msgs[0].Content)
 	}
+	// Every call pays for it, so it has no indentation (PRIN-05).
+	if !strings.HasSuffix(msgs[0].Content, `{"properties":{"score":{"type":"number"}},"type":"object"}`) {
+		t.Errorf("the output schema is not compact:\n%s", msgs[0].Content)
+	}
 }
 
 // TestCompileExcludesWorkerDescription is REQ-WORKER-08: description is
