@@ -51,6 +51,15 @@ command through. Each run has a timeout; a non-zero exit is a *captured result* 
 disallowed command, a launch failure, or a timeout is a tool *error*. The captured result is stored as a
 `test-result` or `file` artifact depending on the tool's configuration.
 
+Commands start without the keys and tokens of the process that runs WEE. One that needs a credential gets it by name,
+in `wee.yaml`:
+
+```yaml
+terminal:
+  allow: [npm]
+  env: [NPM_TOKEN]
+```
+
 **Domain allowlists (HTTP).** The request host is taken from the parsed URL and matched against the
 allowlist — exactly, or by explicit subdomain suffix (`.example.com`). A disallowed host fails before any
 connection is attempted; an empty allowlist denies everything (deny-first).

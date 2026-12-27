@@ -74,3 +74,30 @@ func TestTimeoutEnforced(t *testing.T) {
 		t.Fatal("a command exceeding the timeout must error")
 	}
 }
+
+// TestCommandsDoNotReadCredentials: a command gets only the credentials the
+// workflow names; the rest of the environment stays (REQ-TOOL-10).
+func TestCommandsDoNotReadCredentials(t *testing.T) {
+	t.Setenv("WEE_TEST_API_KEY", "model-key")
+	t.Setenv("WEE_TEST_TOKEN", "registry-token")
+	t.Setenv("WEE_TEST_PLAIN", "plain")
+	dir := t.TempDir()
+	term := terminal.New(dir, []string{"sh", "printenv"}, 0, domain.ArtifactTestResult, "WEE_TEST_TOKEN")
+	stdout := func(input string) string {
+		t.Helper()
+		out, err := term.Execute(context.Background(), json.RawMessage(input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r result
+		_ = json.Unmarshal(out, &r)
+		return r.Stdout
+	}
+	if got := stdout(`{"command":"sh","args":["-c","echo $WEE_TEST_API_KEY,$WEE_TEST_TOKEN,$WEE_TEST_PLAIN"]}`); got != ",registry-token,plain\n" {
+		t.Errorf("stdout = %q, want only the named credential and the plain variable", got)
+	}
+	// Tools that trust PWD, such as Go and make, must see the folder they run in.
+	if got := stdout(`{"command":"printenv","args":["PWD"]}`); got != dir+"\n" {
+		t.Errorf("PWD = %q, want the command's folder %q", got, dir)
+	}
+}

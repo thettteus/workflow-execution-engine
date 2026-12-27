@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/thettteus/workflow-execution-engine/core/security"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
@@ -149,6 +150,7 @@ func (t *Tool) run(ctx context.Context, args []string) (string, error) {
 
 	cmd := exec.CommandContext(runCtx, "git", args...)
 	cmd.Dir = t.workdir
+	cmd.Env = security.CommandEnv(cmd.Environ(), nil) // a hook in the repository is a command too
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 
