@@ -36,7 +36,8 @@ event from the existing catalog) and shall never report it as silently running o
 ### REQ-CTRL-03 — Run controls over the API
 The service shall expose start, cancel, retry-failed, retry-from-node, resume, replay, clear-cache (for a
 workflow or a node), and export-execution-bundle controls, each mapping to an existing core capability
-without becoming a second source of truth.
+without becoming a second source of truth. A retry may carry a higher `budget` for that execution (REQ-BUDGET-06), and
+the event stream shall add what each AI step is writing when a client asks with `?words=1` (REQ-RUNTIME-12).
 - **Rationale:** PRIN-06 — the control plane orchestrates existing engine behavior (REQ-RUNTIME-05 cancel,
   REQ-RUNTIME-06 resume, REQ-REPLAY replay, REQ-CACHE clear), it does not re-implement it.
 - **Delivered by:** M2.2. **Verified by:** `server.TestRetryReusesFinishedUpstreamNoDoublePay`,

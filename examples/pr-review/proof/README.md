@@ -87,8 +87,8 @@ examples/pr-review/proof/check-reference-runs.sh
 
 Open the URL printed by the server, select **Evaluations**, and open
 `reviewer-20261209T162948-b1d853`. Compare the reference and candidate costs in the summary.
-Select **Open dataset** to see the recorded verdicts and their reasons. Filter by **Comment** to find
-PostHog PR #150105, expand its row, and use **Open recorded run** to trace the case back to its input.
+Select **Open dataset** to see the recorded verdicts and their reasons. Filter by **Comment**,
+expand a row, and use **Open recorded run** to trace the case back to its input.
 Use **Back to results** to return to the scorecard. **Download labeled report** is available for
 sharing the same evidence as JSON. This walkthrough reads saved evidence without making model calls.
 

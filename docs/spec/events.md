@@ -11,7 +11,7 @@ the same stream.
 ### REQ-EVENT-01 — Closed v1 catalog
 The engine shall emit only events from the versioned v1 catalog: `ExecutionStarted`, `ExecutionFinished`,
 `WorkerStarted`, `WorkerFinished`, `ToolCalled`, `ToolResult`, `ArtifactCreated`, `ContractValidated`,
-`ContractViolation`, `Retry`, `Failure`, `CacheHit`, `CacheMiss`, `BudgetWarning`, `BudgetExceeded`,
+`ContractViolation`, `Retry`, `Failure`, `CacheHit`, `CacheMiss`, `BudgetWarning`, `BudgetExceeded`, `BudgetRaised`,
 `ApprovalRequested`, `ApprovalGranted`, `ApprovalRejected`, `ApprovalChangesRequested`, `Cancelled`,
 `ModelEscalated` — extending the catalog is a schema change, not an ad-hoc string.
 - **Rationale:** PRIN-02; consumers can rely on the vocabulary.
@@ -21,7 +21,9 @@ The engine shall emit only events from the versioned v1 catalog: `ExecutionStart
   `editedFrom` on `ArtifactCreated`, `edited` and `grants` on `ApprovalGranted`
   ([ADR 0026](../adr/0026-approve-with-an-edit.md), proposed), `standingKey` on `ApprovalRequested`, and
   `standing` on an `ApprovalGranted` that follows no request
-  ([ADR 0027](../adr/0027-approvals-that-stand.md), proposed). **Verified by:** schema tests,
+  ([ADR 0027](../adr/0027-approvals-that-stand.md), proposed). M2.22 adds `BudgetRaised`, `continued` on
+  `WorkerFinished` and `dimension` on `BudgetWarning`
+  ([ADR 0031](../adr/0031-a-limit-keeps-what-was-paid-for.md), proposed). **Verified by:** schema tests,
   `TestSchemaDrift`, `engine.TestMutatingToolPausesBeforeToolCalledUntilApproved`,
   `server.TestApprovePendingMutationSurvivesRestartAndResumes`.
 

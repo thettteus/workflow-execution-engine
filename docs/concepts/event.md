@@ -19,7 +19,7 @@ ContractValidated · ContractViolation
 Retry
 Failure
 CacheHit · CacheMiss
-BudgetWarning · BudgetExceeded
+BudgetWarning · BudgetExceeded · BudgetRaised
 Cancelled
 ModelEscalated
 ```

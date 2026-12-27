@@ -11,6 +11,7 @@ export function ChangesDialog({
   files,
   onEdit,
   onClose,
+  compare,
   children,
 }: {
   title: string
@@ -19,12 +20,15 @@ export function ChangesDialog({
   /** Set while the change is not final, so a person can write in it. */
   onEdit?: EditFile
   onClose: () => void
+  /** Chooses what it is compared with. */
+  compare?: ReactNode
   /** What can be done next. */
   children: ReactNode
 }) {
   return (
     <WorkspaceDialog title={title} description={description} onClose={onClose}>
       <div className="dialog-content">
+        {compare}
         <DiffFiles files={files} onEdit={onEdit} />
       </div>
       <div className="dialog-footer">{children}</div>

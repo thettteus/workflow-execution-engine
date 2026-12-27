@@ -15,7 +15,7 @@ import {
 import type { ToolAccess } from '../liveClient'
 import { useInputValues } from '../runInputs'
 import { useWorkspace } from '../store'
-import { useToolAccess } from '../toolAccess'
+import { useAskingSteps, useToolAccess } from '../toolAccess'
 import { useKnownWorkers } from '../workerModels'
 import { CopyButton } from './CopyButton'
 import { Field, ListField, Part, Row, Switch, TypedField, ValueField, ValueSelect } from './fields'
@@ -46,6 +46,7 @@ export function ToolForm({
 }) {
   const choices = useValueChoices(node.id)
   const { access, standing, askAgain } = useToolAccess()
+  const asks = useAskingSteps().includes(node.id)
   const toolName = node.tool?.toolName ?? ''
   const input = node.tool?.input ?? {}
   const set = (changes: Input) =>
@@ -64,6 +65,17 @@ export function ToolForm({
         <Permission node={node} access={access} />
       )}
       <div className="rows">
+        {asks && (
+          <div>
+            <span className="row-text">
+              <strong>Asks you first</strong>
+              <small>
+                The run stops here and shows you the change before it makes it. When you approve
+                it, you can let later runs do the same without asking.
+              </small>
+            </span>
+          </div>
+        )}
         {standing
           .filter((approval) => approval.nodeId === node.id)
           .map(({ key, mutation, approvedAt }) => (
@@ -374,7 +386,8 @@ function Permission({ node, access }: { node: WFNode; access?: ToolAccess }) {
         {allowed.length > 0
           ? `This workflow may ${isCommand ? 'run' : 'reach'} ${allowed.join(', ')}.`
           : `This workflow may not ${isCommand ? 'run any command' : 'reach any site'} yet.`}
-        {isCommand && ` Each command has ${access.timeoutMs / 1000} seconds.`}
+        {isCommand &&
+          ` Each command has ${access.timeoutMs / 1000} seconds. It gets no keys, except those that ${access.configFile} names under terminal.env.`}
       </p>
     )
   const rule = `${refused.list}:\n  allow: [${[...allowed, refused.name].join(', ')}]`

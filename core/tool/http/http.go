@@ -276,7 +276,8 @@ func displayURL(u *url.URL) string {
 	return clone.String()
 }
 
-// explainStatus says what a failed answer means and what a person can do.
+// explainStatus says what a failed answer means and what a person can do. Advice
+// that ends in a resume is for a step that is right: the UI then offers no AI fix.
 func explainStatus(status int) (message, fix string) {
 	switch {
 	case status == http.StatusUnauthorized:

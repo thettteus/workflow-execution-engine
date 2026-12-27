@@ -2,7 +2,7 @@
 // the one pending decision a paused run waits on, and every decision so far.
 // Pure, so a live run and a recorded one read the same way.
 
-import { beforeChange, filesInDiff } from './lineDiff'
+import { beforeChange, fileDiff, filesInDiff } from './lineDiff'
 import type { WFEvent } from './live'
 
 export interface PendingApproval {
@@ -105,6 +105,44 @@ export function decisionHistory(events: WFEvent[]): DecisionEntry[] {
     }
   }
   return out
+}
+
+export interface TextChange {
+  /** The file's path. */
+  name: string
+  before: string
+  after: string
+  /** The same change as a diff. */
+  diff: string
+}
+
+/** What a file had before the text a step wrote to it, or before the text an AI
+ *  step wrote for it: the review recorded it. The texts are those the step made.
+ *  Unset for a new file, and when nobody was asked. */
+export function changeOf(events: WFEvent[], step: string, texts: string[]): TextChange | undefined {
+  // Another step can write the same text to another file.
+  const own = events.some((ev) => ev.nodeId === step && ev.type.startsWith('Approval'))
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { type, nodeId, payload } = events[i]
+    if (type !== 'ApprovalRequested' && type !== 'ApprovalGranted') continue
+    if (own && nodeId !== step) continue
+    const mutation = record(payload?.mutation)
+    const field = str(mutation?.text)
+    const proposed = record(payload?.input)?.[field]
+    const diff = str(mutation?.diff)
+    if (typeof proposed !== 'string' || !diff) continue
+    // A person may have changed the text before the step wrote it.
+    const call = events.slice(i).findLast((ev) => ev.type === 'ToolCalled' && ev.nodeId === nodeId)
+    const written = record(call?.payload?.input)?.[field] ?? proposed
+    const after = texts.find((text) => text === written)
+    if (after === undefined) continue
+    const [file] = filesInDiff(diff)
+    if (!file || file.type === 'add') return undefined
+    const name = file.newPath
+    const before = beforeChange(proposed, file.hunks)
+    return { name, before, after, diff: after === proposed ? diff : fileDiff(name, before, after) }
+  }
+  return undefined
 }
 
 /** budgetLeft describes what the run's budget still allows. */

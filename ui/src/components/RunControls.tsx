@@ -5,10 +5,12 @@ import { useNow } from '../core/now'
 import { bundleUrl, fetchRunCommand } from '../liveClient'
 import { useLive } from '../liveStore'
 import { replaceRun } from '../sessions'
+import { useChangedSinceRun, useStoppedRun } from '../stoppedRun'
 import { CommandDialog } from './CommandDialog'
 import { Menu } from './Menu'
 import { Icon } from './Icon'
 import { OpenPage } from './OpenPage'
+import { RaiseLimit } from './Recovery'
 
 // RunControls is the durable control plane made visible (M2.2, REQ-CTRL-03): it
 // acts on the execution the Run monitor is currently showing (live or loaded
@@ -37,6 +39,8 @@ export function RunControls({ brief = false }: { brief?: boolean }) {
   const execId = live.executionId || audit?.executionId || null
 
   const now = useNow(connected, 1000)
+  const { resumable, limit } = useStoppedRun()
+  const changed = useChangedSinceRun()
 
   // The next run recomputes the steps cleared here.
   async function clearCache(run: string) {
@@ -59,12 +63,6 @@ export function RunControls({ brief = false }: { brief?: boolean }) {
   // One that waits for a person is not over: its review decides what comes next.
   const terminal =
     !connected && !['idle', 'running', 'paused'].includes(live.state)
-  // The engine keeps a rejection: resuming would only be rejected again.
-  const resumable =
-    terminal &&
-    (live.state === 'failed' || live.state === 'cancelled') &&
-    !Object.values(live.nodes).some((n) => n.rejected)
-
   const page = audit?.executionId === execId ? publishedLink(audit) : undefined
 
   if (brief && !connected && !resumable && !page) return null
@@ -92,7 +90,16 @@ export function RunControls({ brief = false }: { brief?: boolean }) {
             Cancel
           </button>
         )}
-        {resumable && (
+        {resumable && changed && (
+          <span
+            className="run-waiting"
+            title="A step that failed changed after this run, which keeps the workflow it started with. A new run uses the change."
+          >
+            Step changed
+          </span>
+        )}
+        {limit && !changed && <RaiseLimit limit={limit} brief />}
+        {resumable && !limit && !changed && (
           <button
             type="button"
             className="btn shrink-0"

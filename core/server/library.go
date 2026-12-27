@@ -202,6 +202,10 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 			return fmt.Errorf("server: marshal workflow: %w", err)
 		}
 		dir := s.libraryEntryDir(e.ID)
+		var before domain.Workflow // stays empty for a new entry
+		if wf, err := serialize.LoadWorkflow(filepath.Join(dir, "workflow.yaml")); err == nil {
+			before = *wf
+		}
 		if err := os.MkdirAll(filepath.Join(dir, "versions"), 0o755); err != nil {
 			return fmt.Errorf("server: create versions dir: %w", err)
 		}
@@ -223,9 +227,11 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 			}
 			e.RunSetup.Inputs = inputs
 		}
-		// A step that takes the name of one that is gone must ask.
+		// An approval was for what its step did: one that is gone, or that does
+		// something else now, asks again (ADR 0027).
 		e.Standing = slices.DeleteFunc(e.Standing, func(st LibraryStanding) bool {
-			return !slices.ContainsFunc(wf.Nodes, func(n domain.Node) bool { return n.ID == st.NodeID })
+			does := toolCallHash(wf, st.NodeID)
+			return does == "" || does != toolCallHash(before, st.NodeID)
 		})
 	}
 	e.WorkflowID = wf.ID
@@ -236,6 +242,18 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 	}
 	e.Path = path
 	return s.writeLibraryEntry(*e)
+}
+
+// toolCallHash identifies what the step id does in wf, or is "" when wf has no
+// such tool step.
+func toolCallHash(wf domain.Workflow, id string) string {
+	for _, n := range wf.Nodes {
+		if n.ID == id && n.Tool != nil {
+			hash, _ := canonical.Hash(n.Tool)
+			return hash
+		}
+	}
+	return ""
 }
 
 func (s *Server) handleLibraryList(w http.ResponseWriter, _ *http.Request) {

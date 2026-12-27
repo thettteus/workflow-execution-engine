@@ -1,7 +1,7 @@
 # Spec — Workflow Runtime
 
 **Prefix:** `REQ-RUNTIME` · **Status:** DELIVERED (M1.3; REQ-RUNTIME-07 in M2.5; REQ-RUNTIME-08 in
-M2.4; REQ-RUNTIME-09 in M2.19; REQ-RUNTIME-10 and REQ-RUNTIME-11 in M2.18) · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
+M2.4; REQ-RUNTIME-09 in M2.19; REQ-RUNTIME-10 and REQ-RUNTIME-11 in M2.18; REQ-RUNTIME-12 in M2.22) · **Principles:** PRIN-01, PRIN-02, PRIN-05 ·
 **Implementation:** `core/engine/`
 
 The runtime executes a workflow graph deterministically: goroutine-native scheduling, dependency-driven
@@ -108,12 +108,28 @@ pausing when its tool, operation and resolved input are the ones approved. The t
 differ, and nothing else may. The runtime shall record that approval as granted, with the change and with the
 execution and time the person gave it in, and shall not record a request. When any other part of the input
 differs, or when a person rejected or returned that step earlier in the execution, the runtime shall pause as
-REQ-RUNTIME-07 says. A workflow definition shall not be able to hold a standing approval.
+REQ-RUNTIME-07 says. Saving a version in which the step is gone or does something else shall take the approval back. A
+workflow definition shall not be able to hold a standing approval.
 - **Rationale:** a workflow that runs often should not ask the same question every time, and a yes to one action
   must not become a yes to another ([ADR 0027](../adr/0027-approvals-that-stand.md), proposed).
 - **Delivered by:** M2.18. **Verified by:** `engine.TestAStandingApprovalCoversOneStepAndAnyTextItWrites`,
   `engine.TestAStepSentBackAsksWhateverStands`, `server.TestAnApprovalCanStandForLaterRuns` (after a restart, taken
-  back, gone with its step, not in a copy), and `server.TestOnlyASavedWorkflowKeepsAnApproval`.
+  back, gone with its step or when it does something else, not in a copy), and `server.TestOnlyASavedWorkflowKeepsAnApproval`.
+
+### REQ-RUNTIME-12 — What a step is writing
+While an AI step waits for its model, the runtime shall offer the reasoning and the answer as they arrive to a caller
+that asks for them, and shall say when a new attempt starts. They shall not be recorded: the event log keeps the
+finished answer. The model shall be called in the same way with a caller that listens and with none, so a step gives
+the same result, tokens and record. The runtime shall end a call when the model sends nothing for five minutes, or for
+the timeout of its connection when that is longer, and when its reasoning and answer together pass 1 MB.
+- **Rationale:** a call can take a minute, and a person cannot tell a slow model from a stuck one.
+- **Limits:** a model that keeps writing is not slow, so only the duration limit of the workflow bounds the time of a
+  call. A server that streams without a count of tokens leaves that step with zero tokens and cost. One that does not
+  stream answers at once, and there is nothing to watch.
+- **Delivered by:** M2.22. **Verified by:** `server.TestAStepIsWatchedWhileItWrites`,
+  `server.TestLiveWordsStaySmallAndCurrent`, `engine.TestAStepIsTheSameWatchedOrNot`,
+  `openai.TestStreamEndsAModelThatNeverStops`, `anthropic.TestStreamEndsAModelThatNeverStops`,
+  `anthropic.TestStreamStillWorksWhereTheServerDoesNotStream`.
 
 ### REQ-RUNTIME-08 — Structured runtime diagnostics
 When a runtime failure or retry is reported through existing events (`Retry`, `Failure`,

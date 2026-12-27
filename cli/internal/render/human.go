@@ -63,9 +63,15 @@ func (r *humanRenderer) Event(ev domain.Event) {
 		r.toks += int64(num(ev.Payload["tokens"]))
 		fmt.Fprintf(r.w, "  %s %s  %s\n", styleFail.Render("✗"), ev.NodeID, str(ev.Payload["error"]))
 	case domain.BudgetWarning:
+		if dim, ok := ev.Payload["dimension"].(string); ok {
+			fmt.Fprintln(r.w, styleWarn.Render("  ! the last steps passed the "+dim+" limit; the run kept their results"))
+			break
+		}
 		fmt.Fprintln(r.w, styleWarn.Render("  ! budget warning"))
 	case domain.BudgetExceeded:
 		fmt.Fprintln(r.w, styleFail.Render("  ! budget exceeded"))
+	case domain.BudgetRaised:
+		fmt.Fprintln(r.w, styleWarn.Render("  ↑ limit raised"))
 	case domain.Cancelled:
 		fmt.Fprintln(r.w, styleWarn.Render("  ⏹ cancelled"))
 	}

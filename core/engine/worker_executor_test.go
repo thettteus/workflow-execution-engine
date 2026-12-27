@@ -2,6 +2,8 @@ package engine_test
 
 import (
 	"context"
+	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -210,5 +212,36 @@ func TestMalformedNeverReachesDownstream(t *testing.T) {
 	}
 	if res.Nodes["B"].State != engine.StateSucceeded {
 		t.Errorf("B should have run on A's validated output, got %s", res.Nodes["B"].State)
+	}
+}
+
+// streamProvider gives its answer only as a stream.
+type streamProvider struct{ fakeProvider }
+
+func (p *streamProvider) Complete(context.Context, []model.Message, model.Params) (model.Response, error) {
+	return model.Response{}, &model.FatalError{Err: errors.New("asked for a whole answer")}
+}
+
+func (p *streamProvider) Stream(ctx context.Context, msgs []model.Message, params model.Params, onDelta func(model.Delta)) (model.Response, error) {
+	onDelta(model.Delta{Text: "the words"})
+	return p.fakeProvider.Complete(ctx, msgs, params)
+}
+
+// TestAStepIsTheSameWatchedOrNot: a caller that listens gets the words, and the
+// call, its answer and its tokens are the same without one (REQ-RUNTIME-12).
+func TestAStepIsTheSameWatchedOrNot(t *testing.T) {
+	heard := ""
+	var results []engine.NodeResult
+	for _, live := range []func(model.Delta){nil, func(d model.Delta) { heard += d.Text }} {
+		p := &streamProvider{fakeProvider{outputs: []string{`{"score":0.9,"issues":[]}`}}}
+		ex := engine.NewWorkerExecutor(engine.MapWorkerSource{"reviewer@1.0.0": scoreWorker(0)}, fakeRegistry(p))
+		res, err := ex.Execute(context.Background(), engine.NodeRequest{Node: domain.Node{ID: "A", Worker: "reviewer@1.0.0"}, Live: live})
+		if err != nil {
+			t.Fatal(err)
+		}
+		results = append(results, res)
+	}
+	if !reflect.DeepEqual(results[0], results[1]) || results[0].Tokens != 15 || heard != "the words" {
+		t.Errorf("results = %+v, heard %q", results, heard)
 	}
 }

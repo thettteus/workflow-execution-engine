@@ -36,7 +36,9 @@ reading `/etc/passwd`, or writing outside the workspace.
 - **Terminal** (`core/tool/terminal`): only `argv[0]` values on the per-workflow allowlist run; commands
   execute in the workspace dir under a timeout. It does **not** yet sandbox what an allowlisted command
   itself does (a permitted `sh` can do anything `sh` can) — operators must allowlist narrow, trusted
-  commands. OS-level sandboxing (namespaces/seccomp) is _(Phase 2)_.
+  commands. OS-level sandboxing (namespaces/seccomp) is _(Phase 2)_. Commands and Git hooks start without the
+  credentials in the environment of WEE, unless `wee.yaml` names one (REQ-TOOL-10, M2.22). Verified by
+  `TestCommandsDoNotReadCredentials`, `TestHooksDoNotReadCredentials`.
 - **Ships:** M1.5. **Residual:** allowlisted-command blast radius (Phase 2 OS sandbox).
 
 ### 2. Allowlist bypass

@@ -246,6 +246,25 @@ export function describeStep(node: WFNode, inputs: Record<string, string> = {}):
   }
 }
 
+/** Whether the engine stops before this step and asks a person: it writes a file,
+ *  runs a command, changes the repository or sends something out (REQ-TOOL-05). */
+export function asksFirst({ tool }: WFNode): boolean {
+  if (!tool) return false
+  const { toolName, input } = tool
+  switch (toolName) {
+    case 'terminal':
+      return true
+    case 'filesystem':
+      return input.op === 'write'
+    case 'git':
+      return ['add', 'commit'].includes(text(input.op)) || (input.op === 'branch' && text(input.name) !== '')
+    case 'http':
+      return text(input.method) !== 'GET'
+    default:
+      return false
+  }
+}
+
 /** splitCommand turns a typed command line into the program and its arguments.
  *  Quotes group words; there is no shell behind it. */
 export function splitCommand(line: string): { command: string; args: string[] } {

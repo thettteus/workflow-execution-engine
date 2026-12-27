@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { Audit } from './core/audit'
 import type { WFEvent } from './core/live'
+import type { StepWords } from './liveClient'
 import { createLiveStore, defaultServerUrl, type LiveDeps } from './liveStore'
 
 function fakeAudit(executionId: string): Audit {
@@ -36,14 +37,20 @@ function fakeAudit(executionId: string): Audit {
 function fakeDeps() {
   const stops: Array<() => void> = []
   let capturedOnEvent: ((ev: WFEvent) => void) | null = null
+  let capturedOnWords: ((words: StepWords) => void) | null = null
   let capturedOnDone: (() => void) | null = null
 
   const watchExecution = vi.fn(
     (
       _execId: string,
-      handlers: { onEvent: (ev: WFEvent) => void; onDone: () => void },
+      handlers: {
+        onEvent: (ev: WFEvent) => void
+        onWords: (words: StepWords) => void
+        onDone: () => void
+      },
     ) => {
       capturedOnEvent = handlers.onEvent
+      capturedOnWords = handlers.onWords
       capturedOnDone = handlers.onDone
       const stop = vi.fn()
       stops.push(stop)
@@ -100,6 +107,7 @@ function fakeDeps() {
     },
     stops,
     emit: (ev: WFEvent) => capturedOnEvent?.(ev),
+    write: (words: StepWords) => capturedOnWords?.(words),
     done: () => capturedOnDone?.(),
   }
 }
@@ -132,6 +140,30 @@ describe('liveStore', () => {
     expect(deps.requestChanges).toHaveBeenCalledWith('http://127.0.0.1:7676', 'exec-1', 'cp1', 'Use the helper.')
     expect(deps.watchExecution).toHaveBeenCalled()
     expect(store.getState().error).toBeNull()
+  })
+
+  it('raises a limit and watches the run go on (REQ-BUDGET-06)', async () => {
+    const { deps } = fakeDeps()
+    const store = createLiveStore(deps)
+    await store.getState().loadHistorical('exec-1')
+    await store.getState().retry(undefined, { maxTokens: 60000 })
+    expect(deps.retryExecution).toHaveBeenCalledWith('http://127.0.0.1:7676', 'exec-1', undefined, { maxTokens: 60000 })
+    expect(deps.watchExecution).toHaveBeenCalled()
+  })
+
+  it('keeps what each step is writing, apart from the events (REQ-UI-66)', () => {
+    const { deps, write } = fakeDeps()
+    const store = createLiveStore(deps)
+    store.getState().watch('exec-1', ['a', 'b'])
+    const words = (nodeId: string, text: string): StepWords => ({ type: 'StepWriting', nodeId, text, thinking: '', chars: text.length })
+    write(words('a', 'one'))
+    write(words('b', 'two'))
+    write(words('a', 'one more'))
+    expect(store.getState().writing).toEqual({ a: words('a', 'one more'), b: words('b', 'two') })
+    expect(store.getState().live.events).toEqual([])
+    // Another run on screen has its own words.
+    store.getState().watch('exec-2', ['a'])
+    expect(store.getState().writing).toEqual({})
   })
 
   it('watch resets state seeded with the given node ids and marks connected', () => {
@@ -562,6 +594,7 @@ describe('liveStore run controls', () => {
       'http://127.0.0.1:7676',
       'exec-1',
       'nodeB',
+      undefined,
     )
     expect(deps.watchExecution).toHaveBeenCalled()
     expect(store.getState().connected).toBe(true)

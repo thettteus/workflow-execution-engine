@@ -1,6 +1,6 @@
 # Spec — Tool Interface & Built-in Tools
 
-**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5) ·
+**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5; REQ-TOOL-10 M2.22) ·
 **Principles:** PRIN-02, PRIN-04, PRIN-10 · **Implementation:** `core/tool/` (M1.5)
 
 Workers invoke tools — git, filesystem, terminal, HTTP — through one simple interface. Nothing AI-specific.
@@ -101,3 +101,14 @@ text.
 - **Limits:** the HTTP tool keeps the first 8 MiB of a response, and an AI step reads the base64 as text.
 - **Delivered by:** M2.18. **Verified by:** `filesystem.TestReadBinaryFile`, `http.TestBinaryResponseKeepsItsBytes`,
   `engine.TestRedactBytesAndString`.
+
+### REQ-TOOL-10 — Commands do not see credentials
+The terminal and git tools shall start their commands without the credentials of the process that runs WEE: every
+environment variable named in capitals that ends in `_KEY`, `_TOKEN`, `_AUTH_HEADER`, `_SECRET` or `_PASSWORD`. A
+command shall read one only when the workflow's `wee.yaml` names it under `terminal.env`. A Git hook shall read none.
+- **Rationale:** a test that a model wrote could read the key of a model provider and print it. Nothing in the
+  definition said that it had access.
+- **Limits:** a credential under another name, or in a file the command can open, is still readable. The isolation of
+  M2.24 is about files and the network.
+- **Delivered by:** M2.22. **Verified by:** `terminal.TestCommandsDoNotReadCredentials`,
+  `git.TestHooksDoNotReadCredentials`.

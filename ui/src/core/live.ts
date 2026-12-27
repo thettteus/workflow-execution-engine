@@ -26,6 +26,7 @@ export type WFEventType =
   | 'CacheMiss'
   | 'BudgetWarning'
   | 'BudgetExceeded'
+  | 'BudgetRaised'
   | 'ApprovalRequested'
   | 'ApprovalGranted'
   | 'ApprovalRejected'
@@ -116,6 +117,11 @@ export function errorParts(error: string): { what: string; fix?: string } {
   const [what, fix] = error
     .replace(/^node "[^"]*": (tool (call|execution) failed: )*/, '')
     .replace(/: http: request returned status (\d+) for \S+:/, ' (HTTP $1):')
+    .replace(
+      /^output failed the node's Contract: (output failed schema validation:)?/,
+      'The answer does not have the format this step asks for:',
+    )
+    .replace(/- \/: /g, '- ')
     .split('; likely fix: ')
   return { what, fix }
 }
@@ -308,13 +314,19 @@ export function reduce(prev: LiveState, ev: WFEvent): LiveState {
                 : next.state
       next.endedAt = at
       if (next.state !== 'paused')
-        for (const id of Object.keys(next.nodes)) patchNode(id, { turns: ended(id) })
+        for (const [id, { status }] of Object.entries(next.nodes))
+          patchNode(id, {
+            turns: ended(id),
+            // The server stopped while it worked, so nothing recorded its end.
+            status: status === 'running' ? 'cancelled' : status,
+          })
       return next
     }
 
     default:
       // CacheMiss, ToolCalled, ToolResult, ContractValidated, ContractViolation,
-      // BudgetWarning, BudgetExceeded — recorded in events[], no state change.
+      // BudgetWarning, BudgetExceeded, BudgetRaised — recorded in events[], no
+      // state change.
       return next
   }
 }

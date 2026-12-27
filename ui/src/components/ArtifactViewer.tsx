@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from 'react'
+import { useMemo, useState, type ComponentProps, type ReactNode } from 'react'
 
 import { artifactURL, downloadName, fieldArtifact, isLong, type Artifact } from '../core/artifact'
 import type { NodeRecord } from '../core/audit'
@@ -19,12 +19,15 @@ import {
   type ReviewResult,
   type RiskReport,
 } from '../core/artifactPresentation'
+import type { TextChange } from '../core/approvals'
+import { textHunks } from '../core/lineDiff'
 import { useOpenFindings } from '../dismissed'
 import { LANGUAGES, languageOf } from '../highlighter'
-import { useArtifact } from '../stepArtifact'
+import { useArtifact, useTextChange } from '../stepArtifact'
 import { ArtifactView } from './ArtifactView'
 import { Code } from './Code'
 import { CopyButton } from './CopyButton'
+import { DiffFiles } from './DiffView'
 import { Findings } from './Findings'
 import { Icon } from './Icon'
 import { OpenPage } from './OpenPage'
@@ -72,7 +75,7 @@ interface ViewProps {
 
 function OutputContent({ record, name, step, onLeave }: ViewProps) {
   const artifact = useArtifact(record, step)
-  if (artifact) return <ArtifactOutput record={record} name={name} artifact={artifact} />
+  if (artifact) return <ArtifactOutput record={record} name={name} step={step} artifact={artifact} />
   switch (record.type) {
     case 'code':
       return <CodeView record={record} name={name} />
@@ -110,13 +113,40 @@ function OutputBar({
   )
 }
 
-/** What was recorded, in full: the shape a workflow reads fields from. */
-function JSONButton({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
+/** The ways to read one output: what it changed, how it reads, and what was
+ *  recorded, which is the shape a workflow reads fields from. */
+type Reading = 'changes' | 'formatted' | 'json'
+
+const readings: Record<Reading, [label: string, icon: ComponentProps<typeof Icon>['name']]> = {
+  changes: ['Changes', 'unfold'],
+  formatted: ['Formatted', 'view'],
+  json: ['JSON', 'code'],
+}
+
+function ReadingSwitch({
+  of,
+  reading,
+  onChange,
+}: {
+  of: Reading[]
+  reading: Reading
+  onChange: (reading: Reading) => void
+}) {
+  if (of.length < 2) return null
   return (
-    <button type="button" className="btn" aria-pressed={on} onClick={() => onChange(!on)}>
-      <Icon name="code" />
-      JSON
-    </button>
+    <div className="segmented" role="group" aria-label="How to read it" data-arrows="x">
+      {of.map((name) => (
+        <button
+          key={name}
+          type="button"
+          aria-pressed={reading === name}
+          onClick={() => onChange(name)}
+        >
+          <Icon name={readings[name][1]} />
+          {readings[name][0]}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -124,38 +154,82 @@ function RecordedJSON({ value }: { value: unknown }) {
   return <Code text={JSON.stringify(value, null, 2)} language="json" wrap />
 }
 
-/** One thing a step made or read, with the page it is on. */
-function ArtifactOutput({ record, name, artifact }: ViewProps & { artifact: Artifact }) {
-  const [raw, setRaw] = useState(false)
+/** One thing a step made or read, with the page it is on. A file that was there
+ *  before opens at what changed in it. */
+function ArtifactOutput({ record, name, step, artifact }: ViewProps & { artifact: Artifact }) {
+  const [chosen, setChosen] = useState<Reading>()
+  const change = useTextChange(artifact.base64 ? undefined : artifact.text, step)
   const recorded = parsedJSON(record)
+  const reading = chosen ?? (change ? 'changes' : 'formatted')
+  const options: Reading[] = [
+    ...(change ? ['changes' as const] : []),
+    'formatted',
+    ...(recorded !== undefined ? ['json' as const] : []),
+  ]
+  const raw = reading === 'json'
   return (
     <div>
+      <OutputBar
+        text={raw ? JSON.stringify(recorded, null, 2) : artifact.text}
+        file={raw ? `${name}.json` : downloadName(artifact, name)}
+        href={raw ? undefined : artifactURL(artifact)}
+      >
+        <ReadingSwitch of={options} reading={reading} onChange={setChosen} />
+        {artifact.link && <OpenPage href={artifact.link} />}
+      </OutputBar>
       {raw ? (
-        <OutputBar text={JSON.stringify(recorded, null, 2)} file={`${name}.json`}>
-          <JSONButton on onChange={setRaw} />
-        </OutputBar>
+        <RecordedJSON value={recorded} />
+      ) : change && reading === 'changes' ? (
+        <ChangeView change={change} />
       ) : (
-        <OutputBar text={artifact.text} file={downloadName(artifact, name)} href={artifactURL(artifact)}>
-          {artifact.link && <OpenPage href={artifact.link} />}
-          {recorded !== undefined && <JSONButton on={false} onChange={setRaw} />}
-        </OutputBar>
+        <ArtifactView artifact={artifact} />
       )}
-      {raw ? <RecordedJSON value={recorded} /> : <ArtifactView artifact={artifact} />}
     </div>
   )
 }
 
-/** An answer in fields, such as a review: each kind has its own view. */
+function ChangeView({ change: { name, before, after } }: { change: TextChange }) {
+  // New hunks lose their colors until the next highlight, and a page that shows a
+  // run draws again four times a second.
+  const hunks = useMemo(() => textHunks(before, after), [before, after])
+  return <DiffFiles files={[{ name, type: 'modify', hunks, before, after }]} />
+}
+
+/** An answer in fields, such as a review: each kind has its own view. One that
+ *  has a file that was there before opens at what changed in it. */
 function AnswerOutput({ record, name, step, onLeave }: ViewProps) {
-  const [raw, setRaw] = useState(false)
+  const [chosen, setChosen] = useState<Reading>()
   const recorded = parsedJSON(record)
-  const { view, text, file }: Readable = raw
-    ? { view: <RecordedJSON value={recorded} /> }
-    : readable(recorded, { output: record.hash!, step, onLeave })
+  const change = useTextChange(recorded, step)
+  const reading = chosen ?? (change ? 'changes' : 'formatted')
+  const { view, text, file }: Readable =
+    reading === 'json'
+      ? { view: <RecordedJSON value={recorded} /> }
+      : change && reading === 'changes'
+        ? {
+            view: (
+              <AnswerView
+                answer={Object.fromEntries(
+                  Object.entries(isObject(recorded) ? recorded : {}).filter(
+                    ([, value]) => value !== change.after,
+                  ),
+                )}
+              >
+                <ChangeView change={change} />
+              </AnswerView>
+            ),
+            text: change.after,
+            file: change.name.split('/').pop(),
+          }
+        : readable(recorded, { output: record.hash!, step, onLeave })
   return (
     <div>
       <OutputBar text={text ?? JSON.stringify(recorded, null, 2)} file={file ?? `${name}.json`}>
-        <JSONButton on={raw} onChange={setRaw} />
+        <ReadingSwitch
+          of={[...(change ? ['changes' as const] : []), 'formatted', 'json']}
+          reading={reading}
+          onChange={setChosen}
+        />
       </OutputBar>
       {view}
     </div>
@@ -202,7 +276,7 @@ function readable(value: unknown, origin: Origin): Readable {
 }
 
 /** Short fields as a list, then each long text as the kind of text it is. */
-function AnswerView({ answer }: { answer: Record<string, unknown> }) {
+function AnswerView({ answer, children }: { answer: Record<string, unknown>; children?: ReactNode }) {
   const long = Object.entries(answer).filter(
     (field): field is [string, string] => typeof field[1] === 'string' && isLong(field[1]),
   )
@@ -224,6 +298,7 @@ function AnswerView({ answer }: { answer: Record<string, unknown> }) {
       {long.map(([key, text]) => (
         <ArtifactView key={key} artifact={fieldArtifact(key, text)} />
       ))}
+      {children}
     </div>
   )
 }

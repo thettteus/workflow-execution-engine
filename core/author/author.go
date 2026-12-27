@@ -268,17 +268,20 @@ func (r Request) ask(ctx context.Context, msgs []model.Message, report func(Prog
 		}
 		params.Extra["max_tokens"] = maxOutputTokens
 	}
-	s, ok := r.Client.(model.Streamer)
-	if !ok {
-		return r.Client.Complete(ctx, msgs, params)
-	}
-	return s.Stream(ctx, msgs, params, func(d model.Delta) {
-		kind := ProgressText
-		if d.Thinking {
-			kind = ProgressThinking
+	resp, _, err := contract.Finish(msgs, params, func(msgs []model.Message, params model.Params) (model.Response, error) {
+		s, ok := r.Client.(model.Streamer)
+		if !ok {
+			return r.Client.Complete(ctx, msgs, params)
 		}
-		report(Progress{Kind: kind, Text: d.Text})
+		return s.Stream(ctx, msgs, params, func(d model.Delta) {
+			kind := ProgressText
+			if d.Thinking {
+				kind = ProgressThinking
+			}
+			report(Progress{Kind: kind, Text: d.Text})
+		})
 	})
+	return resp, err
 }
 
 const maxOutputTokens = 8192

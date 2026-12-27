@@ -58,6 +58,7 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
+- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix. M2.23 and M2.24 follow it.
 - **M2.18 is delivered** (2026-12-25, owner approval): Workflow Library & Guided Product. The owner cut its scope
   on 2026-12-23: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
   [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone.
@@ -826,7 +827,7 @@ Tasks (each its own reviewed commit):
         candidate. Done when the report is in the workspace, not `partial`, with sample size, Contract
         pass rate, agreement with its interval, and zero cost. Owner: compare one report row with its
         original execution (`wee inspect`): same input, sensible output.
-  - [x] Reference runs (at most US$ 0.40): 19 distinct PostHog PRs approved by the owner and run with GPT-4.1.
+  - [x] Reference runs (at most US$ 0.40): 19 distinct public PRs approved by the owner and run with GPT-4.1.
         `examples/pr-review/proof/check-reference-runs.sh` verified the successful HTTP 200 fetches, aggregate
         spend, and all hash chains. The owner confirmed the provider billing check on 2026-12-09.
   - [x] Reviewer 1.2.0 (owner decision 2026-12-08, before the reference runs): each issue also carries
@@ -835,7 +836,7 @@ Tasks (each its own reviewed commit):
         US$ 0.03 per-run cap is unchanged. The Evaluations results show both full answers per case,
         compare only single-value fields (`verdict`, `score`), and name a failed call with its error.
   - [x] Real evaluation (at most US$ 0.10 actual candidate spend): the owner accepted the recorded
-        PostHog scorecard with two local Qwen candidates on 2026-12-09. The report is complete and
+        scorecard with two local Qwen candidates on 2026-12-09. The report is complete and
         includes 19 cases per candidate, agreement intervals, mean cost, and independent verdicts.
   - [x] Figures: every figure recorded here and in the docs cites its report ID. Owner: explain what the
         interval says and why agreement is not correctness.
@@ -847,7 +848,7 @@ Tasks (each its own reviewed commit):
 
 Recorded proof on 2026-12-09 (`reviewer-20261209T162948-b1d853`):
 
-- The owner selected 19 PostHog PRs across languages. The reference checker found 19 successful runs on
+- The owner selected 19 public PRs across languages. The reference checker found 19 successful runs on
   distinct PRs with fetched diffs, verified all 38 recorded hash chains, and recorded US$0.151114 in
   reference spend. The OpenAI organization Costs API returned HTTP 403 with the available key.
   Billing acceptance is based on the owner's confirmation. The provider amount was not supplied.
@@ -880,7 +881,7 @@ Recorded proof on 2026-12-09 (`reviewer-20261209T162948-b1d853`):
   ledger and polled the real GitHub branch. The compare returned HTTP 200, both GPT-4o-mini steps
   completed for US$0.00345075, and the same head still had one execution after restart. Replay verified
   the hash chain. The [public comparison](https://github.com/octocat/Hello-World/compare/553c2077f0edc3d5dc5d17262f6aa498e69d6f8e...7fd1a60b01f91b314f59955a4e4d4e80d8edf11d)
-  and local `workspace/watch-proof-live` ledger identify the run. An initial PostHog attempt dispatched
+  and local `workspace/watch-proof-live` ledger identify the run. An initial attempt on another public repository dispatched
   correctly and fetched its compare, then failed the extraction Contract with a context that exceeded
   the token allowance on that call. That attempt cost US$0.00748920. Total recorded proof spend
   including both attempts was US$0.16205395.
@@ -1327,3 +1328,37 @@ Acceptance:
       card order is saved per workspace in the browser (REQ-UI-28, REQ-METRIC-01).
 - [x] Verified Editor startup, the saved workflow list, and card order after dragging and reloading
       in Chrome. Checked desktop and 440px layout. UI build, lint, and all 299 tests passed.
+
+---
+
+## M2.22 — From Failure to Fix
+
+**Goal:** a run that fails or stops says why, and what to do next is one press away.
+
+**Depends on:** M2.18. Requested by the owner on 2026-12-26, before E3.
+
+**Requirements:** REQ-UI-65..69 ([UI spec](spec/ui.md)), REQ-BUDGET-05..06 ([budgets](spec/budgets.md)), REQ-RUNTIME-12
+([runtime](spec/runtime.md)), REQ-TOOL-10 ([tools](spec/tools.md)). **Decision:**
+[ADR 0031](adr/0031-a-limit-keeps-what-was-paid-for.md) (proposed).
+
+Tasks:
+
+- [x] Commands and Git hooks start without the credentials of WEE; `terminal.env` names the ones a command needs.
+- [x] A model's answer cut at its output limit is finished with one more call, in a step and in the assistant.
+- [x] A cost or token limit stops what has not started. Steps at work finish, and a run with nothing left to start
+      succeeds with a warning.
+- [x] Raise the limit of one stopped run and go on, in the app, over the API and, for cost, with
+      `wee run workflow.yaml --resume <id> --budget <usd>`.
+- [x] **Resume from here** and **Fix with AI** on the card, the settings, the result and the page of the run.
+- [x] What an AI step thinks and writes, while it does, on its card and in its panel.
+- [x] The changes of a file that a step rewrote, and of an AI step the assistant corrected, since the draft before or
+      the saved version.
+- [x] **Changes**, **Formatted** and **JSON** side by side in the output, and a download on the card.
+- [x] Steps that change something say **Asks first** on the canvas, in their settings and before a run.
+- [x] A step corrected after it failed is not offered a resume anywhere: beside it, in the bar or on the page of the run.
+- [x] The owner closed M2.22 on 2026-12-26. ADR 0031 stays proposed until the owner accepts it.
+
+Verification on 2026-12-26: `go vet ./...` and `go test -race ./...` (35 packages), `pnpm lint`, `pnpm typecheck` and
+`CI=true pnpm test` (607 tests). A browser pass with a stand-in model: a step whose answer has the wrong fields, a run
+that stops at 2,000 tokens and goes on at 4,000, a reviewed file with an edit, a step corrected after it failed, a key
+that is missing, and a draft corrected twice. At 1440 and 390 px, in light and dark.

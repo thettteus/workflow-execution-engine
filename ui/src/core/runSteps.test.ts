@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { emptyLive, reduceAll, type LiveState, type WFEvent } from './live'
 import type { Node } from './model'
-import { runSteps } from './runSteps'
+import { headline, runSteps } from './runSteps'
 
 it('orders steps by when they started and splits out the wait for approval', () => {
   const at = (s: number) => new Date(s * 1000).toISOString()
@@ -75,4 +75,12 @@ it('gives a step a bar for each time it ran', () => {
   // The new turn grows. The time a person took to answer is not the fixer's.
   expect(fixer).toMatchObject({ status: 'running', ms: 5_000, turns: [{ left: 0, width: 0.1 }, { left: 0.6, width: 0.4 }] })
   expect(write).toMatchObject({ status: 'pending', ms: 5_000, turns: [{ left: 0.1, width: 0.5 }], waits: [{ left: 0.1, width: 0.5 }] })
+})
+
+it('names the limit before the step that had no other attempt because of it', () => {
+  const base = emptyLive(['a'])
+  const failed: LiveState = { ...base, state: 'failed', nodes: { a: { ...base.nodes.a, status: 'failed' } } }
+  expect(headline(failed, 0)).toBe('Failed at A')
+  const events = [{ type: 'Failure', nodeId: 'a' }, { type: 'BudgetExceeded', payload: { dimension: 'cost' } }] as WFEvent[]
+  expect(headline({ ...failed, events }, 0)).toBe('Stopped at its limit')
 })

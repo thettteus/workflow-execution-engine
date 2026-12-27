@@ -185,7 +185,7 @@ func LoadWorkers(workflowPath string, reg *registry.Registry) error {
 func buildTools(cfg *config) *tool.Registry {
 	tools := tool.NewRegistry()
 	tools.Register(filesystem.New(cfg.WorkspaceRoot))
-	tools.Register(terminal.New(cfg.WorkspaceRoot, cfg.Terminal.Allow, cfg.terminalTimeout(), domain.ArtifactTestResult))
+	tools.Register(terminal.New(cfg.WorkspaceRoot, cfg.Terminal.Allow, cfg.terminalTimeout(), domain.ArtifactTestResult, cfg.Terminal.Env...))
 	tools.Register(git.New(cfg.WorkspaceRoot, cfg.terminalTimeout()))
 	tools.Register(http.New(cfg.HTTP.Allow, nil))
 	return tools

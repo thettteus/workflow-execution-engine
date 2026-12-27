@@ -26,6 +26,16 @@ function demoWorker(version: string, objective = 'review code'): Worker {
   }
 }
 
+// A provider's model is chosen with it only once its list is here.
+async function pickProvider(id: string) {
+  const field = screen.getByLabelText('Model provider')
+  const pick = (value: string) => fireEvent.change(field, { target: { value } })
+  pick(id)
+  await screen.findByText(/models? listed\.$/)
+  pick(id === 'openai' ? 'anthropic' : 'openai')
+  pick(id)
+}
+
 describe('WorkerEditor', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
@@ -472,9 +482,7 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
-    fireEvent.change(screen.getByLabelText('Model provider'), {
-      target: { value: 'kimi' },
-    })
+    await pickProvider('kimi')
 
     expect(screen.getByLabelText('Model')).toHaveValue('kimi-k2.6')
     expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
@@ -546,9 +554,7 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Instructions'), {
       target: { value: 'draft objective' },
     })
-    fireEvent.change(screen.getByLabelText('Model provider'), {
-      target: { value: 'openai' },
-    })
+    await pickProvider('openai')
     fireEvent.click(
       screen.getByRole('button', { name: 'Save step' }),
     )
@@ -618,9 +624,7 @@ describe('WorkerEditor', () => {
       screen.getByRole('button', { name: /save step/i }),
     ).toBeDisabled()
 
-    fireEvent.change(screen.getByLabelText('Model provider'), {
-      target: { value: 'anthropic' },
-    })
+    await pickProvider('anthropic')
     expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-4-5')
     expect(
       screen.getByRole('button', { name: /save step/i }),

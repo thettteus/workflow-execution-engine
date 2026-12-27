@@ -90,23 +90,39 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		return NodeResult{}, withModel(Fatal(diagnostic.Wrap(err, diagnostic.KindProvider, "provider_not_configured", req.Node.ID, "provider.lookup", "model provider is not configured", "add or select a provider connection in Settings")))
 	}
 
-	resp, err := prov.Complete(ctx, messages, model.Params{Model: tier.Model, Extra: tier.Params})
-	if err != nil {
-		return NodeResult{}, withModel(mapProviderError(req.Node.ID, err))
+	live := req.Live
+	if live == nil {
+		live = func(model.Delta) {}
 	}
-
+	resp, continued, err := contract.Finish(messages, model.Params{Model: tier.Model, Extra: tier.Params},
+		func(msgs []model.Message, params model.Params) (model.Response, error) {
+			// Watched or not, a step makes the same call: a whole one has a time
+			// limit of its own, and a step must not fail only where nobody watches.
+			if s, ok := prov.(model.Streamer); ok {
+				return s.Stream(ctx, msgs, params, live)
+			}
+			return prov.Complete(ctx, msgs, params)
+		})
 	// The call is billed whether or not its output clears the contract, so the
 	// spend is computed before enforcement and carried on a rejection too.
 	callCost := cost.Compute(used.Provider, used.Model, resp.InputTokens, resp.OutputTokens)
 	callTokens := resp.InputTokens + resp.OutputTokens
+	if err != nil {
+		return NodeResult{}, withModel(WithSpend(mapProviderError(req.Node.ID, err), callCost, callTokens))
+	}
 
 	output := []byte(resp.Content)
 	if verr := contract.Enforce(w.Contract, output); verr != nil {
 		var ve *contract.ViolationError
 		if errors.As(verr, &ve) {
 			// Retryable with delta feedback, bounded by contract.maxRetries.
+			feedback := ve.Feedback
 			err = diagnostic.Wrap(ve, diagnostic.KindValidation, "contract_violation", req.Node.ID, "contract.enforce", "output failed the node's Contract", "adjust the Worker goal or output schema so the model returns valid JSON")
-			return NodeResult{}, withModel(WithSpend(ContractViolation(err, ve.Feedback, w.Contract.MaxRetries), callCost, callTokens))
+			if resp.Truncated {
+				feedback = "The answer reached the output limit before it was complete. Return a shorter one."
+				err = diagnostic.Wrap(ve, diagnostic.KindValidation, "output_limit", req.Node.ID, "provider.complete", "the answer reached the model's output limit before it was complete", "raise max_tokens in the Worker's model params, or ask for a shorter answer")
+			}
+			return NodeResult{}, withModel(WithSpend(ContractViolation(err, feedback, w.Contract.MaxRetries), callCost, callTokens))
 		}
 		// A malformed outputSchema is a configuration fault, not a violation.
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, verr)
@@ -120,6 +136,7 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		CostUSD:       callCost,
 		Tokens:        callTokens,
 		Validated:     true,
+		Continued:     continued,
 		ContextHashes: policy.Hashes(admitted),
 		Provider:      used.Provider,
 		Model:         used.Model,

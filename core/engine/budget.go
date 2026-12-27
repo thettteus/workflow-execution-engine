@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -11,15 +13,18 @@ const warnThreshold = 0.8
 
 // budgetTracker accumulates spend against a Budget and reports when a warning
 // or hard-stop threshold is crossed. A limit of 0 in any dimension means "no
-// limit" for that dimension. Not safe for concurrent use; the scheduler updates
-// it only from its coordinator goroutine.
+// limit" for that dimension. The nodes at work add to the spend while the
+// scheduler's coordinator reads it; the rest changes only before they start, and
+// warned only in the coordinator.
 type budgetTracker struct {
 	limit  domain.Budget
 	start  time.Time
 	now    func() time.Time
+	warned bool
+
+	mu     sync.Mutex
 	cost   float64
 	tokens int64
-	warned bool
 }
 
 func newBudgetTracker(limit domain.Budget, now func() time.Time) *budgetTracker {
@@ -29,10 +34,18 @@ func newBudgetTracker(limit domain.Budget, now func() time.Time) *budgetTracker 
 	return &budgetTracker{limit: limit, start: now(), now: now}
 }
 
-// add records the spend of one completed node.
+// add records the spend of one attempt.
 func (b *budgetTracker) add(cost float64, tokens int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.cost += cost
 	b.tokens += tokens
+}
+
+func (b *budgetTracker) spent() (cost float64, tokens int64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cost, b.tokens
 }
 
 func (b *budgetTracker) elapsedMs() int64 {
@@ -48,10 +61,11 @@ const (
 
 // exceeded returns the first limit reached (spend >= limit), or "" if none.
 func (b *budgetTracker) exceeded() string {
-	if b.limit.MaxCostUSD > 0 && b.cost >= b.limit.MaxCostUSD {
+	cost, tokens := b.spent()
+	if b.limit.MaxCostUSD > 0 && cost >= b.limit.MaxCostUSD {
 		return dimCost
 	}
-	if b.limit.MaxTokens > 0 && b.tokens >= b.limit.MaxTokens {
+	if b.limit.MaxTokens > 0 && tokens >= b.limit.MaxTokens {
 		return dimTokens
 	}
 	if b.limit.MaxDurationMs > 0 && b.elapsedMs() >= b.limit.MaxDurationMs {
@@ -83,10 +97,11 @@ func (b *budgetTracker) shouldWarn() bool {
 		return false
 	}
 	hit := false
-	if b.limit.MaxCostUSD > 0 && b.cost >= warnThreshold*b.limit.MaxCostUSD {
+	cost, tokens := b.spent()
+	if b.limit.MaxCostUSD > 0 && cost >= warnThreshold*b.limit.MaxCostUSD {
 		hit = true
 	}
-	if b.limit.MaxTokens > 0 && float64(b.tokens) >= warnThreshold*float64(b.limit.MaxTokens) {
+	if b.limit.MaxTokens > 0 && float64(tokens) >= warnThreshold*float64(b.limit.MaxTokens) {
 		hit = true
 	}
 	if b.limit.MaxDurationMs > 0 && float64(b.elapsedMs()) >= warnThreshold*float64(b.limit.MaxDurationMs) {
@@ -100,9 +115,10 @@ func (b *budgetTracker) shouldWarn() bool {
 
 // status is the payload shared by BudgetWarning / BudgetExceeded events.
 func (b *budgetTracker) status() map[string]any {
+	cost, tokens := b.spent()
 	return map[string]any{
-		"spentCostUsd":  b.cost,
-		"spentTokens":   b.tokens,
+		"spentCostUsd":  cost,
+		"spentTokens":   tokens,
 		"elapsedMs":     b.elapsedMs(),
 		"maxCostUsd":    b.limit.MaxCostUSD,
 		"maxTokens":     b.limit.MaxTokens,
@@ -132,16 +148,68 @@ func (s *Scheduler) recordedSpend(execID string) (cost float64, tokens int64, wa
 			}
 		case domain.BudgetWarning:
 			warned = true
+		case domain.BudgetRaised:
+			warned = false // the new limit has its own warning
 		}
 	}
 	return cost, tokens, warned, active
+}
+
+// RaiseBudget records higher limits for a run that stopped at one, so Resume
+// goes on with them (REQ-BUDGET-06, ADR 0031). A zero, or the limit the run has
+// and did not reach, changes nothing. adjust is what Resume will get: it can
+// change the limit in force.
+func (s *Scheduler) RaiseBudget(execID string, to domain.Budget, adjust ...func(*RunOptions)) error {
+	snap, _, err := s.reconstruct(execID)
+	if err != nil {
+		return err
+	}
+	now := snap.Options(execID, adjust...).Budget
+	cost, tokens, _, active := s.recordedSpend(execID)
+	payload := map[string]any{}
+	for _, l := range []struct {
+		key, name      string
+		to, now, spent float64
+	}{
+		{"maxCostUsd", dimCost, to.MaxCostUSD, now.MaxCostUSD, cost},
+		{"maxTokens", dimTokens, float64(to.MaxTokens), float64(now.MaxTokens), float64(tokens)},
+		{"maxDurationMs", dimDuration, float64(to.MaxDurationMs), float64(now.MaxDurationMs), float64(active.Milliseconds())},
+	} {
+		if l.to == 0 || (l.to == l.now && l.to > l.spent) {
+			continue
+		}
+		if l.now == 0 {
+			return fmt.Errorf("engine: this run has no %s limit to raise", l.name)
+		}
+		if l.to <= max(l.now, l.spent) {
+			return fmt.Errorf("engine: %s must be above %v, the limit or the spending so far", l.key, max(l.now, l.spent))
+		}
+		payload[l.key] = l.to
+	}
+	if len(payload) > 0 {
+		s.emit(execID, domain.BudgetRaised, "", payload)
+	}
+	return nil
+}
+
+// applyRaised puts the limits a BudgetRaised event recorded into b.
+func applyRaised(b *domain.Budget, payload map[string]any) {
+	if v, ok := payload["maxCostUsd"].(float64); ok {
+		b.MaxCostUSD = v
+	}
+	if v, ok := payload["maxTokens"].(float64); ok {
+		b.MaxTokens = int64(v)
+	}
+	if v, ok := payload["maxDurationMs"].(float64); ok {
+		b.MaxDurationMs = int64(v)
+	}
 }
 
 // activeDuration sums the time between consecutive recorded events, except
 // time no segment was running (REQ-BUDGET-04's declared policy):
 //   - the gap after each ExecutionFinished: every segment (a pause for approval,
 //     a cancel) ends with one, and the wait for the next segment is not
-//     execution time;
+//     execution time. A BudgetRaised is recorded in that wait;
 //   - the gap before a reconciled Cancelled: a process that died mid-run is
 //     closed by `wee serve` on restart, stamped then, so the gap is downtime.
 //     Only that out-of-process path gives Cancelled a "reason"; the engine's
@@ -149,7 +217,7 @@ func (s *Scheduler) recordedSpend(execID string) (cost float64, tokens int64, wa
 func activeDuration(events []domain.Event) time.Duration {
 	var total time.Duration
 	for i := 1; i < len(events); i++ {
-		if events[i-1].Type == domain.ExecutionFinished {
+		if t := events[i-1].Type; t == domain.ExecutionFinished || t == domain.BudgetRaised {
 			continue
 		}
 		if events[i].Type == domain.Cancelled && events[i].Payload["reason"] != nil {

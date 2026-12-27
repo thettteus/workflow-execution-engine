@@ -5,7 +5,6 @@ import type { Audit } from '../core/audit'
 import { emptyLive } from '../core/live'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { budgetMessage } from '../core/budget'
 import { Timeline } from './Timeline'
 
 const originalRetry = useLive.getState().retry
@@ -122,6 +121,24 @@ describe('Timeline run controls', () => {
     expect(screen.queryByText('Push failed')).not.toBeInTheDocument()
   })
 
+  it('says how a run stands with its limit, until the limit is raised', () => {
+    const told = (...events: object[]) => {
+      useLive.setState({
+        live: { ...emptyLive(['a']), executionId: 'exec-1', state: 'succeeded', events: events as never },
+      })
+      const view = render(<Timeline />)
+      const notice = document.querySelector('.run-notice')?.textContent
+      view.unmount()
+      return notice
+    }
+    const near = { type: 'BudgetWarning', payload: { thresholdPct: 80 } }
+    expect(told(near)).toBe('Close to the limitThis run used 80% of one of its limits.')
+    expect(told(near, { type: 'BudgetRaised', payload: { maxTokens: 9 } })).toBeUndefined()
+    expect(told(near, { type: 'BudgetWarning', payload: { dimension: 'tokens' } })).toMatch(
+      /^The last steps passed the limitThis run went over its tokens limit/,
+    )
+  })
+
   it('Resume continues a failed execution via the durable retry action', () => {
     const retry = vi.fn(async () => undefined)
     useLive.setState({
@@ -150,16 +167,5 @@ describe('Timeline run controls', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Re-run' }))
 
     expect(reexecute).toHaveBeenCalled()
-  })
-})
-
-describe('budgetMessage', () => {
-  it('names the limit the run crossed and by how much', () => {
-    expect(budgetMessage({ dimension: 'tokens', spentTokens: 30854, maxTokens: 30000 })).toMatch(
-      /^This run used 30,854 tokens\. Its budget allows 30,000\. Open Details → Budget/,
-    )
-    expect(budgetMessage({ dimension: 'duration', elapsedMs: 95000, maxDurationMs: 90000 })).toMatch(
-      /took 95s\. Its budget allows 90s/,
-    )
   })
 })

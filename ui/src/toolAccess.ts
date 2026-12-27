@@ -1,10 +1,32 @@
 import { useEffect, useState } from 'react'
+import { create } from 'zustand'
+import { useShallow } from 'zustand/react/shallow'
 
 import type { StandingApproval } from './core/audit'
+import { asksFirst } from './core/steps'
 import { askAgain, fetchLibraryWorkflow, type ToolAccess } from './liveClient'
 import { useLive } from './liveStore'
 import { useWorkspace } from './store'
 import { libraryChanged, useSaveFeedback } from './workspacePersistence'
+
+const useStanding = create<{ workflow?: string; steps: string[] }>(() => ({ steps: [] }))
+const none: string[] = []
+
+/** The steps of the open workflow that ask a person before they act (REQ-UI-69):
+ *  those that change something and have no approval that answers in later runs. */
+export function useAskingSteps(): string[] {
+  const id = useWorkspace(
+    (s) => s.documents.find((doc) => doc.id === s.activeDocumentId)?.libraryId,
+  )
+  const allowed = useStanding((s) => (s.workflow === id ? s.steps : none))
+  return useWorkspace(
+    useShallow((s) =>
+      s.nodes
+        .filter((n) => asksFirst(n.data.node) && !allowed.includes(n.id))
+        .map((n) => n.id),
+    ),
+  )
+}
 
 /** useToolAccess reads what the open workflow's tools may reach, and what its
  *  steps may do without asking. It reads again when the workflow changes and
@@ -31,8 +53,14 @@ export function useToolAccess(): {
     let live = true
     const read = () =>
       void fetchLibraryWorkflow(server, id).then(
-        ({ access, entry }) =>
-          live && setKnown({ key, access, standing: entry.standing }),
+        ({ access, entry }) => {
+          if (!live) return
+          setKnown({ key, access, standing: entry.standing })
+          useStanding.setState({
+            workflow: id,
+            steps: (entry.standing ?? []).map(({ nodeId }) => nodeId),
+          })
+        },
         () => {},
       )
     read()

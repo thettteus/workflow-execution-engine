@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
+	"github.com/thettteus/workflow-execution-engine/core/security"
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
@@ -24,13 +25,15 @@ type Tool struct {
 	allow        map[string]bool
 	timeout      time.Duration
 	artifactType domain.ArtifactType
+	env          []string
 }
 
 // New builds a terminal tool. allow is the set of permitted command names
 // (argv[0]); timeout bounds each run (0 → 30s); artifactType is the kind of
-// artifact the captured result represents (test-result or file). now is
-// injectable for tests; nil → time.Now.
-func New(workdir string, allow []string, timeout time.Duration, artifactType domain.ArtifactType) *Tool {
+// artifact the captured result represents (test-result or file). env names the
+// credentials a command may read from the environment; it gets no other
+// (REQ-TOOL-10).
+func New(workdir string, allow []string, timeout time.Duration, artifactType domain.ArtifactType, env ...string) *Tool {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
@@ -38,7 +41,7 @@ func New(workdir string, allow []string, timeout time.Duration, artifactType dom
 	for _, c := range allow {
 		set[c] = true
 	}
-	return &Tool{workdir: workdir, allow: set, timeout: timeout, artifactType: artifactType}
+	return &Tool{workdir: workdir, allow: set, timeout: timeout, artifactType: artifactType, env: env}
 }
 
 var _ tool.Tool = (*Tool)(nil)
@@ -110,6 +113,7 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 
 	cmd := exec.CommandContext(runCtx, req.Command, req.Args...)
 	cmd.Dir = t.workdir
+	cmd.Env = security.CommandEnv(cmd.Environ(), t.env)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 

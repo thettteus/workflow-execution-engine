@@ -95,6 +95,21 @@ func TestStreamSaysWhenTheAnswerWasCut(t *testing.T) {
 	}
 }
 
+// A model that never stops ends at the size limit, its reasoning included, and
+// for good: the same call would do the same again.
+func TestStreamEndsAModelThatNeverStops(t *testing.T) {
+	_, _, err := stream(t, func(w http.ResponseWriter, r *http.Request) {
+		for r.Context().Err() == nil {
+			events(w, `{"choices":[{"delta":{"reasoning":"`+strings.Repeat("a", 100_000)+`"}}]}`)
+		}
+	})
+	var fe *model.FatalError
+	var te *model.TransientError
+	if !errors.As(err, &fe) || errors.As(err, &te) || !strings.Contains(err.Error(), "refusing partial output") {
+		t.Fatalf("err = %v, want a fatal error about the size", err)
+	}
+}
+
 func TestStreamReportsAnErrorSentMidway(t *testing.T) {
 	_, _, err := stream(t, func(w http.ResponseWriter, _ *http.Request) {
 		events(w, `{"choices":[{"delta":{"content":"{"}}]}`, `{"error":{"message":"the server is overloaded"}}`)

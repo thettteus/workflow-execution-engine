@@ -1,16 +1,18 @@
 import { useId, useRef, useState } from 'react'
 
-import { budgetMessage } from '../core/budget'
+import { limitMessage } from '../core/budget'
 import { workflowLabel } from '../core/labels'
 import { useNow } from '../core/now'
 import { headline, stepsDone } from '../core/runSteps'
 import { useKeptScroll } from '../kept'
 import { useLive } from '../liveStore'
 import type { ActivityView } from '../sessions'
+import { useChangedSinceRun, useStoppedRun } from '../stoppedRun'
 import { useWorkspace } from '../store'
 import { useWatchedRun } from '../watchedRun'
 import { HistoryTable } from './HistoryTable'
 import { MetricsPanel } from './MetricsPanel'
+import { RaiseLimit, StepRecovery } from './Recovery'
 import { DecisionHistory, ReviewPanel } from './ReviewPanel'
 import { RunControls } from './RunControls'
 import { RunHeading, RunTimeline } from './RunDetail'
@@ -267,10 +269,12 @@ function ActivityContent({
     (n) => n.status === 'failed',
   )
   const rejected = failedNodes.find((n) => n.rejected)
-  const budgetExceeded = live.events.findLast(
-    (e) => e.type === 'BudgetExceeded',
+  const { limit } = useStoppedRun()
+  const changed = useChangedSinceRun()
+  const lastOfLimit = live.events.findLast((e) =>
+    ['BudgetWarning', 'BudgetRaised'].includes(e.type),
   )
-  const budgetWarning = live.events.some((e) => e.type === 'BudgetWarning')
+  const budgetWarning = lastOfLimit?.type === 'BudgetWarning' ? lastOfLimit : undefined
   const retryCount = live.events.filter((e) => e.type === 'Retry').length
   const notice =
     live.state === 'cancelled'
@@ -279,14 +283,11 @@ function ActivityContent({
           title: 'Run cancelled',
           body: 'Open a completed step to inspect its output, or resume this run.',
         }
-      : budgetExceeded
+      : limit
         ? {
             tone: 'warning',
-            title:
-              live.state === 'failed'
-                ? 'Budget exceeded'
-                : 'Budget exceeded earlier',
-            body: budgetMessage(budgetExceeded.payload ?? {}),
+            title: 'The run stopped at its limit',
+            body: limitMessage(limit),
           }
         : rejected
           ? {
@@ -305,8 +306,12 @@ function ActivityContent({
           : budgetWarning
             ? {
                 tone: 'warning',
-                title: 'Budget warning',
-                body: 'The run crossed a budget warning threshold.',
+                title: budgetWarning.payload?.dimension
+                  ? 'The last steps passed the limit'
+                  : 'Close to the limit',
+                body: budgetWarning.payload?.dimension
+                  ? `This run went over its ${budgetWarning.payload.dimension} limit in its last steps. They were paid for, so their results are kept.`
+                  : 'This run used 80% of one of its limits.',
               }
             : retryCount > 0
               ? {
@@ -341,6 +346,11 @@ function ActivityContent({
         <div className="run-notice" data-tone={shown.tone} role="status">
           <strong>{shown.title}</strong>
           <div>{shown.body}</div>
+          {limit && !changed ? (
+            <RaiseLimit key={limit.limit} limit={limit} />
+          ) : (
+            (shown.tone === 'danger' || changed) && <StepRecovery stepId={failedNodes[0].id} />
+          )}
         </div>
       )}
 

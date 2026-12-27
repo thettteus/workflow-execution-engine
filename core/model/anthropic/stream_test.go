@@ -3,6 +3,7 @@ package anthropic_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,5 +86,31 @@ func TestStreamSaysWhenTheAnswerWasCutOrFailed(t *testing.T) {
 		events(w, `{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"{"}}`)
 	}); err == nil {
 		t.Fatal("a half answer must not pass as a whole one")
+	}
+}
+
+// A model that never stops ends at the size limit, its reasoning included, and
+// for good: the same call would do the same again.
+func TestStreamEndsAModelThatNeverStops(t *testing.T) {
+	_, _, err := stream(t, func(w http.ResponseWriter, r *http.Request) {
+		for r.Context().Err() == nil {
+			events(w, `{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"`+strings.Repeat("a", 100_000)+`"}}`)
+		}
+	})
+	var fe *model.FatalError
+	var te *model.TransientError
+	if !errors.As(err, &fe) || errors.As(err, &te) || !strings.Contains(err.Error(), "refusing partial output") {
+		t.Fatalf("err = %v, want a fatal error about the size", err)
+	}
+}
+
+// A gateway that ignores "stream" sends the whole answer at once.
+func TestStreamStillWorksWhereTheServerDoesNotStream(t *testing.T) {
+	resp, got, err := stream(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":2}}`)
+	})
+	if err != nil || resp.Content != "ok" || got != "ok" || resp.OutputTokens != 2 {
+		t.Fatalf("text = %q, response = %+v, err = %v", got, resp, err)
 	}
 }

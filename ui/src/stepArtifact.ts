@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 
+import { changeOf, type TextChange } from './core/approvals'
 import { artifactIn, type Artifact } from './core/artifact'
+import { isObject } from './core/artifactPresentation'
 import type { NodeRecord } from './core/audit'
 import { givenValue } from './core/steps'
 import { useLive } from './liveStore'
@@ -25,4 +27,19 @@ export function useArtifact(record: NodeRecord | undefined, step?: string): Arti
     ])
     return artifactIn(record, call ?? Object.fromEntries(planned))
   }, [record, node, inputs, call])
+}
+
+/** What the text a step made replaced, when the run on screen recorded it. An
+ *  AI step's answer has the text in one of its fields. */
+export function useTextChange(made: unknown, step?: string): TextChange | undefined {
+  const events = useLive((s) => s.live.events)
+  return useMemo(() => {
+    if (!step) return undefined
+    const texts = isObject(made) ? Object.values(made) : [made]
+    return changeOf(
+      events,
+      step,
+      texts.filter((text): text is string => typeof text === 'string'),
+    )
+  }, [events, step, made])
 }

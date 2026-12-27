@@ -40,7 +40,7 @@ describe('ToolForm (REQ-UI-42)', () => {
 
   it('takes a command as it is typed, and says how to allow one the workflow refuses', async () => {
     open({ id: 'run', tool: { toolName: 'terminal', input: { command: '' } } }, ['go'])
-    expect(await screen.findByText(/may run go/)).toBeInTheDocument()
+    expect(await screen.findByText(/may run go/)).toHaveTextContent('/repo/wee.yaml names under terminal.env')
     const command = screen.getByLabelText('Command')
     fireEvent.change(command, { target: { value: 'npm run "my test" ' } })
     expect(command).toHaveValue('npm run "my test" ')
@@ -68,11 +68,14 @@ describe('ToolForm (REQ-UI-42)', () => {
     const askAgain = vi.spyOn(liveClient, 'askAgain').mockImplementation(async () => {
       fetched.mockResolvedValue(saved)
     })
+    expect(screen.getByText('Asks you first')).toBeInTheDocument()
     fireEvent.focus(window)
     expect(await screen.findByText(/It may write to label.txt/)).toBeInTheDocument()
+    expect(screen.queryByText('Asks you first')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Ask again' }))
     expect(askAgain).toHaveBeenCalledWith('http://wee.test', 'w', 'k1')
     await waitFor(() => expect(screen.queryByText('Runs without asking')).toBeNull())
+    expect(screen.getByText('Asks you first')).toBeInTheDocument()
   })
 
   it('fills a field with the result of the step before it, and clears it', () => {

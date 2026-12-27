@@ -88,3 +88,24 @@ func TestNoPush(t *testing.T) {
 		t.Fatal("push must not be a supported git op")
 	}
 }
+
+// TestHooksDoNotReadCredentials: a hook in the repository runs with the
+// engine's environment, without its credentials (REQ-TOOL-10).
+func TestHooksDoNotReadCredentials(t *testing.T) {
+	dir := initRepo(t)
+	t.Setenv("WEE_TEST_API_KEY", "model-key")
+	hook := "#!/bin/sh\necho \"key=$WEE_TEST_API_KEY\" > seen\n"
+	if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "pre-commit"), []byte(hook), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tool := gittool.New(dir, 0)
+	exec1(t, tool, `{"op":"add","paths":["a.txt"]}`)
+	exec1(t, tool, `{"op":"commit","message":"a"}`)
+	seen, err := os.ReadFile(filepath.Join(dir, "seen"))
+	if err != nil || string(seen) != "key=\n" {
+		t.Errorf("the hook saw %q (%v), want no key", seen, err)
+	}
+}

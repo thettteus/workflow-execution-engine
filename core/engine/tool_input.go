@@ -114,6 +114,7 @@ func resolvePlaceholder(s string, inputs []NodeInput, wfInputs map[string]string
 			if optional {
 				return fallback, nil
 			}
+			// It ends in a resume: the step is right, so the UI offers no AI fix.
 			return nil, hinted{
 				fmt.Errorf("placeholder %q: environment variable %q is not set", s, name),
 				name + " is not set",

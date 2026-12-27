@@ -128,6 +128,24 @@ export function textHunks(
   })
 }
 
+const marks = { normal: ' ', insert: '+', delete: '-' }
+
+/** The change of one file, in the shape Git gives it. */
+export function fileDiff(name: string, before: string, after: string) {
+  // The line end of the last line is not a line.
+  const ends = before.endsWith('\n') && after.endsWith('\n')
+  const [old, now] = ends ? [before.slice(0, -1), after.slice(0, -1)] : [before, after]
+  return [
+    `--- a/${name}`,
+    `+++ b/${name}`,
+    ...textHunks(old, now).flatMap(({ content, changes }) => [
+      content,
+      ...changes.map((c) => marks[c.type] + c.content),
+    ]),
+    '',
+  ].join('\n')
+}
+
 const side = (hunk: HunkData, without: 'insert' | 'delete') =>
   hunk.changes.flatMap((c) => (c.type === without ? [] : [c.content]))
 

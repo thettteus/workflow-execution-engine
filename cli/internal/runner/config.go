@@ -21,6 +21,7 @@ import (
 //	terminal:
 //	  allow: [go, git]
 //	  timeoutMs: 30000
+//	  env: [NPM_TOKEN]    # credentials a command may read; none by default
 //	http:
 //	  allow: [api.github.com]
 type config struct {
@@ -28,6 +29,7 @@ type config struct {
 	Terminal      struct {
 		Allow     []string `yaml:"allow"`
 		TimeoutMs int64    `yaml:"timeoutMs"`
+		Env       []string `yaml:"env"`
 	} `yaml:"terminal"`
 	HTTP struct {
 		Allow []string `yaml:"allow"`
