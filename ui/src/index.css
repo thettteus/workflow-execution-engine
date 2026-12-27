@@ -9580,6 +9580,7 @@ select.value-select:not([multiple], [size]) {
 
 /* The model name on an AI step doubles as its model picker. */
 .step-card-model-select {
+  min-width: 0;
   /* As wide as the model's name, so the arrow stays beside it. */
   field-sizing: content;
   max-width: 100%;
