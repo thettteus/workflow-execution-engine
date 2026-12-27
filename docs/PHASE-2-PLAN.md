@@ -58,6 +58,7 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
+- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix. M2.23 and M2.24 follow it.
 - **M2.18 is delivered** (2026-12-25, owner approval): Workflow Library & Guided Product. The owner cut its scope
   on 2026-12-23: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
   [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone.
@@ -1327,3 +1328,37 @@ Acceptance:
       card order is saved per workspace in the browser (REQ-UI-28, REQ-METRIC-01).
 - [x] Verified Editor startup, the saved workflow list, and card order after dragging and reloading
       in Chrome. Checked desktop and 440px layout. UI build, lint, and all 299 tests passed.
+
+---
+
+## M2.22 — From Failure to Fix
+
+**Goal:** a run that fails or stops says why, and what to do next is one press away.
+
+**Depends on:** M2.18. Requested by the owner on 2026-12-26, before E3.
+
+**Requirements:** REQ-UI-65..69 ([UI spec](spec/ui.md)), REQ-BUDGET-05..06 ([budgets](spec/budgets.md)), REQ-RUNTIME-12
+([runtime](spec/runtime.md)), REQ-TOOL-10 ([tools](spec/tools.md)). **Decision:**
+[ADR 0031](adr/0031-a-limit-keeps-what-was-paid-for.md) (proposed).
+
+Tasks:
+
+- [x] Commands and Git hooks start without the credentials of WEE; `terminal.env` names the ones a command needs.
+- [x] A model's answer cut at its output limit is finished with one more call, in a step and in the assistant.
+- [x] A cost or token limit stops what has not started. Steps at work finish, and a run with nothing left to start
+      succeeds with a warning.
+- [x] Raise the limit of one stopped run and go on, in the app, over the API and, for cost, with
+      `wee run workflow.yaml --resume <id> --budget <usd>`.
+- [x] **Resume from here** and **Fix with AI** on the card, the settings, the result and the page of the run.
+- [x] What an AI step thinks and writes, while it does, on its card and in its panel.
+- [x] The changes of a file that a step rewrote, and of an AI step the assistant corrected, since the draft before or
+      the saved version.
+- [x] **Changes**, **Formatted** and **JSON** side by side in the output, and a download on the card.
+- [x] Steps that change something say **Asks first** on the canvas, in their settings and before a run.
+- [x] A step corrected after it failed is not offered a resume anywhere: beside it, in the bar or on the page of the run.
+- [x] The owner closed M2.22 on 2026-12-26. ADR 0031 stays proposed until the owner accepts it.
+
+Verification on 2026-12-26: `go vet ./...` and `go test -race ./...` (35 packages), `pnpm lint`, `pnpm typecheck` and
+`CI=true pnpm test` (607 tests). A browser pass with a stand-in model: a step whose answer has the wrong fields, a run
+that stops at 2,000 tokens and goes on at 4,000, a reviewed file with an edit, a step corrected after it failed, a key
+that is missing, and a draft corrected twice. At 1440 and 390 px, in light and dark.

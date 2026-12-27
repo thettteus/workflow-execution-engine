@@ -9,6 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- A step that failed offers **Resume from here** and **Fix with AI** where it shows the error. The second writes the
+  request in the assistant, with the reason, for you to read and send. A step you changed after the run says that only
+  a new run uses the change.
+- See what an AI step is thinking and writing while it works, on its card and in its panel.
+- Raise the limit of a run that stopped at it and go on, with **Raise and resume** or, for a cost limit,
+  `wee run workflow.yaml --resume <id> --budget <usd>`. The steps that finished are kept, and the workflow keeps its
+  own limit ([ADR 0031](docs/adr/0031-a-limit-keeps-what-was-paid-for.md), proposed).
+- A file that a step rewrote opens at what changed in it, and so does an AI step the assistant corrected, since the
+  draft before or since the saved version. An output names the ways to read it: **Changes**, **Formatted** and **JSON**.
+- Steps that write, run or send something say **Asks first** on the canvas, in their settings and before a run.
 - Draft or revise a workflow from a description with a model you choose, hosted or local, from the SDK
   (`sdk.Author`, `sdk.Accept`), the CLI (`wee draft`) and the web app (**AI assistant**). WEE checks the
   draft like any workflow, plus unknown tools, unresolved `${step.field}` references, terminal commands
@@ -91,6 +101,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- A cost or token limit stops only what has not started. Steps at work finish and keep their results. **A run that passes
+  a limit in its last steps now succeeds with a warning, and `wee run` returns 0 for it instead of 2.**
 - AI steps drafted by a model on your computer run on that model, unless you name another. They used to name a
   hosted one.
 - The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk,
@@ -171,6 +183,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- An answer cut at the output limit of the model is finished with one more call, in place of being lost and paid for
+  again. If it is cut again, the error names the setting to raise.
 - A review you answered leaves the notification list. It used to ask again.
 - When a run stops for a second review right after the first, a double click on **Approve** no longer answers both.
 - The assistant works on a workflow that has an AI step without a saved version. It used to refuse every request. What
@@ -245,6 +259,9 @@ listed in the README's [Available today](README.md#available-today). The milesto
 
 ### Security
 
+- Commands of the terminal tool and Git hooks start without the keys and tokens in the environment of WEE. A command
+  that needs one gets it by name, under `terminal.env` in `wee.yaml`. **A workflow whose command read a key from the
+  environment has to name it now.**
 - `wee serve` answered every origin with `Access-Control-Allow-Origin: *` and has no authentication. Any
   web page could rewrite a provider's base URL through `PUT /api/settings`, then start a run and receive the
   provider API key; it could also approve mutations, start unattended runs, and set arbitrary environment

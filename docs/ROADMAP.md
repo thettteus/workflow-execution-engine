@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-25
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. E3 is next and starts with a person reviewing the `other` labels.
+**Updated:** 2026-12-26
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 is next and starts with an ADR. M2.24 follows it, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -372,6 +372,41 @@ it again. The test split has not been evaluated.
 
 **Owner decisions (2026-12-22):** a person reviews the `other` labels at the start of E3 instead of holding
 M2.17 open. `dependency-audit` and `test-generator` leave the gallery and stay in `examples/`.
+
+### M2.22 — From Failure to Fix **[DELIVERED]**
+
+**Delivers:** REQ-UI-65..69, REQ-BUDGET-05..06, REQ-RUNTIME-12, REQ-TOOL-10. Requested by the owner on 2026-12-26.
+
+**Objective:** a run that fails, stops or surprises somebody tells them why and what to do next, without paying twice.
+
+**Scope:** go on from the failed step, or ask AI to correct it, from the step itself; limits that keep what was paid
+for and can be raised for one run ([ADR 0031](adr/0031-a-limit-keeps-what-was-paid-for.md), proposed); what an AI step
+is writing, as it writes; the changes of a corrected file or step instead of the whole of it; named ways to read an
+output; steps that say they ask first; commands that do not see credentials.
+
+**Acceptance:** tests for each requirement, and a browser pass over a failure, a limit and a corrected file, in both
+themes and on a phone. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
+
+### M2.23 — An Assistant That Looks First **[PLANNED]**
+
+**Objective:** the assistant answers from the project and from what happened, not only from the request.
+
+**Scope:** it can read files, the diff of the repository, and past runs of the workflow, up to a limit and only to
+read; the person sees each thing it opened. A long conversation keeps its decisions instead of losing its start.
+
+**Before implementation:** an ADR for what a model may read. Its rule ("a model may look, only a step may
+act") would also hold for the assistant. It proposes changes and never runs, approves or saves one.
+
+### M2.24 — Isolated Commands **[PLANNED]**
+
+**Objective:** a command of a workflow reaches its folder and nothing else, unless the person says so.
+
+**Scope:** commands of the terminal tool run isolated by the operating system. They write only in the folder of the
+workflow, do not read the person's private folders, and use the network only when `wee.yaml` allows it. WEE says when a
+computer cannot isolate them. It comes before A3, which brings tools written by others.
+
+**Before implementation:** an ADR for macOS and Linux, for what is closed by default, and for what happens to the
+workflows that exist.
 
 ### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
 

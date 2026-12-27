@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..42 and REQ-UI-44..64 in M2.18, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..42 and REQ-UI-44..64 in M2.18, REQ-UI-65..69 in M2.22, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -705,6 +705,49 @@ typed and where they were in it, and come back when the front one closes.
 - **Delivered by:** M2.18. **Verified by:** `panels.test.ts`, `App.live.test.tsx`, `Canvas.test.tsx`, and a browser
   pass over each pair of panels in both themes, on a phone, in a low window and with reduced motion (see
   PHASE-2-PLAN.md M2.18).
+
+### REQ-UI-65 — From a failure to its fix
+A step that failed shall offer what to do about it beside its error, on the card, in its settings, in its result and on
+the page of the run: go on from it, or have AI correct it. **Fix with AI** shall write the request in the assistant,
+about that step and with the reason of the failure, for the person to read and send. It shall not be offered when the
+problem is not in the definition: a key, a site or a model that does not answer, something the workflow is not allowed
+to reach, a budget, or a run that somebody stopped. A run that stopped at its limit shall say which one and by how
+much, and offer a higher one for that run (REQ-BUDGET-06), with an amount the person can change. When the step changed
+after the run, the UI shall say that only a new run uses the change, instead of offering to go on from it, beside the
+step and wherever the run can be resumed.
+- **Rationale:** Resume already kept the finished steps, but only a button away from the failure, at the bottom of
+  the screen. A resumed run keeps the workflow it started with
+  ([ADR 0030](../adr/0030-settings-reach-a-resumed-run.md)), so going on after a correction would repeat the failure.
+- **Delivered by:** M2.22. **Verified by:** `Recovery.test.tsx`, `core/budget.test.ts`, `core/live.test.ts`,
+  `core/runSteps.test.ts`, `Timeline.test.tsx`.
+
+### REQ-UI-66 — An AI step at work
+While an AI step runs, its card, its settings and the page of the run shall show what the model is doing: waiting,
+thinking or writing, with its last words as they arrive, how much it wrote and for how long. The words shall stay at
+the end unless the person scrolls up. A small card shall show the amount.
+- **Delivered by:** M2.22. **Verified by:** `Recovery.test.tsx`, `liveClient.test.ts`, `liveStore.test.ts`.
+
+### REQ-UI-67 — A changed file shows its changes
+When a step wrote to a file that was there before, its card and its output shall start at what changed in the file,
+also for the AI step whose answer has the text. Only a new file shall look new. The review records what the file had
+before; without a review, the output shall show the text. When a person changed the text in the review, the change
+shown is theirs. An AI step in a draft of the assistant shall show what changed since the draft before, or since the
+saved version.
+- **Rationale:** a corrected file was shown as if all of it was new, so the person had to read all of it.
+- **Delivered by:** M2.22. **Verified by:** `core/approvals.test.ts`, `ArtifactViewer.test.tsx`,
+  `NodeArtifactPreview.test.tsx`, `AssistantPanel.test.tsx`.
+
+### REQ-UI-68 — Ways to read an output
+The output of a step shall name the ways to read it side by side: **Changes**, when there are any, **Formatted** and
+**JSON**. Copy and Download shall take what is on screen. The card of a step shall offer the download too.
+- **Delivered by:** M2.22. **Verified by:** `ArtifactViewer.test.tsx`, `NodeArtifactPreview.test.tsx`.
+
+### REQ-UI-69 — Steps that ask first
+A step that writes a file, runs a command, changes the repository or sends something out shall say that it asks the
+person first (REQ-TOOL-05): on the canvas, in its settings, and by name in the dialog before a run, when one opens. A
+step with an approval that stands (REQ-RUNTIME-11) shall not say so.
+- **Rationale:** the runtime already stopped before every change, and nothing said so until it did.
+- **Delivered by:** M2.22. **Verified by:** `core/steps.test.ts`, `ToolForm.test.tsx`, and the browser pass of M2.22.
 
 ### REQ-UI-40 — Data-first home
 The Orchestrator home shall lead with run totals for the last seven days, each compared with the seven days
