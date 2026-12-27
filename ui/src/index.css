@@ -345,13 +345,13 @@ details[open] > summary::before {
   width: 34px;
   height: 34px;
   place-items: center;
-  background: var(--color-text);
-  color: var(--color-surface);
+  background: var(--color-ai);
+  color: var(--color-ai-contrast);
   border-radius: 9px;
 }
 
 .workspace-mark svg {
-  width: 20px;
+  width: 100%;
 }
 
 /* What floats over the work: the dock, the header's two islands, and the

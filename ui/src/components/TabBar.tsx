@@ -11,9 +11,9 @@ export function TabBar({ onOpenLibrary }: { onOpenLibrary?: () => void }) {
   return (
     <div className="editor-tabs" aria-label="Open work">
       <span className="workspace-mark" title="WEE" aria-hidden="true">
-        <svg viewBox="0 0 20 20" fill="none">
-          <path d="M5 6h10M5 6v8h10" stroke="currentColor" strokeWidth="1.4" />
-          <path d="M3 4h4v4H3zm10 0h4v4h-4zm0 8h4v4h-4z" fill="currentColor" />
+        {/* The same drawing is in public/favicon.svg. */}
+        <svg viewBox="0 0 32 32" fill="currentColor">
+          <path d="M9.53 22.27 5.5 9.73H8.7L11.33 18.41H11.43L14.52 9.73H17.52L20.61 18.41H20.71L23.35 9.73H26.5L22.49 22.27H19.14L16.04 13.76H15.96L12.88 22.27Z" />
         </svg>
       </span>
       <div className="editor-tab-group" role="group" aria-label="Workflow tabs">
