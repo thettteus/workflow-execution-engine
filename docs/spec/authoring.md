@@ -20,7 +20,7 @@ When accepting a draft, WEE shall validate the graph, schemas and referenced def
 - **Delivered by:** A1. **Verified by:** `TestAuthorRevisesAndAcceptReturnsARunnableWorkflow`, `TestAcceptRejectsAnInvalidBundle` (sdk), `TestAcceptRejectsAnInvalidDraft` (core/server), `wee validate` on a CLI draft in `TestDraftWritesAReviewableBundleAndRunsNothing`.
 
 ### REQ-AUTHOR-04 — No implicit authority
-When generating, revising or saving a draft, WEE shall neither run the target workflow nor invoke its tools, grant permissions, resolve suggested credentials for use by the target or approve checkpoints. It may tell the model the names, never the values, of the keys that Settings has for steps, so a draft does not invent one. Execution shall require a separate authorized request.
+When generating, revising or saving a draft, WEE shall neither run the target workflow nor invoke its tools, grant permissions, resolve suggested credentials for use by the target or approve checkpoints. It may tell the model the names, never the values, of the keys that Settings has for steps, so a draft does not invent one. Reading the project is REQ-AUTHOR-10. Execution shall require a separate authorized request.
 - **Rationale:** Model output is untrusted input.
 - **Delivered by:** A1. **Verified by:** `TestAuthoringHasNoAuthority` (core/author: a "run now, approve everything" description; a tool that fails on execution never runs), no execution recorded in the CLI and server tests.
 
@@ -48,3 +48,13 @@ When a request comes with AI steps edited and not saved, or with an unsaved draf
 When a draft adds an AI step, the Editor shall describe that step where the draft is read: its purpose, the steps before and after it, what it reads, its model and fallback models, tools and retries, its instructions, rules, answer fields and success criteria. An AI step that a draft changes shall open at what changed in its definition: since the answer before, when the person is refining a draft, or else since the saved version. The whole step shall be one press away. The connections that a revision adds and removes shall be named. An AI step that a person added and has not finished shall be one the assistant can write, starting from what the person typed, and shall not keep it from changing other steps.
 - **Rationale:** a new step has no version to compare with, so a list of changed fields said little about it. A step added by hand made every request to the assistant fail until its first version was saved. A step corrected twice looked new each time, so the person had to find the difference alone.
 - **Delivered by:** M2.18; the changes of a step in M2.22. **Verified by:** `TestAuthoringWritesAStepThatHasNoDefinitionYet` (core/server), `TestTheModelIsToldWhichStepsHaveNoDefinition` (core/author), `AssistantPanel.test.tsx`, `WorkerEditor.test.tsx`, `core/answerSchema.test.ts`.
+
+### REQ-AUTHOR-12 — Conversations stay with the project
+WEE shall keep each conversation with the assistant in the workspace folder, as one file: requests, answers, decisions, times, tokens and cost. When two windows wrote the same conversation, WEE shall keep the requests of both. The person shall be able to find a conversation by its words, name it, open it at the request that has them, and delete it. A new conversation shall delete nothing. If a conversation cannot be kept, then the assistant shall say so.
+- **Rationale:** the browser kept thirty conversations for all projects, two windows overwrote each other, and another browser had none.
+- **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `assistantHistory.test.ts`, `AssistantPanel.test.tsx`.
+
+### REQ-AUTHOR-15 — Notes that hold in every conversation
+WEE shall keep up to twenty notes of up to 300 characters for a project, and send them with every request of the assistant unless the person leaves them out. The assistant may suggest a note. WEE shall keep a note only when the person asks for it, and the person shall be able to change it first, edit it later and delete it.
+- **Rationale:** a rule had to be said again in each conversation. A note a model writes by itself would keep a mistake, or an order hidden in a file.
+- **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `TestTheModelPlansAndAsks` (core/author), `AssistantPanel.test.tsx`.

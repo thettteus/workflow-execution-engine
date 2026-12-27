@@ -102,6 +102,7 @@ type Server struct {
 	runs          *runRegistry
 	words         *liveWords
 	libraryMu     sync.Mutex // serializes workflow library writes
+	keptMu        sync.Mutex // serializes what the assistant keeps
 	decisionMu    sync.Mutex // makes check, append, and launch one step per decision or resume
 	watchMu       sync.Mutex // serializes branch watch config and state
 	watchCheckMu  sync.Mutex // serializes branch checks so a head is dispatched once
@@ -247,6 +248,9 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
 	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
+	s.mux.HandleFunc("GET /api/assistant/{kind}", s.handleKeptList)
+	s.mux.HandleFunc("PUT /api/assistant/{kind}/{id}", s.handleKeptSave)
+	s.mux.HandleFunc("DELETE /api/assistant/{kind}/{id}", s.handleKeptDelete)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
 	s.mux.HandleFunc("POST /api/watches", s.handleWatchCreate)
 	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
