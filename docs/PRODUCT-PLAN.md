@@ -624,7 +624,7 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | M2.22.2 | M2.22 | P0 | [x] Limits that keep what was paid for (REQ-BUDGET-05..06) | ADR 0031 | engine, server, CLI, UI | a cut answer is finished once; a stopped run goes on with a higher limit and pays for no step twice | M |
 | M2.22.3 | M2.22 | P0 | [x] A step seen while it writes (REQ-RUNTIME-12) | A1 streaming | engine, server, UI | same record with and without a reader | S |
 | M2.22.4 | M2.22 | P0 | [x] Commands without credentials (REQ-TOOL-10) | none | tools, `wee.yaml` | a command and a Git hook print their environment | S |
-| M2.23.1 | M2.23 | P0 | The assistant reads files, diffs and past runs | an accepted ADR on reading | authoring, server, UI | reads only, up to a limit, each read shown; a text that asks for more gets nothing | M |
+| M2.23.1 | M2.23 | P0 | The assistant reads files, diffs and past runs | ADR 0029 accepted | authoring, server, UI | reads only, up to a limit, each read shown; a text that asks for more gets nothing | M |
 | M2.23.2 | M2.23 | P1 | Long conversations keep their decisions | M2.23.1 | authoring, UI | a request after many others still follows the first ones | M |
 | M2.24.1 | M2.24 | P0 | Isolation ADR | none | docs/adr | the owner approves what is closed by default on macOS and Linux | S |
 | M2.24.2 | M2.24 | P0 | Terminal commands isolated by the system | M2.24.1 | terminal tool, `wee.yaml`, UI | a command fails to write outside, read a private folder and open a connection, on both systems | L |

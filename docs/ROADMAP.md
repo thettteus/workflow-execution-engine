@@ -394,7 +394,7 @@ themes and on a phone. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 **Scope:** it can read files, the diff of the repository, and past runs of the workflow, up to a limit and only to
 read; the person sees each thing it opened. A long conversation keeps its decisions instead of losing its start.
 
-**Before implementation:** an ADR for what a model may read. Its rule ("a model may look, only a step may
+**Before implementation:** the owner decides on [ADR 0029](adr/0029-an-ai-step-may-read.md). Its rule ("a model may look, only a step may
 act") would also hold for the assistant. It proposes changes and never runs, approves or saves one.
 
 ### M2.24 — Isolated Commands **[PLANNED]**

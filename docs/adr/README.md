@@ -41,6 +41,8 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0025](0025-revisions-return-only-what-changes.md) | A revision returns only the parts it changes, whole and by ID, and WEE puts them in place; a request about one step is a limit WEE enforces; newer saved edits are kept (amends 0024) | Proposed | 2026-12-23 |
 | [0026](0026-approve-with-an-edit.md) | A person can edit the proposed text and approve it in one decision; the text replaces the AI step's output as a new recorded output and must pass its contract | Proposed | 2026-12-23 |
 | [0027](0027-approvals-that-stand.md) | An approval can also answer in later runs of the same step of a saved workflow; it covers one action and any text a file write carries, is kept outside the workflow file, and can be taken back | Proposed | 2026-12-25 |
+| [0028](0028-limits-with-a-reason.md) | The Phase 1 non-goals give way to a shorter list, where each limit has a reason and says what would change it | Proposed | 2026-12-25 |
+| [0029](0029-an-ai-step-may-read.md) | A model may look and only a step may act: an AI step can use the read-only tools it lists, up to the number of calls it declares | Proposed | 2026-12-25 |
 | [0030](0030-settings-reach-a-resumed-run.md) | A run that starts, goes on or is repeated uses the Settings of that moment; its workflow and inputs stay as recorded; the workspace root in Settings only reaches a `wee.yaml` that asks for it | Proposed | 2026-12-25 |
 | [0031](0031-a-limit-keeps-what-was-paid-for.md) | A cost or token limit stops what has not started and keeps what was paid for: a cut answer is finished with one more call, steps at work finish, and a person can raise the limit of one run and go on | Proposed | 2026-12-26 |
 
