@@ -12,6 +12,7 @@ import {
 } from '../liveClient'
 import { useLive } from '../liveStore'
 import { useNeeds } from '../setupStatus'
+import { useAskingSteps } from '../toolAccess'
 import {
   groupModelFamilies,
   isSmallModel,
@@ -194,6 +195,7 @@ export function RunInputsModal({
   )
   const qualityNote = smallModels[0] ? modelQualityNote(smallModels[0]) : null
   const needs = useNeeds(model, values)
+  const asking = useAskingSteps()
   const failing = needs.find((need) => need.state === 'missing')
   const localCount = discovery.servers.reduce(
     (count, server) => count + server.models.length,
@@ -493,6 +495,18 @@ export function RunInputsModal({
               </button>
             </div>
             <WorkflowNeeds needs={needs} />
+          </div>
+        )}
+        {!autofix && asking.length > 0 && (
+          <div className="prepare-approval">
+            <StepIcon name="person" />
+            <div>
+              <strong>It asks you first</strong>
+              <p>
+                The run stops and shows you the change before{' '}
+                {asking.map(workflowLabel).join(', ')}.
+              </p>
+            </div>
           </div>
         )}
         {autofix && (

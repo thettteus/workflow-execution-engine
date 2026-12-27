@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  asksFirst,
   describeStep,
   joinCommand,
   notAllowed,
@@ -12,6 +13,21 @@ import {
 } from './steps'
 
 describe('steps', () => {
+  it('knows which steps ask a person before they act (REQ-UI-69)', () => {
+    const asks = (toolName: string, input: Record<string, unknown>) =>
+      asksFirst({ id: 's', tool: { toolName, input } })
+    expect(asks('filesystem', { op: 'write' })).toBe(true)
+    expect(asks('terminal', { command: 'npm' })).toBe(true)
+    expect(asks('git', { op: 'commit' })).toBe(true)
+    expect(asks('git', { op: 'branch', name: 'fix' })).toBe(true)
+    expect(asks('http', { method: 'POST' })).toBe(true)
+    expect(asks('filesystem', { op: 'read' })).toBe(false)
+    expect(asks('git', { op: 'diff' })).toBe(false)
+    expect(asks('git', { op: 'branch' })).toBe(false)
+    expect(asks('http', { method: 'GET' })).toBe(false)
+    expect(asksFirst({ id: 's', worker: 'w@1.0.0' })).toBe(false)
+  })
+
   it('describes each tool step in words and says what it still needs', () => {
     const say = (toolName: string, input: Record<string, unknown>) =>
       describeStep({ id: 's', tool: { toolName, input } })
