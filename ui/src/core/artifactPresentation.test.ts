@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { publicLink, publishedLink, webAddress } from './artifactPresentation'
+import { publicLink, publishedLink, reviewResult, webAddress } from './artifactPresentation'
 import type { Audit } from './audit'
 
 const answer = (body: unknown) => ({ status: 201, body: JSON.stringify(body) })
@@ -34,5 +34,14 @@ describe('public links (REQ-UI-62)', () => {
     } as unknown as Audit
     expect(publishedLink(audit)).toBe('https://github.com/sent')
     expect(publishedLink({ ...audit, nodes: { read: audit.nodes.read } })).toBeUndefined()
+  })
+})
+
+describe('a review', () => {
+  it('may have findings that name no line', () => {
+    const issue = { severity: 'high', message: 'Takes the percent as an amount', file: 'cart.py' }
+    const review = { verdict: 'request_changes', score: 40 }
+    expect(reviewResult({ ...review, issues: [issue] })?.issues).toEqual([issue])
+    expect(reviewResult({ ...review, issues: [{ ...issue, line: '4' }] })).toBeUndefined()
   })
 })
