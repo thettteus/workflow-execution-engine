@@ -42,7 +42,9 @@ export function NotificationCenter({
 }) {
   const serverUrl = useLive((s) => s.serverUrl)
   const settingsRevision = useLive((s) => s.settingsRevision)
-  const runs = useLive((s) => s.tabs)
+  const tabs = useLive((s) => s.tabs)
+  // A recording is not news.
+  const runs = useMemo(() => tabs.filter((tab) => !tab.recorded), [tabs])
   const onScreen = useLive((s) => s.activeTabId)
   const nameOf = useWorkflowName()
   const [settings, setSettings] = useState(() => mergeNotificationSettings())

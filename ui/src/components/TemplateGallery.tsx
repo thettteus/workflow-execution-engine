@@ -1,14 +1,10 @@
 import { useEffect, useId, useState } from 'react'
 
-import {
-  fetchLibrary,
-  importTemplate,
-} from '../liveClient'
+import { fetchLibrary } from '../liveClient'
 import type { LibraryEntry, Template } from '../core/audit'
 import { inputLabel, workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
-import { useWorkspace } from '../store'
-import { libraryChanged, openLibraryDocument } from '../workspacePersistence'
+import { openLibraryDocument, openTemplate } from '../workspacePersistence'
 import { toolIcon, type StepIconName } from '../core/steps'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
@@ -58,7 +54,6 @@ export function TemplateGallery({
   const templatesError = useLive((s) => s.templatesError)
   const loadTemplates = useLive((s) => s.loadTemplates)
   const serverUrl = useLive((s) => s.serverUrl)
-  const importText = useWorkspace((s) => s.importText)
   const [view, setView] = useState<'templates' | 'advanced' | 'saved'>(
     'templates',
   )
@@ -142,19 +137,9 @@ export function TemplateGallery({
   }
 
   function pick(template: Template) {
-    void openWorkflow(`template:${template.name}`, async () => {
-      const { workflowPath, workflow, libraryId, entry } = await importTemplate(
-        serverUrl,
-        template.name,
-      )
-      if (libraryId)
-        importText(JSON.stringify(workflow), 'json', workflowPath, entry ?? {
-          id: libraryId,
-          name: template.name,
-        })
-      else importText(JSON.stringify(workflow), 'json', workflowPath)
-      if (libraryId) libraryChanged()
-    })
+    void openWorkflow(`template:${template.name}`, () =>
+      openTemplate(serverUrl, template.name),
+    )
   }
 
   function openSaved(item: LibraryEntry) {

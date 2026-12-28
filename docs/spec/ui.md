@@ -333,8 +333,13 @@ call. A demo execution shall pass event-log verification, carry no secret, and b
 evaluation cohorts, and dataset exports.
 - **Rationale:** the fastest path to understanding the product should not require an API key or spend.
   Replay of recorded executions already exists in the engine; the demo reuses it.
-- **Planned for:** M2.25. **Acceptance:** on a fresh workspace with no connections, the demo plays to
+- The server shall check the recording before it plays. The recording shall not become a run of the server, notify
+  anyone or go to the assistant as the last run. The person can skip to its end.
+- **Delivered by:** M2.25. **Acceptance:** on a fresh workspace with no connections, the demo plays to
   completion, its log verifies, and no outbound request is made.
+- **Verified by:** `replay.TestReadBundleRefusesWhatWasChanged`, `server.TestTheRecordedRunOfATemplate`,
+  `examples.TestTheRecordedRunIsOfItsTemplate`, `RecordedRun.test.tsx`, `liveStore.test.ts`, `RunControls.test.tsx`,
+  `Timeline.test.tsx`, `NotificationCenter.test.tsx`.
 
 ### REQ-UI-28 — Workflow library
 The UI shall list the saved workflows with name, version, last-run status, and last change, with search. It

@@ -18,6 +18,7 @@ import { RunControls } from './RunControls'
 import { RunHeading, RunTimeline } from './RunDetail'
 import { RunLog } from './RunLog'
 import { RunMark } from './RunMark'
+import { when } from './eval/shared'
 import { SinceItWorked } from './SinceItWorked'
 import { Icon } from './Icon'
 
@@ -209,11 +210,13 @@ export function Timeline({
 /** How the run on screen goes, or how it ended. */
 function RunState() {
   const live = useLive((s) => s.live)
+  const recorded = useLive((s) => Boolean(s.recorded))
   const now = useNow(live.state === 'running', 1000)
   return (
     <>
       <span className="sr-only">Run activity:</span>{' '}
       <RunMark state={live.state} />
+      {recorded && 'Recorded run: '}
       {headline(live, now)}{' '}
       {(live.state === 'running' || live.state === 'paused') && (
         <small>
@@ -221,6 +224,25 @@ function RunState() {
         </small>
       )}
     </>
+  )
+}
+
+/** Says that what is on screen happened before, and what makes a real run. */
+function RecordedNote() {
+  const at = useLive((s) => s.recorded?.at)
+  const model = useLive(
+    (s) => s.tabs.find((tab) => tab.id === s.activeTabId)?.requestedModel?.model,
+  )
+  if (!at) return null
+  return (
+    <div className="run-notice" data-tone="info">
+      <strong>This is a recording. Nothing runs now.</strong>
+      <div>
+        It ran on {when(at)}
+        {model && ` with ${model.split('/').at(-1)}`}. To run the workflow yourself, set up a
+        model and select Run.
+      </div>
+    </div>
   )
 }
 
@@ -336,6 +358,7 @@ function ActivityContent({
 
   return (
     <>
+      {tab !== 'history' && <RecordedNote />}
       {lost && (
         <div className="run-notice" data-tone="warning" role="status">
           <strong>The connection to the server was lost</strong>

@@ -67,6 +67,8 @@ export interface LiveStoreState {
   /** What the steps that run are writing right now, by step. */
   writing: Record<string, StepWords>
   connected: boolean
+  /** Set when the run on screen is a recording. */
+  recorded?: Recorded
   /** The connection dropped before the run ended. It is being tried again. */
   lost?: boolean
   error: string | null
@@ -117,6 +119,9 @@ export interface LiveStoreState {
    *  whether `live` came from a WebSocket fold or a one-shot reduceAll over a
    *  finished run's own recorded events. In the background it stays off screen. */
   loadHistorical: (execId: string, background?: boolean) => Promise<void>
+  /** Plays a recorded run as if it started now, at the pace it had, and returns
+   *  the id of its tab. The server has no such run (REQ-UI-27). */
+  play: (recording: Audit, workflowRef: string) => string
   /** Cancel the current execution (REQ-CTRL-03). The server cancels the run;
    *  the live stream closes on the resulting terminal event. */
   cancel: () => Promise<void>
@@ -142,6 +147,13 @@ export interface LiveStoreState {
   disconnect: () => void
 }
 
+export interface Recorded {
+  /** When it ran, as the event log says it. */
+  at: string
+  /** Shows the rest of it at once. Unset when it is all on screen. */
+  skip?: () => void
+}
+
 export interface RunTab {
   id: string
   workflowRef?: string
@@ -151,6 +163,7 @@ export interface RunTab {
   writing?: Record<string, StepWords>
   connected: boolean
   lost?: boolean
+  recorded?: Recorded
   error: string | null
   stop: (() => void) | null
   audit: Audit | null
@@ -164,6 +177,7 @@ const emptyActive = {
   writing: nothing,
   connected: false,
   lost: false,
+  recorded: undefined,
   error: null,
   stop: null,
   audit: null,
@@ -178,6 +192,7 @@ function activeFields(tabs: RunTab[], activeTabId: string | null) {
     writing: tab.writing ?? nothing,
     connected: tab.connected,
     lost: tab.lost ?? false,
+    recorded: tab.recorded,
     error: tab.error,
     stop: tab.stop,
     audit: tab.audit,
@@ -418,6 +433,71 @@ export function createLiveStore(
         if (background) throw e
         if (get().serverUrl === server) set({ error: message(e) })
       }
+    },
+
+    play: (recording, workflowRef) => {
+      const id = `recorded-${recording.executionId}`
+      const nodeIds = recording.workflow.nodes.map((n) => n.id)
+      const at = recording.events[0].timestamp
+      const shift = Date.now() - Date.parse(at)
+      const events = recording.events.map((ev) => ({
+        ...ev,
+        executionId: id,
+        timestamp: new Date(Date.parse(ev.timestamp) + shift).toISOString(),
+      }))
+      const answered = recording.events.find((ev) => ev.payload?.model)?.payload
+
+      const show = (count: number) => {
+        const told = events.slice(0, count)
+        const live = reduceAll(told, nodeIds)
+        const playing = count < events.length
+        set((s) =>
+          onTab(s, id, () => ({
+            live,
+            connected: playing,
+            recorded: { at, skip: playing ? skip : undefined },
+            stop: playing ? stop : null,
+            audit: {
+              ...recording,
+              executionId: id,
+              events: told,
+              state: live.state,
+              // A step has its output when it has finished, as in a run.
+              nodes: Object.fromEntries(
+                Object.entries(recording.nodes).filter(([node]) =>
+                  told.some((ev) => ev.type === 'WorkerFinished' && ev.nodeId === node),
+                ),
+              ),
+            },
+          })),
+        )
+      }
+      const timers: ReturnType<typeof setTimeout>[] = []
+      const stop = () => timers.forEach(clearTimeout)
+      const skip = () => {
+        stop()
+        show(events.length)
+      }
+
+      get().tabs.find((t) => t.id === id)?.stop?.()
+      set((s) => {
+        const tab: RunTab = {
+          ...makeTab(id, nodeIds, stop),
+          workflowRef,
+          requestedModel: answered && {
+            provider: String(answered.provider),
+            model: String(answered.model),
+          },
+          lastEventAt: null,
+        }
+        const tabs = [...s.tabs.filter((t) => t.id !== id), tab]
+        return { tabs, activeTabId: id, ...activeFields(tabs, id) }
+      })
+      show(1)
+      events.slice(1).forEach((ev, i) =>
+        timers.push(setTimeout(() => show(i + 2), Date.parse(ev.timestamp) - Date.now())),
+      )
+      return id
     },
 
     loadTemplates: async () => {

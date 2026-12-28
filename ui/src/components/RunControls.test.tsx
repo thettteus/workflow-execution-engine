@@ -14,7 +14,7 @@ const original = {
 }
 
 afterEach(() => {
-  useLive.setState({ live: emptyLive(), audit: null, connected: false, ...original })
+  useLive.setState({ live: emptyLive(), audit: null, connected: false, recorded: undefined, ...original })
 })
 
 function seedTerminal(state: 'succeeded' | 'failed' | 'cancelled' | 'paused') {
@@ -44,6 +44,17 @@ describe('RunControls', () => {
     expect(cancel).toHaveBeenCalled()
     // No resume/re-run while still running.
     expect(screen.queryByRole('button', { name: 'Resume' })).not.toBeInTheDocument()
+  })
+
+  it('offers only to skip ahead in a recording: the server has no such run (REQ-UI-27)', () => {
+    const skip = vi.fn()
+    seedTerminal('succeeded')
+    useLive.setState({ recorded: { at: '2026-12-01T10:00:00Z', skip } })
+    const { container } = render(<RunControls />)
+    fireEvent.click(screen.getByRole('button'))
+    expect(skip).toHaveBeenCalled()
+    act(() => useLive.setState({ recorded: { at: '2026-12-01T10:00:00Z' } }))
+    expect(container).toBeEmptyDOMElement()
   })
 
   it('offers Resume for a failed run and Re-run for any terminal run', () => {

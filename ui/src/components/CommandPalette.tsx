@@ -44,7 +44,7 @@ export function CommandPalette({
   const newDocument = useWorkspace((s) => s.newDocument)
   const runExecution = useLive((s) => s.run)
   const cancel = useLive((s) => s.cancel)
-  const liveState = useLive((s) => s.live.state)
+  const liveState = useLive((s) => (s.recorded ? 'idle' : s.live.state))
 
   const close = () => onOpenChange(false)
 
