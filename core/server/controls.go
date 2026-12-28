@@ -520,6 +520,8 @@ type runParams struct {
 	// Model is the run's model override; resume, retry, re-run, and approval
 	// decisions assemble with it again (REQ-MODEL-07).
 	Model *domain.ModelConfig `json:"model,omitempty"`
+	// StepTest is the step the run tests alone (REQ-CTRL-10).
+	StepTest string `json:"stepTest,omitempty"`
 }
 
 const runParamsFile = "runparams.json"

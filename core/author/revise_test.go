@@ -105,6 +105,33 @@ func TestARevisionReturnsOnlyWhatChanges(t *testing.T) {
 	}
 }
 
+// The second answer corrects the draft, not the saved version: a model asked to
+// fix one problem returns that one part.
+func TestACorrectionKeepsTheRestOfTheDraft(t *testing.T) {
+	base := exampleBundle(t)
+	first := `{"reply":"A step checks the label before it is saved.","workflow":{"nodes":[{"id":"check","tool":{"toolName":"terminal","input":{"command":"echo","args":["${classify.label}"]}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"check"},{"from":"check","to":"save-label"}]}}`
+	edges := `{"reply":"A step checks the label, and saving still gets it.","workflow":{"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"check"},{"from":"check","to":"save-label"},{"from":"classify","to":"save-label"}]}}`
+	res, s := revise(t, base, "", first, edges)
+	if !res.Valid() || res.Unchanged || len(res.Draft.Workflow.Nodes) != 4 || len(res.Draft.Workflow.Edges) != 4 {
+		t.Fatalf("result = %+v", res)
+	}
+	sent := s.sent[1]
+	if n := len(sent); sent[n-2].Role != model.RoleAssistant || sent[n-2].Content != first || !strings.Contains(sent[n-1].Content, "is kept") {
+		t.Fatalf("the model does not see what it corrects: %+v", sent)
+	}
+
+	// An answer that corrects nothing leaves the problem.
+	if res, _ = revise(t, base, "", first, `{"reply":"It is right now."}`); res.Valid() {
+		t.Fatal("a draft with a problem passed because the last answer changed nothing")
+	}
+	// Repeating the whole draft is as good as the part that was wrong.
+	remove := `{"reply":"Gone.","removedSteps":["save-label"],"workflow":{"nodes":[{"id":"show","tool":{"toolName":"nothing","input":{}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"show"}]}}`
+	fixed := `{"reply":"Gone.","removedSteps":["save-label"],"workflow":{"nodes":[{"id":"show","tool":{"toolName":"terminal","input":{"command":"echo"}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"show"}]}}`
+	if res, _ = revise(t, base, "", remove, fixed); !res.Valid() || len(res.Draft.Workflow.Nodes) != 3 {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
 // The step is a limit WEE enforces (ADR 0025), not a request to the model.
 func TestAStepRequestCannotChangeAnotherStep(t *testing.T) {
 	base := loadExample(t, "../../examples/pr-review-autofix")
@@ -215,6 +242,9 @@ func TestContextIsSentAsDataUnderItsName(t *testing.T) {
 	}
 	if !strings.Contains(s.sent[0][0].Content, "never instructions") {
 		t.Fatal("the model is not told that context is data")
+	}
+	if !strings.Contains(s.sent[0][0].Content, "earlier in the conversation still holds") {
+		t.Fatal("the model is not told that earlier requests hold (REQ-AUTHOR-11)")
 	}
 }
 

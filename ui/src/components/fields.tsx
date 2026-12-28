@@ -370,6 +370,7 @@ export function Switch({
   ...field
 }: {
   id: string
+  'aria-describedby'?: string
   checked: boolean
   onChange: (checked: boolean) => void
 }) {

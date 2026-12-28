@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { loadNotes, saysNoMore, useNotes } from '../assistantNotes'
 import { useAssistant } from '../assistantStore'
 import type { Node, Worker } from '../core/model'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { unsavedKeyOf, useUnsavedSteps } from '../workerModels'
+import { dirOf, rememberWorker, unsavedKeyOf, useUnsavedSteps } from '../workerModels'
 import { AssistantPanel } from './AssistantPanel'
 
 const worker = (objective: string) =>
@@ -57,6 +58,8 @@ function open(props: Partial<Parameters<typeof AssistantPanel>[0]> = {}) {
     localServers: [],
     onOpen: vi.fn(),
     onOpenSettings: vi.fn(),
+    onOpenStep: vi.fn<(step: string) => void>(),
+    onOpenRun: vi.fn<(run: string) => void>(),
     onSaved: vi.fn().mockResolvedValue(undefined),
     onClose: vi.fn(),
     beforeRevise: vi.fn().mockResolvedValue(undefined),
@@ -69,6 +72,8 @@ function open(props: Partial<Parameters<typeof AssistantPanel>[0]> = {}) {
 const message = () => screen.getByRole('textbox', { name: 'Describe the process or the change' })
 const target = () => screen.getByRole('combobox', { name: 'What this request changes' })
 const button = (name: string | RegExp) => screen.getByRole('button', { name })
+/** Opens what goes with the message. */
+const context = async () => fireEvent.click(await screen.findByRole('button', { name: /^Context/ }))
 const drafts = () => vi.spyOn(liveClient, 'draftWorkflow').mockResolvedValue(draft)
 
 function ask(text: string) {
@@ -78,6 +83,7 @@ function ask(text: string) {
 
 beforeEach(() => {
   vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({} as never)
+  vi.spyOn(liveClient, 'fetchStepTestPlan').mockRejectedValue(new Error('no run yet'))
   vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['gpt-4.1', 'gpt-4.1-mini'])
   // Nothing is saved yet for ai-step.
   vi.spyOn(liveClient, 'fetchWorkerVersions').mockImplementation(async (_, id) => (id === 'ai-step' ? [] : [worker('a')]))
@@ -87,6 +93,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks()
   useAssistant.setState({ conversations: [], current: {}, besides: undefined, landed: undefined })
+  useNotes.setState({ server: undefined, notes: [] })
   useUnsavedSteps.setState({}, true)
   useLive.setState(useLive.getInitialState())
   useWorkspace.setState(useWorkspace.getInitialState())
@@ -122,7 +129,7 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith('triage'))
     expect(accept.mock.calls[0][1].draft?.workers[0].objective).toBe('Kept line.\nMy line.')
     expect(accept.mock.calls[0][1].provenance.edited).toBe(true)
-    expect(screen.getByText(/Saved as a new version/)).toBeInTheDocument()
+    expect(screen.getByText(/You saved this as a new version/)).toBeInTheDocument()
   })
 
   it('continues the unsaved draft, and Discard goes back to the saved version', async () => {
@@ -306,6 +313,7 @@ describe('AssistantPanel', () => {
     select('ai-step')
     expect(await screen.findByRole('heading', { name: 'What should AI Step do?' })).toBeInTheDocument()
     expect(message()).toHaveAttribute('placeholder', 'Say what this step should do')
+    await context()
     expect(screen.getByText('Unsaved edits: AI Step')).toBeInTheDocument()
     fireEvent.click(button('Sum up'))
     fireEvent.click(button('Send'))
@@ -328,6 +336,7 @@ describe('AssistantPanel', () => {
     act(() => {
       useLive.setState((s) => ({
         live: { ...s.live, state: 'failed', executionId: 'run-1', nodes: { classify: { id: 'classify', status: 'failed', error: 'over budget' } } as never },
+        audit: { workflow: { nodes: [{ id: 'classify' }] }, nodes: { classify: { state: 'failed', content: btoa('half an answer') } } } as never,
       }))
       const { serverUrl } = useLive.getState()
       useUnsavedSteps.setState({
@@ -339,11 +348,12 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(call).toHaveBeenCalled())
     const sent = call.mock.calls[0][1]
     expect(sent.context).toEqual([
-      { name: 'Last run: failed at Classify', content: expect.stringContaining('classify: failed. over budget') },
+      { name: 'Last run: failed at Classify', content: expect.stringMatching(/classify: failed\. over budget[^]*half an answer/) },
     ])
     expect(sent.edits).toEqual([{ step: 'classify', worker: expect.objectContaining({ objective: 'Mine.' }) }])
 
     fireEvent.click(await screen.findByRole('button', { name: 'New' }))
+    await context()
     fireEvent.click(button('Last run: failed at Classify'))
     fireEvent.click(button('Unsaved edits: Classify'))
     ask('Make it shorter.')
@@ -365,6 +375,9 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(say).toBeDefined())
     act(() => say({ kind: 'sent', attempt: 1, attempts: 3, messages: [{ role: 'user', content: 'The whole prompt' }] }))
     expect(screen.getByRole('status')).toHaveTextContent('Waiting for gpt-4.1')
+    // What it does is one line. The exact words are a press away.
+    expect(screen.queryByText('Sent to gpt-4.1: workflow')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('status'))
     fireEvent.click(screen.getByText('Sent to gpt-4.1: workflow'))
     expect(screen.getByText(/The whole prompt/)).toBeInTheDocument()
     act(() => say({ kind: 'text', attempt: 1, attempts: 3, text: '{"reply":"Stricter.","workers":[{"id":"classifier","objective":"Pi' }))
@@ -394,14 +407,83 @@ describe('AssistantPanel', () => {
     expect(screen.queryByText('A change.')).not.toBeInTheDocument()
     expect(message()).toHaveFocus()
 
-    fireEvent.click(button('Conversations about Triage'))
-    fireEvent.click(screen.getByRole('menuitem', { name: /^A change\..*draft not saved$/ }))
-    expect(button('Save to Triage')).toBeEnabled()
-    fireEvent.click(button('Conversations about Triage'))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete this conversation' }))
+    fireEvent.click(button('Conversations'))
+    fireEvent.click(button(/^A change\..*Draft not saved$/))
+    expect(await screen.findByRole('button', { name: 'Save to Triage' })).toBeEnabled()
+    fireEvent.click(button('Conversations'))
+    fireEvent.click(button('More about A change.'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }))
     expect(screen.queryByText('A change.')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Conversations about Triage' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Conversations' })).not.toBeInTheDocument()
+  })
+
+  const said = (id: string, text: string, more = {}) => ({ id, text, target: 'All', with: [], model: 'm', startedAt: 1, state: 'done', attempts: [], result: { reply: `About ${text}`, unchanged: true, provenance: draft.provenance }, ...more }) as never
+  const talk = (id: string, libraryId: string, turns: never[], more = {}) => ({ id, server: useLive.getState().serverUrl, libraryId, text: '', without: [], at: 1, turns, ...more }) as never
+
+  it('still shows what a saved draft changed after the page was opened again', () => {
+    const changes = [{ op: 'changed', target: 'worker classifier@0.1.0', detail: 'success criteria', before: ['Cites a line.'], after: ['Cites a line.', 'Names one label.'] }]
+    const saved = said('t1', 'More criteria.', { step: 'classify', outcome: 'saved', savedAt: Date.parse('2026-12-26T12:01:00'), result: { reply: 'More criteria.', changes, provenance: draft.provenance } })
+    act(() => useAssistant.setState({ conversations: [talk('c1', 'triage', [saved])], current: { [JSON.stringify([useLive.getState().serverUrl, 'triage'])]: 'c1' } }))
+    open({ workflow: triage })
+    const past = screen.getByText(/You saved this as a new version/).closest('details')!
+    expect(past).toHaveTextContent(/Dec 26, 2026.* · 1 part changed/)
+    expect(within(past).getByRole('heading', { name: 'Classify' })).toBeInTheDocument()
+    expect([...past.querySelectorAll('.diff-code-insert')].map((l) => l.textContent)).toEqual(['Names one label.'])
+  })
+
+  it('finds what was said about any workflow, names it, and opens it there (REQ-AUTHOR-12)', async () => {
+    vi.spyOn(liveClient, 'fetchLibrary').mockResolvedValue([{ id: 'other', name: 'Release notes' }] as never)
+    act(() => useAssistant.setState({ conversations: [talk('c1', 'triage', [said('t1', 'labels')]), talk('c2', 'other', [said('t2', 'the format'), said('t3', 'the date')])] }))
+    const { onSaved } = open({ workflow: triage })
+    fireEvent.click(button('Conversations'))
+    // The workflow on screen comes first. The others are a press away.
+    expect(button('This workflow')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /^the format/ })).not.toBeInTheDocument()
+    fireEvent.click(button('All'))
+    expect(button(/^the format.*Last: the date.*2 requests/)).toBeInTheDocument()
+
+    fireEvent.click(button('More about labels'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name of the conversation' }), { target: { value: 'Which labels' } })
+    fireEvent.click(button('Save'))
+    expect(button(/^Which labels/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'date' } })
+    expect(screen.getAllByText('date', { selector: 'mark' }).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: /^Which labels/ })).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: /^the date.*Release notes/ }))
+    await waitFor(() => expect(screen.queryByRole('searchbox')).not.toBeInTheDocument())
+    expect(onSaved).toHaveBeenCalledWith('other')
+    expect(Object.values(useAssistant.getState().current)).toEqual(['c2'])
+  })
+
+  it('goes between requests and opens what an answer names (REQ-AUTHOR-13)', async () => {
+    Element.prototype.scrollTo ??= () => {}
+    const scroll = vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(() => {})
+    vi.spyOn(liveClient, 'fetchProjectFile').mockResolvedValue('one label per line')
+    const looked = { attempts: [{ sentAt: 1, sent: 1, thought: 0, wrote: 0, opened: [{ name: 'file docs/format.md', of: { open: 'file', name: 'docs/format.md' } }, { name: 'run exec-1', of: { open: 'run', name: 'exec-1' } }] }] }
+    const reply = 'In `classify`, exec-1 broke docs/format.md.'
+    act(() => useAssistant.setState({ conversations: [talk('c1', 'triage', [said('t1', 'first'), said('t2', 'second', { ...looked, result: { reply, unchanged: true, provenance: draft.provenance } })])], current: { [JSON.stringify([useLive.getState().serverUrl, 'triage'])]: 'c1' } }))
+    const { onOpenStep, onOpenRun } = open({ workflow: triage })
+
+    fireEvent.click(button('classify'))
+    expect(onOpenStep).toHaveBeenCalledWith('classify')
+    fireEvent.click(button('exec-1'))
+    expect(onOpenRun).toHaveBeenCalledWith('exec-1')
+    fireEvent.click(button('docs/format.md'))
+    expect(await screen.findByRole('dialog', { name: 'docs/format.md' })).toBeInTheDocument()
+    fireEvent.click(button('Close'))
+
+    fireEvent.click(button('Go to a request'))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^first/ }))
+    expect(document.activeElement).toHaveTextContent('first')
+    scroll.mockClear()
+    fireEvent.keyDown(message(), { key: 'ArrowUp', altKey: true })
+    expect(scroll).toHaveBeenCalledTimes(1)
+    fireEvent.change(message(), { target: { value: 'half a' } })
+    fireEvent.keyDown(message(), { key: 'ArrowUp', altKey: true })
+    expect(scroll).toHaveBeenCalledTimes(1)
   })
 
   it('keeps every conversation where it was while the person looks elsewhere', async () => {
@@ -470,17 +552,355 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(button('Discard')).toBeInTheDocument())
   })
 
+  it('does not say that an answer which is no draft changes nothing', async () => {
+    drafts().mockResolvedValue({ provenance: draft.provenance, problems: ['budget: missing maxTokens'] })
+    open()
+    ask('Classify an issue.')
+    expect(await screen.findByText('budget: missing maxTokens')).toBeInTheDocument()
+    expect(screen.queryByText('This draft changes nothing.')).not.toBeInTheDocument()
+  })
+
   it('offers the whole workflow when one step was not enough', async () => {
     const call = drafts().mockResolvedValue({ ...draft, reply: 'That needs another step.', unchanged: true, changes: undefined })
     open({ workflow: triage })
     select('classify')
     ask('Add a check after it.')
     expect(await screen.findByText('That needs another step.')).toBeInTheDocument()
+    expect(screen.getByText('No draft was made. The workflow is the same.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Draft' })).not.toBeInTheDocument()
     fireEvent.click(button('Ask for the whole workflow'))
     await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
     expect(call.mock.calls[1][1]).toMatchObject({ description: 'Add a check after it.', step: undefined })
     await waitFor(() => expect(button('Send')).toBeInTheDocument())
+    expect(target()).toHaveValue('all')
+  })
+
+  it('looks at the project only for the provider the person allowed (REQ-AUTHOR-10)', async () => {
+    let saved: Record<string, unknown> = { cacheMode: 'on' }
+    vi.spyOn(liveClient, 'fetchSettings').mockImplementation(async () => saved as never)
+    const save = vi.spyOn(liveClient, 'saveSettings').mockImplementation(async (_, s) => (saved = s as never) as never)
+    const call = drafts()
+    open({ workflow: triage, localServers: [{ id: 'local-ollama', label: 'Ollama', baseUrl: '', models: ['qwen3'] }] as never })
+    await context()
+    const look = await screen.findByRole('switch', { name: 'Can look at the project' })
+    expect(look).not.toBeChecked()
+    expect(look).toHaveAccessibleDescription(/sends what it opens to gpt-4\.1/)
+    ask('Why did it fail?')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    expect(call.mock.calls[0][1].look).toBeUndefined()
+
+    fireEvent.click(look)
+    await waitFor(() => expect(look).toBeChecked())
+    // The other settings stay as they were.
+    expect(save.mock.calls[0][1]).toEqual({ cacheMode: 'on', assistantReads: ['openai'] })
+    await screen.findByText('The criteria are stricter now.')
+    ask('And now?')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    expect(call.mock.calls[1][1]).toMatchObject({ look: true, maxTokens: 120000 })
+
+    // Allowed for one provider is not allowed for the next one.
+    const models = screen.getByRole('combobox', { name: 'Model that writes the draft' })
+    fireEvent.change(models, { target: { value: JSON.stringify(['local-ollama', 'qwen3']) } })
+    expect(look).not.toBeChecked()
+    expect(look).toHaveAccessibleDescription(/stay on this computer/)
+  })
+
+  it('says what goes with a request, and leaves out what the person does not want (REQ-AUTHOR-14)', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({ assistantReads: ['openai'] } as never)
+    const server = useLive.getState().serverUrl
+    const looked = { attempts: [{ sentAt: 1, sent: 1, thought: 0, wrote: 0, opened: [{ name: 'file a.md', of: { open: 'file', name: 'a.md' }, bytes: 4000 }, { name: 'file .env', of: { open: 'file', name: '.env' }, refused: 'no' }] }] }
+    act(() => {
+      useNotes.setState({ server, notes: [{ id: 'n', rev: 'r', value: { text: 'Labels in Portuguese.', at: 1 } }] })
+      useAssistant.setState({ conversations: [talk('c1', 'triage', [said('t1', 'first', looked)])], current: { [JSON.stringify([server, 'triage'])]: 'c1' } })
+    })
+    const call = drafts()
+    open({ workflow: triage })
+    expect(await screen.findByRole('button', { name: 'Context + project' })).toBeInTheDocument()
+    await context()
+    expect(await screen.findByRole('button', { name: 'Opened before: 1' })).toHaveAttribute('title', expect.stringContaining('about 1,000 tokens'))
+    ask('And now?')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    const sent = call.mock.calls[0][1]
+    expect(sent.known).toEqual([{ open: 'file', name: 'a.md' }])
+    expect(sent.context?.map((n) => n.name)).toEqual(['The conversation so far', 'Notes of the project'])
+    expect(sent.context?.[1].content).toBe('- Labels in Portuguese.')
+
+    await screen.findByText('The criteria are stricter now.')
+    for (const name of ['Notes', 'This conversation', 'Opened before: 1']) fireEvent.click(button(name))
+    ask('Alone.')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    expect(call.mock.calls[1][1]).toMatchObject({ context: [], known: undefined })
+    await waitFor(() => expect(button('Send')).toBeInTheDocument())
+  })
+
+  it('asks with answers to choose from, and only the last question waits (REQ-AUTHOR-16)', async () => {
+    const call = drafts().mockResolvedValueOnce({ unchanged: true, ask: { question: 'Which labels?', options: ['The ones on GitHub', 'New ones'] }, provenance: draft.provenance })
+    open({ workflow: triage })
+    ask('Use our labels.')
+    expect(await screen.findByText('Which labels?')).toBeInTheDocument()
+    fireEvent.click(button('New ones'))
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    expect(call.mock.calls[1][1].description).toBe('New ones')
+    expect(call.mock.calls[1][1].context?.[0].content).toContain('Assistant asked: Which labels? (The ones on GitHub / New ones)')
+    await screen.findByText('The criteria are stricter now.')
+    expect(screen.queryByRole('button', { name: 'New ones' })).not.toBeInTheDocument()
+  })
+
+  it('keeps a note only when the person does, also after changing it (REQ-AUTHOR-15)', async () => {
+    let kept: liveClient.KeptFile<unknown>[] = []
+    vi.spyOn(liveClient, 'fetchKept').mockImplementation(async () => kept as never)
+    const save = vi.spyOn(liveClient, 'saveKept').mockImplementation(async (_s, _k, file) => {
+      kept = [...kept.filter((k) => k.id !== file.id), { ...file, rev: 'r' }]
+      return 'r'
+    })
+    const remove = vi.spyOn(liveClient, 'deleteKept').mockImplementation(async (_s, _k, id) => void (kept = kept.filter((k) => k.id !== id)))
+    drafts().mockResolvedValue({ reply: 'Fine.', unchanged: true, remember: 'Labels are in Portuguese.', provenance: draft.provenance })
+    open({ workflow: triage })
+    ask('Labels are always in Portuguese.')
+    const note = within(await screen.findByRole('region', { name: 'A note to keep' }))
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(note.getByRole('button', { name: 'Edit first' }))
+    const field = screen.getByRole('textbox', { name: 'New note' })
+    expect(field).toHaveValue('Labels are in Portuguese.')
+    fireEvent.change(field, { target: { value: 'Labels and titles are in Portuguese.' } })
+    fireEvent.click(within(screen.getByRole('region', { name: 'Notes of the project' })).getByRole('button', { name: 'Keep note' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'A note to keep' })).not.toBeInTheDocument())
+    expect(save.mock.calls[0][2]).toMatchObject({ rev: '', value: { text: 'Labels and titles are in Portuguese.' } })
+
+    fireEvent.click(button('Notes of the project'))
+    fireEvent.click(button('Delete: Labels and titles are in Portuguese.'))
+    await waitFor(() => expect(remove).toHaveBeenCalled())
+    await waitFor(() => expect(screen.queryByText('Labels and titles are in Portuguese.')).not.toBeInTheDocument())
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Labels and titles are in Portuguese.')).toBeInTheDocument()
+    expect(screen.queryByText('Note deleted')).not.toBeInTheDocument()
+  })
+
+  it('suggests a rule once, in whatever order its words come', async () => {
+    const kept = [{ id: 'n1', rev: 'r', value: { text: 'From now on, all outputs and AI texts must be in English.', at: 1 } }]
+    const rule = (id: string, remember: string, more = {}) => said(id, `ask ${id}`, { result: { reply: id, unchanged: true, remember, provenance: draft.provenance }, ...more })
+    act(() => {
+      useAssistant.setState({
+        conversations: [talk('c1', 'triage', [
+          rule('t1', 'All texts must be in English from now on.'),
+          rule('t2', 'Use short names.'),
+          rule('t3', 'Names: use short ones.', { noted: 'no' }),
+          rule('t4', 'Short names, use them.'),
+          rule('t5', 'Short names, use them.'),
+          rule('t6', 'All texts must be in Portuguese.'),
+        ])],
+        current: { [JSON.stringify([useLive.getState().serverUrl, 'triage'])]: 'c1' },
+      })
+    })
+    vi.spyOn(liveClient, 'fetchKept').mockResolvedValue(kept as never)
+    await act(() => loadNotes(useLive.getState().serverUrl))
+    open({ workflow: triage })
+    expect(screen.getAllByRole('region', { name: 'A note to keep' }).map((r) => r.querySelector('p')!.lastChild!.textContent)).toEqual([
+      'Short names, use them.',
+      'All texts must be in Portuguese.',
+    ])
+    expect(saysNoMore('Write tests.', 'Never write tests.')).toBe(false)
+  })
+
+  it('says when the permission could not be saved, and stays off', async () => {
+    vi.spyOn(liveClient, 'saveSettings').mockRejectedValue(new Error('disk full'))
+    open({ workflow: triage })
+    await context()
+    const look = await screen.findByRole('switch', { name: 'Can look at the project' })
+    fireEvent.click(look)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: disk full')
+    expect(look).not.toBeChecked()
+  })
+
+  it('shows each thing the model opened or was refused, and does not call it an attempt', async () => {
+    let say: (p: liveClient.AuthorProgress) => void = () => {}
+    let end: (d: liveClient.AuthorDraft) => void = () => {}
+    vi.spyOn(liveClient, 'draftWorkflow').mockImplementation((_s, _b, _signal, onProgress) => {
+      say = (p) => act(() => onProgress?.(p))
+      return new Promise((resolve) => (end = resolve))
+    })
+    open({ workflow: triage })
+    ask('Why did it fail?')
+    await waitFor(() => expect(liveClient.draftWorkflow).toHaveBeenCalled())
+    const sent: liveClient.AuthorProgress = { kind: 'sent', attempt: 1, attempts: 3, messages: [] }
+    say(sent)
+    say({ kind: 'answered', attempt: 1, attempts: 3, inputTokens: 90, outputTokens: 10 })
+    say({
+      kind: 'opened',
+      plan: ['Read the format', 'Fix the step'],
+      attempt: 1,
+      attempts: 3,
+      opened: [
+        { name: 'file docs/a.md', bytes: 2000, cut: true },
+        { name: 'file .env', refused: 'it can hold secrets' },
+      ],
+    })
+    expect(within(screen.getByRole('list', { name: 'Plan' })).getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Read the format', 'Fix the step'])
+    expect(screen.getByRole('status')).toHaveTextContent('Reading what it opened')
+    expect(screen.getByText('Read file docs/a.md')).toBeInTheDocument()
+    expect(screen.getByText('Did not open file .env: it can hold secrets')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('status'))
+    expect(screen.getByText('Opened file docs/a.md, only the start')).toBeInTheDocument()
+    expect(screen.getByText('Did not open file .env: it can hold secrets')).toBeInTheDocument()
+    say(sent)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Waiting for gpt-4\.1$/)
+    expect(screen.getByText('Sent what it opened')).toBeInTheDocument()
+    await act(async () => end({ ...draft, provenance: { ...draft.provenance, cachedTokens: 40 } }))
+    expect(screen.getByText(/^150 tokens \(40 reused\), \$0\.01\d*, opened 1$/)).toBeInTheDocument()
+  })
+
+  it('keeps what is written while it works, and sends it next (REQ-AUTHOR-18)', async () => {
+    let end: (d: liveClient.AuthorDraft) => void = () => {}
+    const call = vi.spyOn(liveClient, 'draftWorkflow').mockImplementation(() => new Promise((resolve) => (end = resolve)))
+    open({ workflow: triage })
+    ask('First.')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    const write = (text: string) => {
+      fireEvent.change(message(), { target: { value: text } })
+      fireEvent.click(button('Send next'))
+    }
+    write('Second.')
+    write('Third.')
+    const queue = within(screen.getByRole('region', { name: 'Waiting to be sent' }))
+    expect(queue.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Second.', 'Third.'])
+    fireEvent.click(button('Do not send: Third.'))
+    expect(message()).toHaveValue('')
+    await act(async () => end(draft))
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    expect(call.mock.calls[1][1]).toMatchObject({ description: 'Second.', draft: draft.draft })
+    expect(screen.queryByRole('region', { name: 'Waiting to be sent' })).not.toBeInTheDocument()
+    await act(async () => end(draft))
+  })
+
+  it('asks about one part of a draft, also a step only the draft has (REQ-AUTHOR-19)', async () => {
+    const wf = { ...(workflow as object), nodes: [...steps, { id: 'check', tool: { toolName: 'git', input: { op: 'status' } } }] } as never
+    const call = vi.spyOn(liveClient, 'draftWorkflow').mockResolvedValue({
+      ...draft,
+      draft: { ...draft.draft!, workflow: wf },
+      changes: [{ op: 'added', target: 'node check', detail: 'git status' }, { op: 'changed', target: 'budget', concern: 'budget', detail: 'maxCostUsd 2' }],
+    })
+    open({ workflow: triage })
+    ask('Check it.')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this: Check' }))
+    expect(target()).toHaveValue('step check')
+    expect(message()).toHaveFocus()
+    ask('Use diff.')
+    await waitFor(() => expect(call.mock.calls[1]?.[1]).toMatchObject({ step: 'check' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this: Budget' }))
+    expect(target()).toHaveValue('all')
+    expect(message()).toHaveValue('Budget: ')
+  })
+
+  it('takes back the last change it saved, while nothing was saved since (REQ-CTRL-12)', async () => {
+    drafts()
+    vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'triage', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)
+    const restore = vi.spyOn(liveClient, 'restoreLibraryVersion').mockResolvedValue({} as never)
+    const { onSaved } = open({ workflow: triage })
+    ask('Tighten the criteria.')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Triage' }))
+    await screen.findByRole('button', { name: 'Versions' })
+    // Another version is open: going back would lose it.
+    expect(screen.queryByRole('button', { name: 'Undo this change' })).not.toBeInTheDocument()
+    act(() => useWorkspace.setState({ documents: [{ id: 'triage', libraryId: 'triage', libraryHash: 'h2' }] as never }))
+    fireEvent.click(button('Undo this change'))
+    expect(await screen.findByText('You saved this, and went back to the version before it')).toBeInTheDocument()
+    expect(restore).toHaveBeenCalledWith(expect.anything(), 'triage', 'h1', 'h2')
+    expect(onSaved).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Undo this change' })).not.toBeInTheDocument()
+  })
+
+  // REQ-AUTHOR-17
+  describe('tests a step', () => {
+    const plan = { source: 'run-1', startedAt: '2026-12-27T10:00:00Z', model: 'gpt-4.1', maxCostUsd: 2 }
+    const audit = {
+      nodes: { classify: { state: 'succeeded', content: btoa('{"label":"bug"}') } },
+      spentCostUsd: 0.01,
+    } as never
+
+    async function saveDraft() {
+      vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'triage' } as never)
+      vi.mocked(liveClient.fetchStepTestPlan).mockImplementation(async (_s, _w, step) => {
+        if (step === 'classify') return plan
+        throw new Error('the step "read" changed since that run')
+      })
+      const call = drafts()
+      open({ workflow: triage })
+      ask('Tighten the criteria.')
+      fireEvent.click(await screen.findByRole('button', { name: 'Save to Triage' }))
+      return call
+    }
+
+    it('only when the person asks, waits for an approval, and gives AI the result once', async () => {
+      vi.mocked(liveClient.fetchSettings).mockResolvedValue({ assistantReads: ['openai'] } as never)
+      const start = vi.spyOn(liveClient, 'startStepTest').mockResolvedValue('test-1')
+      const progress = vi.spyOn(liveClient, 'fetchProgress').mockResolvedValue({ state: 'paused', running: false })
+      vi.spyOn(liveClient, 'fetchAudit').mockResolvedValue(audit)
+      const call = await saveDraft()
+      const test = await screen.findByRole('button', { name: 'Test Classify' })
+      expect(screen.getByText(/^gpt-4\.1 · up to \$2 · with the run of /)).toBeInTheDocument()
+      expect(screen.getByText(/^Cannot be tested alone now: Save\. Reason: the step "read" changed/)).toBeInTheDocument()
+      expect(start).not.toHaveBeenCalled()
+
+      fireEvent.click(test)
+      expect(await screen.findByText('Classify waits for your approval')).toBeInTheDocument()
+      expect(call).toHaveBeenCalledTimes(1)
+      call.mockResolvedValue({ reply: 'It works.', unchanged: true, provenance: draft.provenance })
+      progress.mockResolvedValue({ state: 'succeeded', running: false })
+      expect(await screen.findByText('It works.', undefined, { timeout: 3000 })).toBeInTheDocument()
+      expect(start.mock.calls).toEqual([[expect.anything(), 'triage', 'classify']])
+      expect(call).toHaveBeenCalledTimes(2)
+      expect(call.mock.calls[1][1]).toMatchObject({ step: 'classify' })
+      expect(call.mock.calls[1][1].context).toContainEqual({
+        name: 'Test of Classify',
+        content: expect.stringMatching(/run test-1[^]*ended: succeeded[^]*\{"label":"bug"\}/),
+      })
+      // It can be tested again, and it does not start by itself.
+      expect(button('Test again: Classify')).toBeEnabled()
+      expect(start).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the result with the person when AI may not read the project', async () => {
+      vi.spyOn(liveClient, 'startStepTest').mockResolvedValue('test-2')
+      vi.spyOn(liveClient, 'fetchProgress').mockResolvedValue({ state: 'succeeded', running: false })
+      vi.spyOn(liveClient, 'fetchAudit').mockResolvedValue(audit)
+      const strict = worker('a')
+      strict.contract.successCriteria = ['One label only.']
+      act(() => rememberWorker(useLive.getState().serverUrl, dirOf(null), strict))
+      const call = await saveDraft()
+      fireEvent.click(await screen.findByRole('button', { name: 'Test Classify' }))
+      const about = await screen.findByRole('button', { name: 'Ask AI about the result' })
+      expect(screen.getByText('{"label":"bug"}')).toBeInTheDocument()
+      // Ended is not the same as right: the person has what to compare it with.
+      expect(screen.getByText(/nobody checked the answer yet/)).toBeInTheDocument()
+      expect(screen.getByText('One label only.')).toBeInTheDocument()
+      fireEvent.click(button('Say what is wrong'))
+      expect(target()).toHaveValue('step classify')
+      expect(message()).toHaveValue('The test of Classify returned something wrong: ')
+      // Allowed only after the test, it still waits for the person.
+      vi.spyOn(liveClient, 'saveSettings').mockResolvedValue({} as never)
+      await context()
+      fireEvent.click(await screen.findByRole('switch', { name: 'Can look at the project' }))
+      await waitFor(() => expect(screen.getByRole('switch', { name: 'Can look at the project' })).toBeChecked())
+      expect(call).toHaveBeenCalledTimes(1)
+      fireEvent.click(about)
+      await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+      await screen.findByRole('button', { name: 'Discard' })
+    })
+
+    it('does not send a result again when the person takes the request back', async () => {
+      vi.mocked(liveClient.fetchSettings).mockResolvedValue({ assistantReads: ['openai'] } as never)
+      vi.spyOn(liveClient, 'startStepTest').mockResolvedValue('test-3')
+      vi.spyOn(liveClient, 'fetchProgress').mockResolvedValue({ state: 'succeeded', running: false })
+      vi.spyOn(liveClient, 'fetchAudit').mockResolvedValue(audit)
+      const call = await saveDraft()
+      const test = await screen.findByRole('button', { name: 'Test Classify' })
+      call.mockRejectedValue(new Error('no connection'))
+      fireEvent.click(test)
+      expect(await screen.findByText('no connection')).toBeInTheDocument()
+      fireEvent.click(button('Edit'))
+      await waitFor(() => expect(screen.queryByText('no connection')).not.toBeInTheDocument())
+      expect(call).toHaveBeenCalledTimes(2)
+    })
   })
 
   it('picks a model from one list and remembers it', async () => {

@@ -94,6 +94,22 @@ type chatMessage struct {
 type usage struct {
 	PromptTokens     int64 `json:"prompt_tokens"`
 	CompletionTokens int64 `json:"completion_tokens"`
+	// The parts of PromptTokens that OpenAI had from an earlier call and kept for
+	// the next one, by itself.
+	PromptTokensDetails struct {
+		CachedTokens     int64 `json:"cached_tokens"`
+		CacheWriteTokens int64 `json:"cache_write_tokens"`
+	} `json:"prompt_tokens_details"`
+}
+
+// cached is never more than what was read, whatever a compatible server says: the
+// cost of a call must not go below zero.
+func (u usage) cached() int64 { return min(u.PromptTokensDetails.CachedTokens, u.PromptTokens) }
+
+// written is what the newest models charge more for. The rest of the input is
+// the most it can be.
+func (u usage) written() int64 {
+	return max(0, min(u.PromptTokensDetails.CacheWriteTokens, u.PromptTokens-u.cached()))
 }
 
 type chatResponse struct {
@@ -187,6 +203,7 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		}
 		if chunk.Usage != nil {
 			out.InputTokens, out.OutputTokens = chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens
+			out.CachedTokens, out.CacheWriteTokens = chunk.Usage.cached(), chunk.Usage.written()
 		}
 		if len(chunk.Choices) == 0 {
 			return nil
@@ -291,10 +308,12 @@ func readWhole(resp *http.Response) (model.Response, error) {
 		return model.Response{}, &model.FatalError{Err: fmt.Errorf("openai: response had no choices")}
 	}
 	return model.Response{
-		Content:      parsed.Choices[0].Message.Content,
-		InputTokens:  parsed.Usage.PromptTokens,
-		OutputTokens: parsed.Usage.CompletionTokens,
-		Truncated:    parsed.Choices[0].FinishReason == cut,
+		Content:          parsed.Choices[0].Message.Content,
+		InputTokens:      parsed.Usage.PromptTokens,
+		OutputTokens:     parsed.Usage.CompletionTokens,
+		CachedTokens:     parsed.Usage.cached(),
+		CacheWriteTokens: parsed.Usage.written(),
+		Truncated:        parsed.Choices[0].FinishReason == cut,
 	}, nil
 }
 

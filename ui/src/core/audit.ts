@@ -143,6 +143,10 @@ export interface LibraryVersion {
   hash: string
   version: string
   savedAt: string
+  /** Set for a draft of the assistant that a person saved. */
+  ai?: { request?: string; summary?: string; model?: string; edited?: boolean }
+  /** A person went back to an earlier version with this hash. */
+  restored?: boolean
 }
 
 export interface LibraryRunSetup {
@@ -202,6 +206,8 @@ export interface Settings {
   templatePaths?: string[]
   connections?: Connection[]
   notifications?: NotificationSettings
+  /** Model providers the assistant may send what it opens in this project to. */
+  assistantReads?: string[]
 }
 
 export interface NotificationSettings {
@@ -254,6 +260,8 @@ export interface Audit {
    *  declared Inputs (REQ-INPUT-01) — what this run was actually run against. */
   inputs?: Record<string, string>
   connectionRefs?: Record<string, Connection>
+  /** Set when the run tested one step alone (REQ-CTRL-10). */
+  stepTest?: { step: string; source?: string }
   state: string
 }
 

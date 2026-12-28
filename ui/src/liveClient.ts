@@ -322,6 +322,68 @@ export function bundleUrl(baseUrl: string, id: string): string {
   return `${baseUrl}/api/executions/${encodeURIComponent(id)}/bundle`
 }
 
+/** The text of a file of the project, by the rules of what the assistant may
+ *  read. */
+export async function fetchProjectFile(baseUrl: string, name: string, libraryId?: string): Promise<string> {
+  const query = new URLSearchParams({ name, ...(libraryId && { libraryId }) })
+  return (await requestJSON<{ text: string }>(baseUrl, 'GET', `/api/author/file?${query}`)).text
+}
+
+// --- Testing one step (REQ-CTRL-10, ADR 0022) ---
+
+/** What a test of one step will use, before it runs. */
+export interface StepTestPlan {
+  /** The run the results of the steps before it come from. */
+  source?: string
+  startedAt?: string
+  /** Set for an AI step; `tool` for the others. */
+  model?: string
+  tool?: string
+  maxCostUsd?: number
+}
+
+const stepTestPath = (workflowId: string, step: string) =>
+  `/api/workflows/${encodeURIComponent(workflowId)}/steps/${encodeURIComponent(step)}/test`
+
+/** Refused with the reason when the step cannot be tested now. */
+export function fetchStepTestPlan(baseUrl: string, workflowId: string, step: string): Promise<StepTestPlan> {
+  return requestJSON(baseUrl, 'GET', stepTestPath(workflowId, step))
+}
+
+/** startStepTest runs one step of the saved version alone. Returns the run. */
+export async function startStepTest(baseUrl: string, workflowId: string, step: string): Promise<string> {
+  return (await requestJSON<RunResponse>(baseUrl, 'POST', stepTestPath(workflowId, step))).executionId
+}
+
+export function fetchProgress(baseUrl: string, id: string): Promise<{ state: string; running: boolean }> {
+  return requestJSON(baseUrl, 'GET', `/api/executions/${encodeURIComponent(id)}/progress`)
+}
+
+// --- What the assistant keeps in the project (REQ-AUTHOR-12, ADR 0033) ---
+
+/** One file, with the version it was read at. */
+export interface KeptFile<T> {
+  id: string
+  rev: string
+  value: T
+}
+
+export function fetchKept<T>(baseUrl: string, kind: 'conversations' | 'notes'): Promise<KeptFile<T>[]> {
+  return requestJSON(baseUrl, 'GET', `/api/assistant/${kind}`)
+}
+
+/** saveKept writes one file and returns its new version. It is refused with 409
+ *  when the file changed since `rev`. `leaving` lets it finish after the page
+ *  closes. */
+export async function saveKept(baseUrl: string, kind: 'conversations' | 'notes', { id, rev, value }: KeptFile<unknown>, leaving = false): Promise<string> {
+  const res = await request(baseUrl, 'PUT', `/api/assistant/${kind}/${id}`, { rev, value }, undefined, undefined, leaving || undefined)
+  return ((await res.json()) as { rev: string }).rev
+}
+
+export function deleteKept(baseUrl: string, kind: 'conversations' | 'notes', id: string): Promise<void> {
+  return requestJSON(baseUrl, 'DELETE', `/api/assistant/${kind}/${id}`)
+}
+
 // --- Durable settings (M2.2, REQ-CTRL-05) ---
 
 /** fetchSettings GETs /api/settings: the durable, non-secret control-plane
@@ -338,7 +400,7 @@ export async function saveSettings(baseUrl: string, settings: Settings): Promise
 
 /** request sends one API call and turns a refusal into an error that says why,
  *  with its HTTP status. */
-async function request(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal, accept?: string): Promise<Response> {
+async function request(baseUrl: string, method: string, path: string, body?: unknown, signal?: AbortSignal, accept?: string, keepalive?: boolean): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (accept) headers.Accept = accept
@@ -347,6 +409,7 @@ async function request(baseUrl: string, method: string, path: string, body?: unk
     headers: Object.keys(headers).length ? headers : undefined,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal,
+    keepalive,
   }).catch((problem: unknown) => {
     // All a browser says is "Failed to fetch".
     if (problem instanceof TypeError)
@@ -406,6 +469,13 @@ export function fetchLibraryWorkflow(baseUrl: string, id: string): Promise<{ ent
 export async function fetchLibraryVersion(baseUrl: string, id: string, hash: string): Promise<Workflow> {
   const path = `/api/workflows/${encodeURIComponent(id)}/versions/${hash}`
   return (await requestJSON<{ workflow: Workflow }>(baseUrl, 'GET', path)).workflow
+}
+
+/** restoreLibraryVersion makes an earlier version the current one, as a new entry
+ *  of the history. It is refused with 409 when `expectedHash` is not the current
+ *  version any more. */
+export function restoreLibraryVersion(baseUrl: string, id: string, hash: string, expectedHash: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/versions/${hash}/restore`, { expectedHash })
 }
 
 export function renameLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
@@ -794,9 +864,13 @@ export interface AuthorProvenance {
   attempts: number
   inputTokens: number
   outputTokens: number
+  /** The part of inputTokens the provider had from an earlier call, for less. */
+  cachedTokens?: number
   costUsd: number
   baseHash?: string
   descriptionHash: string
+  /** What the model read in the project, by name. */
+  opened?: string[]
   /** A person changed the draft before saving it. */
   edited?: boolean
 }
@@ -811,6 +885,10 @@ export interface AuthorDraft {
   reply?: string
   /** The model only replied; the draft is what it started from. */
   unchanged?: boolean
+  /** What the model needs to know before it drafts, with answers to choose from. */
+  ask?: { question: string; options: string[] }
+  /** A note it suggests for the project. Only the person keeps one. */
+  remember?: string
   draft?: AuthorBundle
   problems?: string[]
   changes?: AuthorChange[]
@@ -837,12 +915,31 @@ export interface AuthorRequest {
   edits?: { step: string; worker: Worker }[]
   /** What else the person is looking at. */
   context?: { name: string; content: string }[]
+  /** Lets the model read the project first. The server also checks the person's
+   *  saved permission for this provider (ADR 0032). */
+  look?: boolean
+  /** What earlier requests opened, to open again as it is now. */
+  known?: { open: string; name?: string }[]
+  /** A person reads the answer: the model may ask, and suggest a note. */
+  talks?: boolean
+}
+
+/** One thing the assistant asked to read, and what came of it. */
+export interface OpenedThing {
+  name: string
+  /** What to ask for to open it again. */
+  of?: { open: string; name?: string }
+  bytes?: number
+  /** It got only the start. */
+  cut?: boolean
+  /** Why it was not opened. */
+  refused?: string
 }
 
 /** One thing the server did while drafting (core/author.Progress). Tokens and
  *  cost add up over the attempts. */
 export interface AuthorProgress {
-  kind: 'sent' | 'thinking' | 'text' | 'answered' | 'checked'
+  kind: 'sent' | 'thinking' | 'text' | 'answered' | 'opened' | 'checked'
   attempt: number
   attempts: number
   /** sent: exactly what the model receives. */
@@ -851,7 +948,15 @@ export interface AuthorProgress {
   text?: string
   inputTokens?: number
   outputTokens?: number
+  cachedTokens?: number
   costUsd?: number
+  /** opened: what the model asked to read before it answers. sent: what is known
+   *  from earlier requests. */
+  opened?: OpenedThing[]
+  /** opened: what the model says it will do. */
+  plan?: string[]
+  /** sent: how much there is of each part. */
+  parts?: { name: string; bytes: number }[]
   /** checked: what goes back to the model. None means the draft passed. */
   problems?: string[]
 }
@@ -901,10 +1006,13 @@ export function acceptDraft(
   baseUrl: string,
   draft: AuthorDraft,
   libraryId?: string,
+  request?: string,
 ): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', '/api/author/accept', {
     draft: draft.draft,
     provenance: draft.provenance,
+    request,
+    summary: draft.reply,
     libraryId,
     expectedHash: libraryId ? draft.baseHash : undefined,
   })

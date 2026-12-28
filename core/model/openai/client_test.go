@@ -29,7 +29,7 @@ func TestBaseURLOverrideTalksToStub(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &gotBody)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"score\":1}"}}],"usage":{"prompt_tokens":11,"completion_tokens":7}}`)
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"{\"score\":1}"}}],"usage":{"prompt_tokens":11,"completion_tokens":7,"prompt_tokens_details":{"cached_tokens":99}}}`)
 	}))
 	defer srv.Close()
 
@@ -54,7 +54,7 @@ func TestBaseURLOverrideTalksToStub(t *testing.T) {
 	if _, ok := gotBody["temperature"]; !ok {
 		t.Errorf("Extra params not passed through: %v", gotBody)
 	}
-	if resp.Content != `{"score":1}` || resp.InputTokens != 11 || resp.OutputTokens != 7 {
+	if resp.Content != `{"score":1}` || resp.InputTokens != 11 || resp.CachedTokens != 11 || resp.OutputTokens != 7 {
 		t.Errorf("unexpected response: %+v", resp)
 	}
 }

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import type { Attempt, Turn } from '../assistantStore'
 import { duration, exactMoney } from '../core/chartData'
 import { workflowLabel } from '../core/labels'
+import { aboutTokens } from '../core/tokens'
 import { useNow } from '../core/now'
 import type { PartialAnswer } from '../core/partialAnswer'
 import { Icon } from './Icon'
@@ -20,6 +21,10 @@ const parts: Record<string, string> = {
   budget: 'the limits',
   defaults: 'the defaults',
   removedSteps: 'the steps to remove',
+  look: 'what it wants to open',
+  plan: 'its plan',
+  ask: 'a question for you',
+  remember: 'a note to suggest',
 }
 
 const fields: Record<string, string> = {
@@ -53,8 +58,12 @@ const ends: Record<Turn['state'], string> = {
 function headline(turn: Turn) {
   if (turn.state !== 'working') return ends[turn.state]
   const attempt = turn.attempts.at(-1)
+  // Opening something is not an attempt to answer.
+  const tries = turn.attempts.filter((a) => !a.opened).length
   const step = !attempt
     ? 'Preparing the request'
+    : attempt.opened
+      ? 'Reading what it opened'
     : attempt.problems
       ? 'Reading the result'
       : attempt.answeredAt
@@ -64,27 +73,38 @@ function headline(turn: Turn) {
           : attempt.thought > 0
             ? 'Thinking'
             : `Waiting for ${turn.model}`
-  return turn.attempts.length > 1
-    ? `${step} (attempt ${turn.attempts.length} of ${turn.allowed})`
+  return tries > 1
+    ? `${step} (attempt ${tries} of ${turn.allowed})`
     : step
 }
 
-/** What the assistant really did for one request, line by line: what it was
- *  sent, what the model thought and wrote, and what WEE found in it. It is open
- *  while it works, and one line after. */
+/** What the assistant did for one request: a line that says what it is doing, its
+ *  plan and what it opens. Every call, with the exact words, is one press away. */
 export function AssistantTrace({ turn }: { turn: Turn }) {
   const working = turn.state === 'working'
   const now = useNow(working, 1000)
   const [chosen, setChosen] = useState<boolean>()
-  const open = chosen ?? working
+  const open = chosen ?? false
   const total = turn.result?.provenance
   const tokens = total
     ? total.inputTokens + total.outputTokens
     : turn.attempts.reduce((sum, a) => sum + (a.tokens ?? 0), 0)
   const cost =
     total?.costUsd ?? turn.attempts.reduce((sum, a) => sum + (a.costUsd ?? 0), 0)
+  const things = turn.attempts.flatMap((a) => a.opened ?? [])
+  const read = things.filter((o) => !o.refused)
+  const opened = read.length
+  const plan = turn.attempts.findLast((a) => a.plan?.length)?.plan
   const took = duration((turn.endedAt ?? now) - turn.startedAt)
+  const planned = plan && (
+    <ol className="assistant-plan" aria-label="Plan">
+      {plan.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  )
   return (
+    <>
     <details className="assistant-trace" data-state={turn.state} open={open}>
       <summary
         onClick={(e) => {
@@ -98,11 +118,15 @@ export function AssistantTrace({ turn }: { turn: Turn }) {
         )}
         {!working && tokens > 0 && (
           <small>
-            {count.format(tokens)} tokens, {exactMoney(cost)}
+            {count.format(tokens)} tokens
+            {total?.cachedTokens ? ` (${count.format(total.cachedTokens)} reused)` : ''},{' '}
+            {exactMoney(cost)}
+            {opened > 0 && `, opened ${opened}`}
           </small>
         )}
       </summary>
-      <ol>
+      {open && planned}
+      {open && <ol>
         {turn.attempts.length === 0 && working && (
           <Line state="running" label="Reading the workflow as it is on screen" />
         )}
@@ -112,12 +136,22 @@ export function AssistantTrace({ turn }: { turn: Turn }) {
             attempt={attempt}
             turn={turn}
             now={now}
-            first={i === 0}
+            before={turn.attempts[i - 1]}
             last={i === turn.attempts.length - 1}
           />
         ))}
-      </ol>
+      </ol>}
     </details>
+    {working && !open && (planned || things.length > 0) && (
+      <div className="assistant-doing">
+        {planned}
+        {opened > 0 && <p>Read {read.map((o) => o.name).join(', ')}</p>}
+        {things.map(
+          (o) => o.refused && <p key={o.name}>{`Did not open ${o.name}: ${o.refused}`}</p>,
+        )}
+      </div>
+    )}
+    </>
   )
 }
 
@@ -125,13 +159,13 @@ function AttemptLines({
   attempt: a,
   turn,
   now,
-  first,
+  before,
   last,
 }: {
   attempt: Attempt
   turn: Turn
   now: number
-  first: boolean
+  before?: Attempt
   last: boolean
 }) {
   const running = last && turn.state === 'working'
@@ -144,15 +178,29 @@ function AttemptLines({
       <Line
         state="done"
         label={
-          first
+          !before
             ? `Sent to ${turn.model}: ${['workflow', ...turn.with.map((name) => name.toLowerCase())].join(', ')}`
-            : 'Sent the problems back'
+            : before.opened
+              ? 'Sent what it opened'
+              : 'Sent the problems back'
         }
         value={characters(a.sent)}
       >
-        {a.messages &&
-          a.messages.map((m) => `[${m.role}]\n${m.content}`).join('\n\n')}
+        {[
+          a.parts?.map(({ name, bytes }) => `${name}: ${aboutTokens(bytes)}`).join('\n'),
+          a.messages?.map((m) => `[${m.role}]\n${m.content}`).join('\n\n'),
+        ]
+          .filter(Boolean)
+          .join('\n\n') || undefined}
       </Line>
+      {a.known?.map((o) => (
+        <Line
+          key={o.name}
+          state="done"
+          label={`Opened again: ${o.name}${o.cut ? ', only the start' : ''}`}
+          value={`${count.format(o.bytes ?? 0)} bytes`}
+        />
+      ))}
       {(writing || a.firstAt) && (
         <Line
           state={a.firstAt ? 'done' : 'running'}
@@ -173,21 +221,39 @@ function AttemptLines({
       {(a.wrote > 0 || a.answeredAt) && (
         <Line
           state={writing ? 'running' : 'done'}
-          label={writing ? writingWhat(turn.partial) : 'Wrote the answer'}
+          label={
+            writing
+              ? writingWhat(turn.partial)
+              : a.opened
+                ? 'Asked to open something first'
+                : 'Wrote the answer'
+          }
           value={answered || characters(a.wrote)}
           live={writing}
         >
           {a.text}
         </Line>
       )}
-      {a.answeredAt && (running || a.problems) && (
+      {a.opened?.map((o) => (
+        <Line
+          key={o.name}
+          state={o.refused ? 'problem' : 'done'}
+          label={
+            o.refused
+              ? `Did not open ${o.name}: ${o.refused}`
+              : `Opened ${o.name}${o.cut ? ', only the start' : ''}`
+          }
+          value={o.refused ? undefined : `${count.format(o.bytes ?? 0)} bytes`}
+        />
+      ))}
+      {a.answeredAt && !a.opened && (running || a.problems) && (
         <Line
           state={!a.problems ? 'running' : a.problems.length ? 'problem' : 'done'}
           label={
             !a.problems
               ? 'Checking the answer against the workflow'
               : a.problems.length === 0
-                ? 'Checked: it fits the workflow'
+                ? 'Checked the structure: the steps fit together'
                 : `Checked: ${a.problems.length} ${a.problems.length === 1 ? 'problem' : 'problems'}`
           }
           live={Boolean(a.problems?.length)}

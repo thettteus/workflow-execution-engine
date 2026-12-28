@@ -9,6 +9,9 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 
+import { connectHistory } from './assistantHistory'
+import { connectNotes } from './assistantNotes'
+import { connectNotice } from './assistantNotice'
 import { propose, useAssistant } from './assistantStore'
 import { useWorkspaceView } from './browserHistory'
 import { AssistantPanel } from './components/AssistantPanel'
@@ -86,6 +89,9 @@ export default function App() {
       connectWorkspacePersistence(serverUrl, replace),
       // Of the documents that were just opened.
       connectSessions(serverUrl),
+      connectHistory(serverUrl),
+      connectNotes(serverUrl),
+      connectNotice(),
     ]
     return () => stops.forEach((stop) => stop())
   }, [serverUrl])
@@ -381,6 +387,13 @@ export default function App() {
     })
   }
 
+  /** The step the assistant names, on the canvas with its settings. */
+  function showStep(id: string) {
+    leavePage()
+    openView('workflow')
+    selectNode(id)
+  }
+
   async function openSavedWorkflow(id: string, prepare: boolean) {
     const documentId = await openLibraryDocument(serverUrl, id)
     if (prepare) setRequestedRun({ server: serverUrl, documentId })
@@ -513,6 +526,7 @@ export default function App() {
             onOpenHistory={showHistory}
             onOpenSettings={() => setSettingsOpen(true)}
             onWatchBranch={() => setWatchesOpen(true)}
+            drafts={at.assistant}
             focus={
               (at.side === 'details' ? at.step : null) ??
               (at.pending ?? pending)?.nodeId
@@ -680,6 +694,8 @@ export default function App() {
         onOpen={() => showAssistant(true)}
         onClose={() => showAssistant(false)}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenStep={showStep}
+        onOpenRun={openNoticed}
       />
       <CommandPalette
         open={paletteOpen}

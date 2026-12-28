@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/thettteus/workflow-execution-engine/core/author"
@@ -15,7 +16,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/settings"
 )
 
-// AI authoring in the Editor (REQ-AUTHOR-01..08, ADR 0024, ADR 0025). POST
+// AI authoring in the Editor (REQ-AUTHOR-01..11, ADR 0024, ADR 0025, ADR 0032). POST
 // /api/author drafts and writes nothing. POST /api/author/accept saves a
 // reviewed draft as a library version and records how it was made beside that
 // version. When the saved workflow changed since the draft was made, both keep
@@ -46,6 +47,13 @@ type authorRequest struct {
 	Edits []stepEdit `json:"edits,omitempty"`
 	// Context is what else the person is looking at.
 	Context []author.Note `json:"context,omitempty"`
+	// Look lets the model read the project first. It takes the person's saved
+	// permission for this provider too (settings.AssistantReads).
+	Look bool `json:"look,omitempty"`
+	// Known is what earlier requests of the conversation opened.
+	Known []author.Look `json:"known,omitempty"`
+	// Talks means that a person reads the answer and can choose or keep something.
+	Talks bool `json:"talks,omitempty"`
 }
 
 type stepEdit struct {
@@ -101,8 +109,11 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 		Current:        req.Draft,
 		Step:           req.Step,
 		Context:        req.Context,
+		Known:          req.Known,
+		Talks:          req.Talks,
 	}
 	var baseHash string
+	var entry *LibraryEntry
 	if req.LibraryID != "" {
 		s.libraryMu.Lock()
 		e, err := s.readLibraryEntry(req.LibraryID)
@@ -120,7 +131,7 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 			libraryError(w, err)
 			return
 		}
-		areq.Base, baseHash = &saved, e.Hash
+		areq.Base, baseHash, entry = &saved, e.Hash, &e
 	}
 	if len(req.Edits) > 0 {
 		from := areq.Current
@@ -136,6 +147,13 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 			edited = edited.WithWorker(e.Step, e.Worker)
 		}
 		areq.Current = &edited
+	}
+	if req.Look {
+		if set, _ := s.settings.Load(); !slices.Contains(set.AssistantReads, req.Provider) {
+			http.Error(w, "the assistant may not send what it opens in this project to "+req.Provider+": allow it in the assistant first", http.StatusForbidden)
+			return
+		}
+		areq.Look = s.look(entry)
 	}
 
 	if !strings.Contains(r.Header.Get("Accept"), ndjson) {
@@ -216,6 +234,10 @@ type acceptRequest struct {
 	LibraryID    string `json:"libraryId,omitempty"`
 	ExpectedHash string `json:"expectedHash,omitempty"`
 	Name         string `json:"name,omitempty"`
+	// Request is what the person asked for and Summary what the model said about
+	// the draft. Both are kept with the version, for its history.
+	Request string `json:"request,omitempty"`
+	Summary string `json:"summary,omitempty"`
 }
 
 func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
@@ -264,7 +286,10 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 
 	wf, err := s.saveDraftWorkers(e.ID, req.Draft)
 	if err == nil {
-		err = s.saveLibraryVersion(&e, wf)
+		err = s.saveLibraryVersion(&e, wf, LibraryVersion{AI: &AIChange{
+			Request: cutText(req.Request), Summary: cutText(req.Summary),
+			Model: req.Provenance.Model, Edited: req.Provenance.Edited,
+		}})
 	}
 	if err == nil {
 		err = s.writeAuthoring(e, req.Provenance)

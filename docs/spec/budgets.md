@@ -1,7 +1,7 @@
 # Spec — Budgets
 
 **Prefix:** `REQ-BUDGET` · **Status:** partially DELIVERED (M1.3; real-cost wiring M1.4; REQ-BUDGET-04
-M2.14; REQ-BUDGET-05..06 M2.22) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
+M2.14; REQ-BUDGET-05..06 M2.22; REQ-BUDGET-07 M2.23) · **Principles:** PRIN-05 · **Implementation:** `core/engine/budget.go`, `core/cost/` (M1.4)
 
 Every execution declares a budget: max cost (USD), max tokens, max duration, max retries per node. The
 runtime enforces it and fails fast with a clear event. **No silent $40 executions.** A zero limit means
@@ -43,6 +43,10 @@ goes on, and its limit still holds.
 When a model call completes, the engine shall record input/output tokens and compute cost from the
 provider's published rates, aggregated per node and rolled up per execution (feeding REQ-METRIC-01). This
 holds whether or not the call's output clears its contract: a rejected attempt was still billed.
+- **Prices** are a table in `core/cost/accounting.go`, with the date it was read. A model that costs more above a
+  length of prompt is priced that way for the whole call, and a name with a release date costs what the model costs. A
+  model without a published price counts as $0, which is right for a model on this computer and wrong for a hosted one
+  that is missing from the table: a limit in dollars does not stop it. A limit in tokens does.
 - **Implementation note:** a rejected attempt's spend travels with its error (`engine.WithSpend`).
   - A node that later succeeds reports the total of all its attempts on `WorkerFinished`.
   - A node that fails reports the spend of its rejected attempts on `Failure` (`costUsd`/`tokens`).
@@ -52,7 +56,7 @@ holds whether or not the call's output clears its contract: a rejected attempt w
   transport error returns no usage, so it still cannot be priced.
 - **Delivered by:** M1.4 (`core/cost/accounting.go`). **Verified by:** `cost` package tests; real per-call
   cost surfaced through `NodeResult.CostUSD` (`engine.TestNoMalformedOutputCrossesBoundary` asserts it is
-  priced); `engine.TestRejectedAttemptSpendIsCounted`, `engine.TestFailedNodeSpendIsCounted`.
+  priced); `cost.TestComputeFollowsThePublishedTable`; `engine.TestRejectedAttemptSpendIsCounted`, `engine.TestFailedNodeSpendIsCounted`.
 
 ### REQ-BUDGET-04 — One duration allowance per execution
 The duration limit shall be one elapsed-time allowance for the whole execution. Inference, Contract
@@ -107,3 +111,8 @@ start from the limit of its definition.
   `server.TestRetryWithARaisedLimit`, `server.TestARaiseFromTheCommandLineStands`,
   `server.TestARaiseCountsFromTheLimitInForce`, `server.TestARaiseAloneStartsNothing`, `core/budget.test.ts`,
   `Recovery.test.tsx`.
+
+### REQ-BUDGET-07 — Do not pay twice for the same prompt
+A prompt shall state the answer's format without indentation. When the assistant calls a model again with the same start, WEE shall ask the provider to keep that start, when the provider needs to be asked. A step of a workflow, which usually calls once, shall not ask, because keeping a prompt costs more than sending it. The input tokens of a call shall count everything the model read, from the provider's cache or not, and its cost shall use the price of each part. The assistant shall show how many tokens were reused.
+- **Rationale:** the format of an answer was half white space, and each round of the assistant paid in full for what the one before had sent. Anthropic counts cached tokens apart, so a limit would miss them.
+- **Delivered by:** M2.23. **Verified by:** `TestOfPricesWhatWasCached` (core/cost), `TestAPromptThatRepeatsIsKept` (core/model/anthropic), `TestStreamHandsOverTheTextAsItIsWritten` (core/model/openai), `TestEachCallRepeatsWhatTheOneBeforeKept` (core/author), `TestCompileSystemStatesSchema` (core/contract), `AssistantPanel.test.tsx`.

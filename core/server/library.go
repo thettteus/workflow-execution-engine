@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/thettteus/workflow-execution-engine/core/author"
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
@@ -49,6 +50,29 @@ type LibraryVersion struct {
 	Hash    string    `json:"hash"`
 	Version string    `json:"version"`
 	SavedAt time.Time `json:"savedAt"`
+	// AI is set for a draft of the assistant that a person saved.
+	AI *AIChange `json:"ai,omitempty"`
+	// Restored means that a person went back to an earlier version with this hash.
+	Restored bool `json:"restored,omitempty"`
+}
+
+// AIChange says why a draft was made, for a person who reads the history.
+type AIChange struct {
+	Request string `json:"request,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Model   string `json:"model,omitempty"`
+	// Edited means a person corrected the draft before saving it.
+	Edited bool `json:"edited,omitempty"`
+}
+
+// mostChangeText is kept of a request and of a summary, in characters.
+const mostChangeText = 2000
+
+func cutText(text string) string {
+	if r := []rune(strings.TrimSpace(text)); len(r) > mostChangeText {
+		return string(r[:mostChangeText]) + "…"
+	}
+	return strings.TrimSpace(text)
 }
 
 // LibraryEntry describes a saved workflow. Path is relative to the server's
@@ -186,8 +210,8 @@ func (s *Server) validateLibraryWorkflow(wf *domain.Workflow) error {
 }
 
 // saveLibraryVersion makes wf the entry's current version. An unchanged
-// definition records no new version.
-func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
+// definition records no new version. about says where the version comes from.
+func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow, about LibraryVersion) error {
 	hash, err := canonical.Hash(wf)
 	if err != nil {
 		return fmt.Errorf("server: hash workflow: %w", err)
@@ -215,7 +239,8 @@ func (s *Server) saveLibraryVersion(e *LibraryEntry, wf domain.Workflow) error {
 		if err := atomicWrite(filepath.Join(dir, "workflow.yaml"), data); err != nil {
 			return err
 		}
-		e.Versions = append(e.Versions, LibraryVersion{Hash: hash, Version: wf.Version, SavedAt: now})
+		about.Hash, about.Version, about.SavedAt = hash, wf.Version, now
+		e.Versions = append(e.Versions, about)
 		e.Hash = hash
 		e.UpdatedAt = now
 		if e.RunSetup != nil {
@@ -283,7 +308,73 @@ func (s *Server) handleLibraryGet(w http.ResponseWriter, r *http.Request) {
 		libraryError(w, err)
 		return
 	}
+	s.nameOldAIChanges(&e)
 	s.writeLibraryWorkflow(w, e, filepath.Join(s.libraryEntryDir(e.ID), "workflow.yaml"))
+}
+
+// nameOldAIChanges marks the drafts saved before a version said where it came
+// from. Their model is in the provenance beside the first version with that hash.
+func (s *Server) nameOldAIChanges(e *LibraryEntry) {
+	seen := map[string]bool{}
+	for i, v := range e.Versions {
+		if seen[v.Hash] {
+			continue
+		}
+		seen[v.Hash] = true
+		if v.AI != nil || v.Restored {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(s.libraryEntryDir(e.ID), "versions", v.Hash+".authoring.json"))
+		var p author.Provenance
+		if err == nil && json.Unmarshal(data, &p) == nil {
+			e.Versions[i].AI = &AIChange{Model: p.Model, Edited: p.Edited}
+		}
+	}
+}
+
+// handleLibraryRestore is POST /api/workflows/{id}/versions/{hash}/restore: an
+// earlier version becomes the current one, as a new entry of the history, so
+// going back can itself be taken back. The AI steps come with it: a workflow
+// names the exact version of each, and those files never change.
+func (s *Server) handleLibraryRestore(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ExpectedHash string `json:"expectedHash"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.ExpectedHash == "" {
+		http.Error(w, "expectedHash is required: the version that is replaced", http.StatusBadRequest)
+		return
+	}
+	s.libraryMu.Lock()
+	defer s.libraryMu.Unlock()
+	e, err := s.readLibraryEntry(r.PathValue("id"))
+	if err != nil {
+		libraryError(w, err)
+		return
+	}
+	hash := r.PathValue("hash")
+	if !slices.ContainsFunc(e.Versions, func(v LibraryVersion) bool { return v.Hash == hash }) {
+		http.Error(w, "unknown version", http.StatusNotFound)
+		return
+	}
+	if e.Hash != req.ExpectedHash {
+		libraryError(w, conflictError("The workflow was saved again since. Read what changed, then go back."))
+		return
+	}
+	old, err := s.libraryBundle(e.ID, hash)
+	if err != nil {
+		http.Error(w, "read the version: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.validateLibraryWorkflow(&old.Workflow); err != nil {
+		http.Error(w, "this version is not valid any more: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.saveLibraryVersion(&e, old.Workflow, LibraryVersion{Restored: true}); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.nameOldAIChanges(&e)
+	writeJSON(w, http.StatusOK, e)
 }
 
 func (s *Server) handleLibraryVersion(w http.ResponseWriter, r *http.Request) {
@@ -349,7 +440,7 @@ func (s *Server) handleLibraryCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	e := LibraryEntry{ID: id, Name: name}
-	if err := s.saveLibraryVersion(&e, req.Workflow); err != nil {
+	if err := s.saveLibraryVersion(&e, req.Workflow, LibraryVersion{}); err != nil {
 		_ = os.RemoveAll(s.libraryEntryDir(id))
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -382,7 +473,7 @@ func (s *Server) handleLibrarySave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.saveLibraryVersion(&e, req.Workflow); err != nil {
+	if err := s.saveLibraryVersion(&e, req.Workflow, LibraryVersion{}); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

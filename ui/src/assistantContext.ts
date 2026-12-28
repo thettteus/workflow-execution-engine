@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
 import { conversationOf, edit, useAssistant } from './assistantStore'
-import type { Audit } from './core/audit'
+import { contentText, type Audit } from './core/audit'
 import { workflowLabel } from './core/labels'
 import type { LiveState } from './core/live'
 import type { Node, Worker } from './core/model'
@@ -29,7 +29,7 @@ const failedNode = (live: LiveState) =>
 export function runNote(live: LiveState, audit: Audit | null, step?: string) {
   const steps = audit?.workflow.nodes.map((n) => n.id) ?? Object.keys(live.nodes)
   const of = step ?? failedNode(live)?.id
-  const output = of ? audit?.nodes?.[of]?.content : undefined
+  const output = of ? contentText(audit?.nodes?.[of]) : undefined
   return [
     `Run ${live.executionId}${live.version ? ` of version ${live.version}` : ''}: ${live.state}.`,
     ...steps.map((id) => {

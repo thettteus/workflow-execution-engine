@@ -105,7 +105,7 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		})
 	// The call is billed whether or not its output clears the contract, so the
 	// spend is computed before enforcement and carried on a rejection too.
-	callCost := cost.Compute(used.Provider, used.Model, resp.InputTokens, resp.OutputTokens)
+	callCost := cost.Of(used.Provider, used.Model, resp)
 	callTokens := resp.InputTokens + resp.OutputTokens
 	if err != nil {
 		return NodeResult{}, withModel(WithSpend(mapProviderError(req.Node.ID, err), callCost, callTokens))

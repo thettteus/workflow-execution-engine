@@ -1,7 +1,7 @@
 # ADR 0022: Step test runs
 
 - **Status:** Proposed
-- **Date:** 2026-12-06
+- **Date:** 2026-12-06, changed on 2026-12-27 before it was accepted
 
 ## Context
 
@@ -51,12 +51,32 @@ executes (option 4).
 5. **Safety.** Mutating tool calls keep the approval checkpoint of a full run (ADR 0016). An AI step test
    spends real money; the action shows the model and the step's cost limit before it starts.
 
+## Changes on 2026-12-27
+
+M2.23 built the part the assistant needs. It differs from the decision above in this:
+
+1. **Route.** `GET` and `POST /api/workflows/{id}/steps/{step}/test`, for saved workflows. `GET` starts nothing and says
+   what the test will use: the run, the model or the tool, and the cost limit.
+2. **Which run is the source.** The newest run of the workflow in which the steps before this one did the same thing as
+   now, and finished. The version of the workflow may be another one. With "the same version", a step that was just
+   corrected could never be tested, because correcting it makes a new version. The model of an earlier step may differ
+   too: its result is still one this workflow produced.
+3. **Paths not taken.** A step before it that the source run skipped does not refuse the test. The step reads what the
+   others returned. Conditions on the way into the step do not stop it, because the person asked for this step.
+4. **Record.** The snapshot of the test has the step, the source run, and the hash of each result it used. So an
+   approval, a retry or a repeat of the test never runs the steps before it.
+5. **Refused for now.** A step that runs only when another one fails, because its input is that failure.
+6. **Not built.** Values typed by hand, choosing another source run, and **Test** in the settings of a step
+   (REQ-UI-43). They stay in the backlog as UX1.3.
+
 ## Consequences
 
 - A tool step can be checked in seconds and an AI step for the cost of one call, from the step settings.
 - The engine gains one entry point over the existing precompleted-steps path; the scheduler, the event
   catalog, and the hash chain do not change.
 - Run parameters gain an optional `stepTest` field; the execution list and metrics filter on it.
+- A test that waits for an approval is not in the list of runs, so no notice appears for it. The conversation that
+  started it shows it.
 - Tests reuse recorded outputs, so a step can only be tested with real upstream data after one full run, or
   with values the person types. That is stated in the action, not hidden.
 - Follow-up: REQ-CTRL-10 (service), REQ-UI-43 (action and output), and an engine test that a step test runs

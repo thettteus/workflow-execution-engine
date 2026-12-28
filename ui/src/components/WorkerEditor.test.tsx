@@ -733,6 +733,25 @@ describe('WorkerEditor', () => {
     expect(screen.queryByText(/For a custom server/)).toBe(null)
   })
 
+  it('shows what the last version changed, when nothing is being edited', async () => {
+    const before = demoWorker('1.0.0')
+    const after = demoWorker('1.0.1')
+    after.contract = { ...after.contract, successCriteria: ['Every issue cites a line.'] }
+    vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([before, after])
+    render(
+      <WorkerEditor
+        workerRef="reviewer@1.0.1"
+        dir=""
+        serverUrl="http://x" unsavedKey="x"
+        onWorkerRefChange={() => {}}
+      />,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'What changed' }))
+    const dialog = screen.getByRole('dialog', { name: 'What changed in version 1.0.1' })
+    expect(dialog).toHaveTextContent('Compared with version 1.0.0')
+    expect(dialog).toHaveTextContent('Every issue cites a line.')
+  })
+
   it('shows an objective snippet next to each version in the picker (M2.3)', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0', 'old'),

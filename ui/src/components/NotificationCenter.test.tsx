@@ -79,7 +79,9 @@ describe('NotificationCenter', () => {
     follow(finished())
     render(<NotificationCenter notificationApi={undefined} />)
 
-    press(await screen.findByText('Run finished'))
+    // The toast is on screen a moment before a press outside can hide it.
+    await act(async () => {})
+    press(screen.getByText('Run finished'))
     expect(screen.getByText('Run finished')).toBeInTheDocument()
     hide()
     expect(screen.queryByText('Run finished')).not.toBeInTheDocument()

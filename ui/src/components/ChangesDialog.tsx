@@ -23,7 +23,7 @@ export function ChangesDialog({
   /** Chooses what it is compared with. */
   compare?: ReactNode
   /** What can be done next. */
-  children: ReactNode
+  children?: ReactNode
 }) {
   return (
     <WorkspaceDialog title={title} description={description} onClose={onClose}>
@@ -31,7 +31,7 @@ export function ChangesDialog({
         {compare}
         <DiffFiles files={files} onEdit={onEdit} />
       </div>
-      <div className="dialog-footer">{children}</div>
+      {children && <div className="dialog-footer">{children}</div>}
     </WorkspaceDialog>
   )
 }

@@ -133,8 +133,9 @@ export function WorkerEditor({
     ),
   ]
   const [expandedEditor, setExpandedEditor] = useState<LongText | null>(null)
-  // The edit itself, or the version to go to, while its changes are on screen.
-  const [reviewing, setReviewing] = useState<'edit' | Worker | null>(null)
+  // The edit itself, what this version changed, or the version to go to, while
+  // its changes are on screen.
+  const [reviewing, setReviewing] = useState<'edit' | 'last' | Worker | null>(null)
 
   // Live, informational schema validation — debounced so typing stays smooth.
   // Two independent checks, mirroring the server (see the header comment):
@@ -450,7 +451,9 @@ export function WorkerEditor({
   const modelChosen =
     draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
   const edited = isEdited(draft, schemaText, versions)
-  const savedVersion = versions?.find((v) => v.version === draft.version)
+  const at = versions?.findIndex((v) => v.version === draft.version) ?? -1
+  const savedVersion = versions?.[at]
+  const previous = versions?.[at - 1]
   const { contract } = draft
   const setContract = (changes: Partial<Worker['contract']>) =>
     setDraft({ ...draft, contract: { ...contract, ...changes } })
@@ -768,14 +771,14 @@ export function WorkerEditor({
           ) : (
             <span />
           )}
-          {edited && savedVersion && (
+          {(edited ? savedVersion : previous) && (
             <button
               type="button"
               className="btn"
-              onClick={() => setReviewing('edit')}
+              onClick={() => setReviewing(edited ? 'edit' : 'last')}
             >
               <Icon name="view" />
-              See changes
+              {edited ? 'See changes' : 'What changed'}
             </button>
           )}
           <button
@@ -807,7 +810,15 @@ export function WorkerEditor({
           )
         )}
       </div>
-      {reviewing && (
+      {reviewing === 'last' && previous && savedVersion && (
+        <ChangesDialog
+          title={`What changed in version ${savedVersion.version}`}
+          description={`Compared with version ${previous.version}, the one before it. To go back, choose it in the list of versions.`}
+          files={definitionChanges({ workers: [previous] }, { workers: [savedVersion] })}
+          onClose={() => setReviewing(null)}
+        />
+      )}
+      {reviewing && reviewing !== 'last' && (
         <ChangesDialog
           title={
             reviewing === 'edit'

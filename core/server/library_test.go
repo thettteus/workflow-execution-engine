@@ -8,8 +8,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/author"
 	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 )
@@ -221,5 +223,77 @@ func TestLibraryGetReportsToolAccess(t *testing.T) {
 	libraryCall(t, ts, "GET", "/api/workflows/files", nil, http.StatusOK, &got)
 	if got.Access == nil || got.Access.WorkspaceRoot != "/work/here" || len(got.Access.Commands) != 1 || got.Access.Hosts == nil || gotRef != created.Path {
 		t.Fatalf("access = %+v for ref %q, want /work/here and [go] for %q", got.Access, gotRef, created.Path)
+	}
+}
+
+// REQ-CTRL-12: the history says what AI changed and why, and going back is a new
+// version of its own.
+func TestAnEarlierVersionComesBack(t *testing.T) {
+	ws := t.TempDir()
+	ts := httptest.NewServer(New(Config{Workspace: ws, Dir: t.TempDir()}).Handler())
+	defer ts.Close()
+	worker := domain.Worker{
+		ID: "reviewer", Version: "1.0.0", Objective: "Review the code.", Constraints: []string{}, Tools: []string{},
+		ContextPolicy: domain.ContextPolicy{Mode: domain.ContextFull},
+		Contract:      domain.Contract{Goal: "A review.", OutputSchema: map[string]any{"type": "object"}, SuccessCriteria: []string{}, Rules: []string{}},
+		Model:         domain.ModelConfig{Provider: "openai", Model: "gpt-4.1"},
+	}
+	bundle := author.Bundle{Workflow: libraryWorkflow("1.0.0"), Workers: []domain.Worker{worker}}
+	accept := func(b author.Bundle, id, hash, request string) (e LibraryEntry) {
+		libraryCall(t, ts, "POST", "/api/author/accept", acceptRequest{
+			Draft: b, LibraryID: id, ExpectedHash: hash, Provenance: author.Provenance{Model: "gpt"},
+			Request: request, Summary: "Because.",
+		}, http.StatusOK, &e)
+		return e
+	}
+	first := accept(bundle, "", "", "Review my code.")
+	worker.Objective = "Review the tests too."
+	bundle.Workers = []domain.Worker{worker}
+	second := accept(bundle, first.ID, first.Hash, strings.Repeat("é", mostChangeText+1))
+	if ai := second.Versions[0].AI; ai == nil || *ai != (AIChange{Request: "Review my code.", Summary: "Because.", Model: "gpt"}) {
+		t.Fatalf("the first change = %+v", ai)
+	}
+	if ai := second.Versions[1].AI; ai == nil || ai.Request != strings.Repeat("é", mostChangeText)+"…" {
+		t.Fatal("a long request is not cut between two characters")
+	}
+
+	url := "/api/workflows/" + first.ID
+	restore := func(hash, expected string, want int, out any) {
+		libraryCall(t, ts, "POST", url+"/versions/"+hash+"/restore", map[string]string{"expectedHash": expected}, want, out)
+	}
+	restore(first.Hash, first.Hash, http.StatusConflict, nil)
+	restore(first.Hash, "", http.StatusBadRequest, nil)
+	restore(strings.Repeat("0", 64), second.Hash, http.StatusNotFound, nil)
+
+	var back LibraryEntry
+	restore(first.Hash, second.Hash, http.StatusOK, &back)
+	if back.Hash != first.Hash || len(back.Versions) != 3 || !back.Versions[2].Restored || back.Versions[2].AI != nil {
+		t.Fatalf("after going back = %+v", back.Versions)
+	}
+	var got libraryWorkflowResponse
+	libraryCall(t, ts, "GET", url, nil, http.StatusOK, &got)
+	if got.Workflow.Nodes[0].Worker != "reviewer@1.0.0" {
+		t.Fatalf("the step uses %s, not the version it had", got.Workflow.Nodes[0].Worker)
+	}
+	restore(second.Hash, first.Hash, http.StatusOK, &back)
+	if back.Hash != second.Hash || len(back.Versions) != 4 {
+		t.Fatalf("going back could not be taken back: %+v", back.Versions)
+	}
+
+	// A draft saved before the history said so is known by its provenance.
+	meta := filepath.Join(ws, libraryDir, first.ID, libraryMeta)
+	back.Versions = []LibraryVersion{{Hash: first.Hash}, {Hash: second.Hash}, {Hash: first.Hash}}
+	data, _ := json.Marshal(back)
+	if err := os.WriteFile(meta, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(ws, libraryDir, first.ID, "versions", second.Hash+".authoring.json")); err != nil {
+		t.Fatal(err)
+	}
+	var old libraryWorkflowResponse
+	libraryCall(t, ts, "GET", url, nil, http.StatusOK, &old)
+	v := old.Entry.Versions
+	if v[0].AI == nil || v[0].AI.Model != "gpt" || v[1].AI != nil || v[2].AI != nil {
+		t.Fatalf("old versions = %+v", v)
 	}
 }

@@ -1,49 +1,86 @@
 import { deepEquals } from '@rjsf/utils'
-import { memo, useEffect, useId, useRef, useState } from 'react'
+import {
+  createContext,
+  memo,
+  use,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
 
 import {
   dropSavedEdits,
   useFollowSelection,
   useOnScreen,
 } from '../assistantContext'
+import { keepNote, notesContext, saysNoMore, useNotes } from '../assistantNotes'
 import {
   ask,
+  askedFor,
   conversationOf,
   discard,
   edit,
   editDraft,
+  editTurn,
+  enqueue,
   message,
+  openedBefore,
   pendingTurn,
-  remove,
+  saidBefore,
   save,
+  sendNow,
   show,
   startNew,
   stop,
+  undo,
+  unqueue,
   useAssistant,
   workingTurn,
   type Ask,
   type Conversation,
+  type Extra,
+  type StepTest,
   type Turn,
 } from '../assistantStore'
+import { testNote, told, waitsToTell } from '../assistantTests'
 import { definitionChanges, withFile, type FileChange } from '../core/definitionChanges'
 import { useEscape } from '../core/keyboard'
 import { workflowLabel } from '../core/labels'
-import { stepLook } from '../core/steps'
+import { textHunks } from '../core/lineDiff'
+import { mentions, type Known, type Piece } from '../core/mentions'
 import { forgetPlace, useKeptScroll } from '../kept'
 import type { Node, Worker } from '../core/model'
-import type { AuthorChange, AuthorDraft, LocalModelServer } from '../liveClient'
+import {
+  fetchSettings,
+  saveSettings,
+  type AuthorChange,
+  type AuthorDraft,
+  type LocalModelServer,
+} from '../liveClient'
 import { useLive } from '../liveStore'
+import { useWorkspace } from '../store'
 import { useModelChoices } from '../modelSelection'
 import { recheckWorkers, useWorker } from '../workerModels'
+import { AssistantHistory } from './AssistantHistory'
+import { AssistantNotes } from './AssistantNotes'
+import { AssistantSends } from './AssistantSends'
+import { AssistantTests } from './AssistantTests'
 import { AssistantTrace } from './AssistantTrace'
 import { ChangesDialog } from './ChangesDialog'
-import { ConfirmDialog } from './ConfirmDialog'
+import { DiffFiles } from './DiffView'
 import { DraftStep } from './DraftStep'
 import { when } from './eval/shared'
 import { Icon } from './Icon'
 import { Menu } from './Menu'
-import { StepIcon } from './StepIcon'
+import { ProjectFile } from './ProjectFile'
+import { VersionHistory } from './VersionHistory'
 
+const noTurns: Turn[] = []
+const none: ReturnType<typeof useNotes.getState>['notes'] = []
 const MODEL_KEY = 'wee.assistant-model'
 const ADD_PROVIDER = 'add'
 
@@ -133,10 +170,53 @@ const toolStepIdeas: Idea[] = [
   },
 ]
 
-/** AI authoring beside the work (REQ-AUTHOR-01..08, ADR 0024): the person asks
+/** Which model providers the person lets the assistant send what it opens in
+ *  this project to (ADR 0032). It is saved with the project and starts empty; the
+ *  server checks it too. Undefined until it is known. */
+function useAssistantReads(server: string, enabled: boolean) {
+  const revision = useLive((s) => s.settingsRevision)
+  const [own, setOwn] = useState<{ server: string; reads: string[] }>()
+  const [error, setError] = useState<string>()
+  useEffect(() => {
+    if (!server || !enabled) return
+    let live = true
+    fetchSettings(server).then(
+      ({ assistantReads = [] }) => live && setOwn({ server, reads: assistantReads }),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [server, enabled, revision])
+
+  async function allow(provider: string, yes: boolean) {
+    setError(undefined)
+    try {
+      const settings = await fetchSettings(server)
+      const others = (settings.assistantReads ?? []).filter((p) => p !== provider)
+      const reads = yes ? [...others, provider] : others
+      await saveSettings(server, { ...settings, assistantReads: reads })
+      setOwn({ server, reads })
+      useLive.getState().settingsSaved()
+    } catch (e) {
+      setError(message(e))
+    }
+  }
+  return { reads: own?.server === server ? own.reads : undefined, error, allow }
+}
+
+/** What an answer can name and how to open it, and how to ask about one part of a
+ *  draft. */
+const Things = createContext<{
+  known: Known
+  open: (thing: NonNullable<Piece['open']>) => void
+  change: (part: string, step?: string) => void
+}>({ known: { steps: [], files: [], runs: [] }, open: () => {}, change: () => {} })
+
+/** AI authoring beside the work (REQ-AUTHOR-01..17, ADR 0024): the person asks
  *  for a workflow or a change, watches it being made, reads and corrects what
- *  would change, and only Save writes anything. Nothing runs. The conversations
- *  live in assistantStore, so nothing done elsewhere loses one. */
+ *  would change. Only Save writes anything, and only Test runs a step. The
+ *  conversations live in assistantStore, so nothing done elsewhere loses one. */
 export function AssistantPanel({
   open,
   focusRequest = 0,
@@ -146,6 +226,8 @@ export function AssistantPanel({
   onOpen,
   onClose,
   onOpenSettings,
+  onOpenStep,
+  onOpenRun,
   beforeRevise,
 }: {
   open: boolean
@@ -158,6 +240,9 @@ export function AssistantPanel({
   onOpen: () => void
   onClose: () => void
   onOpenSettings: () => void
+  /** Shows a step of the open workflow, or a run. */
+  onOpenStep: (step: string) => void
+  onOpenRun: (run: string) => void
   /** Saves pending canvas edits, so a revision starts from what is on screen. */
   beforeRevise?: () => Promise<unknown>
 }) {
@@ -165,9 +250,14 @@ export function AssistantPanel({
   const serverUrl = useLive((s) => s.serverUrl)
   const [chosen, setChosen] = useState(savedModel)
   const choices = useModelChoices(serverUrl, open, localServers, chosen)
+  const { reads, error: readsError, allow } = useAssistantReads(serverUrl, open)
+  const looks = reads?.includes(chosen.provider) ?? false
   const [viewing, setViewing] = useState(false)
   const [sinceSaved, setSinceSaved] = useState(false)
-  const [deleting, setDeleting] = useState<Conversation>()
+  const [over, setOver] = useState<'history' | 'notes'>()
+  const browsing = over !== undefined
+  const [suggested, setSuggested] = useState<Turn>()
+  const [file, setFile] = useState<string>()
   const input = useRef<HTMLTextAreaElement>(null)
   const { nodes, run, edits } = useOnScreen()
   useFollowSelection(serverUrl)
@@ -179,12 +269,23 @@ export function AssistantPanel({
   // Each conversation is read from its last request on.
   const place = `conversation ${c?.id}`
   const thread = useKeptScroll<HTMLDivElement>(place, true, true)
-  const all = useAssistant((s) => s.conversations)
-  const turns = c?.turns ?? []
+  const any = useAssistant((s) =>
+    s.conversations.some((o) => o.server === serverUrl && o.turns.length > 0),
+  )
+  const unsaved = useAssistant((s) => s.unsaved)
+  const turns = c?.turns ?? noTurns
   const last = turns.at(-1)
   const working = workingTurn(c)
   const pending = pendingTurn(c)
-  const step = libraryId ? nodes.find((n) => n.id === c?.step) : undefined
+  const lastSaved = turns.findLast((t) => t.outcome === 'saved')
+  // A request goes on from the draft, so the steps are the ones in it.
+  const targets = pending?.result?.draft?.workflow.nodes ?? (libraryId ? nodes : [])
+  const step = targets.find((n) => n.id === c?.step)
+  const current = useWorkspace(
+    (s) => s.documents.find((d) => d.libraryId && d.libraryId === libraryId)?.libraryHash,
+  )
+  const [versions, setVersions] = useState(false)
+  const [undoError, setUndoError] = useState<string>()
   const text = c?.text ?? ''
   // A step nobody has written yet, on screen or in the draft.
   const unwritten = useWorker(step?.worker) === null && !pending
@@ -196,18 +297,128 @@ export function AssistantPanel({
           (e.worker.model.model || e.step === step?.id),
       )
     : []
-  const past = all
-    .filter(
-      (o) =>
-        o.server === serverUrl && o.libraryId === libraryId && o.turns.length > 0,
+
+  // A request that was looked for, once its conversation is on screen.
+  const wanted = useRef<string>(undefined)
+  useEffect(() => {
+    const at = wanted.current && document.getElementById(`turn-${wanted.current}`)
+    if (!at) return
+    wanted.current = undefined
+    at.scrollIntoView({ block: 'start' })
+    at.focus({ preventScroll: true })
+  })
+
+  /** Opens a conversation, with its workflow, at one of its requests. */
+  async function goTo(other: Conversation, turn?: string) {
+    if (other.libraryId && other.libraryId !== saved) await onSaved(other.libraryId)
+    useAssistant.setState({ besides: other.libraryId ? undefined : saved })
+    show(other)
+    wanted.current = turn
+    setOver(undefined)
+  }
+
+  /** Moves from request to request, from where the person is reading. */
+  function move(to: 'before' | 'after' | 'end' | Turn) {
+    const box = thread.ref.current
+    if (!box) return
+    const top = (t: Turn) => document.getElementById(`turn-${t.id}`)!.offsetTop - 8
+    const next =
+      to === 'before'
+        ? turns.findLast((t) => top(t) < box.scrollTop - 8)
+        : to === 'after'
+          ? turns.find((t) => top(t) > box.scrollTop + 8)
+          : to === 'end'
+            ? undefined
+            : to
+    box.scrollTo({ top: next ? top(next) : to === 'before' ? 0 : box.scrollHeight })
+    if (next && typeof to !== 'string')
+      document.getElementById(`turn-${next.id}`)?.focus({ preventScroll: true })
+  }
+
+  /** Alt with up or down, where it does not move in a text. */
+  function onKeyDown(e: KeyboardEvent) {
+    const way = e.key === 'ArrowUp' ? 'before' : e.key === 'ArrowDown' ? 'after' : undefined
+    const field = e.target instanceof HTMLTextAreaElement && e.target.value
+    if (!e.altKey || !way || field || browsing || turns.length < 2) return
+    e.preventDefault()
+    e.stopPropagation()
+    move(way)
+  }
+
+  const steps = nodes.map((n) => n.id).join('\n')
+  const opened = turns
+    .flatMap((t) => t.attempts)
+    .flatMap((a) => a.opened ?? [])
+    .flatMap(({ of, refused }) =>
+      !refused && of?.name && (of.open === 'file' || of.open === 'run')
+        ? `${of.open} ${of.name}`
+        : [],
     )
-    .sort((a, b) => b.at - a.at)
+    .join('\n')
+  const things = useMemo(() => {
+    const names = opened.split('\n')
+    const of = (kind: string) =>
+      names.filter((n) => n.startsWith(kind)).map((n) => n.slice(kind.length))
+    return {
+      known: {
+        steps: libraryId ? steps.split('\n').filter(Boolean) : [],
+        files: of('file '),
+        runs: of('run '),
+      },
+      open: ({ kind, name }: NonNullable<Piece['open']>) =>
+        kind === 'step' ? onOpenStep(name) : kind === 'run' ? onOpenRun(name) : setFile(name),
+      change: (part: string, step?: string) => {
+        const about = `${part}: `
+        edit(serverUrl, libraryId, ({ text }) => ({
+          step,
+          // A step is said by what the request changes; another part only by words.
+          text: step || text.startsWith(about) ? text : about + text,
+        }))
+        input.current?.focus()
+      },
+    }
+  }, [opened, steps, serverUrl, libraryId, onOpenStep, onOpenRun])
 
   // Esc stops a draft being written; otherwise it puts the assistant away.
   useEscape(open, () => {
     if (working) stop(working)
     else onClose()
   })
+
+  const kept = useNotes((s) => (s.server === serverUrl ? s.notes : none))
+  const notes = notesContext(kept)
+  const said = useMemo(() => saidBefore(turns).length, [turns])
+  const before = looks ? openedBefore(turns) : []
+  const [noteError, setNoteError] = useState<string>()
+
+  function openNotes(turn?: Turn) {
+    setSuggested(turn)
+    setOver(over === 'notes' && !turn ? undefined : 'notes')
+  }
+
+  /** The note a request suggests, unless it is kept already, was answered, or is
+   *  suggested again below. */
+  function suggestion(turn: Turn) {
+    const rule = turn.result?.remember
+    if (!rule || turn.noted) return undefined
+    const later = turns.slice(turns.indexOf(turn) + 1)
+    const known = [
+      ...kept.map((n) => n.value.text),
+      ...turns.filter((t) => t.noted || later.includes(t)).map((t) => t.result?.remember ?? ''),
+    ]
+    return known.some((other) => saysNoMore(rule, other)) ? undefined : rule
+  }
+
+  /** Keeps a note as the assistant wrote it. */
+  async function keepSuggested(turn: Turn) {
+    setNoteError(undefined)
+    try {
+      await keepNote(serverUrl, turn.result!.remember!)
+      editTurn(c!.id, turn.id, () => ({ noted: 'kept' }))
+    } catch (e) {
+      setNoteError(message(e))
+    }
+  }
 
   // Asked for, it is ready to write in. Coming back by itself, when the panel
   // before it closes, it takes no focus.
@@ -221,30 +432,58 @@ export function AssistantPanel({
   const write = (change: Partial<Conversation>) =>
     edit(serverUrl, libraryId, () => change)
 
-  function send(request: string, more: Partial<Ask> = {}) {
+  function send(request: string, more: Partial<Ask> = {}, about?: StepTest) {
     const words = request.trim()
-    if (working || !words) return
-    const about = 'step' in more ? more.step : step?.id
+    if (!words) return
+    const only = 'step' in more ? more.step : step?.id
     const left = c?.without ?? []
-    forgetPlace(place)
-    void ask(serverUrl, libraryId, {
+    const a: Ask = {
       text: words,
-      target: !libraryId
-        ? 'New workflow'
-        : about
-          ? workflowLabel(about)
-          : 'The whole workflow',
-      step: about,
+      target: only
+        ? workflowLabel(only)
+        : libraryId
+          ? 'The whole workflow'
+          : 'New workflow',
+      step: only,
       model: chosen,
-      context:
-        libraryId && run && !left.includes('run')
-          ? [{ name: run.label, content: run.note(about) }]
-          : [],
+      context: [
+        ...(notes && !left.includes('notes') ? [notes] : []),
+        ...(libraryId && run && !left.includes('run')
+          ? [{ name: run.label, content: run.note(only) }]
+          : []),
+        ...(about
+          ? [{ name: `Test of ${workflowLabel(about.step)}`, content: testNote(about) }]
+          : []),
+      ],
+      without: left,
       edits: left.includes('edits') ? [] : newEdits,
+      look: looks,
       before: libraryId ? beforeRevise : undefined,
       ...more,
-    })
+    }
+    if (working && c) return enqueue(c, a)
+    forgetPlace(place)
+    void ask(serverUrl, libraryId, a)
   }
+
+  /** Gives the model the result of a test, to correct the step or to say that it
+   *  is fine. */
+  function tell(test: StepTest) {
+    told(test)
+    send(
+      `I tested ${workflowLabel(test.step)}. Read the result. If the step does not do what I asked for, correct it. If it does, say so and change nothing.`,
+      { step: test.step },
+      test,
+    )
+  }
+
+  // The person started the test knowing that its result goes to the model. If
+  // they asked for something else meanwhile, it stays a button.
+  const tested = looks && !working ? last?.tests?.find(waitsToTell) : undefined
+  const tellNow = useEffectEvent(tell)
+  useEffect(() => {
+    if (tested) tellNow(tested)
+  }, [tested])
 
   /** Puts a request back in the message box, before what is written there. */
   function takeBack(turn: Turn) {
@@ -268,20 +507,52 @@ export function AssistantPanel({
     await onSaved(id)
   }
 
+  /** Goes back to the version before the last draft that was saved. */
+  async function takeSavedBack(turn: Turn) {
+    setUndoError(undefined)
+    try {
+      await beforeRevise?.()
+      await undo(c!, turn)
+      await onSaved(libraryId!)
+    } catch (e) {
+      setUndoError(message(e))
+    }
+  }
+
   /** The saved version changed under this draft: asks for the same things from
    *  how it is now. */
   function askAgain() {
     if (!c || !pending) return
-    const from =
-      turns.findLastIndex((t) => t.outcome === 'saved' || t.outcome === 'discarded') + 1
-    const asked = turns
-      .slice(from)
-      .filter((t) => t === pending || t.outcome === 'replaced')
-      .map((t) => t.text)
+    const asked = askedFor(turns, pending)
     discard(c)
-    send(asked.join('\n\n'), { step: pending.step })
+    send(asked, { step: pending.step })
   }
 
+  /** What goes with the next request, how much of it there is, and what it is. */
+  const extras = (
+    [
+      libraryId && run && ['run', run.label, run.note(step?.id).length],
+      libraryId &&
+        newEdits.length > 0 && [
+          'edits',
+          `Unsaved edits: ${newEdits.map((e) => workflowLabel(e.step)).join(', ')}`,
+          JSON.stringify(newEdits).length,
+        ],
+      notes && ['notes', 'Notes', notes.content.length, notes.content],
+      said > 0 && [
+        'conversation',
+        'This conversation',
+        said,
+        'What you asked before, and what came of it.',
+      ],
+      before.length > 0 && [
+        'opened',
+        `Opened before: ${before.length}`,
+        before.reduce((sum, o) => sum + (o.bytes ?? 0), 0),
+        before.map((o) => o.name).join('\n'),
+      ],
+    ] satisfies (false | '' | undefined | [Extra, string, number, string?])[]
+  ).filter((extra) => !!extra)
   const ideas = !libraryId
     ? newIdeas
     : !step
@@ -359,12 +630,32 @@ export function AssistantPanel({
           Ask again from the saved version
         </button>
       )
+    if (turn.result?.ask)
+      return (
+        <div className="assistant-choices" role="group" aria-label={turn.result.ask.question}>
+          {turn.result.ask.options.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className="btn"
+              onClick={() => send(option, { step: turn.step })}
+            >
+              {option}
+            </button>
+          ))}
+          <small>Choose one, or write your own answer below.</small>
+        </div>
+      )
     if (turn.result?.unchanged && turn.step)
       return (
         <button
           type="button"
           className="btn"
-          onClick={() => send(turn.text, { step: undefined })}
+          onClick={() => {
+            // The next requests are about all of it too.
+            write({ step: undefined })
+            send(turn.text, { step: undefined })
+          }}
         >
           <Icon name="expand" />
           Ask for the whole workflow
@@ -406,7 +697,11 @@ export function AssistantPanel({
       data-open={open}
       inert={!open}
       aria-hidden={!open}
+      onKeyDown={onKeyDown}
     >
+      {file && (
+        <ProjectFile name={file} libraryId={libraryId} onClose={() => setFile(undefined)} />
+      )}
       {viewing && c && pending?.result?.draft && (
         <ChangesDialog
           title="Changes in this draft"
@@ -447,17 +742,13 @@ export function AssistantPanel({
           <div className="draft-actions">{actions}</div>
         </ChangesDialog>
       )}
-      {deleting && (
-        <ConfirmDialog
-          title="Delete this conversation?"
-          action="Delete"
-          onConfirm={() => remove(deleting)}
-          onClose={() => setDeleting(undefined)}
-        >
-          {pendingTurn(deleting)
-            ? 'Its messages and the draft that is not saved go away. Saved versions stay.'
-            : 'Its messages go away. Saved versions stay.'}
-        </ConfirmDialog>
+      {versions && libraryId && (
+        <VersionHistory
+          libraryId={libraryId}
+          name={workflow?.name ?? ''}
+          onlyAI
+          onClose={() => setVersions(false)}
+        />
       )}
       <header className="assistant-header">
         <h2>
@@ -475,42 +766,35 @@ export function AssistantPanel({
           title="Start a new conversation. This one stays in the history."
           onClick={() => {
             startNew(serverUrl, libraryId)
+            setOver(undefined)
             input.current?.focus()
           }}
         >
           <Icon name="plus" />
           New
         </button>
-        {past.length > 0 && (
-          <Menu
-            label={`Conversations about ${libraryId ? workflow?.name : 'new workflows'}`}
-            icon="history"
-            items={[
-              ...past.map((o) => ({
-                label: o.turns[0].text,
-                detail: `${when(new Date(o.at).toISOString())}${
-                  workingTurn(o)
-                    ? ', AI is writing'
-                    : pendingTurn(o)
-                      ? ', draft not saved'
-                      : ''
-                }`,
-                icon: o === c ? ('check' as const) : undefined,
-                onSelect: () => show(o),
-              })),
-              ...(c && last
-                ? [
-                    {
-                      label: 'Delete this conversation',
-                      icon: 'trash' as const,
-                      danger: true,
-                      onSelect: () => setDeleting(c),
-                    },
-                  ]
-                : []),
-            ]}
-          />
+        {any && (
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label="Conversations"
+            title="Conversations of this project"
+            aria-pressed={over === 'history'}
+            onClick={() => setOver(over === 'history' ? undefined : 'history')}
+          >
+            <Icon name="history" />
+          </button>
         )}
+        <button
+          type="button"
+          className="toolbar-icon-button"
+          aria-label="Notes of the project"
+          title="Notes of the project: what holds in every conversation"
+          aria-pressed={over === 'notes'}
+          onClick={() => openNotes()}
+        >
+          <Icon name="note" />
+        </button>
         <button
           type="button"
           className="toolbar-icon-button"
@@ -521,8 +805,79 @@ export function AssistantPanel({
           <Icon name="close" />
         </button>
       </header>
+      {unsaved && (
+        <p role="alert" className="assistant-unsaved">
+          Conversations are not being kept in the project: {unsaved}
+        </p>
+      )}
+      {over === 'notes' && open && (
+        <AssistantNotes
+          key={suggested?.id}
+          suggested={suggested?.result?.remember}
+          onKept={() => {
+            if (suggested && c) editTurn(c.id, suggested.id, () => ({ noted: 'kept' }))
+            setOver(undefined)
+          }}
+          onClose={() => setOver(undefined)}
+        />
+      )}
+      {over === 'history' && open && (
+        <AssistantHistory
+          libraryId={libraryId}
+          current={c?.id}
+          onOpen={goTo}
+          onClose={() => setOver(undefined)}
+        />
+      )}
+      {!browsing && turns.length > 1 && (
+        <nav className="assistant-moves" aria-label="Requests in this conversation">
+          <Menu
+            label="Go to a request"
+            icon="list"
+            items={turns.map((t) => ({
+              label: t.text,
+              detail: [
+                when(new Date(t.startedAt).toISOString()),
+                t === pending ? 'draft not saved' : t.outcome === 'saved' && 'saved',
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              onSelect: () => move(t),
+            }))}
+          />
+          <span>{turns.length} requests</span>
+          {pending && pending !== last && (
+            <button type="button" className="btn" onClick={() => move(pending)}>
+              Draft
+            </button>
+          )}
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label="Request before"
+            title="Request before (Alt/Option + Up)"
+            onClick={() => move('before')}
+          >
+            <Icon name="up" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-icon-button"
+            aria-label="Request after"
+            title="Request after (Alt/Option + Down)"
+            onClick={() => move('after')}
+          >
+            <Icon name="down" />
+          </button>
+          <button type="button" className="btn" onClick={() => move('end')}>
+            Latest
+          </button>
+        </nav>
+      )}
 
+      <Things value={things}>
       <div
+        inert={browsing}
         key={place}
         {...thread}
         className="assistant-thread"
@@ -551,13 +906,22 @@ export function AssistantPanel({
           </div>
         )}
         {turns.map((turn) => (
-          <article key={turn.id} className="assistant-turn">
+          <article
+            key={turn.id}
+            id={`turn-${turn.id}`}
+            tabIndex={-1}
+            className="assistant-turn"
+          >
             <p className="assistant-request">
               <span title={turn.target}>{turn.target}</span>
               {turn.text}
             </p>
             <AssistantTrace turn={turn} />
-            {turn.partial?.reply && <p>{turn.partial.reply}</p>}
+            {turn.partial?.reply && (
+              <p>
+                <Said text={turn.partial.reply} />
+              </p>
+            )}
             {turn.result && (
               <Reply turn={turn} result={turn.result} waits={turn === pending} />
             )}
@@ -567,15 +931,79 @@ export function AssistantPanel({
               </p>
             )}
             {next(turn)}
+            {turn === lastSaved && !turn.undone && libraryId && (
+              <div className="assistant-next">
+                {turn.version?.before && turn.version.hash === current && !working && (
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Goes back to the version before it. This one stays in the versions."
+                    onClick={() => void takeSavedBack(turn)}
+                  >
+                    <Icon name="undo" />
+                    Undo this change
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => setVersions(true)}>
+                  <Icon name="history" />
+                  Versions
+                </button>
+                {undoError && <p role="alert">Not undone: {undoError}</p>}
+              </div>
+            )}
+            {c && turn.outcome === 'saved' && !turn.undone && (
+              <AssistantTests
+                conversation={c}
+                turn={turn}
+                offers={!pending && turn === lastSaved}
+                tells={looks}
+                busy={working !== undefined}
+                onOpenRun={onOpenRun}
+                onTell={tell}
+                onWrong={(step) => {
+                  write({
+                    step,
+                    text: text || `The test of ${workflowLabel(step)} returned something wrong: `,
+                  })
+                  input.current?.focus()
+                }}
+              />
+            )}
+            {suggestion(turn) && (
+              <section className="assistant-suggested" aria-label="A note to keep">
+                <p>
+                  <small>Keep this for every conversation?</small>
+                  {suggestion(turn)}
+                </p>
+                <div className="assistant-next">
+                  <button type="button" className="btn" onClick={() => void keepSuggested(turn)}>
+                    Keep note
+                  </button>
+                  <button type="button" className="btn" onClick={() => openNotes(turn)}>
+                    Edit first
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => editTurn(c!.id, turn.id, () => ({ noted: 'no' }))}
+                  >
+                    No
+                  </button>
+                </div>
+                {noteError && <p role="alert">Not kept: {noteError}</p>}
+              </section>
+            )}
           </article>
         ))}
       </div>
+      </Things>
 
       <form
+        inert={browsing}
         className="assistant-composer"
         onSubmit={(e) => {
           e.preventDefault()
-          if (working || !text.trim()) return
+          if (!text.trim()) return
           write({ text: '' })
           send(text)
         }}
@@ -615,55 +1043,101 @@ export function AssistantPanel({
             {actions}
           </div>
         )}
+        {c && c.queue && c.queue.length > 0 && (
+          <section className="assistant-queue" aria-label="Waiting to be sent">
+            <p>
+              <small>{working ? 'Goes next, when this one ends' : 'Not sent yet'}</small>
+              <button
+                type="button"
+                className="text-button"
+                title={
+                  working ? 'Stops what it is doing and sends the first of these' : undefined
+                }
+                onClick={() => sendNow(c)}
+              >
+                {working ? 'Stop and send now' : 'Send now'}
+              </button>
+            </p>
+            <ul>
+              {c.queue.map((a) => (
+                <li key={a.id}>
+                  <span title={a.text}>{a.text}</span>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={`Edit: ${a.text}`}
+                    title="Put it back in the message"
+                    onClick={() => {
+                      unqueue(c, a.id)
+                      write({ text: [a.text, text].filter(Boolean).join('\n\n'), step: a.step })
+                      input.current?.focus()
+                    }}
+                  >
+                    <Icon name="edit" />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={`Do not send: ${a.text}`}
+                    title="Do not send"
+                    onClick={() => unqueue(c, a.id)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <div className="assistant-box">
           <div className="assistant-target">
-            <StepIcon name={step ? stepLook(step).icon : 'tool'} />
-            <div>
-              <label>
-                {!libraryId ? 'Creates' : unwritten ? 'Writes' : 'Changes'}
-                <select
-                  aria-label="What this request changes"
-                  aria-describedby={`${formId}-rest`}
-                  value={!libraryId ? 'new' : step ? `step ${step.id}` : 'all'}
-                  onChange={({ target: { value } }) => {
-                    useAssistant.setState({
-                      besides: value === 'new' ? saved : undefined,
-                    })
-                    if (value !== 'new')
-                      edit(serverUrl, saved, () => ({
-                        step: value === 'all' ? undefined : value.slice(5),
-                      }))
-                  }}
-                >
-                  {saved && (
-                    <>
-                      <option value="all">{`all of ${workflow?.name}`}</option>
-                      <optgroup label="Only one step">
-                        {nodes.map(({ id }) => (
-                          <option key={id} value={`step ${id}`}>
-                            {workflowLabel(id)}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </>
-                  )}
-                  <option value="new">a new workflow</option>
-                </select>
-              </label>
-              <small id={`${formId}-rest`}>
-                {pending
-                  ? 'Continues the draft above.'
-                  : step
-                    ? 'The rest stays as it is.'
-                    : libraryId
-                      ? 'Any of its steps can change.'
-                      : !workflow
-                        ? 'No workflow is open.'
-                        : saved
-                          ? 'The open workflow stays as it is.'
-                          : 'The open workflow is not saved yet, so AI cannot change it.'}
-              </small>
-            </div>
+            <label>
+              {!libraryId ? 'Creates' : unwritten ? 'Writes' : 'Changes'}
+              <select
+                aria-label="What this request changes"
+                aria-describedby={`${formId}-rest`}
+                value={step ? `step ${step.id}` : libraryId ? 'all' : 'new'}
+                onChange={({ target: { value } }) => {
+                  const own = value.startsWith('step ') ? value.slice(5) : undefined
+                  useAssistant.setState({
+                    besides: value === 'new' || (own && !libraryId) ? saved : undefined,
+                  })
+                  if (value === 'new' && libraryId) return
+                  edit(serverUrl, own ? libraryId : value === 'new' ? undefined : saved, () => ({
+                    step: own,
+                  }))
+                }}
+              >
+                {saved && <option value="all">{`all of ${workflow?.name}`}</option>}
+                {targets.length > 0 && (
+                  <optgroup label={libraryId ? 'Only one step' : 'Only one step of the draft'}>
+                    {targets.map(({ id }) => (
+                      <option key={id} value={`step ${id}`}>
+                        {workflowLabel(id)}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <option value="new">a new workflow</option>
+              </select>
+            </label>
+            {/* On screen only when it says why something cannot be done. */}
+            <small
+              id={`${formId}-rest`}
+              className={!libraryId && workflow && !saved ? undefined : 'sr-only'}
+            >
+              {pending
+                ? 'Continues the draft above.'
+                : step
+                  ? 'The rest stays as it is.'
+                  : libraryId
+                    ? 'Any of its steps can change.'
+                    : !workflow
+                      ? 'No workflow is open.'
+                      : saved
+                        ? 'The open workflow stays as it is.'
+                        : 'The open workflow is not saved yet, so AI cannot change it.'}
+            </small>
             {step && (
               <button
                 type="button"
@@ -676,49 +1150,6 @@ export function AssistantPanel({
               </button>
             )}
           </div>
-          {libraryId && (run || newEdits.length > 0) && (
-            <div
-              className="assistant-sends"
-              role="group"
-              aria-label="Also sent with the request"
-            >
-              {(
-                [
-                  ['run', run?.label],
-                  [
-                    'edits',
-                    newEdits.length > 0 &&
-                      `Unsaved edits: ${newEdits.map((e) => workflowLabel(e.step)).join(', ')}`,
-                  ],
-                ] as const
-              ).map(([name, label]) => {
-                if (!label) return null
-                const left = c?.without.includes(name) ?? false
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    aria-pressed={!left}
-                    title={`${label}\n${
-                      left
-                        ? 'Not sent. Choose it to send it too.'
-                        : 'Sent with the request. Choose it to leave it out.'
-                    }`}
-                    onClick={() =>
-                      edit(serverUrl, libraryId, (own) => ({
-                        without: left
-                          ? own.without.filter((w) => w !== name)
-                          : [...own.without, name],
-                      }))
-                    }
-                  >
-                    <Icon name={left ? 'plus' : 'check'} />
-                    <span>{label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
           <label className="sr-only" htmlFor={`${formId}-text`}>
             Describe the process or the change
           </label>
@@ -728,7 +1159,9 @@ export function AssistantPanel({
             rows={2}
             value={text}
             placeholder={
-              pending
+              working
+                ? 'Write the next request'
+                : pending
                 ? 'Ask for another change to this draft'
                 : unwritten
                   ? 'Say what this step should do'
@@ -753,6 +1186,20 @@ export function AssistantPanel({
             }}
           />
           <div className="assistant-bar">
+            <AssistantSends
+              extras={extras}
+              without={c?.without ?? []}
+              onLeave={(without) => write({ without })}
+              look={
+                reads && {
+                  on: looks,
+                  model: chosen.model,
+                  local: chosen.provider.startsWith('local-'),
+                  error: readsError,
+                  allow: (yes) => void allow(chosen.provider, yes),
+                }
+              }
+            />
             <select
               aria-label="Model that writes the draft"
               title="The model that writes the draft. Each AI step keeps its own."
@@ -781,7 +1228,7 @@ export function AssistantPanel({
               ))}
               <option value={ADD_PROVIDER}>Add a model provider…</option>
             </select>
-            {working ? (
+            {working && (
               <button
                 key="stop"
                 type="button"
@@ -794,13 +1241,14 @@ export function AssistantPanel({
                   <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
                 </svg>
               </button>
-            ) : (
+            )}
+            {(!working || text.trim()) && (
               <button
                 key="send"
                 type="submit"
                 className="assistant-submit"
-                aria-label="Send"
-                title="Send (Enter)"
+                aria-label={working ? 'Send next' : 'Send'}
+                title={working ? 'Sends it when this one ends (Enter)' : 'Send (Enter)'}
                 disabled={!text.trim()}
               >
                 <LineIcon d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2" />
@@ -809,11 +1257,33 @@ export function AssistantPanel({
           </div>
         </div>
         <p className="assistant-note">
-          AI can be wrong. Nothing is saved until you review it.
+          {pending && !pending.result?.problems?.length
+            ? 'WEE checked that the steps fit together, not that the answers will be right.'
+            : 'AI can be wrong. Nothing is saved until you review it.'}
         </p>
       </form>
     </aside>
     </>
+  )
+}
+
+/** What the model says. The steps, files and runs it names open. */
+function Said({ text }: { text: string }) {
+  const { known, open } = use(Things)
+  return mentions(text, known).map((piece, i) =>
+    piece.open ? (
+      <button
+        key={i}
+        type="button"
+        className="assistant-mention"
+        title={`Open the ${piece.open.kind}`}
+        onClick={() => open(piece.open!)}
+      >
+        {piece.text}
+      </button>
+    ) : (
+      piece.text
+    ),
   )
 }
 
@@ -859,7 +1329,8 @@ interface Group {
 
 /** grouped collects changes under the step they belong to: an AI step's
  *  definition and the step itself are one thing to the person reading. */
-function grouped(result: AuthorDraft, follows?: AuthorDraft['draft']): Group[] {
+function grouped({ result, follows, step: only }: Turn): Group[] {
+  if (!result) return []
   const { nodes = [] } = result.draft?.workflow ?? {}
   const groups = new Map<string, AuthorChange[]>()
   for (const c of result.changes ?? []) {
@@ -869,7 +1340,8 @@ function grouped(result: AuthorDraft, follows?: AuthorDraft['draft']): Group[] {
     if (c.target.startsWith('worker ')) {
       const ref = c.target.slice(7)
       const step = nodes.find((n) => n.worker === ref)
-      title = step ? workflowLabel(step.id) : ref
+      // A draft already decided on is not kept, only what it changed.
+      title = workflowLabel(step?.id ?? only ?? ref.split('@')[0])
     }
     groups.set(title, [...(groups.get(title) ?? []), c])
   }
@@ -967,7 +1439,7 @@ function plain(c: AuthorChange) {
 }
 
 const outcomes: Partial<Record<NonNullable<Turn['outcome']>, string>> = {
-  saved: 'Saved as a new version',
+  saved: 'You saved this as a new version',
   discarded: 'Discarded',
   replaced: 'Continued by the next draft',
 }
@@ -986,7 +1458,8 @@ const Reply = memo(function Reply({
   /** Its draft waits for the person to save or discard it. */
   waits: boolean
 }) {
-  const groups = grouped(result, turn.follows)
+  const { change } = use(Things)
+  const groups = grouped(turn)
   const problems = result.problems ?? []
   const parts = `${groups.length} ${groups.length === 1 ? 'part' : 'parts'}`
   const steps = groups.filter(({ worker }) => worker).length
@@ -1004,39 +1477,57 @@ const Reply = memo(function Reply({
               about={aboutStep(group)}
               changes={files}
               open={waits && steps === 1}
+              onChange={waits ? () => change(title, node.id) : undefined}
             />
           )
         const order = changes[0].target === 'edges' ? moved(result) : []
         const reworded = changes.filter((c) => c.before || c.after)
         return (
-          <section key={title}>
+          <section key={title} data-part={node?.id}>
             <h4>{title}</h4>
             {reworded.length > 0 && (
-              <p>
-                {reworded[0].op === 'added' ? 'New ' : 'Changed '}
-                {reworded
-                  .map(({ detail = '' }) => texts[detail] ?? detail)
-                  .join(', ')}
-              </p>
+              <DiffFiles
+                plain
+                files={reworded.map(({ detail = '', before = [], after = [] }) => ({
+                  name: texts[detail] ?? detail,
+                  type: 'modify',
+                  hunks: textHunks(before.join('\n'), after.join('\n')),
+                }))}
+              />
             )}
             {order.length > 0
               ? order.map((line) => <p key={line}>{line}</p>)
               : changes
                   .filter((c) => !c.before && !c.after)
                   .map((c, i) => <p key={i}>{plain(c)}</p>)}
+            {waits && (
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`Change this: ${title}`}
+                onClick={() => change(title, node?.id)}
+              >
+                Change this
+              </button>
+            )}
           </section>
         )
       })}
     </div>
   )
+  const said =
+    [result.reply, result.ask?.question].filter(Boolean).join('\n\n') ||
+    (groups.length > 0
+      ? `Here is a draft. It changes ${parts} of the workflow.`
+      : // What could not become a draft says why, below.
+        problems.length === 0 && 'This draft changes nothing.')
   return (
     <div className="assistant-review">
-      <p>
-        {result.reply ||
-          (groups.length === 0
-            ? 'This draft changes nothing.'
-            : `Here is a draft. It changes ${parts} of the workflow.`)}
-      </p>
+      {said && (
+        <p>
+          <Said text={said} />
+        </p>
+      )}
       {problems.length > 0 && (
         <section aria-label="Problems" className="assistant-problems">
           <h3>This draft cannot be saved yet</h3>
@@ -1046,6 +1537,10 @@ const Reply = memo(function Reply({
             ))}
           </ul>
         </section>
+      )}
+      {result.unchanged && !result.ask && problems.length === 0 && (
+        // Said by WEE: a model can write that it changed something and return nothing.
+        <small>No draft was made. The workflow is the same.</small>
       )}
       {result.unchanged ? null : waits ? (
         <section className="assistant-draft" aria-label="Draft">
@@ -1067,8 +1562,13 @@ const Reply = memo(function Reply({
         list && (
           <details className="assistant-draft assistant-past">
             <summary>
-              {turn.outcome && outcomes[turn.outcome]}
-              <small>{parts} changed</small>
+              {turn.undone
+                ? 'You saved this, and went back to the version before it'
+                : turn.outcome && outcomes[turn.outcome]}
+              <small>
+                {turn.savedAt && `${when(new Date(turn.savedAt).toISOString())} · `}
+                {parts} changed
+              </small>
             </summary>
             {list}
           </details>

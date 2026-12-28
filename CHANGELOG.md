@@ -9,6 +9,38 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- The lists of conversations and notes are easier to read. Conversations go by day, with the last request, the changes
+  saved and the drafts that wait, and a search marks the words it found. Notes start from examples, say how many tokens
+  they add to each request, and come back with **Undo** after you delete one.
+- See the draft of the assistant on the canvas before you save it, with the steps that are new, changed and removed.
+  Switch between the draft and the saved version, and choose a step to ask for a change to it alone.
+- The version history says what you asked for and what the assistant answered, for each change by AI, and shows only
+  those with **By AI**. **Go back to this version** saves any version again as the newest one, and nothing is lost.
+  **Undo this change** does it from the conversation.
+- Write to the assistant while it works. Requests wait in order, where you can change or remove them, or press **Stop
+  and send now**. The browser tab says when it ended.
+- **Change this** on each part of a draft asks for a change to that part.
+- A test shows the success criteria of the step beside what it returned, and the assistant says what WEE checked and what
+  it did not.
+- The assistant works in more than one move. It searches the project, says its plan, and reads until half of the budget
+  of the request is used. When something is not clear it asks, with choices to press.
+- Test a step the assistant changed, right after you save the draft. The step runs alone, with what the steps before it
+  returned in an earlier run, under the same limits and approvals as any run. The assistant then reads the result and
+  corrects the step if it is wrong. Nothing runs until you press **Test**, and a test does not count in the run list, the
+  charts or the evaluations ([ADR 0022](docs/adr/0022-step-test-runs.md), proposed).
+- Conversations with the assistant stay in the project and not in the browser. Search them, name them and delete them.
+  Two windows no longer overwrite each other
+  ([ADR 0033](docs/adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed).
+- **Notes of the project** hold in every conversation, such as "labels are in Portuguese". The assistant can suggest one,
+  and only you keep it.
+- Move inside a conversation: from request to request (Alt or Option with the arrows), to the draft and to the end. Steps,
+  files and runs that an answer names open with a click.
+- See what goes with each request and about how many tokens it takes, and leave out what you do not want to send. What
+  the assistant opened before stays known in the next requests.
+- The assistant can look before it answers. With **Can look at the project** on, it opens files, the changes not
+  committed and past runs of the workflow, up to a limit, and shows each thing it opened or was refused. The switch is
+  off at the start and is kept for each project and model provider. It never opens files that usually hold secrets
+  ([ADR 0032](docs/adr/0032-the-assistant-may-look.md), proposed).
 - A step that failed offers **Resume from here** and **Fix with AI** where it shows the error. The second writes the
   request in the assistant, with the reason, for you to read and send. A step you changed after the run says that only
   a new run uses the change.
@@ -101,6 +133,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- The assistant and AI steps send fewer tokens: the format of the answer goes without white space. Between its calls the
+  assistant also reuses what the provider kept of the one before, and says how many tokens that was. Costs now use the
+  lower price of cached input, for OpenAI and Anthropic.
 - A cost or token limit stops only what has not started. Steps at work finish and keep their results. **A run that passes
   a limit in its last steps now succeeds with a warning, and `wee run` returns 0 for it instead of 2.**
 - AI steps drafted by a model on your computer run on that model, unless you name another. They used to name a
@@ -183,6 +218,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- The assistant suggested the same note again with its words in another order, also after you kept it.
+- **Ask for the whole workflow** now holds for the requests after it. They went back to the step chosen before.
+- The assistant no longer loses a draft when WEE finds a problem in it. The model now sees its own answer and corrects it.
+  Before, only the correction was left, so a request for a new step could end with no draft and an answer that said
+  otherwise. When no draft was made, the conversation now says so.
+- A step that the assistant added between two others could land on top of the next one on the canvas after you saved.
+- Cost limits work with the current models of OpenAI and Anthropic. Most of them had no price in WEE, so they counted as
+  $0 and a limit in dollars never stopped them. Long prompts and names with a date are priced too, and Claude Sonnet 5
+  has its current price. **A run that spent without a count before can now stop at its limit.**
+- A draft you saved keeps showing what it changed, line by line, after a reload, and says when you saved it. The settings
+  of an AI step have **What changed**, which compares its version with the one before. The assistant no longer says that
+  something is done while it is only a draft.
+- The last run you send to the assistant carries what the step returned as text. It went encoded, which cost more tokens
+  and was hard for a model to read.
+- A long conversation with the assistant keeps what you asked at its start. Only the last ten requests were sent.
 - An answer cut at the output limit of the model is finished with one more call, in place of being lost and paid for
   again. If it is cut again, the error names the setting to raise.
 - A review you answered leaves the notification list. It used to ask again.

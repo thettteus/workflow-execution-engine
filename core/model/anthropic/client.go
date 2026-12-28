@@ -82,12 +82,51 @@ func New(opts ...Option) model.Provider {
 // wire types — private; never cross the model.Provider boundary.
 type message struct {
 	Role    string `json:"role"`
-	Content string `json:"content"`
+	Content any    `json:"content"` // a string, or []block
 }
 
+type block struct {
+	Type         string            `json:"type"`
+	Text         string            `json:"text"`
+	CacheControl map[string]string `json:"cache_control,omitempty"`
+}
+
+// blocks splits text where a later call stops repeating it, and asks Anthropic to
+// keep everything up to the first and the last of those places: it takes four such
+// marks in a request at most. The ones between are where the calls before this one
+// asked, which is how it finds what it kept.
+func blocks(text string, reuse []int) any {
+	var out []block
+	from := 0
+	for _, to := range reuse {
+		if to > from && to <= len(text) {
+			out = append(out, block{Type: "text", Text: text[from:to]})
+			from = to
+		}
+	}
+	if len(out) == 0 {
+		return text
+	}
+	keep := map[string]string{"type": "ephemeral"}
+	out[0].CacheControl, out[len(out)-1].CacheControl = keep, keep
+	if from < len(text) {
+		out = append(out, block{Type: "text", Text: text[from:]})
+	}
+	return out
+}
+
+// usage counts what was cached apart from input_tokens.
 type usage struct {
-	InputTokens  int64 `json:"input_tokens"`
-	OutputTokens int64 `json:"output_tokens"`
+	InputTokens      int64 `json:"input_tokens"`
+	CacheReadTokens  int64 `json:"cache_read_input_tokens"`
+	CacheWriteTokens int64 `json:"cache_creation_input_tokens"`
+	OutputTokens     int64 `json:"output_tokens"`
+}
+
+// input puts what was read into r, all of it in InputTokens.
+func (u usage) input(r *model.Response) {
+	r.InputTokens = u.InputTokens + u.CacheReadTokens + u.CacheWriteTokens
+	r.CachedTokens, r.CacheWriteTokens = u.CacheReadTokens, u.CacheWriteTokens
 }
 
 type messagesResponse struct {
@@ -167,7 +206,7 @@ func (c *Client) Stream(ctx context.Context, messages []model.Message, params mo
 		case "error":
 			return errors.New(ev.Error.Message)
 		case "message_start":
-			out.InputTokens = ev.Message.Usage.InputTokens
+			ev.Message.Usage.input(&out)
 		case "content_block_delta":
 			if size += int64(len(ev.Delta.Thinking) + len(ev.Delta.Text)); size > maxResponseBytes {
 				return errTooLong
@@ -209,6 +248,7 @@ func (c *Client) request(ctx context.Context, messages []model.Message, params m
 		return nil, &model.FatalError{Err: errors.New("anthropic: ANTHROPIC_API_KEY is not set; set it where this program runs")}
 	}
 	var system strings.Builder
+	keep := false
 	turns := make([]message, 0, len(messages))
 	for _, m := range messages {
 		if m.Role == model.RoleSystem {
@@ -216,9 +256,10 @@ func (c *Client) request(ctx context.Context, messages []model.Message, params m
 				system.WriteString("\n\n")
 			}
 			system.WriteString(m.Content)
+			keep = keep || len(m.Reuse) > 0
 			continue
 		}
-		turns = append(turns, message{Role: string(m.Role), Content: m.Content})
+		turns = append(turns, message{Role: string(m.Role), Content: blocks(m.Content, m.Reuse)})
 	}
 
 	body := map[string]any{
@@ -228,6 +269,9 @@ func (c *Client) request(ctx context.Context, messages []model.Message, params m
 	}
 	if system.Len() > 0 {
 		body["system"] = system.String()
+		if keep {
+			body["system"] = blocks(system.String(), []int{system.Len()})
+		}
 	}
 	for k, v := range params.Extra {
 		switch k {
@@ -282,12 +326,13 @@ func readWhole(resp *http.Response) (model.Response, error) {
 			text.WriteString(block.Text)
 		}
 	}
-	return model.Response{
+	out := model.Response{
 		Content:      text.String(),
-		InputTokens:  parsed.Usage.InputTokens,
 		OutputTokens: parsed.Usage.OutputTokens,
 		Truncated:    parsed.StopReason == cut,
-	}, nil
+	}
+	parsed.Usage.input(&out)
+	return out, nil
 }
 
 // classifyStatus maps a non-200 response to a transient or fatal error

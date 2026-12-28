@@ -6,7 +6,7 @@
 // what makes REQ-UI-01's "zero drift" true by construction.
 
 import type { Edge as RFEdge, Node as RFNode } from '@xyflow/react'
-import { arrangeGraph } from './layout'
+import { arrangeGraph, COMPACT_HEIGHT, STEP_WIDTH } from './layout'
 import type { Route } from './route'
 import type {
   Condition,
@@ -35,6 +35,9 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   quiet?: boolean
   /** Whether it joins the step a person points at or has open. */
   focus?: 'on' | 'off'
+  /** In a draft: nothing can be added on it, and what the draft does to it. */
+  still?: boolean
+  mark?: 'new' | 'changed' | 'gone'
 }
 
 export type CanvasNode = RFNode<CanvasNodeData>
@@ -73,15 +76,23 @@ export function toGraph(
     data: e.condition ? { condition: e.condition } : undefined,
   }))
   const arranged = arrangeGraph(nodes, edges)
-  return {
-    nodes: positions
-      ? arranged.map((node) => ({
-          ...node,
-          position: positions[node.id] ?? node.position,
-        }))
-      : arranged,
-    edges,
-  }
+  const kept = arranged.map((node) => ({
+    ...node,
+    position: positions?.[node.id] ?? node.position,
+  }))
+  // A step with no place yet can land on one that has its own. Then all of them
+  // are laid out again, so none hides another.
+  const hidden = kept.some(
+    (node) =>
+      !positions?.[node.id] &&
+      kept.some(
+        (other) =>
+          other !== node &&
+          Math.abs(other.position.x - node.position.x) < STEP_WIDTH &&
+          Math.abs(other.position.y - node.position.y) < COMPACT_HEIGHT,
+      ),
+  )
+  return { nodes: hidden ? arranged : kept, edges }
 }
 
 /** fromGraph rebuilds the canonical Workflow from the canvas. Positions are

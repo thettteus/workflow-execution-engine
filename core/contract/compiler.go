@@ -61,7 +61,7 @@ func buildSystem(w domain.Worker) string {
 
 	b.WriteString("\nRespond with a single JSON object and nothing else. ")
 	b.WriteString("It must conform exactly to this JSON Schema:\n")
-	if schema, err := json.MarshalIndent(c.OutputSchema, "", "  "); err == nil {
+	if schema, err := json.Marshal(c.OutputSchema); err == nil {
 		b.Write(schema)
 	}
 	return b.String()

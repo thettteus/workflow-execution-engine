@@ -102,6 +102,7 @@ type Server struct {
 	runs          *runRegistry
 	words         *liveWords
 	libraryMu     sync.Mutex // serializes workflow library writes
+	keptMu        sync.Mutex // serializes what the assistant keeps
 	decisionMu    sync.Mutex // makes check, append, and launch one step per decision or resume
 	watchMu       sync.Mutex // serializes branch watch config and state
 	watchCheckMu  sync.Mutex // serializes branch checks so a head is dispatched once
@@ -243,10 +244,17 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/workflows/{id}/rename", s.handleLibraryRename)
 	s.mux.HandleFunc("PUT /api/workflows/{id}/run-setup", s.handleLibraryRunSetup)
 	s.mux.HandleFunc("DELETE /api/workflows/{id}/standing/{key}", s.handleLibraryStandingDelete)
+	s.mux.HandleFunc("GET /api/workflows/{id}/steps/{step}/test", s.handleStepTestPlan)
+	s.mux.HandleFunc("POST /api/workflows/{id}/steps/{step}/test", s.handleStepTest)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
+	s.mux.HandleFunc("POST /api/workflows/{id}/versions/{hash}/restore", s.handleLibraryRestore)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
 	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
+	s.mux.HandleFunc("GET /api/author/file", s.handleAuthorFile)
+	s.mux.HandleFunc("GET /api/assistant/{kind}", s.handleKeptList)
+	s.mux.HandleFunc("PUT /api/assistant/{kind}/{id}", s.handleKeptSave)
+	s.mux.HandleFunc("DELETE /api/assistant/{kind}/{id}", s.handleKeptDelete)
 	s.mux.HandleFunc("GET /api/watches", s.handleWatchList)
 	s.mux.HandleFunc("POST /api/watches", s.handleWatchCreate)
 	s.mux.HandleFunc("PATCH /api/watches/{id}", s.handleWatchUpdate)
@@ -355,13 +363,17 @@ type ExecutionSummary struct {
 	FailureReason string `json:"failureReason,omitempty"`
 	// Trigger names the branch watch that started the run, when one did.
 	Trigger *RunTrigger `json:"trigger,omitempty"`
+	// StepTest is the step the run tested alone. GET /api/executions leaves these out.
+	StepTest string `json:"stepTest,omitempty"`
 }
 
 func (s *Server) handleList(w http.ResponseWriter, _ *http.Request) {
 	ids := s.listExecutionIDs()
 	out := make([]ExecutionSummary, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, s.summarize(id))
+		if sum := s.summarize(id); sum.StepTest == "" {
+			out = append(out, sum)
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -763,7 +775,7 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := LibraryEntry{ID: libraryID, Name: name}
-	if err := s.saveLibraryVersion(&entry, wf); err != nil {
+	if err := s.saveLibraryVersion(&entry, wf, LibraryVersion{}); err != nil {
 		http.Error(w, "write workflow: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -1064,7 +1076,7 @@ func (s *Server) summarize(id string) ExecutionSummary {
 	}
 	sum := summarize(id, events)
 	if rp, err := s.readRunParams(id); err == nil {
-		sum.Trigger = rp.Trigger
+		sum.Trigger, sum.StepTest = rp.Trigger, rp.StepTest
 		if rp.Workflow != "" {
 			sum.WorkflowPath = filepath.Clean(rp.Workflow)
 			if filepath.IsAbs(sum.WorkflowPath) {

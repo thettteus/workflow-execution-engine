@@ -28,6 +28,11 @@ const (
 type Message struct {
 	Role    Role   `json:"role"`
 	Content string `json:"content"`
+	// Reuse holds the byte offsets of Content up to which a later call will send
+	// the same text again, in order. Some providers keep a prompt for the next call
+	// only when asked, and charge for it, so only a caller that does call again
+	// sets it. Others ignore it.
+	Reuse []int `json:"-"`
 }
 
 // Params are the model-call parameters, provider-agnostic. Model is the model
@@ -42,9 +47,14 @@ type Params struct {
 // cost accounting (REQ-BUDGET-03). Outputs are validated whole against contract
 // schemas (ADR 0006).
 type Response struct {
-	Content      string
+	Content string
+	// InputTokens is everything the model read, from the provider's cache or not.
 	InputTokens  int64
 	OutputTokens int64
+	// CachedTokens and CacheWriteTokens are the part of InputTokens the provider
+	// had from an earlier call, for less, and the part it kept for a next one.
+	CachedTokens     int64
+	CacheWriteTokens int64
 	// Truncated means the model reached its output limit before it finished.
 	Truncated bool
 }

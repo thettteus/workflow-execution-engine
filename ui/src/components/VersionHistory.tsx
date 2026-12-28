@@ -10,18 +10,37 @@ import {
 } from '../liveClient'
 import { useLive } from '../liveStore'
 import { dirOf } from '../workerModels'
+import { restoreVersion } from '../workspacePersistence'
 import { DiffFiles } from './DiffView'
 import { message, when } from './eval/shared'
+import { Icon } from './Icon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
-/** Every saved version of a workflow, newest first, with what each changed. */
+/** What a version is about, in a line. */
+function about(versions: LibraryVersion[], at: number): string {
+  const { ai, restored, hash } = versions[at]
+  if (ai) return ai.request?.split('\n')[0] || 'Change by AI'
+  if (restored) {
+    const from = versions.findLastIndex((v) => v.hash === hash && !v.restored)
+    if (from < 0) return 'Went back'
+    const name = about(versions, from)
+    return `Went back to ${name === 'Your edit' ? when(versions[from].savedAt) : `“${name}”`}`
+  }
+  return at === versions.length - 1 ? 'First version' : 'Your edit'
+}
+
+/** Every saved version of a workflow, newest first: what each one changed, what
+ *  was asked for when AI made it, and the way back to it (REQ-UI-54). */
 export function VersionHistory({
   libraryId,
   name,
+  onlyAI = false,
   onClose,
 }: {
   libraryId: string
   name: string
+  /** Starts with the changes AI made. */
+  onlyAI?: boolean
   onClose: () => void
 }) {
   const server = useLive((s) => s.serverUrl)
@@ -30,6 +49,10 @@ export function VersionHistory({
   const [chosen, setChosen] = useState(0)
   const [shown, setShown] = useState<{ at: number; files: FileChange[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [filter, setFilter] = useState(onlyAI)
+  const [read, setRead] = useState(0)
+  const [going, setGoing] = useState(false)
+  const [refused, setRefused] = useState<string>()
 
   useEffect(() => {
     let left = false
@@ -43,7 +66,7 @@ export function VersionHistory({
     return () => {
       left = true
     }
-  }, [server, libraryId])
+  }, [server, libraryId, read])
 
   useEffect(() => {
     if (!versions?.[chosen]) return
@@ -60,6 +83,26 @@ export function VersionHistory({
     }
   }, [server, libraryId, dir, versions, chosen])
 
+  const version = versions?.[chosen]
+  const rows = versions?.flatMap((v, at) => (!filter || v.ai ? [at] : [])) ?? []
+
+  async function goBack() {
+    if (!version || !versions) return
+    setGoing(true)
+    setRefused(undefined)
+    try {
+      await restoreVersion(server, libraryId, version.hash, versions[0].hash)
+      setChosen(0)
+      setShown(null)
+      setFilter(false)
+    } catch (e) {
+      setRefused(message(e))
+    } finally {
+      setGoing(false)
+      setRead((n) => n + 1)
+    }
+  }
+
   return (
     <WorkspaceDialog
       title="Version history"
@@ -68,26 +111,74 @@ export function VersionHistory({
     >
       <div className="dialog-content version-history">
         {versions && (
-          <ol className="rows" data-arrows="y" aria-label="Versions">
-            {versions.map((version, at) => (
-              <li key={at}>
-                <button
-                  type="button"
-                  aria-pressed={at === chosen}
-                  onClick={() => setChosen(at)}
-                  onFocus={() => setChosen(at)}
-                >
-                  <strong>{when(version.savedAt)}</strong>
-                  <small>
-                    <code>{version.hash.slice(0, 7)}</code> {version.version}
-                    {at === 0 && <b>Current</b>}
-                  </small>
-                </button>
-              </li>
-            ))}
-          </ol>
+          <div>
+            <div className="segmented" role="group" aria-label="Which versions" data-arrows="x">
+              <button type="button" aria-pressed={!filter} onClick={() => setFilter(false)}>
+                All
+              </button>
+              <button type="button" aria-pressed={filter} onClick={() => setFilter(true)}>
+                By AI
+              </button>
+            </div>
+            {rows.length === 0 && <p className="token-muted">AI changed nothing here yet.</p>}
+            <ol className="rows" data-arrows="y" aria-label="Versions">
+              {rows.map((at) => (
+                <li key={at}>
+                  <button
+                    type="button"
+                    aria-pressed={at === chosen}
+                    onClick={() => setChosen(at)}
+                    onFocus={() => setChosen(at)}
+                  >
+                    <strong>
+                      {versions[at].ai && <Icon name="ai" />}
+                      <span>{about(versions, at)}</span>
+                    </strong>
+                    <small>
+                      {when(versions[at].savedAt)} <code>{versions[at].hash.slice(0, 7)}</code>
+                      {at === 0 && <b>Current</b>}
+                    </small>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
         )}
         <div aria-live="polite">
+          {version && versions && (
+            <div className="version-about">
+              {version.ai && (
+                <div>
+                  {version.ai.request && <p>{version.ai.request}</p>}
+                  {version.ai.summary && <p className="token-muted">{version.ai.summary}</p>}
+                  <small>
+                    {['By AI', version.ai.model, version.ai.edited && 'corrected by you']
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </small>
+                </div>
+              )}
+              {version.hash !== versions[0].hash ? (
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={going}
+                  title="Makes it the current version. The one you have now stays in the list."
+                  onClick={() => void goBack()}
+                >
+                  <Icon name="undo" />
+                  {going ? 'Going back…' : 'Go back to this version'}
+                </button>
+              ) : (
+                chosen > 0 && <small>The workflow is like this now.</small>
+              )}
+              {refused && (
+                <p role="alert" className="dialog-error">
+                  Nothing changed: {refused}
+                </p>
+              )}
+            </div>
+          )}
           {error ? (
             <p role="alert" className="dialog-error">
               This version could not be read: {error}
