@@ -924,6 +924,13 @@ export function AssistantPanel({
                 busy={working !== undefined}
                 onOpenRun={onOpenRun}
                 onTell={tell}
+                onWrong={(step) => {
+                  write({
+                    step,
+                    text: text || `The test of ${workflowLabel(step)} returned something wrong: `,
+                  })
+                  input.current?.focus()
+                }}
               />
             )}
             {turn.result?.remember && !turn.noted && (
@@ -1166,7 +1173,9 @@ export function AssistantPanel({
           </div>
         </div>
         <p className="assistant-note">
-          AI can be wrong. Nothing is saved until you review it.
+          {pending && !pending.result?.problems?.length
+            ? 'WEE checked that the steps fit together, not that the answers will be right.'
+            : 'AI can be wrong. Nothing is saved until you review it.'}
         </p>
       </form>
     </aside>

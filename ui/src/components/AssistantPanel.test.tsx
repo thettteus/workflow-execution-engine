@@ -7,7 +7,7 @@ import type { Node, Worker } from '../core/model'
 import * as liveClient from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { unsavedKeyOf, useUnsavedSteps } from '../workerModels'
+import { dirOf, rememberWorker, unsavedKeyOf, useUnsavedSteps } from '../workerModels'
 import { AssistantPanel } from './AssistantPanel'
 
 const worker = (objective: string) =>
@@ -785,10 +785,19 @@ describe('AssistantPanel', () => {
       vi.spyOn(liveClient, 'startStepTest').mockResolvedValue('test-2')
       vi.spyOn(liveClient, 'fetchProgress').mockResolvedValue({ state: 'succeeded', running: false })
       vi.spyOn(liveClient, 'fetchAudit').mockResolvedValue(audit)
+      const strict = worker('a')
+      strict.contract.successCriteria = ['One label only.']
+      act(() => rememberWorker(useLive.getState().serverUrl, dirOf(null), strict))
       const call = await saveDraft()
       fireEvent.click(await screen.findByRole('button', { name: 'Test Classify' }))
       const about = await screen.findByRole('button', { name: 'Ask AI about the result' })
       expect(screen.getByText('{"label":"bug"}')).toBeInTheDocument()
+      // Ended is not the same as right: the person has what to compare it with.
+      expect(screen.getByText(/nobody checked the answer yet/)).toBeInTheDocument()
+      expect(screen.getByText('One label only.')).toBeInTheDocument()
+      fireEvent.click(button('Say what is wrong'))
+      expect(target()).toHaveValue('step classify')
+      expect(message()).toHaveValue('The test of Classify returned something wrong: ')
       // Allowed only after the test, it still waits for the person.
       vi.spyOn(liveClient, 'saveSettings').mockResolvedValue({} as never)
       await context()

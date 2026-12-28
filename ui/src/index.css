@@ -10706,6 +10706,16 @@ select.value-select:not([multiple], [size]) {
   overflow-wrap: anywhere;
 }
 
+.assistant-criteria {
+  display: grid;
+  gap: 6px;
+
+  & ul {
+    padding-left: 18px;
+    list-style: disc;
+  }
+}
+
 .assistant-mention {
   border-radius: 4px;
   text-align: inherit;

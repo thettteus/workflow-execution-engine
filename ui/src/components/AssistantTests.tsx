@@ -4,6 +4,8 @@ import { message, type Conversation, type StepTest, type Turn } from '../assista
 import { ended, followTest, testStep } from '../assistantTests'
 import { workflowLabel } from '../core/labels'
 import { fetchStepTestPlan, type StepTestPlan } from '../liveClient'
+import { useWorkspace } from '../store'
+import { useWorker } from '../workerModels'
 import { when } from './eval/shared'
 import { Icon } from './Icon'
 
@@ -37,6 +39,7 @@ export function AssistantTests({
   busy,
   onOpenRun,
   onTell,
+  onWrong,
 }: {
   conversation: Conversation
   turn: Turn
@@ -47,6 +50,8 @@ export function AssistantTests({
   busy: boolean
   onOpenRun: (run: string) => void
   onTell: (test: StepTest) => void
+  /** The person read the result and it is not what they want. */
+  onWrong: (step: string) => void
 }) {
   const { server, libraryId } = conversation
   const tests = turn.tests ?? []
@@ -134,11 +139,12 @@ export function AssistantTests({
           </p>
           {test.error && <p>{test.error}</p>}
           {test.output && (
-            <details>
+            <details open={test.state === 'succeeded'}>
               <summary>What it returned</summary>
               <pre>{test.output}</pre>
             </details>
           )}
+          {test.state === 'succeeded' && <Criteria step={test.step} />}
           <div className="assistant-next">
             <button type="button" className="btn" onClick={() => onOpenRun(test.run)}>
               <Icon name="view" />
@@ -150,10 +156,39 @@ export function AssistantTests({
                 Ask AI about the result
               </button>
             )}
+            {offers && test.state === 'succeeded' && (
+              <button type="button" className="btn" onClick={() => onWrong(test.step)}>
+                <Icon name="edit" />
+                Say what is wrong
+              </button>
+            )}
           </div>
         </div>
       ))}
       {error && <p role="alert">Not started: {error}</p>}
     </section>
+  )
+}
+
+/** What the person compares the result with. That a step ended without an error
+ *  says nothing about whether its answer is right. */
+function Criteria({ step }: { step: string }) {
+  const ref = useWorkspace((s) => s.nodes.find((n) => n.id === step)?.data.node.worker)
+  const criteria = useWorker(ref)?.contract.successCriteria ?? []
+  return (
+    <div className="assistant-criteria">
+      <small>
+        {criteria.length > 0
+          ? 'It ran, and nobody checked the answer yet. Compare it with the success criteria:'
+          : 'It ran, and nobody checked the answer yet. Read it to see if it is right.'}
+      </small>
+      {criteria.length > 0 && (
+        <ul>
+          {criteria.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
+    </div>
   )
 }
