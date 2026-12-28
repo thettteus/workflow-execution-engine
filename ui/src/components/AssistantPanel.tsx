@@ -637,7 +637,11 @@ export function AssistantPanel({
         <button
           type="button"
           className="btn"
-          onClick={() => send(turn.text, { step: undefined })}
+          onClick={() => {
+            // The next requests are about all of it too.
+            write({ step: undefined })
+            send(turn.text, { step: undefined })
+          }}
         >
           <Icon name="expand" />
           Ask for the whole workflow

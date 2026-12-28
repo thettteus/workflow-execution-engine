@@ -567,6 +567,7 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
     expect(call.mock.calls[1][1]).toMatchObject({ description: 'Add a check after it.', step: undefined })
     await waitFor(() => expect(button('Send')).toBeInTheDocument())
+    expect(target()).toHaveValue('all')
   })
 
   it('looks at the project only for the provider the person allowed (REQ-AUTHOR-10)', async () => {
