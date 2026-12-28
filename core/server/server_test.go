@@ -1289,7 +1289,7 @@ func TestIsLoopbackHostAndAddr(t *testing.T) {
 			t.Errorf("isLoopbackAddr(%q) = %v, want %v", addr, got, want)
 		}
 	}
-	h := withLoopbackHost(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	h := withLoopbackHost(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }), "")
 	for host, want := range map[string]int{"127.0.0.1:7676": http.StatusOK, "localhost:7676": http.StatusOK, "rebound.evil.example:7676": http.StatusMisdirectedRequest} {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		req.Host = host
@@ -1359,5 +1359,47 @@ func TestTheRecordedRunOfATemplate(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, filepath.Dir(made.WorkflowPath), "project/changes/discount.diff")); err != nil {
 		t.Error(err)
+	}
+}
+
+// A forwarded port reaches the server by an address that is not loopback. Only
+// the one that whoever started it named may use the API.
+func TestPublicURLOpensOneAddress(t *testing.T) {
+	const own = "https://name-7676.app.github.dev"
+	s := New(Config{Workspace: t.TempDir(), PublicURL: own + "/"})
+	h := withLoopbackHost(s.Handler(), s.publicURL)
+	for _, c := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"localhost:7676", own, http.StatusOK},
+		{"name-7676.app.github.dev", own, http.StatusOK},
+		{"localhost:7676", "http://localhost:7676", http.StatusOK},
+		{"localhost:7676", "https://other-7676.app.github.dev", http.StatusForbidden},
+		{"localhost:7676", "http://name-7676.app.github.dev", http.StatusForbidden},
+		{"other-7676.app.github.dev", "", http.StatusMisdirectedRequest},
+	} {
+		r := httptest.NewRequest("GET", "/healthz", nil)
+		r.Host = c.host
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("host %s, origin %q: %d, want %d", c.host, c.origin, w.Code, c.want)
+		}
+	}
+
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	for origin, ok := range map[string]bool{own: true, "https://other-7676.app.github.dev": false} {
+		conn, _, err := websocket.Dial(context.Background(), ts.URL+"/api/executions/none/events", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
+		if (err == nil) != ok {
+			t.Errorf("stream from %s: %v", origin, err)
+		}
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
 	}
 }

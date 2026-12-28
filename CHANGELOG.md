@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - **Watch a recorded run** on the first screen when no model is set up. It plays a real run at the pace it had, and
   nothing runs.
 - **First Review**, a template that comes with a small project to try. It needs no repository and publishes nothing.
+- `wee serve --public-url`, for a server behind a forwarded port. The port must stay private, because WEE has no login.
 - The lists of conversations and notes are easier to read. Conversations go by day, with the last request, the changes
   saved and the drafts that wait, and a search marks the words it found. Notes start from examples, say how many tokens
   they add to each request, and come back with **Undo** after you delete one.

@@ -3,8 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -24,7 +26,7 @@ import (
 // re-execute, clear cache, export bundle — plus durable non-secret settings. On
 // startup it reconciles any run a prior process left in flight (ADR 0012).
 func newServeCmd() *cobra.Command {
-	var addr, workspace, dir, cache, templates, uiDir string
+	var addr, workspace, dir, cache, templates, uiDir, publicURL string
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Serve the local control plane (event stream + run controls) for the UI",
@@ -58,6 +60,11 @@ func newServeCmd() *cobra.Command {
 					return coded(ExitValidation, fmt.Errorf("--ui-dir %s does not contain index.html: %w", uiDir, err))
 				}
 			}
+			if publicURL != "" {
+				if u, err := url.Parse(publicURL); err != nil || u.Scheme != "https" || u.Host == "" || strings.Contains(u.Host, "*") || strings.Trim(u.Path, "/") != "" {
+					return coded(ExitValidation, fmt.Errorf("--public-url %s: want an https address without a path, such as https://name-7676.app.github.dev", publicURL))
+				}
+			}
 			srv := server.New(server.Config{
 				Workspace:    workspace,
 				Assemble:     runAssembler(dir, workspace),
@@ -66,6 +73,7 @@ func newServeCmd() *cobra.Command {
 				Dir:          dir,
 				TemplatesDir: templates,
 				UIDir:        uiDir,
+				PublicURL:    publicURL,
 				ToolAccess: func(ref string) (server.ToolAccess, error) {
 					set, _ := settings.New(workspace).Load()
 					return runner.ToolAccess(filepath.Join(dir, ref), set.WorkspaceRoot)
@@ -94,6 +102,9 @@ func newServeCmd() *cobra.Command {
 			if templates != "" {
 				fmt.Fprintf(out, "  templates: %s\n", templates)
 			}
+			if publicURL != "" {
+				fmt.Fprintf(out, "  open it at: %s\n", publicURL)
+			}
 			if uiDir != "" {
 				fmt.Fprintf(out, "  ui:        http://%s/ (%s)\n", addr, uiDir)
 			}
@@ -106,6 +117,7 @@ func newServeCmd() *cobra.Command {
 	fl.StringVar(&dir, "dir", ".", "base directory that run/control workflow paths resolve against")
 	fl.StringVar(&cache, "cache", "on", "default cache mode for started runs: on | off | readonly")
 	fl.StringVar(&templates, "templates", "", "directory of `wee export` bundles (*.tar) for the UI's template gallery; empty disables it")
+	fl.StringVar(&publicURL, "public-url", "", "the https address a forwarded port gives this server; its pages may then use the API, which has no login, so keep that port private")
 	fl.StringVar(&uiDir, "ui-dir", "", "serve a built UI directory at / for self-hosted operation")
 	return cmd
 }

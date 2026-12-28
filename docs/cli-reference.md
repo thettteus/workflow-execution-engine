@@ -396,6 +396,7 @@ events under `/api/executions/{id}/events`, and, with `--ui-dir`, a built UI at 
 | `--addr` | `"127.0.0.1:7676"` | host:port to listen on |
 | `--cache` | `"on"` | default cache mode for API-started runs: `on` \| `off` \| `readonly` |
 | `--dir` | `"."` | base directory workflow paths resolve against |
+| `--public-url` | `""` | the https address a forwarded port gives this server. Its pages may then use the API, which has no login, so keep that port private |
 | `--templates` | `""` | directory of `wee export` bundles for the UI Template gallery |
 | `--ui-dir` | `""` | serve a built UI directory at `/` |
 | `--workspace` | `".workflow"` | workspace state directory |

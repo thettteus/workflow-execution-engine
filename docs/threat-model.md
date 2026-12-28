@@ -147,6 +147,10 @@ checkpoints, start runs with `allowMutationsWithoutApproval`, and set arbitrary 
   unauthenticated API to that network.
 - **Residual _(Phase 2, M2.7)_:** no authentication. Any local process, and any client that can reach a
   non-loopback listen address without a browser, has full control of the API.
+- **Forwarded port:** `--public-url` adds exactly one `https` address to the two rules above, for a port forwarded by a
+  service such as GitHub Codespaces (REQ-CTRL-13). It is not a login: the forwarding service decides who reaches the
+  port, and one made public gives anyone full control of the API. The environment in `.devcontainer/` leaves the port
+  private and removes the repository token before it starts the server.
 - **Ships:** origin policy, rebinding guard, secret-name bound, compose binding — 2026-10-25.
 
 ### 7. The assistant reads the project

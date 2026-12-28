@@ -142,6 +142,13 @@ assistant said about it, up to 2,000 characters each, the model, and whether the
 - **Delivered by:** M2.23. **Verified by:** `TestAnEarlierVersionComesBack` (core/server), `VersionHistory.test.tsx`,
   `AssistantPanel.test.tsx`.
 
+### REQ-CTRL-13 — One public address
+When it is started with a public address, the service shall serve the pages and requests of that one address besides the
+loopback ones, and shall go on refusing every other. The address shall be `https`, name one host and have no path. The
+service shall say that the API has no login, so whoever forwards the port keeps it private.
+- **Rationale:** a forwarded port has an address of its own, which the guards against other sites refuse.
+- **Delivered by:** M2.25. **Verified by:** `TestPublicURLOpensOneAddress` (core/server).
+
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a
 process crash mid-write leaves the previous durable state intact rather than a truncated file.
