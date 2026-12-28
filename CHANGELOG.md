@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- Try WEE in the browser, from a link in the README. It opens in a temporary computer of your own GitHub account.
 - **Watch a recorded run** on the first screen when no model is set up. It plays a real run at the pace it had, and
   nothing runs.
 - **First Review**, a template that comes with a small project to try. It needs no repository and publishes nothing.

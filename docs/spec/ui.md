@@ -875,3 +875,12 @@ cost limit. When the test finishes, the UI shall show its output in the step out
 link to its record.
 - **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted. The assistant offers the same test for the steps of
   a draft it saved (REQ-AUTHOR-17, M2.23).
+
+### REQ-UI-71 — Try it in the browser
+A link in the README shall open a temporary environment in the person's own account, with WEE built, running and offering an
+example that needs no repository, no GitHub access and publishes nothing. Without a model the person can watch the recorded
+run (REQ-UI-27). The environment shall leave its address private (REQ-CTRL-13), and shall not give the steps the repository
+token it receives. WEE shall host nothing.
+- **Rationale:** installing a tool to find out whether it is useful is the largest cost of trying it.
+- **Planned for:** M2.25. **Acceptance:** a person who never saw WEE goes from the link to a finished run without help and
+  without a key.
