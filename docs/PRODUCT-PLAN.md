@@ -16,7 +16,7 @@ This document preserves the substantive content of the WEE evolution brief in a 
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Priority:** E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 (delivered) → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+**Priority:** E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 (delivered) → M2.22 (delivered) → M2.23 (active) → M2.25 → M2.24 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
 
 **After E5** — E6 → E7 → E8 → E9 → E10 → E11 (research). The [comparison protocol](#155-comparing-workflows)
 covers complete workflow variants. The current A1 scope and the first training trial remain unchanged.
@@ -636,8 +636,12 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | M2.23.10 | M2.23 | P0 | [x] A draft on the canvas (REQ-UI-70) | M2.23.1 | UI | what is new, changed and removed is seen before saving | M |
 | M2.23.11 | M2.23 | P1 | [x] Requests while it works, and about one part (REQ-AUTHOR-18..19) | M2.23.1 | UI | a request waits, changes, goes or cuts in; a part is changed alone | M |
 | M2.23.12 | M2.23 | P1 | [x] What was checked and what was not, and less on screen while it works (REQ-AUTHOR-16, 17, 19) | M2.23.8 | UI | a result stands beside its criteria | S |
+| M2.25.1 | M2.25 | P0 | Choose where it runs | none | docs/spec | the image runs in each candidate, and the address is private | S |
+| M2.25.2 | M2.25 | P0 | Recorded demo without credentials (REQ-UI-27, was UX1.1) | replay, catalog | UI, server, examples | plays to completion on a fresh workspace, log verifies, no outbound request | M |
+| M2.25.3 | M2.25 | P0 | Environment with an example project | M2.25.1 | configuration, examples, README | from the link to a finished run without a key; nothing is published | M |
 | M2.24.1 | M2.24 | P0 | Isolation ADR | none | docs/adr | the owner approves what is closed by default on macOS and Linux | S |
 | M2.24.2 | M2.24 | P0 | Terminal commands isolated by the system | M2.24.1 | terminal tool, `wee.yaml`, UI | a command fails to write outside, read a private folder and open a connection, on both systems | L |
+| M2.24.3 | M2.24 | P0 | HTTP checks each redirect and internal addresses | M2.24.1 | HTTP tool, `wee.yaml` | a redirect to a host that is not allowed and an internal address both fail before the request | M |
 | E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
 | E3.2 | E3 | P0 | MLX-LM/LoRA/QLoRA spike | E3.1 | external process, control plane | hardware/memory/installation/cancellation measured | M |
 | E3.3 | E3 | P0 | One controlled trial | E3.2, reviewed triage baseline | bounded local process | start/progress/cancel/log/failure/recovery without unrestricted host shell | L |
@@ -651,8 +655,7 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | E2.2 | E2 | P2 | Recommendation proposal | E2.1 | routing/core/UI | selects only a candidate meeting thresholds; applies nothing | M |
 | E2.3 | E2 | P2 | Objective fallback | E2.2 | engine/provider | separates Contract, availability, and correctness; events explain fallback | M |
 | E2.4 | E2 | P2 | Watch/evaluation jobs | E2.1 | server/watch | only if weekly use justifies it; restart/cap tested | M |
-| UX1.1 | Unscheduled | P2 | Recorded demo without credentials (REQ-UI-27) | replay, catalog | UI, server, examples | plays to completion on a fresh workspace, log verifies, no outbound request | M |
-| UX1.2 | Unscheduled | P2 | Action-driven tour (REQ-UI-26) | UX1.1 | UI | template to result from the tour alone, keyboard only, both themes | M |
+| UX1.2 | Unscheduled | P2 | Action-driven tour (REQ-UI-26) | M2.25.2 | UI | template to result from the tour alone, keyboard only, both themes | M |
 | UX1.3 | Unscheduled | P2 | Test one step from its settings, with typed values or a chosen run (REQ-UI-43); testing from the assistant came with M2.23.8 | ADR 0022 accepted | engine, server, UI | excluded from metrics and datasets; refuses without a source | M |
 | UX1.4 | Unscheduled | P3 | Tool listing with schemas (REQ-CTRL-09) | none | server | matches the schemas the engine enforces; no secrets | S |
 | E5.1 | E5 | P3 | SDK API review | E0.1 | SDK/docs | compare packages/namespaces/builders using real examples | S |

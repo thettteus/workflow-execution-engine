@@ -53,7 +53,8 @@ real host differs from what the check reads, a redirect to a denied host.
   by `TestDisallowedDomainRejected`, `TestEmptyAllowlistDeniesAll`.
 - **Residual _(Phase 2)_:** HTTP redirects are followed by the stdlib client and are **not** re-checked
   against the allowlist per hop — a permitted host redirecting to a denied one is not yet blocked. Closing
-  this needs a redirect policy on the client. Also SSRF to link-local/metadata IPs is not yet blocked.
+  this needs a redirect policy on the client. Also SSRF to link-local/metadata IPs is not yet blocked. Both are
+  planned for M2.24.
 - **Ships:** M1.5 (name/host checks). **Residual:** redirect re-checking, SSRF IP filtering (Phase 2).
 
 ### 3. Malicious definitions

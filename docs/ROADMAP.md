@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-27
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 is active: all of it is built and waits for review, for a try with a real model, and for the owner to accept ADR 0022, ADR 0032 and ADR 0033. M2.24 follows it, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 is active: all of it is built and waits for review, for a try with a real model, and for the owner to accept ADR 0022, ADR 0032 and ADR 0033. M2.25 follows it, then M2.24, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -404,16 +404,36 @@ plain words on what was checked.
 [ADR 0029](adr/0029-an-ai-step-may-read.md), "a model may look, only a step may act", for the assistant alone. It
 proposes changes and never runs, approves or saves one. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 
-### M2.24 — Isolated Commands **[PLANNED]**
+### M2.25 — Try It in the Browser **[PLANNED]**
 
-**Objective:** a command of a workflow reaches its folder and nothing else, unless the person says so.
+**Delivers:** REQ-UI-27, and requirements to be written with the first task. Comes before M2.24.
+
+**Objective:** a person tries WEE without installing it, setting up a model or risking a project of theirs.
+
+**Scope:** a link opens a temporary environment of the person's own account, with WEE running and an example project in
+it. Without a key, the recorded demo plays. With one, the person runs a workflow, sees a step fail, corrects it and
+compares the two runs. The example publishes nothing. The address stays private, because the API has no
+authentication. WEE hosts nothing.
+
+**Before implementation:** try GitHub Codespaces and CodeSandbox with the image that exists, then the owner chooses.
+One that cannot keep the address private is left out.
+
+**Acceptance:** a person who never saw WEE goes from the link to a finished run without help and without a key.
+
+### M2.24 — Steps That Stay in Bounds **[PLANNED]**
+
+**Objective:** a step reaches what the person allowed, and nothing else. This milestone is only about security.
 
 **Scope:** commands of the terminal tool run isolated by the operating system. They write only in the folder of the
 workflow, do not read the person's private folders, and use the network only when `wee.yaml` allows it. WEE says when a
-computer cannot isolate them. It comes before A3, which brings tools written by others.
+computer cannot isolate them. The HTTP tool checks each redirect against the allowed hosts and does not reach internal
+addresses unless the person allows them. It comes before A3, which brings tools written by others.
 
 **Before implementation:** an ADR for macOS and Linux, for what is closed by default, and for what happens to the
 workflows that exist.
+
+**Acceptance:** for each way out that the [threat model](threat-model.md) names for commands and HTTP, a test that tries
+it and fails to get out. What stays open is written there.
 
 ### E3 — Conditional LoRA/QLoRA Experiment **[CONDITIONAL]**
 

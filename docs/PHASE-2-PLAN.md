@@ -58,10 +58,11 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix. M2.23 and M2.24 follow it.
+- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix. M2.23, M2.25 and M2.24 follow it.
 - **M2.18 is delivered** (2026-12-25, owner approval): Workflow Library & Guided Product. The owner cut its scope
   on 2026-12-23: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
-  [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.1 to UX1.4, with no scheduled milestone.
+  [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.2 to UX1.4, with no scheduled milestone.
+  The recorded demo is now part of M2.25.
 - **M2.17 is delivered** (2026-12-22, owner approval), limited to GitHub issue triage.
 - **M2.17 and M2.18 are planned** (2026-12-05, owner decision): M2.17 covers routing-ready templates. M2.21 sets the
   shipped starter catalog at four. M2.18 adds a persisted workflow library, an action-driven
@@ -1086,7 +1087,7 @@ Tasks (each its own reviewed commit):
 - [x] Workflow library (REQ-UI-28): search, last-run status, open, prepare, rename, duplicate, import, export and
       delete; open tabs restored after reload; unsaved changes guarded. Done 2026-12-23. The list stays in the
       Orchestrator instead of a screen of its own. Deleting says when a GitHub watch uses the workflow.
-- Moved to the backlog on 2026-12-23: recorded demo (REQ-UI-27, UX1.1).
+- Moved to the backlog on 2026-12-23: recorded demo (REQ-UI-27), now in M2.25.
 - Moved to the backlog on 2026-12-23: action-driven tour (REQ-UI-26, UX1.2). The three-step tour of REQ-UI-23
       stays.
 - [x] CLI and SDK in the product (REQ-UI-29): a Docs view in the main navigation with both references,

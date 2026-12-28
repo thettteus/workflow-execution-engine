@@ -333,7 +333,7 @@ call. A demo execution shall pass event-log verification, carry no secret, and b
 evaluation cohorts, and dataset exports.
 - **Rationale:** the fastest path to understanding the product should not require an API key or spend.
   Replay of recorded executions already exists in the engine; the demo reuses it.
-- **Planned for:** the backlog (UX1.1). **Acceptance:** on a fresh workspace with no connections, the demo plays to
+- **Planned for:** M2.25. **Acceptance:** on a fresh workspace with no connections, the demo plays to
   completion, its log verifies, and no outbound request is made.
 
 ### REQ-UI-28 — Workflow library
