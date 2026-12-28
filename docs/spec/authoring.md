@@ -93,3 +93,8 @@ When a draft is saved, the assistant shall offer to test each step it changed (R
 While the assistant works, the person may send more requests. They shall wait in order, on screen, and the person shall be able to change or remove each one. The first shall go by itself when the work ends, but not when it ended with an error, was stopped, or ended with a question to the person. The person may also stop the work and send now; the model shall be told that the request before was cut short. When the assistant ends and the person is looking elsewhere, the title of the browser tab shall say so.
 - **Rationale:** a wrong turn is seen at the first line of the plan. Waiting for the whole answer to say so costs its time and its tokens.
 - **Delivered by:** M2.23. **Verified by:** `assistantStore.test.ts`, `AssistantPanel.test.tsx`.
+
+### REQ-AUTHOR-19 — Ask about one part of a draft
+Each part of a draft that waits shall offer to change only that part, the steps that only the draft has included. The next request shall then be about that part and go on from the draft. Beside Save, the assistant shall say what WEE checked and what it did not: that the steps fit together, and not that the answers will be right.
+- **Rationale:** a draft is right in most places and wrong in one. Saying which one in words is slower and easier to misread.
+- **Delivered by:** M2.23. **Verified by:** `AssistantPanel.test.tsx`.

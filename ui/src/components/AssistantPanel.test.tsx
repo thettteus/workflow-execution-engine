@@ -736,6 +736,25 @@ describe('AssistantPanel', () => {
     await act(async () => end(draft))
   })
 
+  it('asks about one part of a draft, also a step only the draft has (REQ-AUTHOR-19)', async () => {
+    const wf = { ...(workflow as object), nodes: [...steps, { id: 'check', tool: { toolName: 'git', input: { op: 'status' } } }] } as never
+    const call = vi.spyOn(liveClient, 'draftWorkflow').mockResolvedValue({
+      ...draft,
+      draft: { ...draft.draft!, workflow: wf },
+      changes: [{ op: 'added', target: 'node check', detail: 'git status' }, { op: 'changed', target: 'budget', concern: 'budget', detail: 'maxCostUsd 2' }],
+    })
+    open({ workflow: triage })
+    ask('Check it.')
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this: Check' }))
+    expect(target()).toHaveValue('step check')
+    expect(message()).toHaveFocus()
+    ask('Use diff.')
+    await waitFor(() => expect(call.mock.calls[1]?.[1]).toMatchObject({ step: 'check' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Change this: Budget' }))
+    expect(target()).toHaveValue('all')
+    expect(message()).toHaveValue('Budget: ')
+  })
+
   it('takes back the last change it saved, while nothing was saved since (REQ-CTRL-12)', async () => {
     drafts()
     vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'triage', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)

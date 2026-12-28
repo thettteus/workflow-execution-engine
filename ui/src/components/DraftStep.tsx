@@ -22,6 +22,7 @@ export function DraftStep({
   about,
   changes,
   open,
+  onChange,
 }: {
   node: Node
   worker: Worker
@@ -33,11 +34,13 @@ export function DraftStep({
   changes: FileChange[]
   /** Whether it starts open. */
   open: boolean
+  /** Asks for a change of this step only. Unset once the draft was decided on. */
+  onChange?: () => void
 }) {
   const [whole, setWhole] = useState(false)
   const changed = changes.length > 0
   return (
-    <details className="draft-step" open={open}>
+    <details className="draft-step" open={open} data-part={node.id}>
       <summary>
         <StepIcon name="ai" />
         <span>
@@ -60,6 +63,16 @@ export function DraftStep({
         <DiffFiles files={changes} plain />
       ) : (
         <WholeStep node={node} worker={worker} edges={edges} />
+      )}
+      {onChange && (
+        <button
+          type="button"
+          className="text-button"
+          aria-label={`Change this: ${workflowLabel(node.id)}`}
+          onClick={onChange}
+        >
+          Change this
+        </button>
       )}
     </details>
   )

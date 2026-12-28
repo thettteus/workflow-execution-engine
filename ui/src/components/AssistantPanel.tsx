@@ -205,11 +205,13 @@ function useAssistantReads(server: string, enabled: boolean) {
   return { reads: own?.server === server ? own.reads : undefined, error, allow }
 }
 
-/** What an answer can name, and how to open it. */
+/** What an answer can name and how to open it, and how to ask about one part of a
+ *  draft. */
 const Things = createContext<{
   known: Known
   open: (thing: NonNullable<Piece['open']>) => void
-}>({ known: { steps: [], files: [], runs: [] }, open: () => {} })
+  change: (part: string, step?: string) => void
+}>({ known: { steps: [], files: [], runs: [] }, open: () => {}, change: () => {} })
 
 /** AI authoring beside the work (REQ-AUTHOR-01..17, ADR 0024): the person asks
  *  for a workflow or a change, watches it being made, reads and corrects what
@@ -276,7 +278,9 @@ export function AssistantPanel({
   const working = workingTurn(c)
   const pending = pendingTurn(c)
   const lastSaved = turns.findLast((t) => t.outcome === 'saved')
-  const step = libraryId ? nodes.find((n) => n.id === c?.step) : undefined
+  // A request goes on from the draft, so the steps are the ones in it.
+  const targets = pending?.result?.draft?.workflow.nodes ?? (libraryId ? nodes : [])
+  const step = targets.find((n) => n.id === c?.step)
   const current = useWorkspace(
     (s) => s.documents.find((d) => d.libraryId && d.libraryId === libraryId)?.libraryHash,
   )
@@ -363,8 +367,17 @@ export function AssistantPanel({
       },
       open: ({ kind, name }: NonNullable<Piece['open']>) =>
         kind === 'step' ? onOpenStep(name) : kind === 'run' ? onOpenRun(name) : setFile(name),
+      change: (part: string, step?: string) => {
+        const about = `${part}: `
+        edit(serverUrl, libraryId, ({ text }) => ({
+          step,
+          // A step is said by what the request changes; another part only by words.
+          text: step || text.startsWith(about) ? text : about + text,
+        }))
+        input.current?.focus()
+      },
     }
-  }, [opened, steps, libraryId, onOpenStep, onOpenRun])
+  }, [opened, steps, serverUrl, libraryId, onOpenStep, onOpenRun])
 
   // Esc stops a draft being written; otherwise it puts the assistant away.
   useEscape(open, () => {
@@ -412,11 +425,11 @@ export function AssistantPanel({
     const left = c?.without ?? []
     const a: Ask = {
       text: words,
-      target: !libraryId
-        ? 'New workflow'
-        : only
-          ? workflowLabel(only)
-          : 'The whole workflow',
+      target: only
+        ? workflowLabel(only)
+        : libraryId
+          ? 'The whole workflow'
+          : 'New workflow',
       step: only,
       model: chosen,
       context: [
@@ -1065,28 +1078,27 @@ export function AssistantPanel({
               <select
                 aria-label="What this request changes"
                 aria-describedby={`${formId}-rest`}
-                value={!libraryId ? 'new' : step ? `step ${step.id}` : 'all'}
+                value={step ? `step ${step.id}` : libraryId ? 'all' : 'new'}
                 onChange={({ target: { value } }) => {
+                  const own = value.startsWith('step ') ? value.slice(5) : undefined
                   useAssistant.setState({
-                    besides: value === 'new' ? saved : undefined,
+                    besides: value === 'new' || (own && !libraryId) ? saved : undefined,
                   })
-                  if (value !== 'new')
-                    edit(serverUrl, saved, () => ({
-                      step: value === 'all' ? undefined : value.slice(5),
-                    }))
+                  if (value === 'new' && libraryId) return
+                  edit(serverUrl, own ? libraryId : value === 'new' ? undefined : saved, () => ({
+                    step: own,
+                  }))
                 }}
               >
-                {saved && (
-                  <>
-                    <option value="all">{`all of ${workflow?.name}`}</option>
-                    <optgroup label="Only one step">
-                      {nodes.map(({ id }) => (
-                        <option key={id} value={`step ${id}`}>
-                          {workflowLabel(id)}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </>
+                {saved && <option value="all">{`all of ${workflow?.name}`}</option>}
+                {targets.length > 0 && (
+                  <optgroup label={libraryId ? 'Only one step' : 'Only one step of the draft'}>
+                    {targets.map(({ id }) => (
+                      <option key={id} value={`step ${id}`}>
+                        {workflowLabel(id)}
+                      </option>
+                    ))}
+                  </optgroup>
                 )}
                 <option value="new">a new workflow</option>
               </select>
@@ -1428,6 +1440,7 @@ const Reply = memo(function Reply({
   /** Its draft waits for the person to save or discard it. */
   waits: boolean
 }) {
+  const { change } = use(Things)
   const groups = grouped(turn)
   const problems = result.problems ?? []
   const parts = `${groups.length} ${groups.length === 1 ? 'part' : 'parts'}`
@@ -1446,12 +1459,13 @@ const Reply = memo(function Reply({
               about={aboutStep(group)}
               changes={files}
               open={waits && steps === 1}
+              onChange={waits ? () => change(title, node.id) : undefined}
             />
           )
         const order = changes[0].target === 'edges' ? moved(result) : []
         const reworded = changes.filter((c) => c.before || c.after)
         return (
-          <section key={title}>
+          <section key={title} data-part={node?.id}>
             <h4>{title}</h4>
             {reworded.length > 0 && (
               <DiffFiles
@@ -1468,6 +1482,16 @@ const Reply = memo(function Reply({
               : changes
                   .filter((c) => !c.before && !c.after)
                   .map((c, i) => <p key={i}>{plain(c)}</p>)}
+            {waits && (
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`Change this: ${title}`}
+                onClick={() => change(title, node?.id)}
+              >
+                Change this
+              </button>
+            )}
           </section>
         )
       })}
