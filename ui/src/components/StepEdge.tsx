@@ -14,7 +14,7 @@ export function StepEdge({ source, target, markerEnd, data }: EdgeProps<CanvasEd
   const hover = { onPointerEnter: () => setOver(true), onPointerLeave: () => setOver(false) }
   return (
     <>
-      <g className="step-edge" data-run={data.run} data-quiet={data.quiet} data-focus={data.focus} {...hover}>
+      <g className="step-edge" data-run={data.run} data-quiet={data.quiet} data-focus={data.focus} data-mark={data.mark} {...hover}>
         <BaseEdge path={data.route.path} markerEnd={markerEnd} />
       </g>
       <EdgeLabelRenderer>
@@ -31,7 +31,7 @@ export function StepEdge({ source, target, markerEnd, data }: EdgeProps<CanvasEd
               {conditionLabel(data.condition)}
             </span>
           )}
-          <button
+          {!data.still && <button
             type="button"
             className="step-add"
             data-on="edge"
@@ -48,7 +48,7 @@ export function StepEdge({ source, target, markerEnd, data }: EdgeProps<CanvasEd
             }}
           >
             <PlusIcon />
-          </button>
+          </button>}
         </div>
       </EdgeLabelRenderer>
     </>

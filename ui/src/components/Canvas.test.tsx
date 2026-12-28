@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { useAssistant } from '../assistantStore'
 import { openingViewport, showsAStep, viewWithStep } from '../core/canvas'
@@ -504,5 +504,61 @@ describe('Canvas', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Arrange steps' }))
 
     expect(useWorkspace.getState().nodes[0].position).toEqual({ x: 0, y: 0 })
+  })
+})
+
+describe('A draft on the canvas (REQ-UI-70)', () => {
+  const workflow = (...ids: string[]) =>
+    ({ id: 'w', version: '1', budget: {}, edges: [], nodes: ids.map((id) => ({ id, tool: { toolName: 'git', input: { op: 'status' } } })) }) as never
+  const wait = (more = {}) => {
+    const { serverUrl } = useLive.getState()
+    const turn = {
+      id: 't1', text: 'Change it.', target: 'All', with: [], model: 'm', startedAt: 1, state: 'done', attempts: [],
+      result: {
+        draft: { workflow: workflow('a', 'n'), workers: [] },
+        base: { workflow: workflow('a', 'b'), workers: [] },
+        changes: [{ op: 'changed', target: 'node a' }],
+        provenance: {},
+      },
+      ...more,
+    }
+    useWorkspace.setState((s) => ({ documents: s.documents.map((d) => ({ ...d, libraryId: 'lib' })) }))
+    useAssistant.setState({
+      aside: undefined,
+      conversations: [{ id: 'c1', server: serverUrl, libraryId: 'lib', text: '', without: [], turns: [turn], at: 1 }] as never,
+      current: { [JSON.stringify([serverUrl, 'lib'])]: 'c1' },
+    })
+  }
+  beforeEach(() => {
+    resetWorkspace()
+    wait()
+  })
+  afterEach(() => useAssistant.setState({ conversations: [], current: {}, aside: undefined }))
+
+  it('says what the draft does, and goes back to the saved version', () => {
+    render(<Canvas drafts />)
+    expect(screen.getByRole('status')).toHaveTextContent('AI draft' + 'not saved · 1 new · 1 changed · 1 removed')
+    for (const mark of ['New', 'Changed', 'Removed']) expect(screen.getByText(mark)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add step' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('N'))
+    expect(useAssistant.getState().conversations[0].step).toBe('n')
+    fireEvent.click(screen.getByText('B'))
+    expect(useAssistant.getState().conversations[0].step).toBe('n')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Saved' }))
+    expect(screen.queryByText('Removed')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add step' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }))
+    expect(screen.getByText('Removed')).toBeInTheDocument()
+
+    // Decided on, or with the assistant away, the canvas is the workflow.
+    act(() => wait({ outcome: 'saved' }))
+    expect(screen.queryByText('Removed')).not.toBeInTheDocument()
+  })
+
+  it('does not show while the assistant is closed', () => {
+    render(<Canvas />)
+    expect(screen.queryByText('Removed')).not.toBeInTheDocument()
   })
 })

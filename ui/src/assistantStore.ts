@@ -138,6 +138,8 @@ export interface AssistantState {
   current: Record<string, string | undefined>
   /** Steps a saved draft just changed, for the canvas to point at. */
   landed?: { libraryId: string; steps: string[] }
+  /** The draft the person put aside to see the saved version on the canvas. */
+  aside?: string
   /** Why the project does not have the last of what was said. */
   unsaved?: string
 }
@@ -543,7 +545,7 @@ function follower(conversation: string, turn: string) {
 }
 
 /** The steps a draft changes, for the canvas. */
-function changedSteps({ changes, draft }: AuthorDraft) {
+export function changedSteps({ changes, draft }: AuthorDraft) {
   const steps = new Set<string>()
   for (const { target } of changes ?? []) {
     const [kind, name] = target.split(' ')

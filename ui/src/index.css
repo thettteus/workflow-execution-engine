@@ -7242,6 +7242,99 @@ kbd {
   }
 }
 
+/* What a draft does to a step, said on its edge and by its outline. */
+.step-card-mark {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--color-ai);
+  color: var(--color-ai-contrast);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.step-card[data-mark='new'],
+.step-card[data-mark='changed'] {
+  border-color: var(--color-ai);
+}
+
+.step-card[data-mark='gone'] {
+  border-style: dashed;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+
+  & > .step-card-mark {
+    background: var(--color-danger);
+    color: var(--color-surface);
+  }
+
+  & .step-card-title {
+    text-decoration: line-through;
+  }
+
+  & .step-icon {
+    opacity: 0.45;
+  }
+}
+
+.step-edge[data-mark='new'] .react-flow__edge-path {
+  stroke: var(--color-ai);
+}
+
+.step-edge[data-mark='gone'] .react-flow__edge-path {
+  stroke-dasharray: 5 5;
+}
+
+.draft-flow .react-flow__node {
+  cursor: pointer;
+
+  &:has(> [data-mark='gone']) {
+    cursor: default;
+  }
+}
+
+.draft-bar {
+  position: absolute;
+  /* Over the row of Run activity and the canvas tools. */
+  bottom: calc(var(--canvas-bottom) + 52px);
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 24px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  transform: translateX(-50%);
+
+  &:not(:has(button)) {
+    padding: 10px 16px;
+  }
+
+  & strong {
+    display: block;
+    font-weight: 600;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+
+  & > .segmented {
+    flex: none;
+    flex-wrap: nowrap;
+  }
+}
+
 /* Two lines on the card; the title and the step settings have the rest. */
 .step-card-target {
   display: -webkit-box;
@@ -9946,6 +10039,10 @@ select.value-select:not([multiple], [size]) {
   .step-dock {
     display: none;
   }
+
+  .draft-bar {
+    bottom: var(--canvas-bottom);
+  }
 }
 
 .canvas-column > .timeline-dock {
@@ -10031,6 +10128,10 @@ select.value-select:not([multiple], [size]) {
   .canvas-column:has(> .timeline-dock:not([data-expanded='true'])) {
     & .step-dock {
       bottom: calc(var(--canvas-bottom) + 52px);
+    }
+
+    & .canvas-grid:has(.step-dock) > .draft-bar {
+      bottom: calc(var(--canvas-bottom) + 104px);
     }
 
     & .step-toast {

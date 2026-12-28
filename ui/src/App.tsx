@@ -524,6 +524,7 @@ export default function App() {
             onOpenHistory={showHistory}
             onOpenSettings={() => setSettingsOpen(true)}
             onWatchBranch={() => setWatchesOpen(true)}
+            drafts={at.assistant}
             focus={
               (at.side === 'details' ? at.step : null) ??
               (at.pending ?? pending)?.nodeId

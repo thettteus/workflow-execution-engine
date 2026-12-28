@@ -1,7 +1,7 @@
 # Spec — Interface (Commercial Client)
 
 **Prefix:** `REQ-UI` · **Status:** DRAFT (delivery M1.11 → M1.15, approval surface REQ-UI-06 in M2.5,
-experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..42 and REQ-UI-44..64 in M2.18, REQ-UI-65..69 in M2.22, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
+experience track REQ-UI-07..19 + NFR-UI-01..02 in M2.9–M2.12, guided UX REQ-UI-20..25 in M2.15, workflow library and guided product REQ-UI-26..29 and editor and home REQ-UI-37..42 and REQ-UI-44..64 in M2.18, REQ-UI-65..69 in M2.22, REQ-UI-70 in M2.23, human review REQ-UI-30..31 in M2.19, local models REQ-UI-32..33 in M2.20) · **Principles:** PRIN-02, PRIN-06 ·
 **Decisions:** ADR 0015 (shell & visual system), ADR 0013 (connections), ADR 0014 (notifications) ·
 **Implementation:** `ui/` (React + TypeScript)
 
@@ -751,6 +751,16 @@ person first (REQ-TOOL-05): on the canvas, in its settings, and by name in the d
 step with an approval that stands (REQ-RUNTIME-11) shall not say so.
 - **Rationale:** the runtime already stopped before every change, and nothing said so until it did.
 - **Delivered by:** M2.22. **Verified by:** `core/steps.test.ts`, `ToolForm.test.tsx`, and the browser pass of M2.22.
+
+### REQ-UI-70 — A draft on the canvas
+While a draft of the assistant waits and the assistant is open, the canvas shall show the workflow as the draft makes it,
+with the steps and connections that are new, changed or removed marked in words and not by color alone. It shall say that
+nothing is saved, and let the person see the saved version and come back. The draft on the canvas shall be only to look
+at; choosing a step in it shall make the next request about that step. A run at work shall keep the canvas. When steps
+were added, no step shall cover another.
+- **Rationale:** a list says what changed, but not where it is in the process or what comes before and after it.
+- **Delivered by:** M2.23. On a phone the assistant covers the canvas, so there **See changes** shows the draft.
+  **Verified by:** `core/draftGraph.test.ts`, `core/layout.test.ts`, `Canvas.test.tsx`, and the browser pass of M2.23.
 
 ### REQ-UI-40 — Data-first home
 The Orchestrator home shall lead with run totals for the last seven days, each compared with the seven days

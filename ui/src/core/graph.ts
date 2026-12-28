@@ -35,6 +35,9 @@ export interface CanvasEdgeData extends Record<string, unknown> {
   quiet?: boolean
   /** Whether it joins the step a person points at or has open. */
   focus?: 'on' | 'off'
+  /** In a draft: nothing can be added on it, and what the draft does to it. */
+  still?: boolean
+  mark?: 'new' | 'changed' | 'gone'
 }
 
 export type CanvasNode = RFNode<CanvasNodeData>

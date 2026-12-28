@@ -20,6 +20,7 @@ import {
   viewWithStep,
   wholeWorkflow,
 } from '../core/canvas'
+import { useCanvasDraft } from '../canvasDraft'
 import { useLive } from '../liveStore'
 import { useLocalModels } from '../modelSelection'
 import { useProviderKeys } from '../setupStatus'
@@ -33,6 +34,7 @@ import { arrangeSteps, editSession, sessionOf } from '../sessions'
 import { useWorkspace } from '../store'
 import { usePointedStep, useWatchedRun } from '../watchedRun'
 import { createFirstStepWorkflow } from '../workspacePersistence'
+import { DraftBar, DraftCanvas } from './DraftCanvas'
 import { PlusIcon, StepEdge } from './StepEdge'
 import { StepIcon } from './StepIcon'
 import { StepPicker } from './StepPicker'
@@ -56,6 +58,7 @@ export function Canvas({
   onOpenSettings,
   onWatchBranch,
   focus,
+  drafts = false,
 }: {
   onDraft?: () => void
   onBrowseTemplates?: () => void
@@ -67,7 +70,11 @@ export function Canvas({
   onWatchBranch?: () => void
   /** The step to keep in view: the one a panel is about, or that waits. */
   focus?: string
+  /** The assistant is open: the draft that waits in it shows here. */
+  drafts?: boolean
 }) {
+  const waiting = useCanvasDraft()
+  const draft = drafts ? waiting : undefined
   const nodes = useWorkspace((s) => s.nodes)
   const documentId = useWorkspace((s) => s.activeDocumentId)
   const savedDocument = useWorkspace((s) =>
@@ -118,6 +125,14 @@ export function Canvas({
   const chosen = useWorkspace((s) => s.selectedNodeId)
   const [pointed, setPointed] = useState<string | null>(null)
   const active = pointed ?? chosen
+
+  if (draft?.shown)
+    return (
+      <div className="canvas-grid relative h-full">
+        <DraftCanvas turn={draft.turn} libraryId={draft.libraryId} />
+        <DraftBar turn={draft.turn} shown />
+      </div>
+    )
 
   if (nodes.length === 0) {
     return (
@@ -206,6 +221,7 @@ export function Canvas({
         <CanvasToolbar />
         <CanvasView focus={focus} />
       </ReactFlow>
+      {draft && <DraftBar turn={draft.turn} shown={false} />}
       <StepPicker onAskAI={onDraft} />
       <RemovedToast />
     </div>
