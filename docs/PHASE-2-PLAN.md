@@ -1417,6 +1417,9 @@ Added by the owner later on 2026-12-27, about using the assistant:
 - [x] Found on the way: after a save, a step added in the middle could cover the next one on the canvas, and a removed
       step was offered for a test.
 
+- [x] From the owner's try with a real model (gpt-4.1): a correction keeps the rest of the draft, a rule is suggested
+      once, a request for the whole workflow stays so, and the lists of conversations and notes were redone.
+
 Left out: a plan that must be approved before every draft, and more confirmations. Both slow every request to catch a few.
 
 TOON was measured and left out on 2026-12-27. Against JSON without white space it takes 10 to 15% more tokens for four of
