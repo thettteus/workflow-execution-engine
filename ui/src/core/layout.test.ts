@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import type { CanvasEdge, CanvasNode } from './graph'
+import { toGraph, type CanvasEdge, type CanvasNode } from './graph'
 import { arrangeGraph } from './layout'
+import type { Workflow } from './model'
 
 function step(id: string): CanvasNode {
   return {
@@ -14,6 +15,29 @@ function step(id: string): CanvasNode {
 function edge(source: string, target: string): CanvasEdge {
   return { id: `${source}-${target}`, source, target }
 }
+
+describe('a workflow with steps that have a place', () => {
+  const chain = (...ids: string[]) =>
+    ({
+      id: 'w', version: '1', budget: {},
+      nodes: ids.map((id) => ({ id, worker: `${id}@1` })),
+      edges: ids.slice(1).map((to, i) => ({ from: ids[i], to })),
+    }) as unknown as Workflow
+  const places = (graph: ReturnType<typeof toGraph>) =>
+    Object.fromEntries(graph.nodes.map((n) => [n.id, n.position]))
+
+  it('lays all of them out again when a new step would cover one', () => {
+    const before = places(toGraph(chain('read', 'classify')))
+    const after = places(toGraph(chain('read', 'check', 'classify'), before))
+    expect(after.check).toEqual(before.classify)
+    expect(after.classify.x).toBeGreaterThan(after.check.x)
+  })
+
+  it('keeps their places when the new step has room', () => {
+    const own = { read: { x: 3, y: 5 }, classify: { x: 40, y: 700 } }
+    expect(places(toGraph(chain('read', 'classify', 'save'), own))).toMatchObject(own)
+  })
+})
 
 describe('canvas arrangement', () => {
   beforeEach(() => vi.stubGlobal('innerWidth', 1800))
