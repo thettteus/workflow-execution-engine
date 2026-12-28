@@ -1520,6 +1520,10 @@ const Reply = memo(function Reply({
           </ul>
         </section>
       )}
+      {result.unchanged && !result.ask && problems.length === 0 && (
+        // Said by WEE: a model can write that it changed something and return nothing.
+        <small>No draft was made. The workflow is the same.</small>
+      )}
       {result.unchanged ? null : waits ? (
         <section className="assistant-draft" aria-label="Draft">
           <h3>

@@ -104,6 +104,9 @@ func TestProblemsGoBackToTheModel(t *testing.T) {
 	if !strings.Contains(last, `unknown tool "tool"`) {
 		t.Fatalf("third call did not carry the problem back: %q", last)
 	}
+	if !strings.Contains(last, "return all of it again") {
+		t.Fatalf("a new workflow is answered whole: %q", last)
+	}
 }
 
 func TestCheckCatchesTheFeasibilityProblems(t *testing.T) {

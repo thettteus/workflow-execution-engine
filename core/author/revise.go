@@ -91,9 +91,12 @@ func answerSchema(revising bool, step string, look, talks bool) (map[string]any,
 }
 
 // apply returns from with the answer's parts in it, and what is wrong with them.
-// With a step, a part of any other step is refused.
-func (a answer) apply(from Bundle, step string) (Bundle, []string) {
-	var problems, beyond []string
+// With a step, a part of any other step is refused. all is false when a part was
+// left out of the bundle, so the model has to return it again. saved is where the
+// request started: a correction may repeat that a step of it goes.
+func (a answer) apply(saved, from Bundle, step string) (_ Bundle, problems []string, all bool) {
+	var beyond []string
+	all = true
 	b := Bundle{Workflow: from.Workflow, Workers: slices.Clone(from.Workers)}
 	wf := &b.Workflow
 	wf.Nodes, wf.Edges = slices.Clone(wf.Nodes), slices.Clone(wf.Edges)
@@ -134,6 +137,7 @@ func (a answer) apply(from Bundle, step string) (Bundle, []string) {
 			b = b.WithWorker(step, w)
 			wf = &b.Workflow
 		case !used && len(from.Workflow.Nodes) > 0:
+			all = false
 			problems = append(problems, fmt.Sprintf("worker %s: no step uses it; return the step that uses it too", ref(w)))
 		case i >= 0:
 			b.Workers[i] = w
@@ -142,12 +146,16 @@ func (a answer) apply(from Bundle, step string) (Bundle, []string) {
 		}
 	}
 	if len(beyond) > 0 {
+		all = false
 		problems = append(problems, fmt.Sprintf("only the step %q may change, but the answer also changes %s; leave that out. If what the person asked for is there and not in %q, change nothing and say so in \"reply\", with the name of the step to choose", step, strings.Join(beyond, ", "), step))
 	}
 
 	for _, id := range a.RemovedSteps {
 		i := slices.IndexFunc(wf.Nodes, func(n domain.Node) bool { return n.ID == id })
 		if i < 0 {
+			if slices.ContainsFunc(saved.Workflow.Nodes, func(n domain.Node) bool { return n.ID == id }) {
+				continue // the answer before it removed it
+			}
 			problems = append(problems, fmt.Sprintf("removedSteps names %q, which is not a step", id))
 			continue
 		}
@@ -177,7 +185,7 @@ func (a answer) apply(from Bundle, step string) (Bundle, []string) {
 	if a.Workflow.Version != "" {
 		wf.Version = a.Workflow.Version
 	}
-	return b, problems
+	return b, problems, all
 }
 
 func ref(w domain.Worker) string { return w.ID + "@" + w.Version }

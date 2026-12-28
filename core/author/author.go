@@ -249,7 +249,9 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 		return Result{}, err
 	}
 
-	feedback := ""
+	// What a wrong answer adds to the next call: the answer, and what is wrong.
+	var again []model.Message
+	draft := from // what the next answer changes
 	answered := false
 	var looks looking
 	known := looks.again(ctx, req, req.Known)
@@ -266,8 +268,9 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 		// The description is last, where a model weighs it most, and after the part
 		// that repeats.
 		sends := slices.Concat(items, looks.context(looks.left(req, res.Provenance)), []policy.Item{description})
-		msgs := contract.Compile(w, sends, feedback)
+		msgs := contract.Compile(w, sends, "")
 		markReuse(w, msgs, sends, append([]int{workflow, len(items)}, looks.ends(len(items))...))
+		msgs = append(msgs, again...)
 		report(Progress{Kind: ProgressSent, Messages: msgs, Opened: known, Parts: partsOf(msgs, sends)})
 		known = nil
 		resp, err := req.ask(ctx, msgs, report)
@@ -283,7 +286,7 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 		p.CostUSD += cost.Of(req.Model.Provider, req.Model.Model, resp)
 		report(Progress{Kind: ProgressAnswered, InputTokens: p.InputTokens, OutputTokens: p.OutputTokens, CachedTokens: p.CachedTokens, CostUSD: p.CostUSD})
 
-		b, a, problems, err := req.read(w, from, resp)
+		b, a, problems, all, err := req.read(w, from, draft, resp)
 		if err != nil {
 			return res, err
 		}
@@ -311,7 +314,12 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 		if len(problems) == 0 {
 			break
 		}
-		feedback = "- " + strings.Join(problems, "\n- ")
+		// The answer for a new workflow is always the whole of it.
+		all = all && req.revises() != nil
+		again = correct(req, resp, problems, all)
+		if all {
+			draft = *b
+		}
 	}
 	if !answered {
 		return res, errors.New("the request reached its limit before the model answered; ask for something smaller")
@@ -323,6 +331,25 @@ func Draft(ctx context.Context, req Request) (Result, error) {
 		res.Changes = Diff(req.Base, *res.Draft, req.Tools)
 	}
 	return res, nil
+}
+
+// correct asks for an answer without problems. The model sees the one it gave:
+// without it, it returned only the part that was wrong and the rest was lost.
+func correct(req Request, resp model.Response, problems []string, kept bool) []model.Message {
+	rest := `Nothing of that answer is kept, so return all of it again, corrected.`
+	if kept {
+		rest = `The rest of your draft is kept, so return only what corrects it. Write "reply" about the whole draft, not only about this correction.`
+	} else if req.Step != "" {
+		rest += fmt.Sprintf(` Only the step %q can change: when the request needs another part, change nothing and say in "reply" which one.`, req.Step)
+	}
+	var out []model.Message
+	if !resp.Truncated && strings.TrimSpace(resp.Content) != "" {
+		out = append(out, model.Message{Role: model.RoleAssistant, Content: resp.Content})
+	}
+	return append(out, model.Message{
+		Role:    model.RoleUser,
+		Content: "Your answer has these problems:\n- " + strings.Join(problems, "\n- ") + "\n" + rest,
+	})
 }
 
 // partsOf measures a call: the rules and the format of the answer, then each
@@ -380,40 +407,40 @@ func (r Request) ask(ctx context.Context, msgs []model.Message, report func(Prog
 
 const maxOutputTokens = 8192
 
-// read turns one model answer into the bundle it makes of from, with every
+// read turns one model answer into the bundle it makes of draft, with every
 // problem the model or the person has to fix. The bundle is nil when the answer
-// does not have the right format.
-func (r Request) read(w domain.Worker, from Bundle, resp model.Response) (*Bundle, answer, []string, error) {
-	var a answer
+// does not have the right format. from is where the request started, and all says
+// whether the bundle has everything the answer returned.
+func (r Request) read(w domain.Worker, from, draft Bundle, resp model.Response) (_ *Bundle, a answer, problems []string, all bool, err error) {
 	if resp.Truncated {
-		return nil, a, []string{"the answer reached the model's output limit before it was complete; return a shorter one"}, nil
+		return nil, a, []string{"the answer reached the model's output limit before it was complete; return a shorter one"}, false, nil
 	}
 	if err := contract.Enforce(w.Contract, []byte(resp.Content)); err != nil {
 		var v *contract.ViolationError
 		if !errors.As(err, &v) {
-			return nil, a, nil, err
+			return nil, a, nil, false, err
 		}
-		return nil, a, []string{v.Feedback}, nil
+		return nil, a, []string{v.Feedback}, false, nil
 	}
 	if err := json.Unmarshal([]byte(resp.Content), &a); err != nil {
-		return nil, a, []string{err.Error()}, nil
+		return nil, a, []string{err.Error()}, false, nil
 	}
 	if len(a.Look) > 0 {
-		return nil, a, nil, nil
+		return nil, a, nil, false, nil
 	}
 	if a.Ask != nil {
 		// Whatever else it returned waits for the answer.
-		return &from, a, nil, nil
+		return &from, a, nil, true, nil
 	}
-	b, problems := a.apply(from, r.Step)
+	b, problems, all := a.apply(from, draft, r.Step)
 	if same(from, b) && len(problems) == 0 {
 		if strings.TrimSpace(a.Reply) == "" {
 			problems = []string{"the answer is empty: return the parts that change, or answer the person in \"reply\""}
 		}
-		return &b, a, problems, nil
+		return &b, a, problems, all, nil
 	}
 	defaultLists(&b)
-	return &b, a, append(problems, NewProblems(r.Base, b, r.Tools)...), nil
+	return &b, a, append(problems, NewProblems(r.Base, b, r.Tools)...), all, nil
 }
 
 // revises is the bundle the model starts from, nil for a new workflow.

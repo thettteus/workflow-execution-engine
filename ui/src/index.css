@@ -10849,6 +10849,11 @@ select.value-select:not([multiple], [size]) {
   white-space: pre-line;
 }
 
+.assistant-review > small {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
 .assistant-request {
   justify-self: end;
   max-width: 88%;

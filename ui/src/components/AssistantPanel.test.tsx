@@ -561,6 +561,7 @@ describe('AssistantPanel', () => {
     select('classify')
     ask('Add a check after it.')
     expect(await screen.findByText('That needs another step.')).toBeInTheDocument()
+    expect(screen.getByText('No draft was made. The workflow is the same.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Draft' })).not.toBeInTheDocument()
     fireEvent.click(button('Ask for the whole workflow'))
     await waitFor(() => expect(call).toHaveBeenCalledTimes(2))

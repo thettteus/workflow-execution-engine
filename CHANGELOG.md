@@ -215,6 +215,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- The assistant no longer loses a draft when WEE finds a problem in it. The model now sees its own answer and corrects it.
+  Before, only the correction was left, so a request for a new step could end with no draft and an answer that said
+  otherwise. When no draft was made, the conversation now says so.
 - A step that the assistant added between two others could land on top of the next one on the canvas after you saved.
 - Cost limits work with the current models of OpenAI and Anthropic. Most of them had no price in WEE, so they counted as
   $0 and a limit in dollars never stopped them. Long prompts and names with a date are priced too, and Claude Sonnet 5
