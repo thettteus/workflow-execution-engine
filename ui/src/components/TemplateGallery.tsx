@@ -1,26 +1,25 @@
 import { useEffect, useId, useState } from 'react'
 
-import {
-  fetchLibrary,
-  importTemplate,
-} from '../liveClient'
+import { fetchLibrary } from '../liveClient'
 import type { LibraryEntry, Template } from '../core/audit'
 import { inputLabel, workflowLabel } from '../core/labels'
 import { useLive } from '../liveStore'
-import { useWorkspace } from '../store'
-import { libraryChanged, openLibraryDocument } from '../workspacePersistence'
+import { openLibraryDocument, openTemplate } from '../workspacePersistence'
 import { toolIcon, type StepIconName } from '../core/steps'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 import { Icon } from './Icon'
 
 const starterOrder: Record<string, number> = {
-  'pr-review': 0,
-  'change-risk': 1,
-  'issue-triage': 2,
+  'first-review': 0,
+  'pr-review': 1,
+  'change-risk': 2,
+  'issue-triage': 3,
 }
 
 const templateDescriptions: Record<string, string> = {
+  'first-review':
+    'Review a small change that comes with the example. It needs nothing but a model.',
   'pr-review':
     'Review a public GitHub pull request and get prioritized findings.',
   'test-generator': 'Draft a test file for a public GitHub source file.',
@@ -55,7 +54,6 @@ export function TemplateGallery({
   const templatesError = useLive((s) => s.templatesError)
   const loadTemplates = useLive((s) => s.loadTemplates)
   const serverUrl = useLive((s) => s.serverUrl)
-  const importText = useWorkspace((s) => s.importText)
   const [view, setView] = useState<'templates' | 'advanced' | 'saved'>(
     'templates',
   )
@@ -96,7 +94,7 @@ export function TemplateGallery({
   if (!open) return null
   const starters = templates
     .filter((template) => !template.writeCapable)
-    .sort((a, b) => (starterOrder[a.name] ?? 3) - (starterOrder[b.name] ?? 3))
+    .sort((a, b) => (starterOrder[a.name] ?? 4) - (starterOrder[b.name] ?? 4))
 
   const advanced = templates.filter((template) => template.writeCapable)
   const savedMatches =
@@ -139,19 +137,9 @@ export function TemplateGallery({
   }
 
   function pick(template: Template) {
-    void openWorkflow(`template:${template.name}`, async () => {
-      const { workflowPath, workflow, libraryId, entry } = await importTemplate(
-        serverUrl,
-        template.name,
-      )
-      if (libraryId)
-        importText(JSON.stringify(workflow), 'json', workflowPath, entry ?? {
-          id: libraryId,
-          name: template.name,
-        })
-      else importText(JSON.stringify(workflow), 'json', workflowPath)
-      if (libraryId) libraryChanged()
-    })
+    void openWorkflow(`template:${template.name}`, () =>
+      openTemplate(serverUrl, template.name),
+    )
   }
 
   function openSaved(item: LibraryEntry) {

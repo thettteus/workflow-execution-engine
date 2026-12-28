@@ -13,6 +13,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/registry"
+	"github.com/thettteus/workflow-execution-engine/core/replay"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
 	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
@@ -194,7 +195,7 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 // TestPublishedTemplateCatalog verifies the starter workflows and the explicit advanced template (REQ-UI-36).
 func TestPublishedTemplateCatalog(t *testing.T) {
 	expected := map[string]bool{
-		"change-risk": false, "issue-triage": false, "pr-review": false,
+		"change-risk": false, "first-review": false, "issue-triage": false, "pr-review": false,
 		"pr-review-autofix": true,
 	}
 	entries, err := filepath.Glob("templates/*.tar")
@@ -629,4 +630,29 @@ func mustHash(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return h
+}
+
+// TestTheRecordedRunIsOfItsTemplate: the run that plays without a model is one of
+// the workflow the gallery opens, and it carries nothing of the computer that
+// recorded it (REQ-UI-27).
+func TestTheRecordedRunIsOfItsTemplate(t *testing.T) {
+	const fix = "record it again: examples/first-review/README.md"
+	archive := readFile(t, "first-review/recorded.tar")
+	run, err := replay.ReadBundle(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mustHash(t, run.Workflow) != mustHash(t, readWorkflow(t, "first-review/workflow.yaml")) {
+		t.Errorf("the workflow changed after the recording; %s", fix)
+	}
+	for _, w := range run.Workers {
+		now := readWorker(t, "first-review/"+w.ID+".worker.yaml")
+		now.Model = w.Model // the recording may use another model
+		if mustHash(t, w) != mustHash(t, now) {
+			t.Errorf("%s changed after the recording; %s", w.ID, fix)
+		}
+	}
+	if private := regexp.MustCompile(`/Users/|/home/|[\w.]+@[\w-]+\.[a-z]{2,}`).Find(archive); private != nil {
+		t.Errorf("the recording has %q", private)
+	}
 }

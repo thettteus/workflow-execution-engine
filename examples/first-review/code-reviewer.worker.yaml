@@ -1,0 +1,58 @@
+id: code-reviewer
+version: 1.0.0
+objective: Review a small change and return only the problems it really has.
+constraints:
+  - Judge only what the change shows. Do not guess about code that is not in it.
+  - Compare each removed line with the one that takes its place. Look for a result that changed and for a value that can now be missing.
+  - Return no issue when nothing is wrong.
+tools: []
+contextPolicy:
+  mode: artifacts
+  params:
+    artifacts: [read-change]
+contract:
+  goal: Say whether this change can go in, and what has to be corrected first.
+  rules:
+    - Return at most three issues, the worst first. Most small changes have one or none. Never report the same line twice.
+    - Every issue has the file, the wrong line as it is there, without the "+", and one sentence that says what result it gives and what it should give.
+    - Use request-changes when an issue is critical or major, and approve when there is none.
+  successCriteria:
+    - A line that gives a wrong result is found.
+    - Every issue is about a line the change adds.
+  maxRetries: 1
+  outputSchema:
+    type: object
+    additionalProperties: false
+    required: [verdict, score, issues]
+    properties:
+      verdict:
+        enum: [approve, request-changes, comment]
+      score:
+        type: integer
+        minimum: 0
+        maximum: 100
+      issues:
+        type: array
+        maxItems: 3
+        items:
+          type: object
+          additionalProperties: false
+          required: [severity, file, snippet, message]
+          properties:
+            severity:
+              enum: [critical, major, minor, nit]
+            file:
+              type: string
+              maxLength: 200
+            snippet:
+              type: string
+              maxLength: 400
+            message:
+              type: string
+              maxLength: 240
+model:
+  provider: openai
+  model: gpt-4o-mini
+  params:
+    temperature: 0
+    max_tokens: 900

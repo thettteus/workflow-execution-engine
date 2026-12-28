@@ -25,6 +25,7 @@ export function RunControls({ brief = false }: { brief?: boolean }) {
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
   const serverUrl = useLive((s) => s.serverUrl)
+  const recorded = useLive((s) => s.recorded)
   const lastEventAt = useLive((s) => s.lastEventAt)
   const cancel = useLive((s) => s.cancel)
   const retry = useLive((s) => s.retry)
@@ -57,6 +58,21 @@ export function RunControls({ brief = false }: { brief?: boolean }) {
   }
 
   if (!execId) return null
+  // The server has no such run, so there is nothing else to do with it.
+  if (recorded)
+    return (
+      recorded.skip && (
+        <button
+          type="button"
+          className="btn shrink-0"
+          onClick={recorded.skip}
+          title="Show the rest of the recording at once"
+        >
+          <Icon name="resume" />
+          Skip
+        </button>
+      )
+    )
 
   const cacheStatus = cacheAction?.run === execId ? cacheAction.state : null
   const idleMs = connected && lastEventAt ? now - lastEventAt : 0

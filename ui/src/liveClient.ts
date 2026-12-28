@@ -173,6 +173,12 @@ export async function fetchTemplates(baseUrl: string): Promise<Template[]> {
   return requestJSON(baseUrl, 'GET', '/api/templates')
 }
 
+/** fetchRecording GETs the recorded run of a template, which the server checks
+ *  first. It has the shape of a run's audit, but the server has no such run. */
+export async function fetchRecording(baseUrl: string, name: string): Promise<Audit> {
+  return requestJSON(baseUrl, 'GET', `/api/templates/${encodeURIComponent(name)}/recording`)
+}
+
 /** importTemplate POSTs /api/templates/{name}/import: unpacks the bundle under
  *  the server workspace state dir and returns a workflow path POST /api/run can
  *  resolve, plus the workflow itself. */

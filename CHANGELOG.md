@@ -9,6 +9,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- Try WEE in the browser, from a link in the README. It opens in a temporary computer of your own GitHub account.
+- **Watch a recorded run** on the first screen when no model is set up. It plays a real run at the pace it had, and
+  nothing runs.
+- **First Review**, a template that comes with a small project to try. It needs no repository and publishes nothing.
+- `wee serve --public-url`, for a server behind a forwarded port. The port must stay private, because WEE has no login.
 - The lists of conversations and notes are easier to read. Conversations go by day, with the last request, the changes
   saved and the drafts that wait, and a search marks the words it found. Notes start from examples, say how many tokens
   they add to each request, and come back with **Undo** after you delete one.
@@ -27,10 +32,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Test a step the assistant changed, right after you save the draft. The step runs alone, with what the steps before it
   returned in an earlier run, under the same limits and approvals as any run. The assistant then reads the result and
   corrects the step if it is wrong. Nothing runs until you press **Test**, and a test does not count in the run list, the
-  charts or the evaluations ([ADR 0022](docs/adr/0022-step-test-runs.md), proposed).
+  charts or the evaluations ([ADR 0022](docs/adr/0022-step-test-runs.md)).
 - Conversations with the assistant stay in the project and not in the browser. Search them, name them and delete them.
   Two windows no longer overwrite each other
-  ([ADR 0033](docs/adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed).
+  ([ADR 0033](docs/adr/0033-the-assistant-keeps-its-history-in-the-project.md)).
 - **Notes of the project** hold in every conversation, such as "labels are in Portuguese". The assistant can suggest one,
   and only you keep it.
 - Move inside a conversation: from request to request (Alt or Option with the arrows), to the draft and to the end. Steps,
@@ -40,7 +45,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - The assistant can look before it answers. With **Can look at the project** on, it opens files, the changes not
   committed and past runs of the workflow, up to a limit, and shows each thing it opened or was refused. The switch is
   off at the start and is kept for each project and model provider. It never opens files that usually hold secrets
-  ([ADR 0032](docs/adr/0032-the-assistant-may-look.md), proposed).
+  ([ADR 0032](docs/adr/0032-the-assistant-may-look.md)).
 - A step that failed offers **Resume from here** and **Fix with AI** where it shows the error. The second writes the
   request in the assistant, with the reason, for you to read and send. A step you changed after the run says that only
   a new run uses the change.

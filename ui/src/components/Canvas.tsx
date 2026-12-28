@@ -20,6 +20,7 @@ import {
   viewWithStep,
   wholeWorkflow,
 } from '../core/canvas'
+import type { Template } from '../core/audit'
 import { useCanvasDraft } from '../canvasDraft'
 import { useLive } from '../liveStore'
 import { useLocalModels } from '../modelSelection'
@@ -33,7 +34,7 @@ import { impliedEdges, routeEdges } from '../core/route'
 import { arrangeSteps, editSession, sessionOf } from '../sessions'
 import { useWorkspace } from '../store'
 import { usePointedStep, useWatchedRun } from '../watchedRun'
-import { createFirstStepWorkflow } from '../workspacePersistence'
+import { createFirstStepWorkflow, watchRecording } from '../workspacePersistence'
 import { DraftBar, DraftCanvas } from './DraftCanvas'
 import { PlusIcon, StepEdge } from './StepEdge'
 import { StepIcon } from './StepIcon'
@@ -260,12 +261,21 @@ function Welcome({
     Object.values(keys ?? {}).some((key) => key.set) ||
     discovery.servers.some((item) => item.models.length > 0)
   const checking = !keys && discovery.status === 'searching'
+  const loadTemplates = useLive((s) => s.loadTemplates)
+  const offerRecording =
+    keys !== null && discovery.status !== 'searching' && !modelReady
+  const demo = useLive((s) =>
+    offerRecording ? s.templates.find((template) => template.recorded) : undefined,
+  )
+  useEffect(() => {
+    if (offerRecording) void loadTemplates()
+  }, [offerRecording, server, loadTemplates])
   const [pending, setPending] = useState('')
   const [error, setError] = useState('')
 
   async function addFirstStep(choice: StepAction) {
     if (pending) return
-    setPending(choice.label)
+    setPending('Saving workflow…')
     setError('')
     try {
       const workspace = useWorkspace.getState()
@@ -297,6 +307,20 @@ function Welcome({
     }
   }
 
+  async function watchDemo(template: Template) {
+    setPending('Opening the recorded run…')
+    setError('')
+    try {
+      await watchRecording(server, template)
+    } catch (problem) {
+      setError(
+        problem instanceof Error ? problem.message : 'Could not open the recorded run.',
+      )
+    } finally {
+      setPending('')
+    }
+  }
+
   return (
     <div className="canvas-grid welcome-canvas">
       <section className="welcome-layout" aria-labelledby="welcome-title">
@@ -319,10 +343,21 @@ function Welcome({
             of each run.
           </p>
           <div className="welcome-actions">
-            {onDraft && (
+            {demo && (
               <button
                 type="button"
                 className="btn btn-primary"
+                onClick={() => void watchDemo(demo)}
+                disabled={Boolean(pending)}
+              >
+                <Icon name="play" />
+                Watch a recorded run
+              </button>
+            )}
+            {onDraft && (
+              <button
+                type="button"
+                className={demo ? 'btn' : 'btn btn-primary'}
                 onClick={onDraft}
                 disabled={!server.trim()}
               >
@@ -388,7 +423,7 @@ function Welcome({
               </li>
             ))}
           </ul>
-          {pending && <p role="status">Saving workflow…</p>}
+          {pending && <p role="status">{pending}</p>}
           {error && <p role="alert">{error}</p>}
           {onOpenSettings && (!server || (!checking && !modelReady)) && (
             <button

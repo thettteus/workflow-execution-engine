@@ -132,6 +132,64 @@ describe('liveStore', () => {
     expect(store.getState().activeTabId).toBeNull()
   })
 
+  it('plays a recording at its pace, and gives each output when its step ends (REQ-UI-27)', () => {
+    vi.useFakeTimers()
+    try {
+      const { deps } = fakeDeps()
+      const store = createLiveStore(deps)
+      const now = Date.now()
+      const event = (type: WFEvent['type'], s: number, nodeId?: string): WFEvent => ({
+        type,
+        nodeId,
+        executionId: 'old',
+        prevHash: '',
+        timestamp: `2026-12-01T10:00:0${s}.000Z`,
+        payload: type === 'WorkerFinished' ? { provider: 'p', model: 'm' } : {},
+      })
+      const recording: Audit = {
+        ...fakeAudit('old'),
+        events: [
+          event('ExecutionStarted', 0),
+          event('WorkerStarted', 0, 'a'),
+          event('WorkerFinished', 4, 'a'),
+          event('ExecutionFinished', 5),
+        ],
+        nodes: { a: { state: 'succeeded', content: 'e30=' } },
+      }
+      recording.workflow.nodes = [{ id: 'a', worker: 'a@1.0.0' }]
+      recording.events[3].payload = { state: 'succeeded' }
+
+      const id = store.getState().play(recording, 'demo.yaml')
+      const shown = () => store.getState()
+      expect(id).not.toBe('old')
+      expect(shown().live.startedAt).toBe(now)
+      vi.advanceTimersByTime(3999)
+      expect(shown().live.nodes.a.status).toBe('running')
+      expect(shown().audit?.nodes).toEqual({})
+      vi.advanceTimersByTime(1)
+      expect(shown().live.nodes.a.status).toBe('succeeded')
+      expect(shown().audit?.nodes.a).toBeDefined()
+      expect(shown().connected).toBe(true)
+      vi.advanceTimersByTime(1000)
+      expect(shown().live.state).toBe('succeeded')
+      expect(shown().connected).toBe(false)
+      expect(shown().recorded).toEqual({ at: '2026-12-01T10:00:00.000Z' })
+
+      store.getState().play(recording, 'demo.yaml')
+      expect(shown().tabs).toHaveLength(1)
+      shown().recorded?.skip?.()
+      expect(shown().live.state).toBe('succeeded')
+
+      store.getState().play(recording, 'demo.yaml')
+      store.getState().closeTab(id)
+      expect(vi.getTimerCount()).toBe(0)
+      expect(deps.watchExecution).not.toHaveBeenCalled()
+      expect(deps.fetchAudit).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('requestChanges sends the feedback and watches the revision', async () => {
     const { deps } = fakeDeps()
     const store = createLiveStore(deps)

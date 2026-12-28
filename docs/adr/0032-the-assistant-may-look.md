@@ -1,7 +1,7 @@
 # ADR 0032: The assistant may look at the project, with permission
 
-- **Status:** Proposed
-- **Date:** 2026-12-26, changed on 2026-12-27 before it was accepted
+- **Status:** Accepted
+- **Date:** 2026-12-26, changed on 2026-12-27 before it was accepted on 2026-12-28
 
 ## Context
 

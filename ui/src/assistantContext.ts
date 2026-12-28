@@ -57,7 +57,9 @@ export interface OnScreen {
  *  use. */
 export function useOnScreen(): OnScreen {
   const nodes = useWorkspace(useShallow((s) => s.nodes.map((n) => n.data.node)))
-  const ownRun = useWatchedRun()
+  // A recording says nothing about the person's own workflow.
+  const recorded = useLive((s) => Boolean(s.recorded))
+  const ownRun = useWatchedRun() && !recorded
   const live = useLive((s) => s.live)
   const audit = useLive((s) => s.audit)
   const server = useLive((s) => s.serverUrl)

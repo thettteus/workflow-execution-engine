@@ -1289,7 +1289,7 @@ func TestIsLoopbackHostAndAddr(t *testing.T) {
 			t.Errorf("isLoopbackAddr(%q) = %v, want %v", addr, got, want)
 		}
 	}
-	h := withLoopbackHost(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	h := withLoopbackHost(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }), "")
 	for host, want := range map[string]int{"127.0.0.1:7676": http.StatusOK, "localhost:7676": http.StatusOK, "rebound.evil.example:7676": http.StatusMisdirectedRequest} {
 		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 		req.Host = host
@@ -1310,5 +1310,96 @@ func TestSummarizeCountsFailureSpend(t *testing.T) {
 	})
 	if sum.SpentTokens != 35 || sum.SpentCostUSD < 0.0399 || sum.SpentCostUSD > 0.0401 {
 		t.Errorf("summary spend = $%v / %d tok, want $0.04 / 35 tok", sum.SpentCostUSD, sum.SpentTokens)
+	}
+}
+
+// The recorded run of a template plays without a model, and no list of runs has
+// it (REQ-UI-27). An import of that template brings its own copy of the project.
+func TestTheRecordedRunOfATemplate(t *testing.T) {
+	s, dir := fastServerWithTemplates(t, "../../examples/templates")
+	h := s.Handler()
+	get := func(method, path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w
+	}
+
+	var templates []Template
+	if err := json.Unmarshal(get("GET", "/api/templates").Body.Bytes(), &templates); err != nil {
+		t.Fatal(err)
+	}
+	for _, tpl := range templates {
+		if tpl.Recorded != (tpl.Name == "first-review") {
+			t.Errorf("%s: recorded = %t", tpl.Name, tpl.Recorded)
+		}
+	}
+
+	var run Audit
+	if err := json.Unmarshal(get("GET", "/api/templates/first-review/recording").Body.Bytes(), &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.State != "succeeded" || len(run.Nodes) != 3 || len(run.Nodes["write-comment"].Content) == 0 {
+		t.Fatalf("recording = %+v", run)
+	}
+	if list := strings.TrimSpace(get("GET", "/api/executions").Body.String()); list != "[]" {
+		t.Errorf("the recording is among the runs: %s", list)
+	}
+	if code := get("GET", "/api/executions/"+run.ExecutionID).Code; code != http.StatusNotFound {
+		t.Errorf("the workspace has the recording: %d", code)
+	}
+	for _, name := range []string{"pr-review", "nothing", "..%2Ffirst-review"} {
+		if code := get("GET", "/api/templates/"+name+"/recording").Code; code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+
+	var made importTemplateResponse
+	if err := json.Unmarshal(get("POST", "/api/templates/first-review/import").Body.Bytes(), &made); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.Dir(made.WorkflowPath), "project/changes/discount.diff")); err != nil {
+		t.Error(err)
+	}
+}
+
+// A forwarded port reaches the server by an address that is not loopback. Only
+// the one that whoever started it named may use the API.
+func TestPublicURLOpensOneAddress(t *testing.T) {
+	const own = "https://name-7676.app.github.dev"
+	s := New(Config{Workspace: t.TempDir(), PublicURL: own + "/"})
+	h := withLoopbackHost(s.Handler(), s.publicURL)
+	for _, c := range []struct {
+		host, origin string
+		want         int
+	}{
+		{"localhost:7676", own, http.StatusOK},
+		{"name-7676.app.github.dev", own, http.StatusOK},
+		{"localhost:7676", "http://localhost:7676", http.StatusOK},
+		{"localhost:7676", "https://other-7676.app.github.dev", http.StatusForbidden},
+		{"localhost:7676", "http://name-7676.app.github.dev", http.StatusForbidden},
+		{"other-7676.app.github.dev", "", http.StatusMisdirectedRequest},
+	} {
+		r := httptest.NewRequest("GET", "/healthz", nil)
+		r.Host = c.host
+		if c.origin != "" {
+			r.Header.Set("Origin", c.origin)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("host %s, origin %q: %d, want %d", c.host, c.origin, w.Code, c.want)
+		}
+	}
+
+	ts := httptest.NewServer(h)
+	defer ts.Close()
+	for origin, ok := range map[string]bool{own: true, "https://other-7676.app.github.dev": false} {
+		conn, _, err := websocket.Dial(context.Background(), ts.URL+"/api/executions/none/events", &websocket.DialOptions{HTTPHeader: http.Header{"Origin": {origin}}})
+		if (err == nil) != ok {
+			t.Errorf("stream from %s: %v", origin, err)
+		}
+		if conn != nil {
+			_ = conn.CloseNow()
+		}
 	}
 }

@@ -47,6 +47,8 @@ export interface Template {
   expectedCostUsd: number
   expectedDurationMs: number
   inputs: TemplateInput[]
+  /** A recorded run of it can be played (REQ-UI-27). */
+  recorded?: boolean
 }
 
 /** TemplateInput mirrors core/registry.TemplateInput — one declared workflow

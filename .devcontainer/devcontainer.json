@@ -1,0 +1,19 @@
+{
+  // The place to try WEE in the browser (M2.25): "Try it in the browser" in README.md.
+  "name": "WEE",
+  "image": "mcr.microsoft.com/devcontainers/go:2-1.26-bookworm",
+  "features": {
+    // The versions the UI checks use on GitHub, or newer.
+    "ghcr.io/devcontainers/features/node:2": { "version": "22", "pnpmVersion": "10" }
+  },
+  "onCreateCommand": {
+    "app": "pnpm --dir ui install --frozen-lockfile && pnpm --dir ui build",
+    "server": "go build -o wee ./cli"
+  },
+  "postStartCommand": "bash .devcontainer/start.sh",
+  // A port is private unless its owner opens it: only the person's own account gets in.
+  "forwardPorts": [7676],
+  "portsAttributes": {
+    "7676": { "label": "WEE", "onAutoForward": "openBrowserOnce" }
+  }
+}

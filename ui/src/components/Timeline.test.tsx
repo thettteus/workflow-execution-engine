@@ -15,6 +15,7 @@ afterEach(() => {
     live: emptyLive(),
     audit: null,
     connected: false,
+    recorded: undefined,
     retry: originalRetry,
     reexecute: originalReexecute,
   })
@@ -45,6 +46,18 @@ describe('Timeline run controls', () => {
     fireEvent.keyDown(step, { key: 'Escape' })
     expect(screen.queryByRole('region', { name: 'Recorded step output' })).not.toBeInTheDocument()
     expect(step).toHaveFocus()
+  })
+
+  it('says that a recording is one, open or closed (REQ-UI-27)', () => {
+    useLive.setState({
+      live: { ...emptyLive(['one']), executionId: 'recorded-1', state: 'succeeded' },
+      recorded: { at: '2026-12-01T10:00:00Z' },
+    })
+    const { rerender } = render(<Timeline onToggleCollapsed={() => {}} />)
+    expect(screen.getByText('This is a recording. Nothing runs now.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Re-run' })).not.toBeInTheDocument()
+    rerender(<Timeline collapsed onToggleCollapsed={() => {}} />)
+    expect(screen.getByRole('button', { name: /Recorded run: Succeeded/ })).toBeInTheDocument()
   })
 
   it('switches to the output of another step in one press', () => {

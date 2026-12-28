@@ -333,8 +333,13 @@ call. A demo execution shall pass event-log verification, carry no secret, and b
 evaluation cohorts, and dataset exports.
 - **Rationale:** the fastest path to understanding the product should not require an API key or spend.
   Replay of recorded executions already exists in the engine; the demo reuses it.
-- **Planned for:** M2.25. **Acceptance:** on a fresh workspace with no connections, the demo plays to
+- The server shall check the recording before it plays. The recording shall not become a run of the server, notify
+  anyone or go to the assistant as the last run. The person can skip to its end.
+- **Delivered by:** M2.25. **Acceptance:** on a fresh workspace with no connections, the demo plays to
   completion, its log verifies, and no outbound request is made.
+- **Verified by:** `replay.TestReadBundleRefusesWhatWasChanged`, `server.TestTheRecordedRunOfATemplate`,
+  `examples.TestTheRecordedRunIsOfItsTemplate`, `RecordedRun.test.tsx`, `liveStore.test.ts`, `RunControls.test.tsx`,
+  `Timeline.test.tsx`, `NotificationCenter.test.tsx`.
 
 ### REQ-UI-28 — Workflow library
 The UI shall list the saved workflows with name, version, last-run status, and last change, with search. It
@@ -457,9 +462,9 @@ pasted link points to, and say next to **Run** what is still missing.
 - **Verified by:** `RunInputsModal.test.tsx`.
 
 ### REQ-UI-36 — Clear workspace tabs and curated templates
-The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show three read-only starters: PR Review, Change Risk, and Issue Triage. The UI shall list PR Review Autofix separately as an advanced
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four read-only starters: First Review, PR Review, Change Risk, and Issue Triage. The UI shall list PR Review Autofix separately as an advanced
 template and explain its approval checkpoints before a run starts.
-- **Delivered by:** M2.21; starters set by REQ-ROUTE-17 in M2.17.
+- **Delivered by:** M2.21; starters set by REQ-ROUTE-17 in M2.17, and First Review added in M2.25.
 - **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.
 
 ### REQ-UI-37 — Direct step editing on the canvas
@@ -870,3 +875,12 @@ cost limit. When the test finishes, the UI shall show its output in the step out
 link to its record.
 - **Planned for:** the backlog (UX1.3), after ADR 0022 is accepted. The assistant offers the same test for the steps of
   a draft it saved (REQ-AUTHOR-17, M2.23).
+
+### REQ-UI-71 — Try it in the browser
+A link in the README shall open a temporary environment in the person's own account, with WEE built, running and offering an
+example that needs no repository, no GitHub access and publishes nothing. Without a model the person can watch the recorded
+run (REQ-UI-27). The environment shall leave its address private (REQ-CTRL-13), and shall not give the steps the repository
+token it receives. WEE shall host nothing.
+- **Rationale:** installing a tool to find out whether it is useful is the largest cost of trying it.
+- **Planned for:** M2.25. **Acceptance:** a person who never saw WEE goes from the link to a finished run without help and
+  without a key.

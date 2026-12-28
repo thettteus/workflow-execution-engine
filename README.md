@@ -10,7 +10,7 @@ WEE is an open-source, local-first platform for creating, running, observing, ev
 
 Today you can use local or hosted models. Start from a template or build a workflow from AI steps and tools. Set limits on tokens, cost, and duration, then inspect what each step used and produced.
 
-[Run your first workflow](#run-your-first-workflow) · [Roadmap](docs/ROADMAP.md)
+[Try it in the browser](#try-it-in-the-browser) · [Run your first workflow](#run-your-first-workflow) · [Roadmap](docs/ROADMAP.md)
 
 ![The wee editor home: start a workflow from a template or add a first step](docs/images/wee-home.png)
 
@@ -42,6 +42,20 @@ Today you can use local or hosted models. Start from a template or build a workf
 
 [Glossary](docs/glossary.md) · [Evidence matrix](docs/EVIDENCE-MATRIX.md) · [Full roadmap](docs/ROADMAP.md)
 
+## Try it in the browser
+
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/thettteus/workflow-execution-engine?quickstart=1)
+
+This opens WEE in a temporary computer of your own GitHub account, with nothing to install. Personal accounts have
+[free hours every month](https://docs.github.com/en/billing/concepts/product-billing/github-codespaces), and this uses yours,
+so delete it when you finish. The first start takes a few minutes. If no page opens then, choose **WEE** in the **Ports** tab.
+
+- **Without a model:** choose **Watch a recorded run** to see a real run step by step.
+- **With a model key:** open **First Review**, click **Run**, then follow [its short guide](examples/first-review/README.md)
+  to make it fail, correct it and compare the runs. It publishes nothing.
+
+Keep the port private, as it is at the start. WEE has no login, so a public port gives anyone your runs and your key's credit.
+
 ## Run your first workflow
 
 From the repository root, start the web app.
@@ -64,10 +78,11 @@ For local inference, start your model server and load a model before opening **R
 - **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
 - **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 
-## Three starter workflows
+## Four starter workflows
 
 | Workflow | Input | Result |
 | --- | --- | --- |
+| [First Review](examples/first-review) | None: it comes with a small change | Review findings and a comment |
 | [PR Review](examples/pr-review) | Public GitHub PR URL | Review verdict and findings |
 | [Change Risk](examples/change-risk) | Public GitHub Compare API URL | Risk report and suggested actions |
 | [Issue Triage](examples/issue-triage) | Public GitHub issue URL | One type: bug, feature, docs, or other |

@@ -95,6 +95,7 @@ type Server struct {
 	dir           string
 	templatesDir  string
 	uiDir         string
+	publicURL     string
 	assemble      Assembler
 	toolAccess    func(ref string) (ToolAccess, error)
 	newID         func(workflowID string) string
@@ -139,6 +140,10 @@ type Config struct {
 	// UIDir, when set, serves a built UI from this directory at /. API routes
 	// remain under /api and /healthz; unknown UI paths fall back to index.html.
 	UIDir string
+	// PublicURL is the one address besides loopback that a browser reaches this
+	// server by, such as a forwarded port: "https://host". Whoever runs the
+	// server names it; "" means loopback only.
+	PublicURL string
 	// GitHubAPI is the API root branch watches poll; "" means api.github.com.
 	GitHubAPI string
 	// EvalProviders lets the workspace start evaluations (REQ-ROUTE-13); nil
@@ -200,6 +205,7 @@ func New(cfg Config) *Server {
 		dir:           dir,
 		templatesDir:  cfg.TemplatesDir,
 		uiDir:         cfg.UIDir,
+		publicURL:     strings.TrimSuffix(cfg.PublicURL, "/"),
 		assemble:      cfg.Assemble,
 		newID:         cfg.NewID,
 		defaultCache:  cfg.DefaultCache,
@@ -236,6 +242,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/models/local", s.handleLocalModels)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
+	s.mux.HandleFunc("GET /api/templates/{name}/recording", s.handleTemplateRecording)
 	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
 	s.mux.HandleFunc("POST /api/workflows", s.handleLibraryCreate)
 	s.mux.HandleFunc("GET /api/workflows/{id}", s.handleLibraryGet)
@@ -289,14 +296,14 @@ func New(cfg Config) *Server {
 // Handler returns the HTTP handler, wrapped in the origin policy (withCORS) that
 // lets the local UI — the Vite dev server on another loopback port, or the
 // --ui-dir build on this same origin — call it, and refuses every other origin.
-func (s *Server) Handler() http.Handler { return withCORS(s.mux) }
+func (s *Server) Handler() http.Handler { return withCORS(s.mux, s.publicURL) }
 
 // ListenAndServe runs the server until the process exits. No write timeout is
 // set: the live WebSocket connection is deliberately long-lived.
 func (s *Server) ListenAndServe(addr string) error {
 	h := s.Handler()
 	if isLoopbackAddr(addr) {
-		h = withLoopbackHost(h)
+		h = withLoopbackHost(h, s.publicURL)
 	}
 	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 10 * time.Second}
 	ln, err := net.Listen("tcp", addr)
@@ -411,7 +418,7 @@ func (s *Server) handleAudit(w http.ResponseWriter, r *http.Request) {
 // headers withCORS sets have no effect on the upgrade itself. With ?words=1 the
 // stream also carries stepWriting frames, which are not events.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: loopbackOriginPatterns})
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{OriginPatterns: s.originPatterns()})
 	if err != nil {
 		return // Accept already wrote the appropriate HTTP error response
 	}
@@ -640,6 +647,8 @@ type Template struct {
 	Version             string   `json:"version"`
 	NodeCount           int      `json:"nodeCount"`
 	RequiredConnections []string `json:"requiredConnections"`
+	// Recorded says that a recorded run of it can be played (REQ-UI-27).
+	Recorded bool `json:"recorded"`
 	registry.TemplateFacts
 }
 
@@ -676,10 +685,43 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, _ *http.Request) {
 			Version:             wf.Version,
 			NodeCount:           len(wf.Nodes),
 			RequiredConnections: requiredModelConnections(reg.Workers(wf)),
+			Recorded:            s.hasRecording(strings.TrimSuffix(e.Name(), ".tar")),
 			TemplateFacts:       registry.DeriveTemplateFacts(wf),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// recordingPath is where a template's recorded run is: beside its wee.yaml.
+func (s *Server) recordingPath(name string) string {
+	return filepath.Join(filepath.Dir(s.templatesDir), name, "recorded.tar")
+}
+
+func (s *Server) hasRecording(name string) bool {
+	_, err := os.Stat(s.recordingPath(name))
+	return err == nil
+}
+
+// handleTemplateRecording returns the recorded run of a template as an audit.
+// It is read from its bundle each time and never enters the workspace, so no
+// list of runs, metric, evaluation or dataset can count it (REQ-UI-27).
+func (s *Server) handleTemplateRecording(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if s.templatesDir == "" || !filepath.IsLocal(name) || filepath.Base(name) != name {
+		http.Error(w, "unknown template", http.StatusNotFound)
+		return
+	}
+	data, err := os.ReadFile(s.recordingPath(name))
+	if err != nil {
+		http.Error(w, "this template has no recorded run", http.StatusNotFound)
+		return
+	}
+	tl, err := replay.ReadBundle(data)
+	if err != nil {
+		http.Error(w, "the recorded run cannot be trusted: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, Audit{Timeline: tl, State: summarize(tl.ExecutionID, tl.Events).State})
 }
 
 func requiredModelConnections(workers map[string]domain.Worker) []string {
@@ -793,10 +835,17 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 // workflow directory when the examples tree provides one. The registry bundle
 // itself intentionally contains only versioned definitions, but a runnable
 // template also needs its deny-first tool allowlists (for example
-// pr-review-autofix's api.github.com HTTP allowlist).
+// pr-review-autofix's api.github.com HTTP allowlist). A template that works on
+// files brings them in a project folder, so each import has a copy to change.
 func (s *Server) copyTemplateConfig(name, destDir string) error {
-	src := filepath.Join(filepath.Dir(s.templatesDir), name, "wee.yaml")
-	data, err := os.ReadFile(src)
+	example := filepath.Join(filepath.Dir(s.templatesDir), name)
+	project := filepath.Join(example, "project")
+	if info, err := os.Stat(project); err == nil && info.IsDir() {
+		if err := os.CopyFS(filepath.Join(destDir, "project"), os.DirFS(project)); err != nil {
+			return err
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(example, "wee.yaml"))
 	switch {
 	case err == nil:
 		return os.WriteFile(filepath.Join(destDir, "wee.yaml"), data, 0o644)
@@ -1182,6 +1231,13 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // Origin's host[:port]) for a UI served from a loopback address.
 var loopbackOriginPatterns = []string{"localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", `\[::1\]`, `\[::1\]:*`}
 
+func (s *Server) originPatterns() []string {
+	if s.publicURL == "" {
+		return loopbackOriginPatterns
+	}
+	return append(slices.Clone(loopbackOriginPatterns), s.publicURL)
+}
+
 // withCORS is the control plane's origin policy. The API has no authentication
 // yet (M2.7), so a browser origin is the only thing standing between a page the
 // user happens to visit and endpoints that change settings, set env vars,
@@ -1191,11 +1247,13 @@ var loopbackOriginPatterns = []string{"localhost", "localhost:*", "127.0.0.1", "
 // A request with no Origin is not a browser cross-origin request (curl, the
 // CLI) and passes. Allowed origins are echoed, never "*". Preflight OPTIONS is
 // answered here so every route need not register it.
-func withCORS(h http.Handler) http.Handler {
+//
+// public is the one other origin served: Config.PublicURL.
+func withCORS(h http.Handler, public string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if origin := r.Header.Get("Origin"); origin != "" {
 			w.Header().Add("Vary", "Origin")
-			if !allowedOrigin(origin, r.Host) {
+			if !allowedOrigin(origin, r.Host) && (public == "" || !strings.EqualFold(origin, public)) {
 				http.Error(w, "cross-origin request refused: "+origin+" is not a local UI origin", http.StatusForbidden)
 				return
 			}
@@ -1228,13 +1286,15 @@ func allowedOrigin(origin, host string) bool {
 // for a server listening only on loopback. Without it, DNS rebinding (an
 // attacker's domain re-resolved to 127.0.0.1) would make that domain's pages
 // same-origin with this server and pass withCORS.
-func withLoopbackHost(h http.Handler) http.Handler {
+// The host of public, which the person who started the server named, passes too.
+func withLoopbackHost(h http.Handler, public string) http.Handler {
+	_, publicHost, _ := strings.Cut(public, "://")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Host
 		if hh, _, err := net.SplitHostPort(host); err == nil {
 			host = hh
 		}
-		if !isLoopbackHost(host) {
+		if !isLoopbackHost(host) && (publicHost == "" || !strings.EqualFold(r.Host, publicHost)) {
 			http.Error(w, "refused: Host "+r.Host+" is not a loopback name", http.StatusMisdirectedRequest)
 			return
 		}

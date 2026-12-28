@@ -1,9 +1,10 @@
 # Workflow examples
 
-The app ships three read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
+The app ships four read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
 
 | Workflow | Give it | Get back |
 | --- | --- | --- |
+| [First Review](first-review) | Nothing: it comes with a small change | Findings and a comment |
 | [PR Review](pr-review) | A public GitHub PR URL | Verdict and bounded findings |
 | [Change Risk](change-risk) | A public GitHub comparison URL | Risk report |
 | [Issue Triage](issue-triage) | A public GitHub issue URL | One type: bug, feature, docs, or other |

@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
 **Updated:** 2026-12-27
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 is active: all of it is built and waits for review, for a try with a real model, and for the owner to accept ADR 0022, ADR 0032 and ADR 0033. M2.25 follows it, then M2.24, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 closed with owner approval on 2026-12-28; its try with a local model is deferred. M2.25 is active. M2.24 follows it, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -387,7 +387,7 @@ output; steps that say they ask first; commands that do not see credentials.
 **Acceptance:** tests for each requirement, and a browser pass over a failure, a limit and a corrected file, in both
 themes and on a phone. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 
-### M2.23 — An Assistant That Looks First **[ACTIVE]**
+### M2.23 — An Assistant That Looks First **[DELIVERED]**
 
 **Delivers:** REQ-AUTHOR-10..19, REQ-BUDGET-07, REQ-CTRL-10, REQ-CTRL-12 and REQ-UI-70.
 
@@ -400,13 +400,13 @@ carries, a memory of the project, and more of an agent, with the person starting
 canvas, a history of what AI changed with the way back to any version, requests while it works or about one part, and
 plain words on what was checked.
 
-**Decision:** [ADR 0032](adr/0032-the-assistant-may-look.md) (proposed). It follows the rule of
+**Decision:** [ADR 0032](adr/0032-the-assistant-may-look.md). It follows the rule of
 [ADR 0029](adr/0029-an-ai-step-may-read.md), "a model may look, only a step may act", for the assistant alone. It
 proposes changes and never runs, approves or saves one. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 
-### M2.25 — Try It in the Browser **[PLANNED]**
+### M2.25 — Try It in the Browser **[ACTIVE]**
 
-**Delivers:** REQ-UI-27, and requirements to be written with the first task. Comes before M2.24.
+**Delivers:** REQ-UI-27, REQ-UI-71, REQ-CTRL-13. Comes before M2.24.
 
 **Objective:** a person tries WEE without installing it, setting up a model or risking a project of theirs.
 

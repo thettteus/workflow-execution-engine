@@ -70,6 +70,20 @@ describe('NotificationCenter', () => {
     expect(list.getByText('Demo')).toBeInTheDocument()
   })
 
+  it('says nothing of a recording (REQ-UI-27)', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
+      notifications: { enabled: true },
+    })
+    render(<NotificationCenter notificationApi={undefined} />)
+    follow(finished())
+    const [tab] = useLive.getState().tabs
+    await act(async () =>
+      useLive.setState({ tabs: [{ ...tab, recorded: { at: tab.live.events[0].timestamp } }] }),
+    )
+    expect(screen.queryByText('Run finished')).not.toBeInTheDocument()
+    expect(bell()).toHaveAccessibleName('Notifications')
+  })
+
   it.each([
     ['Esc', () => fireEvent.keyDown(document.body, { key: 'Escape' })],
     ['a press outside', () => press(document.body)],

@@ -3,7 +3,7 @@ import { contentText } from './audit'
 
 export interface ReviewIssue {
   severity: string
-  line: number
+  line?: number
   message: string
   file?: string
 }
@@ -266,7 +266,7 @@ function isReviewIssue(value: unknown): value is ReviewIssue {
   return (
     isObject(value) &&
     typeof value.severity === 'string' &&
-    typeof value.line === 'number' &&
+    (value.line === undefined || typeof value.line === 'number') &&
     typeof value.message === 'string' &&
     (value.file === undefined || typeof value.file === 'string')
   )

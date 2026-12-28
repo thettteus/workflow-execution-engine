@@ -1,12 +1,15 @@
 import { create } from 'zustand'
-import type { LibraryEntry, LibraryRunSetup } from './core/audit'
+import type { LibraryEntry, LibraryRunSetup, Template } from './core/audit'
 import { fromGraph, metaOf, toGraph } from './core/graph'
 import type { ModelConfig, Node, Worker, Workflow } from './core/model'
 import {
   createLibraryWorkflow,
+  fetchLibrary,
   fetchLibraryWorkflow,
+  fetchRecording,
   fetchWorkerVersions,
   deleteLibraryWorkflow,
+  importTemplate,
   renameLibraryWorkflow,
   restoreLibraryVersion,
   saveLibraryRunSetup,
@@ -14,6 +17,7 @@ import {
   saveWorker,
 } from './liveClient'
 import { useLive } from './liveStore'
+import { editSession, placeRun } from './sessions'
 import { useWorkspace, type WorkspaceDocument } from './store'
 import { dirOf, rememberWorker } from './workerModels'
 
@@ -302,6 +306,35 @@ export async function openLibraryDocument(server: string, libraryId: string) {
   const id = useWorkspace.getState().activeDocumentId
   if (!id) throw new Error('Could not open the saved workflow.')
   return id
+}
+
+/** Opens a copy of a template in the library, and returns its document. */
+export async function openTemplate(server: string, name: string) {
+  const { workflowPath, workflow, libraryId, entry } = await importTemplate(server, name)
+  useWorkspace
+    .getState()
+    .importText(
+      JSON.stringify(workflow),
+      'json',
+      workflowPath,
+      libraryId ? (entry ?? { id: libraryId, name }) : undefined,
+    )
+  if (libraryId) libraryChanged()
+}
+
+/** Opens a template and plays its recorded run in the panel (REQ-UI-27). A copy
+ *  nobody changed is used again. */
+export async function watchRecording(server: string, template: Template) {
+  const recording = await fetchRecording(server, template.name)
+  const copy = (await fetchLibrary(server)).find(
+    ({ workflowId, version }) =>
+      workflowId === template.workflowId && version === template.version,
+  )
+  if (copy) await openLibraryDocument(server, copy.id)
+  else await openTemplate(server, template.name)
+  const { fileName } = useWorkspace.getState()
+  placeRun(useLive.getState().play(recording, fileName ?? ''))
+  editSession({ open: true })
 }
 
 /** Makes an earlier version the current one. What is on screen and not saved yet
