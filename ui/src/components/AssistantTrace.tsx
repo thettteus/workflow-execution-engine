@@ -78,26 +78,33 @@ function headline(turn: Turn) {
     : step
 }
 
-/** What the assistant really did for one request, line by line: what it was
- *  sent, what the model thought and wrote, and what WEE found in it. It is open
- *  while it works, and one line after. */
+/** What the assistant did for one request: a line that says what it is doing, its
+ *  plan and what it opens. Every call, with the exact words, is one press away. */
 export function AssistantTrace({ turn }: { turn: Turn }) {
   const working = turn.state === 'working'
   const now = useNow(working, 1000)
   const [chosen, setChosen] = useState<boolean>()
-  const open = chosen ?? working
+  const open = chosen ?? false
   const total = turn.result?.provenance
   const tokens = total
     ? total.inputTokens + total.outputTokens
     : turn.attempts.reduce((sum, a) => sum + (a.tokens ?? 0), 0)
   const cost =
     total?.costUsd ?? turn.attempts.reduce((sum, a) => sum + (a.costUsd ?? 0), 0)
-  const opened = turn.attempts
-    .flatMap((a) => a.opened ?? [])
-    .filter((o) => !o.refused).length
+  const things = turn.attempts.flatMap((a) => a.opened ?? [])
+  const read = things.filter((o) => !o.refused)
+  const opened = read.length
   const plan = turn.attempts.findLast((a) => a.plan?.length)?.plan
   const took = duration((turn.endedAt ?? now) - turn.startedAt)
+  const planned = plan && (
+    <ol className="assistant-plan" aria-label="Plan">
+      {plan.map((step) => (
+        <li key={step}>{step}</li>
+      ))}
+    </ol>
+  )
   return (
+    <>
     <details className="assistant-trace" data-state={turn.state} open={open}>
       <summary
         onClick={(e) => {
@@ -118,14 +125,8 @@ export function AssistantTrace({ turn }: { turn: Turn }) {
           </small>
         )}
       </summary>
-      {plan && (
-        <ol className="assistant-plan" aria-label="Plan">
-          {plan.map((step) => (
-            <li key={step}>{step}</li>
-          ))}
-        </ol>
-      )}
-      <ol>
+      {open && planned}
+      {open && <ol>
         {turn.attempts.length === 0 && working && (
           <Line state="running" label="Reading the workflow as it is on screen" />
         )}
@@ -139,8 +140,18 @@ export function AssistantTrace({ turn }: { turn: Turn }) {
             last={i === turn.attempts.length - 1}
           />
         ))}
-      </ol>
+      </ol>}
     </details>
+    {working && !open && (planned || things.length > 0) && (
+      <div className="assistant-doing">
+        {planned}
+        {opened > 0 && <p>Read {read.map((o) => o.name).join(', ')}</p>}
+        {things.map(
+          (o) => o.refused && <p key={o.name}>{`Did not open ${o.name}: ${o.refused}`}</p>,
+        )}
+      </div>
+    )}
+    </>
   )
 }
 
@@ -242,7 +253,7 @@ function AttemptLines({
             !a.problems
               ? 'Checking the answer against the workflow'
               : a.problems.length === 0
-                ? 'Checked: it fits the workflow'
+                ? 'Checked the structure: the steps fit together'
                 : `Checked: ${a.problems.length} ${a.problems.length === 1 ? 'problem' : 'problems'}`
           }
           live={Boolean(a.problems?.length)}

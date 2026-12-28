@@ -80,7 +80,7 @@ WEE shall keep up to twenty notes of up to 300 characters for a project, and sen
 - **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `TestTheModelPlansAndAsks` (core/author), `AssistantPanel.test.tsx`.
 
 ### REQ-AUTHOR-16 — Plan, and ask instead of guessing
-While the assistant looks (REQ-AUTHOR-10), it may say its plan, and the person shall see it. Where a person reads the answer, the assistant may ask one question with two to four choices instead of a draft. A choice, or the person's own words, shall go as the next request. A caller that nobody reads, such as `wee draft`, shall get no question.
+While the assistant looks (REQ-AUTHOR-10), it may say its plan, and the person shall see it. While it works, the conversation shall show the plan, what it does now and each refusal, and keep the rest one press away. Where a person reads the answer, the assistant may ask one question with two to four choices instead of a draft. A choice, or the person's own words, shall go as the next request. A caller that nobody reads, such as `wee draft`, shall get no question.
 - **Rationale:** a wrong guess costs a whole draft. A question costs one line.
 - **Delivered by:** M2.23. **Verified by:** `TestTheModelPlansAndAsks` (core/author), `AssistantPanel.test.tsx`.
 

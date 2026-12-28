@@ -10693,9 +10693,17 @@ select.value-select:not([multiple], [size]) {
   }
 }
 
-.assistant-trace > .assistant-plan {
+:is(.assistant-trace, .assistant-doing) > .assistant-plan {
   padding-left: 20px;
   list-style: decimal;
+}
+
+.assistant-doing {
+  display: grid;
+  gap: 8px;
+  color: var(--color-text-muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 
 .assistant-mention {
