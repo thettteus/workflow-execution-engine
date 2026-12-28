@@ -471,6 +471,13 @@ export async function fetchLibraryVersion(baseUrl: string, id: string, hash: str
   return (await requestJSON<{ workflow: Workflow }>(baseUrl, 'GET', path)).workflow
 }
 
+/** restoreLibraryVersion makes an earlier version the current one, as a new entry
+ *  of the history. It is refused with 409 when `expectedHash` is not the current
+ *  version any more. */
+export function restoreLibraryVersion(baseUrl: string, id: string, hash: string, expectedHash: string): Promise<LibraryEntry> {
+  return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/versions/${hash}/restore`, { expectedHash })
+}
+
 export function renameLibraryWorkflow(baseUrl: string, id: string, name: string): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', `/api/workflows/${encodeURIComponent(id)}/rename`, { name })
 }
@@ -999,10 +1006,13 @@ export function acceptDraft(
   baseUrl: string,
   draft: AuthorDraft,
   libraryId?: string,
+  request?: string,
 ): Promise<LibraryEntry> {
   return requestJSON(baseUrl, 'POST', '/api/author/accept', {
     draft: draft.draft,
     provenance: draft.provenance,
+    request,
+    summary: draft.reply,
     libraryId,
     expectedHash: libraryId ? draft.baseHash : undefined,
   })

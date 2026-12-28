@@ -234,6 +234,10 @@ type acceptRequest struct {
 	LibraryID    string `json:"libraryId,omitempty"`
 	ExpectedHash string `json:"expectedHash,omitempty"`
 	Name         string `json:"name,omitempty"`
+	// Request is what the person asked for and Summary what the model said about
+	// the draft. Both are kept with the version, for its history.
+	Request string `json:"request,omitempty"`
+	Summary string `json:"summary,omitempty"`
 }
 
 func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
@@ -282,7 +286,10 @@ func (s *Server) handleAuthorAccept(w http.ResponseWriter, r *http.Request) {
 
 	wf, err := s.saveDraftWorkers(e.ID, req.Draft)
 	if err == nil {
-		err = s.saveLibraryVersion(&e, wf)
+		err = s.saveLibraryVersion(&e, wf, LibraryVersion{AI: &AIChange{
+			Request: cutText(req.Request), Summary: cutText(req.Summary),
+			Model: req.Provenance.Model, Edited: req.Provenance.Edited,
+		}})
 	}
 	if err == nil {
 		err = s.writeAuthoring(e, req.Provenance)

@@ -53,5 +53,7 @@ Options for the notes, which are what holds in every conversation:
   the project later; the format allows it.
 - Whoever can read the folder can read the conversations, as with the runs. Something secret that was pasted in one is
   in a file until the conversation is deleted.
+- A version that was saved from a draft keeps the request and the answer beside it, so its history says why. Deleting
+  the conversation does not delete them.
 - Whoever can call the server can read, write and delete them, as with the workflows. The server still has no accounts.
 - Notes cost tokens in every request: about 1,500 when all twenty are full.

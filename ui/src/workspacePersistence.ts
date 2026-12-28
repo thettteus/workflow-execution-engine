@@ -8,6 +8,7 @@ import {
   fetchWorkerVersions,
   deleteLibraryWorkflow,
   renameLibraryWorkflow,
+  restoreLibraryVersion,
   saveLibraryRunSetup,
   saveLibraryWorkflow,
   saveWorker,
@@ -301,6 +302,24 @@ export async function openLibraryDocument(server: string, libraryId: string) {
   const id = useWorkspace.getState().activeDocumentId
   if (!id) throw new Error('Could not open the saved workflow.')
   return id
+}
+
+/** Makes an earlier version the current one. What is on screen and not saved yet
+ *  is saved first, so it stays in the history too. */
+export async function restoreVersion(
+  server: string,
+  libraryId: string,
+  hash: string,
+  expectedHash: string,
+) {
+  const open = useWorkspace
+    .getState()
+    .documents.find((doc) => doc.libraryId === libraryId)
+  if (open)
+    await queueDocumentEdit(server, open.id, () => persistDocument(server, open.id))
+  await restoreLibraryVersion(server, libraryId, hash, expectedHash)
+  libraryChanged()
+  await openLibraryDocument(server, libraryId)
 }
 
 /** Browser-local editor recovery, scoped to the selected server. */

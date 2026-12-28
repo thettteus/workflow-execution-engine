@@ -131,6 +131,17 @@ whose `wee.yaml` names `WEE_WORKSPACE_ROOT`, and the service shall refuse one th
   `server.TestResumeReadsTheCacheModeAgain`, `server.TestResumeReadsAConnectionAgain`, and
   `server.TestSettingsRefuseAWorkspaceRootThatIsNoFolder`.
 
+### REQ-CTRL-12 — Go back to a version
+When a client asks to go back to a saved version of a workflow, the service shall save that version again as the newest
+one, and shall delete none. The client shall name the version it saw as the current one; when another was saved since,
+the service shall refuse and change nothing. It shall check the version like any workflow before it saves it. The
+history shall say which entries went back. For a version that AI wrote it shall keep what the person asked for, what the
+assistant said about it, up to 2,000 characters each, the model, and whether the person corrected the draft.
+- **Rationale:** a change by AI is easy to accept and was hard to take back. A history that only grows makes going back
+  safe too.
+- **Delivered by:** M2.23. **Verified by:** `TestAnEarlierVersionComesBack` (core/server), `VersionHistory.test.tsx`,
+  `AssistantPanel.test.tsx`.
+
 ### NFR-CTRL-01 — Crash-safe persistence
 The service shall write `settings.json` and any cached index with a temp-then-rename sequence, such that a
 process crash mid-write leaves the previous durable state intact rather than a truncated file.

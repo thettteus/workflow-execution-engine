@@ -707,6 +707,24 @@ describe('AssistantPanel', () => {
     expect(screen.getByText(/^150 tokens \(40 reused\), \$0\.01\d*, opened 1$/)).toBeInTheDocument()
   })
 
+  it('takes back the last change it saved, while nothing was saved since (REQ-CTRL-12)', async () => {
+    drafts()
+    vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'triage', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)
+    const restore = vi.spyOn(liveClient, 'restoreLibraryVersion').mockResolvedValue({} as never)
+    const { onSaved } = open({ workflow: triage })
+    ask('Tighten the criteria.')
+    fireEvent.click(await screen.findByRole('button', { name: 'Save to Triage' }))
+    await screen.findByRole('button', { name: 'Versions' })
+    // Another version is open: going back would lose it.
+    expect(screen.queryByRole('button', { name: 'Undo this change' })).not.toBeInTheDocument()
+    act(() => useWorkspace.setState({ documents: [{ id: 'triage', libraryId: 'triage', libraryHash: 'h2' }] as never }))
+    fireEvent.click(button('Undo this change'))
+    expect(await screen.findByText('You saved this, and went back to the version before it')).toBeInTheDocument()
+    expect(restore).toHaveBeenCalledWith(expect.anything(), 'triage', 'h1', 'h2')
+    expect(onSaved).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('button', { name: 'Undo this change' })).not.toBeInTheDocument()
+  })
+
   // REQ-AUTHOR-17
   describe('tests a step', () => {
     const plan = { source: 'run-1', startedAt: '2026-12-27T10:00:00Z', model: 'gpt-4.1', maxCostUsd: 2 }

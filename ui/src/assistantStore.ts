@@ -12,6 +12,7 @@ import { readPartial, type PartialAnswer } from './core/partialAnswer'
 import {
   acceptDraft,
   draftWorkflow,
+  restoreLibraryVersion,
   type AuthorDraft,
   type AuthorProgress,
   type OpenedThing,
@@ -84,6 +85,10 @@ export interface Turn {
   /** Replaced means a later draft continues this one. */
   outcome?: 'saving' | 'saved' | 'discarded' | 'replaced'
   savedAt?: number
+  /** The version it was saved as, and the one before it, to go back to. */
+  version?: { hash: string; before?: string }
+  /** The person went back to the version before it. */
+  undone?: boolean
   /** What the person did about the note it suggested. */
   noted?: 'kept' | 'no'
   /** The steps it changed, once saved, and the last test of each. */
@@ -323,7 +328,9 @@ export function saidBefore(turns: Turn[]) {
           t.result?.ask &&
           `Assistant asked: ${t.result.ask.question} (${t.result.ask.options.join(' / ')})`,
         !old && changes && !t.result?.unchanged && `Changed: ${changes}`,
-        ends[t.outcome ?? t.state],
+        t.undone
+          ? 'The person saved this draft and then went back to the version before it.'
+          : ends[t.outcome ?? t.state],
       ]
         .filter(Boolean)
         .join('\n')
@@ -548,6 +555,26 @@ function changedSteps({ changes, draft }: AuthorDraft) {
   return [...steps]
 }
 
+/** What the person asked for in a draft: its request, and the ones of the drafts
+ *  it went on from. */
+export function askedFor(turns: Turn[], draft: Turn) {
+  const from =
+    turns.findLastIndex((t) => t.outcome === 'saved' || t.outcome === 'discarded') + 1
+  return turns
+    .slice(from)
+    .filter((t) => t.id === draft.id || t.outcome === 'replaced')
+    .map((t) => t.text)
+    .join('\n\n')
+}
+
+/** Goes back to the version before a draft that was saved. It is refused when the
+ *  workflow was saved again since: the history of versions is for that. */
+export async function undo(c: Conversation, turn: Turn) {
+  if (!c.libraryId || !turn.version?.before) return
+  await restoreLibraryVersion(c.server, c.libraryId, turn.version.before, turn.version.hash)
+  editTurn(c.id, turn.id, () => ({ undone: true }))
+}
+
 /** Saves the draft that waits in a conversation. Returns the saved workflow's
  *  id, or nothing when the server refused it. */
 export async function save(c: Conversation) {
@@ -559,9 +586,22 @@ export async function save(c: Conversation) {
     conflict: undefined,
   }))
   try {
-    const entry = await acceptDraft(c.server, turn.result, c.libraryId)
+    const entry = await acceptDraft(
+      c.server,
+      turn.result,
+      c.libraryId,
+      askedFor(c.turns, turn),
+    )
     const changed = changedSteps(turn.result)
-    editTurn(c.id, turn.id, () => ({ outcome: 'saved', savedAt: Date.now(), changed }))
+    // Saved with nothing different, there is no version to go back from.
+    const before =
+      entry.hash === turn.result.baseHash ? undefined : entry.versions?.at(-2)?.hash
+    editTurn(c.id, turn.id, () => ({
+      outcome: 'saved',
+      savedAt: Date.now(),
+      changed,
+      version: { hash: entry.hash, before },
+    }))
     const landed = { libraryId: entry.id, steps: changed }
     useAssistant.setState((s) => ({
       landed,

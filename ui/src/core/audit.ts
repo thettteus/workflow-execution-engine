@@ -143,6 +143,10 @@ export interface LibraryVersion {
   hash: string
   version: string
   savedAt: string
+  /** Set for a draft of the assistant that a person saved. */
+  ai?: { request?: string; summary?: string; model?: string; edited?: boolean }
+  /** A person went back to an earlier version with this hash. */
+  restored?: boolean
 }
 
 export interface LibraryRunSetup {

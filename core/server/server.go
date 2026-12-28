@@ -248,6 +248,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("POST /api/workflows/{id}/steps/{step}/test", s.handleStepTest)
 	s.mux.HandleFunc("POST /api/workflows/{id}/duplicate", s.handleLibraryDuplicate)
 	s.mux.HandleFunc("GET /api/workflows/{id}/versions/{hash}", s.handleLibraryVersion)
+	s.mux.HandleFunc("POST /api/workflows/{id}/versions/{hash}/restore", s.handleLibraryRestore)
 	s.mux.HandleFunc("POST /api/author", s.handleAuthor)
 	s.mux.HandleFunc("POST /api/author/accept", s.handleAuthorAccept)
 	s.mux.HandleFunc("GET /api/author/file", s.handleAuthorFile)
@@ -774,7 +775,7 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := LibraryEntry{ID: libraryID, Name: name}
-	if err := s.saveLibraryVersion(&entry, wf); err != nil {
+	if err := s.saveLibraryVersion(&entry, wf, LibraryVersion{}); err != nil {
 		http.Error(w, "write workflow: "+err.Error(), http.StatusInternalServerError)
 		return
 	}

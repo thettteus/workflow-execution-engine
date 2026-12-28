@@ -20,6 +20,7 @@ import {
 import { keepNote, notesContext, useNotes } from '../assistantNotes'
 import {
   ask,
+  askedFor,
   conversationOf,
   discard,
   edit,
@@ -33,6 +34,7 @@ import {
   show,
   startNew,
   stop,
+  undo,
   useAssistant,
   workingTurn,
   type Ask,
@@ -57,6 +59,7 @@ import {
   type LocalModelServer,
 } from '../liveClient'
 import { useLive } from '../liveStore'
+import { useWorkspace } from '../store'
 import { useModelChoices } from '../modelSelection'
 import { recheckWorkers, useWorker } from '../workerModels'
 import { AssistantHistory } from './AssistantHistory'
@@ -71,6 +74,7 @@ import { when } from './eval/shared'
 import { Icon } from './Icon'
 import { Menu } from './Menu'
 import { ProjectFile } from './ProjectFile'
+import { VersionHistory } from './VersionHistory'
 
 const noTurns: Turn[] = []
 const none: ReturnType<typeof useNotes.getState>['notes'] = []
@@ -270,6 +274,11 @@ export function AssistantPanel({
   const pending = pendingTurn(c)
   const lastSaved = turns.findLast((t) => t.outcome === 'saved')
   const step = libraryId ? nodes.find((n) => n.id === c?.step) : undefined
+  const current = useWorkspace(
+    (s) => s.documents.find((d) => d.libraryId && d.libraryId === libraryId)?.libraryHash,
+  )
+  const [versions, setVersions] = useState(false)
+  const [undoError, setUndoError] = useState<string>()
   const text = c?.text ?? ''
   // A step nobody has written yet, on screen or in the draft.
   const unwritten = useWorker(step?.worker) === null && !pending
@@ -466,18 +475,25 @@ export function AssistantPanel({
     await onSaved(id)
   }
 
+  /** Goes back to the version before the last draft that was saved. */
+  async function takeSavedBack(turn: Turn) {
+    setUndoError(undefined)
+    try {
+      await beforeRevise?.()
+      await undo(c!, turn)
+      await onSaved(libraryId!)
+    } catch (e) {
+      setUndoError(message(e))
+    }
+  }
+
   /** The saved version changed under this draft: asks for the same things from
    *  how it is now. */
   function askAgain() {
     if (!c || !pending) return
-    const from =
-      turns.findLastIndex((t) => t.outcome === 'saved' || t.outcome === 'discarded') + 1
-    const asked = turns
-      .slice(from)
-      .filter((t) => t === pending || t.outcome === 'replaced')
-      .map((t) => t.text)
+    const asked = askedFor(turns, pending)
     discard(c)
-    send(asked.join('\n\n'), { step: pending.step })
+    send(asked, { step: pending.step })
   }
 
   /** What goes with the next request, how much of it there is, and what it is. */
@@ -690,6 +706,14 @@ export function AssistantPanel({
           <div className="draft-actions">{actions}</div>
         </ChangesDialog>
       )}
+      {versions && libraryId && (
+        <VersionHistory
+          libraryId={libraryId}
+          name={workflow?.name ?? ''}
+          onlyAI
+          onClose={() => setVersions(false)}
+        />
+      )}
       <header className="assistant-header">
         <h2>
           <SparkIcon />
@@ -871,7 +895,27 @@ export function AssistantPanel({
               </p>
             )}
             {next(turn)}
-            {c && turn.outcome === 'saved' && (
+            {turn === lastSaved && !turn.undone && libraryId && (
+              <div className="assistant-next">
+                {turn.version?.before && turn.version.hash === current && !working && (
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Goes back to the version before it. This one stays in the versions."
+                    onClick={() => void takeSavedBack(turn)}
+                  >
+                    <Icon name="undo" />
+                    Undo this change
+                  </button>
+                )}
+                <button type="button" className="btn" onClick={() => setVersions(true)}>
+                  <Icon name="history" />
+                  Versions
+                </button>
+                {undoError && <p role="alert">Not undone: {undoError}</p>}
+              </div>
+            )}
+            {c && turn.outcome === 'saved' && !turn.undone && (
               <AssistantTests
                 conversation={c}
                 turn={turn}
@@ -1409,7 +1453,9 @@ const Reply = memo(function Reply({
         list && (
           <details className="assistant-draft assistant-past">
             <summary>
-              {turn.outcome && outcomes[turn.outcome]}
+              {turn.undone
+                ? 'You saved this, and went back to the version before it'
+                : turn.outcome && outcomes[turn.outcome]}
               <small>
                 {turn.savedAt && `${when(new Date(turn.savedAt).toISOString())} · `}
                 {parts} changed

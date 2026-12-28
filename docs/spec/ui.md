@@ -559,11 +559,14 @@ the canvas card shows part of an output, it shall say how much of it, such as "3
 ### REQ-UI-54 — Workflow version history
 The Editor shall list the saved versions of a workflow, newest first, with when each was saved, its short hash,
 and its version, and show what the selected one changed from the version before it. The definitions of its AI
-steps shall be part of what changed. The list shall open from the saved state in the header and from the file
-actions.
+steps shall be part of what changed. The list shall open from the saved state in the header, from the file
+actions, and from a change the assistant saved. A version that AI wrote shall have the request as its name and show
+what the assistant said about it and the model. The list shall be able to show only those. Any version but the current
+one shall offer to go back to it (REQ-CTRL-12), and the last change the assistant saved shall offer to undo it in the
+conversation while nothing was saved after it.
 - **Rationale:** every save keeps a version, but a person could not see them or tell one from the next.
-- **Delivered by:** M2.18. It reads versions; it does not restore one. **Verified by:** `VersionHistory.test.tsx`,
-  `definitionChanges.test.ts`.
+- **Delivered by:** M2.18. Changes by AI and going back came with M2.23. **Verified by:** `VersionHistory.test.tsx`,
+  `definitionChanges.test.ts`, `AssistantPanel.test.tsx`.
 
 ### REQ-UI-55 — What changed since it last worked
 A failed run shall say, in one line, whether its workflow, AI steps, or inputs differ from the last earlier run of

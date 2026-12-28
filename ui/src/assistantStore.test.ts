@@ -14,6 +14,7 @@ import {
   show,
   startNew,
   stop,
+  undo,
   useAssistant,
   workingTurn,
   type Ask,
@@ -236,5 +237,23 @@ describe('assistant conversations', () => {
     const back = (id: string) => again.conversationOf(again.useAssistant.getState(), server, id)
     expect(back('a')?.turns).toEqual([])
     expect(back('c')?.text).toBe('Not sent yet')
+  })
+
+  it('says why a version was made, and which one to go back to', async () => {
+    const calls = model_()
+    const accept = vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'a', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)
+    for (const text of ['Shorter.', 'And stricter.']) {
+      const one = ask(server, 'a', request(text))
+      await vi.waitFor(() => expect(calls.at(-1)?.body.description).toBe(text))
+      calls.at(-1)!.end(draftOf('Done.'))
+      await one
+    }
+    await save(on('a')!)
+    expect(accept.mock.calls[0][3]).toBe('Shorter.\n\nAnd stricter.')
+    expect(on('a')?.turns[1].version).toEqual({ hash: 'h2', before: 'h1' })
+
+    vi.spyOn(liveClient, 'restoreLibraryVersion').mockResolvedValue({} as never)
+    await undo(on('a')!, on('a')!.turns[1])
+    expect(saidBefore(on('a')!.turns)).toContain('went back to the version before it')
   })
 })
