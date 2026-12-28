@@ -89,6 +89,8 @@ export interface Turn {
   version?: { hash: string; before?: string }
   /** The person went back to the version before it. */
   undone?: boolean
+  /** The person stopped it to say the next thing. */
+  steered?: boolean
   /** What the person did about the note it suggested. */
   noted?: 'kept' | 'no'
   /** The steps it changed, once saved, and the last test of each. */
@@ -120,12 +122,20 @@ export interface Conversation {
   name?: string
   /** The message being written. */
   text: string
+  /** Requests written while another was at work, in the order they go. This
+   *  window sends them. */
+  queue?: Queued[]
   /** The one step the next request may change. */
   step?: string
   /** Context the person left out of the next request. */
   without: Extra[]
   turns: Turn[]
   at: number
+}
+
+/** A request that waits, with what goes with it as it was when it was written. */
+export interface Queued extends Ask {
+  id: string
 }
 
 export interface AssistantState {
@@ -332,7 +342,9 @@ export function saidBefore(turns: Turn[]) {
         !old && changes && !t.result?.unchanged && `Changed: ${changes}`,
         t.undone
           ? 'The person saved this draft and then went back to the version before it.'
-          : ends[t.outcome ?? t.state],
+          : t.steered
+            ? 'The person stopped this request to add the next one. Do both, unless the next one replaces it.'
+            : ends[t.outcome ?? t.state],
       ]
         .filter(Boolean)
         .join('\n')
@@ -373,10 +385,18 @@ export interface Ask {
 }
 
 /** Sends a request, and follows it until it ends. */
-export async function ask(server: string, libraryId: string | undefined, a: Ask) {
-  const before = (
-    conversationOf(useAssistant.getState(), server, libraryId)?.turns ?? []
-  ).filter((t) => t.id !== a.again?.id)
+export async function ask(
+  server: string,
+  libraryId: string | undefined,
+  a: Ask,
+  /** The conversation, when it may not be the one on screen. */
+  into?: string,
+) {
+  const { conversations } = useAssistant.getState()
+  const own = into
+    ? conversations.find((c) => c.id === into)
+    : conversationOf(useAssistant.getState(), server, libraryId)
+  const before = (own?.turns ?? []).filter((t) => t.id !== a.again?.id)
   const draft = pendingTurn({ turns: before })
   const from = draft?.result
   // Sent once: a second time would undo what AI made of them in the draft.
@@ -397,8 +417,13 @@ export async function ask(server: string, libraryId: string | undefined, a: Ask)
     follows: from?.draft,
     carries: [...(draft?.carries ?? []), ...edits.map((e) => e.worker)],
   }
-  edit(server, libraryId, () => ({ turns: [...before, turn], at: turn.startedAt }))
-  const { id } = conversationOf(useAssistant.getState(), server, libraryId)!
+  const added = { turns: [...before, turn], at: turn.startedAt }
+  if (into)
+    useAssistant.setState((s) => ({
+      conversations: s.conversations.map((c) => (c.id === into ? { ...c, ...added } : c)),
+    }))
+  else edit(server, libraryId, () => added)
+  const id = into ?? conversationOf(useAssistant.getState(), server, libraryId)!.id
   const abort = new AbortController()
   running.set(turn.id, abort)
   const follow = follower(id, turn.id)
@@ -460,6 +485,44 @@ export async function ask(server: string, libraryId: string | undefined, a: Ask)
       ),
     }))
   editTurn(id, turn.id, () => ({ ...end, endedAt: Date.now(), partial: undefined }))
+  // What was written meanwhile goes on by itself, unless this one failed, was
+  // stopped or asked something: then the person decides.
+  if (hurried.delete(id) || (end.state === 'done' && !end.result?.ask)) sendQueued(id)
+}
+
+// Conversations whose request was stopped for the one that waits.
+const hurried = new Set<string>()
+
+const changeQueue = (id: string, change: (queue: Queued[]) => Queued[]) =>
+  useAssistant.setState((s) => ({
+    conversations: s.conversations.map((c) =>
+      c.id === id ? { ...c, queue: change(c.queue ?? []) } : c,
+    ),
+  }))
+
+/** Keeps a request until the one at work ends. */
+export const enqueue = (c: Conversation, a: Ask) =>
+  changeQueue(c.id, (queue) => [...queue, { ...a, id: newId() }])
+
+export const unqueue = (c: Conversation, id: string) =>
+  changeQueue(c.id, (queue) => queue.filter((a) => a.id !== id))
+
+/** Sends the first request that waits. */
+function sendQueued(id: string) {
+  const c = useAssistant.getState().conversations.find((o) => o.id === id)
+  const next = c?.queue?.[0]
+  if (!c || !next || workingTurn(c)) return
+  unqueue(c, next.id)
+  void ask(c.server, c.libraryId, next, id)
+}
+
+/** Sends the first request that waits now, in place of the one at work. */
+export function sendNow(c: Conversation) {
+  const turn = workingTurn(c)
+  if (!turn) return sendQueued(c.id)
+  hurried.add(c.id)
+  editTurn(c.id, turn.id, () => ({ steered: true }))
+  stop(turn)
 }
 
 /** Turns what the server reports into the attempts of a turn. Words come many
@@ -664,7 +727,7 @@ export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e)
 }
 
-type Writing = Omit<Conversation, 'turns' | 'name'>
+type Writing = Omit<Conversation, 'turns' | 'name' | 'queue'>
 
 /** What this browser had: the messages being written, without what was said. */
 function written(): AssistantState {
@@ -695,12 +758,13 @@ function write() {
       JSON.stringify({
         current,
         conversations: conversations
-          .filter((c) => c.text || shown.has(c.id))
-          .map(({ id, server, libraryId, text, step, without, at }): Writing => ({
+          .filter((c) => c.text || c.queue?.length || shown.has(c.id))
+          .map(({ id, server, libraryId, text, queue = [], step, without, at }): Writing => ({
             id,
             server,
             libraryId,
-            text,
+            // What waits does not outlive the page: it comes back as a message.
+            text: [...queue.map((a) => a.text), text].filter(Boolean).join('\n\n'),
             step,
             without,
             at,

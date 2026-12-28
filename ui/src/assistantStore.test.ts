@@ -8,9 +8,11 @@ import {
   discard,
   edit,
   editDraft,
+  enqueue,
   pendingTurn,
   save,
   saidBefore,
+  sendNow,
   show,
   startNew,
   stop,
@@ -20,6 +22,7 @@ import {
   type Ask,
   type Turn,
 } from './assistantStore'
+import { connectNotice } from './assistantNotice'
 import * as liveClient from './liveClient'
 
 const server = 'http://s'
@@ -250,6 +253,39 @@ describe('assistant conversations', () => {
     expect(back('c')?.text).toBe('Not sent yet')
   })
 
+  it('sends what waits only after an answer, or in place of the one at work (REQ-AUTHOR-18)', async () => {
+    const calls = model_()
+    const first = ask(server, 'a', request('Add tests.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    enqueue(on('a')!, request('Two.', { step: 'fix' }))
+    enqueue(on('a')!, request('Three.'))
+    // Elsewhere on screen, it goes to its own conversation.
+    startNew(server, 'a')
+    const c = () => useAssistant.getState().conversations[0]
+
+    sendNow(c())
+    await first
+    await vi.waitFor(() => expect(calls).toHaveLength(2))
+    expect(calls[1].body).toMatchObject({ description: 'Two.', step: 'fix' })
+    expect(calls[1].body.context?.[0].content).toContain('Do both')
+    expect(on('a')).toBeUndefined()
+
+    // It failed, or asked something: the person decides.
+    calls[1].fail(new Error('no key'))
+    await vi.waitFor(() => expect(c().turns[1].state).toBe('failed'))
+    expect(calls).toHaveLength(2)
+    sendNow(c())
+    await vi.waitFor(() => expect(calls).toHaveLength(3))
+    enqueue(c(), request('Four.'))
+    calls[2].end(draftOf('', { draft: undefined, ask: { question: 'Which?', options: ['a', 'b'] } }))
+    await vi.waitFor(() => expect(c().turns[2].state).toBe('done'))
+    expect(calls).toHaveLength(3)
+    // Closing the page keeps the words, as a message.
+    edit(server, 'b', () => ({}))
+    window.dispatchEvent(new Event('pagehide'))
+    expect(JSON.parse(localStorage.getItem('wee.assistant-writing')!).conversations[0].text).toBe('Four.')
+  })
+
   it('says why a version was made, and which one to go back to', async () => {
     const calls = model_()
     const accept = vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'a', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)
@@ -266,5 +302,20 @@ describe('assistant conversations', () => {
     vi.spyOn(liveClient, 'restoreLibraryVersion').mockResolvedValue({} as never)
     await undo(on('a')!, on('a')!.turns[1])
     expect(saidBefore(on('a')!.turns)).toContain('went back to the version before it')
+  })
+
+  it('says in the tab that it ended, only while the person looks elsewhere', async () => {
+    const stopNotice = connectNotice()
+    const calls = model_()
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+    const one = ask(server, 'a', request('Fix.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].end(draftOf('Done.'))
+    await one
+    expect(document.title).toBe('AI draft ready · WEE')
+    hidden.mockReturnValue(false)
+    document.dispatchEvent(new Event('visibilitychange'))
+    expect(document.title).toBe('WEE')
+    stopNotice()
   })
 })

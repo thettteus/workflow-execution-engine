@@ -26,15 +26,18 @@ import {
   edit,
   editDraft,
   editTurn,
+  enqueue,
   message,
   openedBefore,
   pendingTurn,
   saidBefore,
   save,
+  sendNow,
   show,
   startNew,
   stop,
   undo,
+  unqueue,
   useAssistant,
   workingTurn,
   type Ask,
@@ -404,11 +407,10 @@ export function AssistantPanel({
 
   function send(request: string, more: Partial<Ask> = {}, about?: StepTest) {
     const words = request.trim()
-    if (working || !words) return
+    if (!words) return
     const only = 'step' in more ? more.step : step?.id
     const left = c?.without ?? []
-    forgetPlace(place)
-    void ask(serverUrl, libraryId, {
+    const a: Ask = {
       text: words,
       target: !libraryId
         ? 'New workflow'
@@ -431,7 +433,10 @@ export function AssistantPanel({
       look: looks,
       before: libraryId ? beforeRevise : undefined,
       ...more,
-    })
+    }
+    if (working && c) return enqueue(c, a)
+    forgetPlace(place)
+    void ask(serverUrl, libraryId, a)
   }
 
   /** Gives the model the result of a test, to correct the step or to say that it
@@ -967,7 +972,7 @@ export function AssistantPanel({
         className="assistant-composer"
         onSubmit={(e) => {
           e.preventDefault()
-          if (working || !text.trim()) return
+          if (!text.trim()) return
           write({ text: '' })
           send(text)
         }}
@@ -1006,6 +1011,52 @@ export function AssistantPanel({
             </button>
             {actions}
           </div>
+        )}
+        {c && c.queue && c.queue.length > 0 && (
+          <section className="assistant-queue" aria-label="Waiting to be sent">
+            <p>
+              <small>{working ? 'Goes next, when this one ends' : 'Not sent yet'}</small>
+              <button
+                type="button"
+                className="text-button"
+                title={
+                  working ? 'Stops what it is doing and sends the first of these' : undefined
+                }
+                onClick={() => sendNow(c)}
+              >
+                {working ? 'Stop and send now' : 'Send now'}
+              </button>
+            </p>
+            <ul>
+              {c.queue.map((a) => (
+                <li key={a.id}>
+                  <span title={a.text}>{a.text}</span>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={`Edit: ${a.text}`}
+                    title="Put it back in the message"
+                    onClick={() => {
+                      unqueue(c, a.id)
+                      write({ text: [a.text, text].filter(Boolean).join('\n\n'), step: a.step })
+                      input.current?.focus()
+                    }}
+                  >
+                    <Icon name="edit" />
+                  </button>
+                  <button
+                    type="button"
+                    className="toolbar-icon-button"
+                    aria-label={`Do not send: ${a.text}`}
+                    title="Do not send"
+                    onClick={() => unqueue(c, a.id)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <div className="assistant-box">
           <div className="assistant-target">
@@ -1078,7 +1129,9 @@ export function AssistantPanel({
             rows={2}
             value={text}
             placeholder={
-              pending
+              working
+                ? 'Write the next request'
+                : pending
                 ? 'Ask for another change to this draft'
                 : unwritten
                   ? 'Say what this step should do'
@@ -1145,7 +1198,7 @@ export function AssistantPanel({
               ))}
               <option value={ADD_PROVIDER}>Add a model provider…</option>
             </select>
-            {working ? (
+            {working && (
               <button
                 key="stop"
                 type="button"
@@ -1158,13 +1211,14 @@ export function AssistantPanel({
                   <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
                 </svg>
               </button>
-            ) : (
+            )}
+            {(!working || text.trim()) && (
               <button
                 key="send"
                 type="submit"
                 className="assistant-submit"
-                aria-label="Send"
-                title="Send (Enter)"
+                aria-label={working ? 'Send next' : 'Send'}
+                title={working ? 'Sends it when this one ends (Enter)' : 'Send (Enter)'}
                 disabled={!text.trim()}
               >
                 <LineIcon d="M8 13V3.5M3.8 7.5 8 3.3l4.2 4.2" />

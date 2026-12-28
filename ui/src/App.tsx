@@ -11,6 +11,7 @@ import { flushSync } from 'react-dom'
 
 import { connectHistory } from './assistantHistory'
 import { connectNotes } from './assistantNotes'
+import { connectNotice } from './assistantNotice'
 import { propose, useAssistant } from './assistantStore'
 import { useWorkspaceView } from './browserHistory'
 import { AssistantPanel } from './components/AssistantPanel'
@@ -90,6 +91,7 @@ export default function App() {
       connectSessions(serverUrl),
       connectHistory(serverUrl),
       connectNotes(serverUrl),
+      connectNotice(),
     ]
     return () => stops.forEach((stop) => stop())
   }, [serverUrl])

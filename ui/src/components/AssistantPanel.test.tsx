@@ -713,6 +713,29 @@ describe('AssistantPanel', () => {
     expect(screen.getByText(/^150 tokens \(40 reused\), \$0\.01\d*, opened 1$/)).toBeInTheDocument()
   })
 
+  it('keeps what is written while it works, and sends it next (REQ-AUTHOR-18)', async () => {
+    let end: (d: liveClient.AuthorDraft) => void = () => {}
+    const call = vi.spyOn(liveClient, 'draftWorkflow').mockImplementation(() => new Promise((resolve) => (end = resolve)))
+    open({ workflow: triage })
+    ask('First.')
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(1))
+    const write = (text: string) => {
+      fireEvent.change(message(), { target: { value: text } })
+      fireEvent.click(button('Send next'))
+    }
+    write('Second.')
+    write('Third.')
+    const queue = within(screen.getByRole('region', { name: 'Waiting to be sent' }))
+    expect(queue.getAllByRole('listitem').map((l) => l.textContent)).toEqual(['Second.', 'Third.'])
+    fireEvent.click(button('Do not send: Third.'))
+    expect(message()).toHaveValue('')
+    await act(async () => end(draft))
+    await waitFor(() => expect(call).toHaveBeenCalledTimes(2))
+    expect(call.mock.calls[1][1]).toMatchObject({ description: 'Second.', draft: draft.draft })
+    expect(screen.queryByRole('region', { name: 'Waiting to be sent' })).not.toBeInTheDocument()
+    await act(async () => end(draft))
+  })
+
   it('takes back the last change it saved, while nothing was saved since (REQ-CTRL-12)', async () => {
     drafts()
     vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'triage', hash: 'h2', versions: [{ hash: 'h1' }, { hash: 'h2' }] } as never)
