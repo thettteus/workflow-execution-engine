@@ -288,7 +288,7 @@ export function forget(c: Conversation) {
   })
 }
 
-const plain = (text: string) =>
+export const plain = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 export interface Found {

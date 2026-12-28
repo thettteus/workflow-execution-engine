@@ -17,7 +17,7 @@ import {
   useFollowSelection,
   useOnScreen,
 } from '../assistantContext'
-import { keepNote, notesContext, useNotes } from '../assistantNotes'
+import { keepNote, notesContext, saysNoMore, useNotes } from '../assistantNotes'
 import {
   ask,
   askedFor,
@@ -385,7 +385,8 @@ export function AssistantPanel({
     else onClose()
   })
 
-  const notes = notesContext(useNotes((s) => (s.server === serverUrl ? s.notes : none)))
+  const kept = useNotes((s) => (s.server === serverUrl ? s.notes : none))
+  const notes = notesContext(kept)
   const said = useMemo(() => saidBefore(turns).length, [turns])
   const before = looks ? openedBefore(turns) : []
   const [noteError, setNoteError] = useState<string>()
@@ -393,6 +394,19 @@ export function AssistantPanel({
   function openNotes(turn?: Turn) {
     setSuggested(turn)
     setOver(over === 'notes' && !turn ? undefined : 'notes')
+  }
+
+  /** The note a request suggests, unless it is kept already, was answered, or is
+   *  suggested again below. */
+  function suggestion(turn: Turn) {
+    const rule = turn.result?.remember
+    if (!rule || turn.noted) return undefined
+    const later = turns.slice(turns.indexOf(turn) + 1)
+    const known = [
+      ...kept.map((n) => n.value.text),
+      ...turns.filter((t) => t.noted || later.includes(t)).map((t) => t.result?.remember ?? ''),
+    ]
+    return known.some((other) => saysNoMore(rule, other)) ? undefined : rule
   }
 
   /** Keeps a note as the assistant wrote it. */
@@ -955,11 +969,11 @@ export function AssistantPanel({
                 }}
               />
             )}
-            {turn.result?.remember && !turn.noted && (
+            {suggestion(turn) && (
               <section className="assistant-suggested" aria-label="A note to keep">
                 <p>
                   <small>Keep this for every conversation?</small>
-                  {turn.result.remember}
+                  {suggestion(turn)}
                 </p>
                 <div className="assistant-next">
                   <button type="button" className="btn" onClick={() => void keepSuggested(turn)}>

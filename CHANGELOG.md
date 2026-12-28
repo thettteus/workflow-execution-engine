@@ -215,6 +215,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- The assistant suggested the same note again with its words in another order, also after you kept it.
 - **Ask for the whole workflow** now holds for the requests after it. They went back to the step chosen before.
 - The assistant no longer loses a draft when WEE finds a problem in it. The model now sees its own answer and corrects it.
   Before, only the correction was left, so a request for a new step could end with no draft and an answer that said

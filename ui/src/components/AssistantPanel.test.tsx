@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { useNotes } from '../assistantNotes'
+import { loadNotes, saysNoMore, useNotes } from '../assistantNotes'
 import { useAssistant } from '../assistantStore'
 import type { Node, Worker } from '../core/model'
 import * as liveClient from '../liveClient'
@@ -666,6 +666,32 @@ describe('AssistantPanel', () => {
     fireEvent.click(button('Delete: Labels and titles are in Portuguese.'))
     await waitFor(() => expect(remove).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByText('Labels and titles are in Portuguese.')).not.toBeInTheDocument())
+  })
+
+  it('suggests a rule once, in whatever order its words come', async () => {
+    const kept = [{ id: 'n1', rev: 'r', value: { text: 'From now on, all outputs and AI texts must be in English.', at: 1 } }]
+    const rule = (id: string, remember: string, more = {}) => said(id, `ask ${id}`, { result: { reply: id, unchanged: true, remember, provenance: draft.provenance }, ...more })
+    act(() => {
+      useAssistant.setState({
+        conversations: [talk('c1', 'triage', [
+          rule('t1', 'All texts must be in English from now on.'),
+          rule('t2', 'Use short names.'),
+          rule('t3', 'Names: use short ones.', { noted: 'no' }),
+          rule('t4', 'Short names, use them.'),
+          rule('t5', 'Short names, use them.'),
+          rule('t6', 'All texts must be in Portuguese.'),
+        ])],
+        current: { [JSON.stringify([useLive.getState().serverUrl, 'triage'])]: 'c1' },
+      })
+    })
+    vi.spyOn(liveClient, 'fetchKept').mockResolvedValue(kept as never)
+    await act(() => loadNotes(useLive.getState().serverUrl))
+    open({ workflow: triage })
+    expect(screen.getAllByRole('region', { name: 'A note to keep' }).map((r) => r.querySelector('p')!.lastChild!.textContent)).toEqual([
+      'Short names, use them.',
+      'All texts must be in Portuguese.',
+    ])
+    expect(saysNoMore('Write tests.', 'Never write tests.')).toBe(false)
   })
 
   it('says when the permission could not be saved, and stays off', async () => {

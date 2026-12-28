@@ -4,6 +4,7 @@
 
 import { create } from 'zustand'
 
+import { plain } from './assistantHistory'
 import { deleteKept, fetchKept, saveKept, type KeptFile } from './liveClient'
 
 export const MOST_NOTES = 20
@@ -21,6 +22,20 @@ export async function loadNotes(server: string) {
       .filter(({ value }) => typeof value.text === 'string')
       .sort((a, b) => a.value.at - b.value.at),
   })
+}
+
+const wordsOf = (text: string) => new Set(plain(text).match(/[\p{L}\p{N}]+/gu))
+const turnsAround = new Set(['not', 'no', 'never', 'without', 'except', 'unless', 'nao', 'nunca', 'sem', 'nem', 'exceto'])
+
+/** Whether a rule says nothing that another does not already say. The model writes
+ *  the same rule again with its words in another order. One that has a word of its
+ *  own is another rule, and so is one without the "not" of the other. */
+export function saysNoMore(rule: string, other: string) {
+  const [mine, theirs] = [wordsOf(rule), wordsOf(other)]
+  return (
+    [...mine].every((w) => theirs.has(w)) &&
+    ![...theirs].some((w) => turnsAround.has(w) && !mine.has(w))
+  )
 }
 
 /** Writes a new note, or another text for one that is there. */
