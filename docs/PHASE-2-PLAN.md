@@ -1369,8 +1369,8 @@ that is missing, and a draft corrected twice. At 1440 and 390 px, in light and d
 
 **Depends on:** M2.22. Requested by the owner on 2026-12-26, before E3.
 
-**Requirements:** REQ-AUTHOR-10..17 ([authoring](spec/authoring.md)), REQ-BUDGET-07 ([budgets](spec/budgets.md)), REQ-CTRL-10
-([control plane](spec/control-plane.md)). **Decisions:** [ADR 0032](adr/0032-the-assistant-may-look.md),
+**Requirements:** REQ-AUTHOR-10..19 ([authoring](spec/authoring.md)), REQ-BUDGET-07 ([budgets](spec/budgets.md)),
+REQ-CTRL-10, REQ-CTRL-12 ([control plane](spec/control-plane.md)), REQ-UI-54, REQ-UI-70 ([interface](spec/ui.md)). **Decisions:** [ADR 0032](adr/0032-the-assistant-may-look.md),
 [ADR 0033](adr/0033-the-assistant-keeps-its-history-in-the-project.md) and [ADR 0022](adr/0022-step-test-runs.md) (all
 proposed).
 
@@ -1404,6 +1404,21 @@ the end:
 - [x] Found on the way: prices of current models, and the last run that goes to the assistant, which had a step's result
       in base64 and not as text.
 
+Added by the owner later on 2026-12-27, about using the assistant:
+
+- [x] What was checked and what was not (REQ-AUTHOR-17, 19): beside Save, and a test result beside the success criteria,
+      for the person to judge.
+- [x] Going back (REQ-CTRL-12, REQ-UI-54): undo the last change in the conversation, or go back to any version. Each
+      change by AI is in the history with its request, what the assistant said and the model.
+- [x] Requests while it works (REQ-AUTHOR-18): they wait in order and can be changed or removed, or cut in.
+- [x] The draft on the canvas (REQ-UI-70), with what is new, changed and removed.
+- [x] Changing one part of a draft (REQ-AUTHOR-19), also a step that only the draft has.
+- [x] Less on screen while it works (REQ-AUTHOR-16), and the browser tab says when it ended.
+- [x] Found on the way: after a save, a step added in the middle could cover the next one on the canvas, and a removed
+      step was offered for a test.
+
+Left out: a plan that must be approved before every draft, and more confirmations. Both slow every request to catch a few.
+
 TOON was measured and left out on 2026-12-27. Against JSON without white space it takes 10 to 15% more tokens for four of
 the example workflows and 14% more for the answer's format. It takes 28% less for a table of ten runs, which is not worth
 a second format. On `pr-review-autofix`, one request that reads twice went from 35,275 to 32,320 input tokens, and with
@@ -1421,3 +1436,11 @@ with Node 24 and not the Node 20 of CI. The guards of a step test were removed i
 pass with a stand-in model: a question and its choice, a plan, a search, a note, a draft, a step tested and its result
 read by the assistant, the run of the test, then history and notes, at 1440 and 390 px, in light and dark. No real model
 was used. Approval of a test that writes was tested in the engine, not in the browser.
+
+Verification of the changes to how the assistant is used, on 2026-12-27: `go vet ./...`, `go test -race ./...`,
+`pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck` and `CI=true pnpm test` (651 tests), on this computer
+with Node 24. A browser pass with a stand-in model at 1440 px: two requests that wait and one removed, a draft on the
+canvas, a step chosen on it, the saved version and back, two saves, the versions by AI, and going back to the first
+version. A draft of a new workflow too. In dark, a draft, a test beside its criteria and the versions. At 390 px, the
+request, what waits and the draft. No real model was used. The title of the tab and **Stop and send now** were tested in
+unit tests, not in the browser.

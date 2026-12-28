@@ -9,6 +9,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- See the draft of the assistant on the canvas before you save it, with the steps that are new, changed and removed.
+  Switch between the draft and the saved version, and choose a step to ask for a change to it alone.
+- The version history says what you asked for and what the assistant answered, for each change by AI, and shows only
+  those with **By AI**. **Go back to this version** saves any version again as the newest one, and nothing is lost.
+  **Undo this change** does it from the conversation.
+- Write to the assistant while it works. Requests wait in order, where you can change or remove them, or press **Stop
+  and send now**. The browser tab says when it ended.
+- **Change this** on each part of a draft asks for a change to that part.
+- A test shows the success criteria of the step beside what it returned, and the assistant says what WEE checked and what
+  it did not.
 - The assistant works in more than one move. It searches the project, says its plan, and reads until half of the budget
   of the request is used. When something is not clear it asks, with choices to press.
 - Test a step the assistant changed, right after you save the draft. The step runs alone, with what the steps before it
@@ -205,6 +215,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- A step that the assistant added between two others could land on top of the next one on the canvas after you saved.
 - Cost limits work with the current models of OpenAI and Anthropic. Most of them had no price in WEE, so they counted as
   $0 and a limit in dollars never stopped them. Long prompts and names with a date are priced too, and Claude Sonnet 5
   has its current price. **A run that spent without a count before can now stop at its limit.**

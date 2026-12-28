@@ -1,6 +1,6 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-26
+**Updated:** 2026-12-27
 **Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 is active: all of it is built and waits for review, for a try with a real model, and for the owner to accept ADR 0022, ADR 0032 and ADR 0033. M2.24 follows it, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
@@ -389,14 +389,16 @@ themes and on a phone. The tasks are in [PHASE-2-PLAN.md](PHASE-2-PLAN.md).
 
 ### M2.23 — An Assistant That Looks First **[ACTIVE]**
 
-**Delivers:** REQ-AUTHOR-10..11, REQ-BUDGET-07, and those of the scope added on 2026-12-27.
+**Delivers:** REQ-AUTHOR-10..19, REQ-BUDGET-07, REQ-CTRL-10, REQ-CTRL-12 and REQ-UI-70.
 
 **Objective:** the assistant answers from the project and from what happened, not only from the request.
 
 **Scope:** it can read files, the diff of the repository, and past runs of the workflow, up to a limit and only to
 read; the person sees each thing it opened. A long conversation keeps its decisions instead of losing its start.
 Added by the owner on 2026-12-27: fewer tokens, history in the project, moving inside a conversation, what each request
-carries, a memory of the project, and more of an agent, with the person starting every test.
+carries, a memory of the project, and more of an agent, with the person starting every test. Then: the draft on the
+canvas, a history of what AI changed with the way back to any version, requests while it works or about one part, and
+plain words on what was checked.
 
 **Decision:** [ADR 0032](adr/0032-the-assistant-may-look.md) (proposed). It follows the rule of
 [ADR 0029](adr/0029-an-ai-step-may-read.md), "a model may look, only a step may act", for the assistant alone. It

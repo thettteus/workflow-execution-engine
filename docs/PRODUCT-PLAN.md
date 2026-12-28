@@ -632,6 +632,10 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | M2.23.6 | M2.23 | P1 | [x] What each request carries | M2.23.1 | authoring, UI | its size is shown; a second question does not open the same file again | M |
 | M2.23.7 | M2.23 | P1 | [x] Memory of the project | ADR on history and memory | server, authoring, UI | nothing is remembered that the person did not keep | M |
 | M2.23.8 | M2.23 | P0 | [x] More of an agent | ADR 0032 changed | authoring, server, UI | it searches, asks and plans; no test starts without the person | L |
+| M2.23.9 | M2.23 | P0 | [x] Going back to a version, and why each was saved (REQ-CTRL-12, REQ-UI-54) | M2.23.4 | server, UI | any version comes back as a new one; none is lost | M |
+| M2.23.10 | M2.23 | P0 | [x] A draft on the canvas (REQ-UI-70) | M2.23.1 | UI | what is new, changed and removed is seen before saving | M |
+| M2.23.11 | M2.23 | P1 | [x] Requests while it works, and about one part (REQ-AUTHOR-18..19) | M2.23.1 | UI | a request waits, changes, goes or cuts in; a part is changed alone | M |
+| M2.23.12 | M2.23 | P1 | [x] What was checked and what was not, and less on screen while it works (REQ-AUTHOR-16, 17, 19) | M2.23.8 | UI | a result stands beside its criteria | S |
 | M2.24.1 | M2.24 | P0 | Isolation ADR | none | docs/adr | the owner approves what is closed by default on macOS and Linux | S |
 | M2.24.2 | M2.24 | P0 | Terminal commands isolated by the system | M2.24.1 | terminal tool, `wee.yaml`, UI | a command fails to write outside, read a private folder and open a connection, on both systems | L |
 | E3.1 | E3 | P0 | Training-boundary ADR | E1.4, D-04/11 | docs/adr | owner approves process, security, lifecycle, limits, filesystem | S |
