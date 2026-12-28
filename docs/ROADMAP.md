@@ -406,7 +406,7 @@ proposes changes and never runs, approves or saves one. The tasks are in [PHASE-
 
 ### M2.25 — Try It in the Browser **[ACTIVE]**
 
-**Delivers:** REQ-UI-27, and requirements to be written with the first task. Comes before M2.24.
+**Delivers:** REQ-UI-27, REQ-UI-71, REQ-CTRL-13. Comes before M2.24.
 
 **Objective:** a person tries WEE without installing it, setting up a model or risking a project of theirs.
 

@@ -1448,3 +1448,32 @@ canvas, a step chosen on it, the saved version and back, two saves, the versions
 version. A draft of a new workflow too. In dark, a draft, a test beside its criteria and the versions. At 390 px, the
 request, what waits and the draft. No real model was used. The title of the tab and **Stop and send now** were tested in
 unit tests, not in the browser.
+
+## M2.25 — Try It in the Browser
+
+**Goal:** a person tries WEE without installing it, setting up a model or risking a project of theirs.
+
+**Depends on:** M2.23. Requested by the owner on 2026-12-27, before M2.24.
+
+**Requirements:** REQ-UI-27, REQ-UI-71 ([interface](spec/ui.md)), REQ-CTRL-13 ([control plane](spec/control-plane.md)).
+
+Tasks:
+
+- [x] An example that needs no repository and publishes nothing, `examples/first-review`. Its small project comes with the copy.
+- [x] A real run of it, recorded with a local model and checked by the server each time it is opened.
+- [x] **Watch a recorded run** on the first screen, when there is no model.
+- [x] One public address for a forwarded port (`--public-url`).
+- [x] The environment in `.devcontainer/`, and the link in the README.
+- [x] The owner chose GitHub Codespaces on 2026-12-28, with the Go image and the Node installer of the Dev Containers project.
+- [ ] The owner tries the link once it is on `main`.
+- [ ] A person who never saw WEE goes from the link to a finished run without help.
+
+GitHub Codespaces was chosen for the build because its forwarded ports are private unless the person changes them. For
+CodeSandbox no way to keep a port private was found in its documentation, so the rule of the roadmap leaves it out. Neither
+was tried in a real account. Each person uses the hours of their own GitHub account.
+
+Verification on 2026-12-28: `go vet ./...`, `go test -race ./...` (35 packages), `pnpm install --frozen-lockfile`,
+`pnpm lint`, `pnpm typecheck` and `CI=true pnpm test` (661 tests). In a browser, light, dark and at 390 px, the recording
+played to its end with no run made and no request to another host. The environment was built with the Dev Containers
+command line in Docker, with a made-up Codespaces address: WEE stayed up, refused another address, and did not have the
+repository token.
