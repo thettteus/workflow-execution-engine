@@ -544,6 +544,14 @@ describe('AssistantPanel', () => {
     await waitFor(() => expect(button('Discard')).toBeInTheDocument())
   })
 
+  it('does not say that an answer which is no draft changes nothing', async () => {
+    drafts().mockResolvedValue({ provenance: draft.provenance, problems: ['budget: missing maxTokens'] })
+    open()
+    ask('Classify an issue.')
+    expect(await screen.findByText('budget: missing maxTokens')).toBeInTheDocument()
+    expect(screen.queryByText('This draft changes nothing.')).not.toBeInTheDocument()
+  })
+
   it('offers the whole workflow when one step was not enough', async () => {
     const call = drafts().mockResolvedValue({ ...draft, reply: 'That needs another step.', unchanged: true, changes: undefined })
     open({ workflow: triage })

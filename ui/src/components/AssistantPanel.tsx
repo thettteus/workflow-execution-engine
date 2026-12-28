@@ -1366,18 +1366,19 @@ const Reply = memo(function Reply({
       })}
     </div>
   )
+  const said =
+    [result.reply, result.ask?.question].filter(Boolean).join('\n\n') ||
+    (groups.length > 0
+      ? `Here is a draft. It changes ${parts} of the workflow.`
+      : // What could not become a draft says why, below.
+        problems.length === 0 && 'This draft changes nothing.')
   return (
     <div className="assistant-review">
-      <p>
-        <Said
-          text={
-            [result.reply, result.ask?.question].filter(Boolean).join('\n\n') ||
-            (groups.length === 0
-              ? 'This draft changes nothing.'
-              : `Here is a draft. It changes ${parts} of the workflow.`)
-          }
-        />
-      </p>
+      {said && (
+        <p>
+          <Said text={said} />
+        </p>
+      )}
       {problems.length > 0 && (
         <section aria-label="Problems" className="assistant-problems">
           <h3>This draft cannot be saved yet</h3>
