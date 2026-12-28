@@ -1,7 +1,7 @@
 # ADR 0033: The assistant keeps its conversations and notes in the project
 
-- **Status:** Proposed
-- **Date:** 2026-12-27
+- **Status:** Accepted
+- **Date:** 2026-12-27, accepted on 2026-12-28
 
 ## Context
 

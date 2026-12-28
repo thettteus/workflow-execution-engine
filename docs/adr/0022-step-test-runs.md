@@ -1,7 +1,7 @@
 # ADR 0022: Step test runs
 
-- **Status:** Proposed
-- **Date:** 2026-12-06, changed on 2026-12-27 before it was accepted
+- **Status:** Accepted
+- **Date:** 2026-12-06, changed on 2026-12-27 before it was accepted on 2026-12-28
 
 ## Context
 

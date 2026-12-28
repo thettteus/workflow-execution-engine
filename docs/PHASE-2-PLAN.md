@@ -58,7 +58,8 @@ active at the time but are no longer the current delivery priority. See [ROADMAP
   ([ADR 0019](adr/0019-request-changes-at-approval-checkpoints.md)). Request changes re-runs only the Worker
   that produced the proposal. Delivered and verified except the proof: a real `pr-review-autofix` run
   with one change request, which needs the owner's model key.
-- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix. M2.23, M2.25 and M2.24 follow it.
+- **M2.23 is delivered** (2026-12-28, owner approval): An Assistant That Looks First. M2.25 is active and M2.24 follows it.
+- **M2.22 is delivered** (2026-12-26, owner approval): From Failure to Fix.
 - **M2.18 is delivered** (2026-12-25, owner approval): Workflow Library & Guided Product. The owner cut its scope
   on 2026-12-23: the recorded demo, the action-driven tour, step test runs and the tool listing moved to the
   [backlog](PRODUCT-PLAN.md#14-implementation-backlog) as UX1.2 to UX1.4, with no scheduled milestone.
@@ -1372,8 +1373,7 @@ that is missing, and a draft corrected twice. At 1440 and 390 px, in light and d
 
 **Requirements:** REQ-AUTHOR-10..19 ([authoring](spec/authoring.md)), REQ-BUDGET-07 ([budgets](spec/budgets.md)),
 REQ-CTRL-10, REQ-CTRL-12 ([control plane](spec/control-plane.md)), REQ-UI-54, REQ-UI-70 ([interface](spec/ui.md)). **Decisions:** [ADR 0032](adr/0032-the-assistant-may-look.md),
-[ADR 0033](adr/0033-the-assistant-keeps-its-history-in-the-project.md) and [ADR 0022](adr/0022-step-test-runs.md) (all
-proposed).
+[ADR 0033](adr/0033-the-assistant-keeps-its-history-in-the-project.md) and [ADR 0022](adr/0022-step-test-runs.md).
 
 Tasks:
 
@@ -1382,8 +1382,8 @@ Tasks:
 - [x] **Can look at the project**, off at the start, kept for each project and model provider and checked by the server.
 - [x] Each thing opened or refused, in the conversation as it happens, and the names beside the saved version.
 - [x] Every earlier request and its decision goes with a new one, not only the last ten.
-- [ ] A try with a real model, hosted and local.
-- [ ] The owner accepts ADR 0022, ADR 0032 and ADR 0033, and closes M2.23.
+- [x] A try with a real model: hosted, with gpt-4.1. The owner deferred the one with a local model.
+- [x] The owner accepted ADR 0022, ADR 0032 and ADR 0033, and closed M2.23 on 2026-12-28.
 
 Added by the owner on 2026-12-27, in this order. The owner asked for all of them one after another, with one review at
 the end:

@@ -27,10 +27,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - Test a step the assistant changed, right after you save the draft. The step runs alone, with what the steps before it
   returned in an earlier run, under the same limits and approvals as any run. The assistant then reads the result and
   corrects the step if it is wrong. Nothing runs until you press **Test**, and a test does not count in the run list, the
-  charts or the evaluations ([ADR 0022](docs/adr/0022-step-test-runs.md), proposed).
+  charts or the evaluations ([ADR 0022](docs/adr/0022-step-test-runs.md)).
 - Conversations with the assistant stay in the project and not in the browser. Search them, name them and delete them.
   Two windows no longer overwrite each other
-  ([ADR 0033](docs/adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed).
+  ([ADR 0033](docs/adr/0033-the-assistant-keeps-its-history-in-the-project.md)).
 - **Notes of the project** hold in every conversation, such as "labels are in Portuguese". The assistant can suggest one,
   and only you keep it.
 - Move inside a conversation: from request to request (Alt or Option with the arrows), to the draft and to the end. Steps,
@@ -40,7 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 - The assistant can look before it answers. With **Can look at the project** on, it opens files, the changes not
   committed and past runs of the workflow, up to a limit, and shows each thing it opened or was refused. The switch is
   off at the start and is kept for each project and model provider. It never opens files that usually hold secrets
-  ([ADR 0032](docs/adr/0032-the-assistant-may-look.md), proposed).
+  ([ADR 0032](docs/adr/0032-the-assistant-may-look.md)).
 - A step that failed offers **Resume from here** and **Fix with AI** where it shows the error. The second writes the
   request in the assistant, with the reason, for you to read and send. A step you changed after the run says that only
   a new run uses the change.

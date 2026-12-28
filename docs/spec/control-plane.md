@@ -114,7 +114,7 @@ that step, with its upstream steps treated as finished using their outputs from 
 workflow in which they did the same thing as now, as ADR 0022 describes. The execution shall record which
 source it used, keep approval checkpoints and budget limits, and be excluded from run metrics, evaluation
 cohorts, and dataset exports. When no source exists, the service shall refuse with the reason.
-- **Delivered by:** M2.23, with ADR 0022 proposed. Values the client supplies stay in the backlog (UX1.3).
+- **Delivered by:** M2.23, with ADR 0022. Values the client supplies stay in the backlog (UX1.3).
   **Verified by:** `TestStepTestRunsOneStep`, `TestStepTestRefusesOutputsThatNoLongerFit`,
   `TestStepTestAllowsAnotherModelBefore`, `TestStepTestKeepsApprovals` (core/engine), `TestAStepRunsAlone`
   (core/server), `TestStepTestsAreNotCases` (core/eval).
