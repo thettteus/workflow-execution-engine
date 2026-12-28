@@ -408,7 +408,7 @@ describe('AssistantPanel', () => {
     expect(message()).toHaveFocus()
 
     fireEvent.click(button('Conversations'))
-    fireEvent.click(button(/^A change\..*draft not saved$/))
+    fireEvent.click(button(/^A change\..*Draft not saved$/))
     expect(await screen.findByRole('button', { name: 'Save to Triage' })).toBeEnabled()
     fireEvent.click(button('Conversations'))
     fireEvent.click(button('More about A change.'))
@@ -437,7 +437,11 @@ describe('AssistantPanel', () => {
     act(() => useAssistant.setState({ conversations: [talk('c1', 'triage', [said('t1', 'labels')]), talk('c2', 'other', [said('t2', 'the format'), said('t3', 'the date')])] }))
     const { onSaved } = open({ workflow: triage })
     fireEvent.click(button('Conversations'))
-    expect(screen.getByRole('heading', { name: 'This workflow' })).toBeInTheDocument()
+    // The workflow on screen comes first. The others are a press away.
+    expect(button('This workflow')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /^the format/ })).not.toBeInTheDocument()
+    fireEvent.click(button('All'))
+    expect(button(/^the format.*Last: the date.*2 requests/)).toBeInTheDocument()
 
     fireEvent.click(button('More about labels'))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
@@ -446,6 +450,7 @@ describe('AssistantPanel', () => {
     expect(button(/^Which labels/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'date' } })
+    expect(screen.getAllByText('date', { selector: 'mark' }).length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: /^Which labels/ })).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: /^the date.*Release notes/ }))
     await waitFor(() => expect(screen.queryByRole('searchbox')).not.toBeInTheDocument())
@@ -666,6 +671,9 @@ describe('AssistantPanel', () => {
     fireEvent.click(button('Delete: Labels and titles are in Portuguese.'))
     await waitFor(() => expect(remove).toHaveBeenCalled())
     await waitFor(() => expect(screen.queryByText('Labels and titles are in Portuguese.')).not.toBeInTheDocument())
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    expect(await screen.findByText('Labels and titles are in Portuguese.')).toBeInTheDocument()
+    expect(screen.queryByText('Note deleted')).not.toBeInTheDocument()
   })
 
   it('suggests a rule once, in whatever order its words come', async () => {

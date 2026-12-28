@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import { forget, search } from '../assistantHistory'
+import { forget, marked, search } from '../assistantHistory'
 import {
   message,
   pendingTurn,
@@ -11,11 +11,32 @@ import {
 import { useEscape } from '../core/keyboard'
 import { fetchLibrary } from '../liveClient'
 import { useLive } from '../liveStore'
+import { AssistantOver } from './AssistantOver'
 import { ConfirmDialog } from './ConfirmDialog'
 import { when } from './eval/shared'
+import { Icon } from './Icon'
 import { Menu } from './Menu'
 
 const titleOf = (c: Conversation) => c.name ?? c.turns[0]?.text ?? ''
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
+
+const DAY = 24 * 60 * 60 * 1000
+const hour = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
+const day = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+
+/** The part of the list a time belongs to, and how it is written there. */
+function moment(at: number, now = new Date()) {
+  const today = new Date(now).setHours(0, 0, 0, 0)
+  if (at >= today) return { period: 'Today', time: hour.format(at) }
+  if (at >= today - DAY) return { period: 'Yesterday', time: hour.format(at) }
+  return { period: at >= today - 7 * DAY ? 'Last 7 days' : 'Earlier', time: day.format(at) }
+}
+
+function Marked({ text, query }: { text: string; query: string }) {
+  return marked(text, query).map((piece, i) =>
+    piece.found ? <mark key={i}>{piece.text}</mark> : piece.text,
+  )
+}
 
 /** The conversations of the project (REQ-AUTHOR-12): found by any word that was
  *  said in them, named, and deleted. */
@@ -35,6 +56,7 @@ export function AssistantHistory({
   const server = useLive((s) => s.serverUrl)
   const conversations = useAssistant((s) => s.conversations)
   const [query, setQuery] = useState('')
+  const [everywhere, setEverywhere] = useState(false)
   const [names, setNames] = useState<Record<string, string>>()
   const [renaming, setRenaming] = useState<string>()
   const [deleting, setDeleting] = useState<Conversation>()
@@ -55,14 +77,25 @@ export function AssistantHistory({
   const all = conversations
     .filter((c) => c.server === server && c.turns.length > 0)
     .sort((a, b) => b.at - a.at)
-  const rows = query.trim()
-    ? search(all, query)
-    : all.map((conversation) => ({ conversation, turn: undefined, excerpt: '' }))
   const own = (c: Conversation) => c.libraryId === libraryId
-  const groups = [
-    { title: libraryId ? 'This workflow' : 'New workflows', rows: rows.filter((r) => own(r.conversation)) },
-    { title: 'Other workflows', rows: rows.filter((r) => !own(r.conversation)) },
-  ].filter((g) => g.rows.length > 0)
+  const here = all.filter(own)
+  const both = here.length > 0 && here.length < all.length
+  const searching = query.trim() !== ''
+  const shown = both && !everywhere ? here : all
+  // A search looks in all of them.
+  const rows = searching
+    ? search(all, query)
+    : shown.map((conversation) => ({
+        conversation,
+        turn: undefined,
+        excerpt: '',
+      }))
+  const periodOf = (row: (typeof rows)[number]) =>
+    searching ? `${rows.length} found` : moment(row.conversation.at).period
+  const groups = [...new Set(rows.map(periodOf))].map((title) => ({
+    title,
+    rows: rows.filter((row) => periodOf(row) === title),
+  }))
 
   function about(c: Conversation) {
     if (!c.libraryId) return 'New workflow'
@@ -70,7 +103,12 @@ export function AssistantHistory({
   }
 
   return (
-    <section className="assistant-history" aria-label="Conversations">
+    <AssistantOver
+      label="Conversations"
+      title="Conversations"
+      count={searching ? undefined : shown.length}
+      onClose={onClose}
+    >
       {deleting && (
         <ConfirmDialog
           title="Delete this conversation?"
@@ -96,29 +134,48 @@ export function AssistantHistory({
         autoFocus
         onChange={(e) => setQuery(e.target.value)}
       />
+      {both && !searching && (
+        <div className="segmented" role="group" aria-label="Which conversations" data-arrows="x">
+          <button type="button" aria-pressed={!everywhere} onClick={() => setEverywhere(false)}>
+            {libraryId ? 'This workflow' : 'New workflows'}
+          </button>
+          <button type="button" aria-pressed={everywhere} onClick={() => setEverywhere(true)}>
+            All
+          </button>
+        </div>
+      )}
       {error && (
         <p role="alert" className="dialog-message dialog-error">
           {error}
         </p>
       )}
-      <div ref={list} tabIndex={-1} className="assistant-history-list" data-arrows="y">
+      <div ref={list} tabIndex={-1} className="assistant-over-list assistant-history" data-arrows="y">
         <p className="sr-only" role="status">
-          {query.trim() && `${rows.length} found`}
+          {searching && `${rows.length} found`}
         </p>
         {rows.length === 0 && (
-          <p className="token-muted">
-            {query.trim() ? 'Nothing was said with these words.' : 'No conversations yet.'}
-          </p>
+          <div className="assistant-over-empty">
+            <Icon name="history" />
+            <strong>{searching ? 'Nothing found' : 'No conversations yet'}</strong>
+            <p>
+              {searching
+                ? 'No request, answer or name has all of these words.'
+                : 'What you ask the assistant stays here.'}
+            </p>
+          </div>
         )}
         {groups.map(({ title, rows }) => (
           <section key={title}>
-            <h3>{title}</h3>
+            <h4>{title}</h4>
             <ul>
               {rows.map(({ conversation: c, turn, excerpt }) => {
+                const at = turn?.startedAt ?? c.at
+                const saved = c.turns.filter((t) => t.outcome === 'saved' && !t.undone).length
+                const last = c.turns.at(-1)!
                 const state = workingTurn(c)
                   ? 'AI is writing'
                   : pendingTurn(c)
-                    ? 'draft not saved'
+                    ? 'Draft not saved'
                     : undefined
                 return (
                   <li key={turn?.id ?? c.id} data-current={c.id === current}>
@@ -157,16 +214,30 @@ export function AssistantHistory({
                             void onOpen(c, turn?.id).catch((e) => setError(message(e)))
                           }
                         >
-                          <span>{turn ? excerpt : titleOf(c)}</span>
+                          <span>
+                            <strong>
+                              {turn ? <Marked text={excerpt} query={query} /> : titleOf(c)}
+                            </strong>
+                            <time
+                              dateTime={new Date(at).toISOString()}
+                              title={when(new Date(at).toISOString())}
+                            >
+                              {searching && moment(at).period !== 'Today'
+                                ? day.format(at)
+                                : moment(at).time}
+                            </time>
+                          </span>
+                          {!turn && last.text !== titleOf(c) && <span>Last: {last.text}</span>}
                           <small>
                             {[
-                              turn && c.name,
+                              turn && excerpt !== titleOf(c) && `In: ${titleOf(c)}`,
                               !own(c) && about(c),
-                              when(new Date(turn?.startedAt ?? c.at).toISOString()),
-                              state,
+                              !turn && many(c.turns.length, 'request'),
+                              !turn && saved > 0 && `${many(saved, 'change')} saved`,
                             ]
                               .filter(Boolean)
                               .join(' · ')}
+                            {state && <b>{state}</b>}
                           </small>
                         </button>
                         <Menu
@@ -190,6 +261,6 @@ export function AssistantHistory({
           </section>
         ))}
       </div>
-    </section>
+    </AssistantOver>
   )
 }

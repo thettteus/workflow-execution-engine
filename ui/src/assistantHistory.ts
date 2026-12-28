@@ -291,6 +291,26 @@ export function forget(c: Conversation) {
 export const plain = (text: string) =>
   text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
+const wordsOf = (query: string) => plain(query).split(/\s+/).filter(Boolean)
+
+/** Cuts a text where the words of a search are, to mark them. */
+export function marked(text: string, query: string): { text: string; found: boolean }[] {
+  const words = wordsOf(query)
+  const flat = plain(text)
+  // Without its accents, the text must still have the same places.
+  if (words.length === 0 || flat.length !== text.length) return [{ text, found: false }]
+  const any = new RegExp(words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g')
+  const pieces: { text: string; found: boolean }[] = []
+  let at = 0
+  for (const { 0: word, index } of flat.matchAll(any)) {
+    if (index > at) pieces.push({ text: text.slice(at, index), found: false })
+    pieces.push({ text: text.slice(index, index + word.length), found: true })
+    at = index + word.length
+  }
+  if (at < text.length) pieces.push({ text: text.slice(at), found: false })
+  return pieces
+}
+
 export interface Found {
   conversation: Conversation
   /** The request it is in. Unset when only the name has the words. */
@@ -301,7 +321,7 @@ export interface Found {
 
 /** Finds requests and answers that have all the words, the newest first. */
 export function search(conversations: Conversation[], query: string): Found[] {
-  const words = plain(query).split(/\s+/).filter(Boolean)
+  const words = wordsOf(query)
   if (words.length === 0) return []
   const has = (text: string) => words.every((w) => plain(text).includes(w))
   return conversations.flatMap((conversation) => {

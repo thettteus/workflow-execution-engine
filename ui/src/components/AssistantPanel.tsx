@@ -793,7 +793,7 @@ export function AssistantPanel({
           aria-pressed={over === 'notes'}
           onClick={() => openNotes()}
         >
-          <Icon name="file" />
+          <Icon name="note" />
         </button>
         <button
           type="button"

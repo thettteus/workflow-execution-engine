@@ -13,6 +13,7 @@ const paths = {
   folder: 'M2.5 3.5h4L8 5h5.5v7.5h-11z',
   history: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.2l2.2 1.3',
   lock: 'M4 7h8v6.5H4zM5.8 7V5a2.2 2.2 0 0 1 4.4 0v2',
+  note: 'M3 3h10v6.5L9.5 13H3zM9.5 13V9.5H13',
   open: 'M9.5 3H13v3.5M13 3 7.5 8.5M11.5 9.5V13H3V4.5h3.5',
   panel: 'M2.5 3h11v10h-11zM9.5 3v10',
   pause: 'M5.5 3.5v9M10.5 3.5v9',

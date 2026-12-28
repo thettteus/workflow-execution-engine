@@ -60,7 +60,7 @@ Each request shall carry the conversation before it. The last ten requests shall
 - **Delivered by:** M2.23. **Verified by:** `assistantStore.test.ts`, `TestContextIsSentAsDataUnderItsName` (core/author).
 
 ### REQ-AUTHOR-12 — Conversations stay with the project
-WEE shall keep each conversation with the assistant in the workspace folder, as one file: requests, answers, decisions, times, tokens and cost. When two windows wrote the same conversation, WEE shall keep the requests of both. The person shall be able to find a conversation by its words, name it, open it at the request that has them, and delete it. A new conversation shall delete nothing. If a conversation cannot be kept, then the assistant shall say so.
+WEE shall keep each conversation with the assistant in the workspace folder, as one file: requests, answers, decisions, times, tokens and cost. When two windows wrote the same conversation, WEE shall keep the requests of both. The person shall be able to find a conversation by its words, name it, open it at the request that has them, and delete it. The list shall start with the conversations of the workflow on screen, by day, and say of each one when it was, its last request, how many changes were saved and whether a draft waits. A new conversation shall delete nothing. If a conversation cannot be kept, then the assistant shall say so.
 - **Rationale:** the browser kept thirty conversations for all projects, two windows overwrote each other, and another browser had none.
 - **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `assistantHistory.test.ts`, `AssistantPanel.test.tsx`.
 
@@ -75,7 +75,7 @@ Before a request is sent, the assistant shall show, one press from the message, 
 - **Delivered by:** M2.23. **Verified by:** `TestWhatWasOpenedStaysKnown` (core/author), `assistantStore.test.ts`, `AssistantPanel.test.tsx`.
 
 ### REQ-AUTHOR-15 — Notes that hold in every conversation
-WEE shall keep up to twenty notes of up to 300 characters for a project, and send them with every request of the assistant unless the person leaves them out. The assistant may suggest a note. WEE shall not show a suggestion that says no more than a note the person kept, one they answered in that conversation, or a later suggestion. WEE shall keep a note only when the person asks for it, and the person shall be able to change it first, edit it later and delete it.
+WEE shall keep up to twenty notes of up to 300 characters for a project, and send them with every request of the assistant unless the person leaves them out. The assistant may suggest a note. WEE shall not show a suggestion that says no more than a note the person kept, one they answered in that conversation, or a later suggestion. A note that was deleted shall come back with one press until the person leaves the list or keeps another. WEE shall keep a note only when the person asks for it, and the person shall be able to change it first, edit it later and delete it.
 - **Rationale:** a rule had to be said again in each conversation. A note a model writes by itself would keep a mistake, or an order hidden in a file.
 - **Delivered by:** M2.23 ([ADR 0033](../adr/0033-the-assistant-keeps-its-history-in-the-project.md), proposed). **Verified by:** `kept_test.go` (core/server), `TestTheModelPlansAndAsks` (core/author), `AssistantPanel.test.tsx`.
 

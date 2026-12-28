@@ -9,6 +9,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- The lists of conversations and notes are easier to read. Conversations go by day, with the last request, the changes
+  saved and the drafts that wait, and a search marks the words it found. Notes start from examples, say how many tokens
+  they add to each request, and come back with **Undo** after you delete one.
 - See the draft of the assistant on the canvas before you save it, with the steps that are new, changed and removed.
   Switch between the draft and the saved version, and choose a step to ask for a change to it alone.
 - The version history says what you asked for and what the assistant answered, for each change by AI, and shows only
