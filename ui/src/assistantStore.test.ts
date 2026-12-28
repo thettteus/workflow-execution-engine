@@ -184,6 +184,17 @@ describe('assistant conversations', () => {
     expect(on('a')?.turns.map((t) => t.state)).toEqual(['working'])
   })
 
+  it('does not offer a removed step for a test', async () => {
+    const calls = model_()
+    const done = ask(server, 'a', request('Drop the last step.'))
+    await vi.waitFor(() => expect(calls).toHaveLength(1))
+    calls[0].end(draftOf('Done.', { changes: [{ op: 'removed', target: 'node save' }, { op: 'changed', target: 'worker fixer@1.0.0' }] }))
+    await done
+    vi.spyOn(liveClient, 'acceptDraft').mockResolvedValue({ id: 'a', hash: 'h2' } as never)
+    await save(on('a')!)
+    expect(on('a')?.turns[0].changed).toEqual(['fix'])
+  })
+
   it('saves a new workflow and moves its conversation there', async () => {
     const calls = model_()
     const done = ask(server, undefined, request('Classify issues.'))

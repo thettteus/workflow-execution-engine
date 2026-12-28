@@ -592,7 +592,10 @@ export async function save(c: Conversation) {
       c.libraryId,
       askedFor(c.turns, turn),
     )
-    const changed = changedSteps(turn.result)
+    // A step that was removed cannot be shown or tested any more.
+    const changed = changedSteps(turn.result).filter((step) =>
+      turn.result?.draft?.workflow.nodes.some((node) => node.id === step),
+    )
     // Saved with nothing different, there is no version to go back from.
     const before =
       entry.hash === turn.result.baseHash ? undefined : entry.versions?.at(-2)?.hash
