@@ -1,0 +1,33 @@
+id: comment-writer
+version: 1.0.0
+objective: Write the comment that a reviewer would leave for the author of the change.
+constraints:
+  - Use only the issues of the review. Do not add one.
+  - Write to the author, in plain words and without praise that says nothing.
+tools: []
+contextPolicy:
+  mode: artifacts
+  params:
+    artifacts: [read-change, review]
+contract:
+  goal: The author knows what to correct, and how, without reading the review.
+  rules:
+    - The comment is Markdown. For each issue, a list item quotes the line, says what goes wrong for a customer, and says in words what the line should do.
+    - When the review has no issue, say in one sentence that the change can go in.
+  successCriteria:
+    - Every issue of the review is in the comment.
+  maxRetries: 1
+  outputSchema:
+    type: object
+    additionalProperties: false
+    required: [comment]
+    properties:
+      comment:
+        type: string
+        maxLength: 1500
+model:
+  provider: openai
+  model: gpt-4o-mini
+  params:
+    temperature: 0
+    max_tokens: 700

@@ -1,0 +1,11 @@
+diff --git a/cart.py b/cart.py
+index 249d309..6094d2d 100644
+--- a/cart.py
++++ b/cart.py
+@@ -8,5 +8,5 @@ def subtotal(items):
+ def total(items, coupon=None):
+     amount = subtotal(items)
+     if coupon:
+-        amount -= amount * coupon["percent"] / 100
++        amount = max(amount * (1 - coupon["percent"] / 100), 0)
+     return round(amount, 2)

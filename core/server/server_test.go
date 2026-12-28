@@ -1312,3 +1312,52 @@ func TestSummarizeCountsFailureSpend(t *testing.T) {
 		t.Errorf("summary spend = $%v / %d tok, want $0.04 / 35 tok", sum.SpentCostUSD, sum.SpentTokens)
 	}
 }
+
+// The recorded run of a template plays without a model, and no list of runs has
+// it (REQ-UI-27). An import of that template brings its own copy of the project.
+func TestTheRecordedRunOfATemplate(t *testing.T) {
+	s, dir := fastServerWithTemplates(t, "../../examples/templates")
+	h := s.Handler()
+	get := func(method, path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		return w
+	}
+
+	var templates []Template
+	if err := json.Unmarshal(get("GET", "/api/templates").Body.Bytes(), &templates); err != nil {
+		t.Fatal(err)
+	}
+	for _, tpl := range templates {
+		if tpl.Recorded != (tpl.Name == "first-review") {
+			t.Errorf("%s: recorded = %t", tpl.Name, tpl.Recorded)
+		}
+	}
+
+	var run Audit
+	if err := json.Unmarshal(get("GET", "/api/templates/first-review/recording").Body.Bytes(), &run); err != nil {
+		t.Fatal(err)
+	}
+	if run.State != "succeeded" || len(run.Nodes) != 3 || len(run.Nodes["write-comment"].Content) == 0 {
+		t.Fatalf("recording = %+v", run)
+	}
+	if list := strings.TrimSpace(get("GET", "/api/executions").Body.String()); list != "[]" {
+		t.Errorf("the recording is among the runs: %s", list)
+	}
+	if code := get("GET", "/api/executions/"+run.ExecutionID).Code; code != http.StatusNotFound {
+		t.Errorf("the workspace has the recording: %d", code)
+	}
+	for _, name := range []string{"pr-review", "nothing", "..%2Ffirst-review"} {
+		if code := get("GET", "/api/templates/"+name+"/recording").Code; code != http.StatusNotFound {
+			t.Errorf("%s: %d", name, code)
+		}
+	}
+
+	var made importTemplateResponse
+	if err := json.Unmarshal(get("POST", "/api/templates/first-review/import").Body.Bytes(), &made); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, filepath.Dir(made.WorkflowPath), "project/changes/discount.diff")); err != nil {
+		t.Error(err)
+	}
+}

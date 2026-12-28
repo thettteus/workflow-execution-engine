@@ -1,0 +1,33 @@
+# The first workflow to try: it reads a change from the small project beside it,
+# reviews it and writes a comment for the author. Nothing leaves this computer
+# except what goes to the model, and nothing is published.
+id: first-review
+version: 1.0.0
+inputs:
+  - name: change
+    default: changes/discount.diff
+    description: "A change in the example project: changes/discount.diff or changes/discount-fixed.diff"
+nodes:
+  - id: read-change
+    tool:
+      toolName: filesystem
+      input:
+        op: read
+        path: "${input:change}"
+
+  - id: review
+    worker: code-reviewer@1.0.0
+
+  - id: write-comment
+    worker: comment-writer@1.0.0
+
+edges:
+  - { from: read-change, to: review }
+  - { from: read-change, to: write-comment }
+  - { from: review, to: write-comment }
+
+budget:
+  maxCostUsd: 0.03
+  maxTokens: 20000
+  maxDurationMs: 180000
+  maxRetriesPerNode: 1

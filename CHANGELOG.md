@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- **First Review**, a template that comes with a small project to try. It needs no repository and publishes nothing.
 - The lists of conversations and notes are easier to read. Conversations go by day, with the last request, the changes
   saved and the drafts that wait, and a search marks the words it found. Notes start from examples, say how many tokens
   they add to each request, and come back with **Undo** after you delete one.

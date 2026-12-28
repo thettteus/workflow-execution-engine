@@ -15,12 +15,15 @@ import { WorkspaceDialog } from './WorkspaceDialog'
 import { Icon } from './Icon'
 
 const starterOrder: Record<string, number> = {
-  'pr-review': 0,
-  'change-risk': 1,
-  'issue-triage': 2,
+  'first-review': 0,
+  'pr-review': 1,
+  'change-risk': 2,
+  'issue-triage': 3,
 }
 
 const templateDescriptions: Record<string, string> = {
+  'first-review':
+    'Review a small change that comes with the example. It needs nothing but a model.',
   'pr-review':
     'Review a public GitHub pull request and get prioritized findings.',
   'test-generator': 'Draft a test file for a public GitHub source file.',
@@ -96,7 +99,7 @@ export function TemplateGallery({
   if (!open) return null
   const starters = templates
     .filter((template) => !template.writeCapable)
-    .sort((a, b) => (starterOrder[a.name] ?? 3) - (starterOrder[b.name] ?? 3))
+    .sort((a, b) => (starterOrder[a.name] ?? 4) - (starterOrder[b.name] ?? 4))
 
   const advanced = templates.filter((template) => template.writeCapable)
   const savedMatches =

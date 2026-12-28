@@ -236,6 +236,7 @@ func New(cfg Config) *Server {
 	s.mux.HandleFunc("GET /api/models/local", s.handleLocalModels)
 	s.mux.HandleFunc("GET /api/templates", s.handleListTemplates)
 	s.mux.HandleFunc("POST /api/templates/{name}/import", s.handleImportTemplate)
+	s.mux.HandleFunc("GET /api/templates/{name}/recording", s.handleTemplateRecording)
 	s.mux.HandleFunc("GET /api/workflows", s.handleLibraryList)
 	s.mux.HandleFunc("POST /api/workflows", s.handleLibraryCreate)
 	s.mux.HandleFunc("GET /api/workflows/{id}", s.handleLibraryGet)
@@ -640,6 +641,8 @@ type Template struct {
 	Version             string   `json:"version"`
 	NodeCount           int      `json:"nodeCount"`
 	RequiredConnections []string `json:"requiredConnections"`
+	// Recorded says that a recorded run of it can be played (REQ-UI-27).
+	Recorded bool `json:"recorded"`
 	registry.TemplateFacts
 }
 
@@ -676,10 +679,43 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, _ *http.Request) {
 			Version:             wf.Version,
 			NodeCount:           len(wf.Nodes),
 			RequiredConnections: requiredModelConnections(reg.Workers(wf)),
+			Recorded:            s.hasRecording(strings.TrimSuffix(e.Name(), ".tar")),
 			TemplateFacts:       registry.DeriveTemplateFacts(wf),
 		})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// recordingPath is where a template's recorded run is: beside its wee.yaml.
+func (s *Server) recordingPath(name string) string {
+	return filepath.Join(filepath.Dir(s.templatesDir), name, "recorded.tar")
+}
+
+func (s *Server) hasRecording(name string) bool {
+	_, err := os.Stat(s.recordingPath(name))
+	return err == nil
+}
+
+// handleTemplateRecording returns the recorded run of a template as an audit.
+// It is read from its bundle each time and never enters the workspace, so no
+// list of runs, metric, evaluation or dataset can count it (REQ-UI-27).
+func (s *Server) handleTemplateRecording(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if s.templatesDir == "" || !filepath.IsLocal(name) || filepath.Base(name) != name {
+		http.Error(w, "unknown template", http.StatusNotFound)
+		return
+	}
+	data, err := os.ReadFile(s.recordingPath(name))
+	if err != nil {
+		http.Error(w, "this template has no recorded run", http.StatusNotFound)
+		return
+	}
+	tl, err := replay.ReadBundle(data)
+	if err != nil {
+		http.Error(w, "the recorded run cannot be trusted: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, Audit{Timeline: tl, State: summarize(tl.ExecutionID, tl.Events).State})
 }
 
 func requiredModelConnections(workers map[string]domain.Worker) []string {
@@ -793,10 +829,17 @@ func (s *Server) handleImportTemplate(w http.ResponseWriter, r *http.Request) {
 // workflow directory when the examples tree provides one. The registry bundle
 // itself intentionally contains only versioned definitions, but a runnable
 // template also needs its deny-first tool allowlists (for example
-// pr-review-autofix's api.github.com HTTP allowlist).
+// pr-review-autofix's api.github.com HTTP allowlist). A template that works on
+// files brings them in a project folder, so each import has a copy to change.
 func (s *Server) copyTemplateConfig(name, destDir string) error {
-	src := filepath.Join(filepath.Dir(s.templatesDir), name, "wee.yaml")
-	data, err := os.ReadFile(src)
+	example := filepath.Join(filepath.Dir(s.templatesDir), name)
+	project := filepath.Join(example, "project")
+	if info, err := os.Stat(project); err == nil && info.IsDir() {
+		if err := os.CopyFS(filepath.Join(destDir, "project"), os.DirFS(project)); err != nil {
+			return err
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(example, "wee.yaml"))
 	switch {
 	case err == nil:
 		return os.WriteFile(filepath.Join(destDir, "wee.yaml"), data, 0o644)
