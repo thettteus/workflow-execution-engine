@@ -3,7 +3,12 @@ package replay
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
@@ -85,4 +90,69 @@ func writeBundleEntry(tw *tar.Writer, name string, data []byte) error {
 		return fmt.Errorf("replay: bundle write %s: %w", name, err)
 	}
 	return nil
+}
+
+// maxBundleEntry bounds one file of a bundle, so a damaged archive cannot fill
+// the memory.
+const maxBundleEntry = 16 << 20
+
+// ReadBundle renders the execution inside a bundle ExportBundle made, without
+// adding it to any workspace (REQ-UI-27). A bundle whose event chain or
+// artifacts were changed is refused.
+func ReadBundle(archive []byte) (Timeline, error) {
+	dir, err := os.MkdirTemp("", "wee-bundle-")
+	if err != nil {
+		return Timeline{}, fmt.Errorf("replay: read bundle: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	log, st := eventlog.New(dir), store.New(dir)
+
+	files := map[string][]byte{}
+	tr := tar.NewReader(bytes.NewReader(archive))
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Timeline{}, fmt.Errorf("replay: read bundle: %w", err)
+		}
+		if h.Size > maxBundleEntry {
+			return Timeline{}, fmt.Errorf("replay: read bundle: %s is too large", h.Name)
+		}
+		data, err := io.ReadAll(tr)
+		if err != nil {
+			return Timeline{}, fmt.Errorf("replay: read bundle: %s: %w", h.Name, err)
+		}
+		want, artifact := strings.CutPrefix(h.Name, bundleArtifactDir)
+		if !artifact {
+			files[h.Name] = data
+			continue
+		}
+		if got, err := st.Put(data); err != nil || got != want {
+			return Timeline{}, fmt.Errorf("replay: read bundle: artifact %s does not have the content it was recorded with (%v)", want, err)
+		}
+	}
+
+	first, _, _ := bytes.Cut(files[bundleEventsName], []byte("\n"))
+	var ev domain.Event
+	if err := json.Unmarshal(first, &ev); err != nil {
+		return Timeline{}, fmt.Errorf("replay: read bundle: first event: %w", err)
+	}
+	at := log.Dir(ev.ExecutionID)
+	if rel, err := filepath.Rel(dir, at); err != nil || !filepath.IsLocal(rel) {
+		return Timeline{}, fmt.Errorf("replay: read bundle: %q is not an execution id", ev.ExecutionID)
+	}
+	if err := os.MkdirAll(at, 0o755); err != nil {
+		return Timeline{}, fmt.Errorf("replay: read bundle: %w", err)
+	}
+	for _, name := range []string{bundleSnapshotName, bundleEventsName} {
+		if err := os.WriteFile(filepath.Join(at, name), files[name], 0o644); err != nil {
+			return Timeline{}, fmt.Errorf("replay: read bundle: %w", err)
+		}
+	}
+	if err := log.Verify(ev.ExecutionID); err != nil {
+		return Timeline{}, err
+	}
+	return NewAuditor(log, st).Audit(ev.ExecutionID)
 }
