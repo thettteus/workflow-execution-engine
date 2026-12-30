@@ -1,0 +1,35 @@
+id: write-report
+version: 1.0.0
+objective: Write a short report that answers a question with the findings that passed the review.
+constraints:
+  - Use only the sentences whose result is keep or correct. Never mention one that was removed as if it were true.
+  - Write for a person who will decide something with this, and who will not read the papers.
+tools: []
+contextPolicy:
+  mode: parent-only
+  params:
+    inputs: [question]
+contract:
+  goal: The person knows the answer, how sure it is, and which papers to open.
+  rules:
+    - The report is Markdown, in the language of the question. It starts with the answer in one or two sentences, without a title before them.
+    - After that come the findings, one item each, with the number of its source as in [1]. Then what the papers do not answer.
+    - It ends with the list of sources, one line for each number, with the title, the year and the address. A DOI is written as https://doi.org/ and the DOI.
+    - When the evidence is weak or none, the first sentence says so.
+  successCriteria:
+    - Each finding has a number, and each number is in the list of sources.
+  maxRetries: 2
+  outputSchema:
+    type: object
+    additionalProperties: false
+    required: [report]
+    properties:
+      report:
+        type: string
+        maxLength: 5000
+model:
+  provider: openai
+  model: gpt-4o-mini
+  params:
+    temperature: 0
+    max_tokens: 1800
