@@ -7031,6 +7031,86 @@ kbd {
   }
 }
 
+.search-models {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+
+  & > li {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
+
+  & strong {
+    font-weight: 600;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.search-given {
+  display: grid;
+  gap: 12px;
+  font-size: 13px;
+
+  & > li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 14px;
+  }
+
+  & .row-text {
+    flex: 1 1 12rem;
+
+    & small {
+      font-size: 12px;
+    }
+  }
+}
+
+.search-reasons {
+  display: flex;
+  flex: 1 0 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+
+  & > span {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--fill-hover);
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  & > [data-by='section'] {
+    background: var(--color-ai);
+    color: var(--color-ai-contrast);
+  }
+
+  & > [data-by='meaning'] {
+    background: color-mix(in srgb, var(--tool-files) 18%, transparent);
+    color: color-mix(in srgb, var(--tool-files) 62%, var(--color-text));
+  }
+
+  & > data {
+    margin-inline-start: auto;
+    padding-inline-start: 10px;
+    color: var(--color-text);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+  }
+}
+
 .prepare-approval {
   display: flex;
   gap: 12px;
@@ -10426,7 +10506,7 @@ select.value-select:not([multiple], [size]) {
 }
 
 /* On a page of its own, what it shows sits on cards like the dashboards'. */
-.timeline-dock.flex-1 :is(.rows, .run-timeline > div:first-child, .run-output, .run-history) {
+.timeline-dock.flex-1 :is(.rows:not(.run-output *), .run-timeline > div:first-child, .run-output, .run-history) {
   border-radius: 20px;
   background: var(--color-surface);
   box-shadow: var(--shadow-float);
@@ -12359,6 +12439,10 @@ select.value-select:not([multiple], [size]) {
   padding: 18px;
   border-radius: 20px;
   background: var(--fill);
+}
+
+.run-output > .rows {
+  margin-block-end: 14px;
 }
 
 .run-output > header {

@@ -905,3 +905,10 @@ which steps call it. A model that a step names shall be shown with that step.
   the person who starts the run.
 - **Delivered by:** M2.27. **Verified by:** `RunInputsModal.test.tsx`, `ModelPicker.test.tsx`, `ToolForm.test.tsx`,
   `core/searchModels.test.ts`, `core/needs.test.ts`.
+
+### REQ-UI-73 — See how a search went
+The result of a search step, on the canvas and on the page of a run, shall say which models it called, with their requests,
+texts and time, or that it compared only words. It shall list the passages it gave, the best first, each with its place,
+what brought it and its score (REQ-TOOL-18). The page of a run shall show, with its inputs, the models that it used.
+- **Rationale:** a person who doubts an answer looks first at what the AI step was given, and why.
+- **Delivered by:** M2.27. **Verified by:** `SearchDetails.test.tsx`, `Timeline.test.tsx`.

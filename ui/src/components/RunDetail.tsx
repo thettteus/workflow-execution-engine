@@ -12,6 +12,7 @@ import { useKept } from '../kept'
 import { useLive } from '../liveStore'
 import { useWorkflowName, useWorkspace } from '../store'
 import { searchModelsOf, searchUses } from '../core/searchModels'
+import { searchOf } from '../core/searchRecord'
 import { refOf } from '../modelSelection'
 import { ArtifactViewer } from './ArtifactViewer'
 import { BackLink } from './BackLink'
@@ -19,6 +20,7 @@ import { Breakable } from './Breakable'
 import { Icon } from './Icon'
 import { StepRecovery } from './Recovery'
 import { RunControls } from './RunControls'
+import { SearchDetails } from './SearchDetails'
 import { StepWriting } from './StepWriting'
 
 const count = new Intl.NumberFormat()
@@ -272,6 +274,7 @@ function StepOutput({
 }) {
   const record = audit.nodes?.[step.id]
   const error = reported ?? record?.error
+  const searched = searchOf(audit.events, step.id)
   return (
     <section className="run-output" aria-label="Recorded step output">
       <header>
@@ -303,6 +306,7 @@ function StepOutput({
       {error && <pre className="run-error">{error}</pre>}
       <StepRecovery stepId={step.id} />
       {step.kind === 'ai' && <StepWriting stepId={step.id} />}
+      {searched && <SearchDetails search={searched} />}
       {record?.hash ? (
         <ArtifactViewer record={record} name={step.id} step={step.id} />
       ) : (

@@ -13,6 +13,7 @@ import {
 } from '../core/audit'
 import type { WorkflowMeta } from '../core/graph'
 import { emptyLive, tookMs, type LiveState } from '../core/live'
+import { searchOf } from '../core/searchRecord'
 import { signal } from '../core/status'
 import { stepId, stepLook, whatItReads } from '../core/steps'
 import {
@@ -42,6 +43,7 @@ import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
 import { CrossIcon, Field as FormField, Part } from './fields'
 import { RunMark } from './RunMark'
+import { SearchDetails } from './SearchDetails'
 import { StepIcon } from './StepIcon'
 import { ToolForm } from './ToolForm'
 import { WorkerEditor } from './WorkerEditor'
@@ -531,6 +533,7 @@ function StepResult({
     return input ? inputLabel(input) : `${hash.slice(0, 12)}…`
   })
   const refused = events.filter((e) => e.type === 'ContractViolation').length
+  const searched = searchOf(events, node.id)
   const called = events.findLast((e) => e.type === 'ToolCalled')?.payload?.input
   const address = (called as { url?: unknown } | undefined)?.url
   // Static once the step ends: a ticking clock belongs to the Timeline.
@@ -543,7 +546,11 @@ function StepResult({
         `$${(live?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}`,
         `${(live?.tokens ?? record?.tokens ?? 0).toLocaleString('en-US')} tokens`,
       ]
-    : [took, toolVersion && `${node.tool?.toolName} ${toolVersion}`, 'No model used']
+    : [
+        took,
+        toolVersion && `${node.tool?.toolName} ${toolVersion}`,
+        searched?.models?.length ? 'With models of this computer' : 'No model used',
+      ]
 
   return (
     <>
@@ -583,6 +590,7 @@ function StepResult({
           <ArtifactViewer record={record} name={node.id} step={node.id} />
         </section>
       )}
+      {searched && <SearchDetails search={searched} />}
       <div className="rows">
         {frozen && (
           <Part label="Model used" value={answeredBy ?? frozen.model}>
