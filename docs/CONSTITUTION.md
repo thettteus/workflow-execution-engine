@@ -111,8 +111,8 @@ These bind how the project is built (operationalized in [EXECUTION.md](EXECUTION
    Prefix milestone-scoped commits `M<phase>.<n>: <summary>`; a fix or chore found along the way gets its
    own conventional prefix (`fix:`, `chore:`) instead of being folded under the milestone tag. Where
    feasible, each commit builds and passes its own tests on its own.
-3. **Never invent scope.** If the specs don't ask for it, it doesn't belong. When in doubt, re-read the
-   Non-Goals below.
+3. **Never invent scope.** If the specs don't ask for it, it doesn't belong. When in doubt, re-read
+   "What wee does not do" below.
 4. **Decisions live in ADRs.** Irreversible or contested technical choices are recorded in `docs/adr/`
    with context, options, and consequences. A pinned decision is not re-litigated mid-implementation;
    changing it requires a new ADR.
@@ -123,17 +123,18 @@ These bind how the project is built (operationalized in [EXECUTION.md](EXECUTION
 
 ---
 
-## Non-Goals (MVP)
+## What wee does not do
 
-Binding for Phase 1 — these do not shape the architecture:
+Each line is a choice about focus. It gives its reason, and says what would change it. A line without both does not
+belong here.
 
-- Chat interface · RAG · vector databases
-- Multi-tenancy · billing · marketplace · team management · enterprise features
-- Fine-tuning · AI model hosting · autonomous long-running loops
-- Knowledge bases · authentication complexity
-- Promising deterministic LLM outputs
-
-They may become integrations later; they must not leak into Phase 1 design.
+| Not now | Why | What would change it |
+| --- | --- | --- |
+| A chat product | Others do it well. wee gives them an answer with its sources | People who use wee ask for one |
+| A database or a service that search depends on | wee installs as one program | A real collection that files on disk cannot serve, with the measurement |
+| Teams, billing, a marketplace | Frozen in the [roadmap](ROADMAP.md) | The owner's decision, once people keep using wee on their own |
+| A loop without a limit | Nobody can say what it will cost | Nothing |
+| A promise that a model answers the same twice | It is not true (PRIN-01) | Nothing |
 
 ---
 
@@ -143,3 +144,4 @@ They may become integrations later; they must not leak into Phase 1 design.
 |---|---|---|
 | 2026-07-15 | Initial constitution: PRIN-01..06 extracted from VISION.md Design Principles; PRIN-07..10 added (ownership, anti-slop, integrity, security) with process laws and non-goals consolidated here. | Project owner, session decision |
 | 2026-12-05 | PRIN-04 now prioritizes plain language and removes the vocabulary ban. | Project owner, [ADR 0021](adr/0021-plain-language.md) |
+| 2026-12-29 | The Phase 1 non-goals give way to "What wee does not do", where each limit has a reason. | Project owner, [ADR 0028](adr/0028-limits-with-a-reason.md) |
