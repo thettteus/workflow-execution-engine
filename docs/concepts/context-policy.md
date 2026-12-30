@@ -36,6 +36,9 @@ type is whatever the Tool declares (`domain.ArtifactJSON` by default — see
 three reviewers use `artifacts: [fetch-diff]` for exactly this reason: filtering by the node that produced
 it works regardless of how that node's output happened to be tagged.
 
+In any mode, `params.inputs` also gives the step the inputs of the run it names, such as the question a person asked
+([ADR 0034](../adr/0034-an-ai-step-names-the-inputs-it-reads.md)). An input that is not named never reaches the model.
+
 ## Auditable, not just declared (REQ-CTXPOL-03)
 
 Whichever hashes a policy admits are recorded on the Worker's own `WorkerFinished` event

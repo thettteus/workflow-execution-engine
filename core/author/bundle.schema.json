@@ -80,6 +80,12 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "inputs": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     }
                   }
@@ -200,6 +206,12 @@
                   "additionalProperties": false,
                   "properties": {
                     "artifacts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "inputs": {
                       "type": "array",
                       "items": {
                         "type": "string"
@@ -325,6 +337,12 @@
                 "additionalProperties": false,
                 "properties": {
                   "artifacts": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "inputs": {
                     "type": "array",
                     "items": {
                       "type": "string"

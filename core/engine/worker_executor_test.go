@@ -3,11 +3,13 @@ package engine_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/engine"
 	"github.com/thettteus/workflow-execution-engine/core/model"
@@ -243,5 +245,51 @@ func TestAStepIsTheSameWatchedOrNot(t *testing.T) {
 	}
 	if !reflect.DeepEqual(results[0], results[1]) || results[0].Tokens != 15 || heard != "the words" {
 		t.Errorf("results = %+v, heard %q", results, heard)
+	}
+}
+
+// TestAIStepReadsOnlyTheInputsItNames: REQ-INPUT-06. The named input reaches
+// the model and the audit; the others stay out; a missing one stops the step
+// before any call.
+func TestAIStepReadsOnlyTheInputsItNames(t *testing.T) {
+	workers := engine.MapWorkerSource{"reviewer@1.0.0": scoreWorker(0)}
+	p := &fakeProvider{outputs: []string{`{"score":1,"issues":[]}`}}
+	ex := engine.NewWorkerExecutor(workers, fakeRegistry(p))
+	s, log := newScheduler(t, ex)
+	wf := &domain.Workflow{
+		ID: "ask", Version: "1.0.0",
+		Inputs: []domain.InputDecl{{Name: "question"}, {Name: "other"}},
+		Nodes: []domain.Node{{ID: "A", Worker: "reviewer@1.0.0", ContextPolicy: &domain.ContextPolicy{
+			Mode: domain.ContextNone, Params: &domain.ContextPolicyParams{Inputs: []string{"question"}},
+		}}},
+		Budget: domain.Budget{MaxCostUSD: 1, MaxTokens: 1000, MaxDurationMs: 60000},
+	}
+	if _, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "ask-1", Inputs: map[string]string{"question": "why blue?", "other": "never sent"}}); err != nil {
+		t.Fatal(err)
+	}
+	sent := fmt.Sprint(p.messages(0))
+	if !strings.Contains(sent, `from "input:question"`) || !strings.Contains(sent, "why blue?") || strings.Contains(sent, "never sent") {
+		t.Errorf("the model should read the question and nothing else: %s", sent)
+	}
+	events, err := log.ReadAll("ask-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := canonical.HashBytes([]byte("why blue?"))
+	found := false
+	for _, ev := range events {
+		if ev.Type == domain.WorkerFinished {
+			found = fmt.Sprint(ev.Payload["contextHashes"]) == "["+want+"]"
+		}
+	}
+	if !found {
+		t.Errorf("the audit should hold the hash of the question")
+	}
+
+	if _, err := s.Run(context.Background(), wf, engine.RunOptions{ExecutionID: "ask-2"}); err == nil || !strings.Contains(err.Error(), `"question" has no value`) {
+		t.Errorf("a named input with no value should stop the step, got %v", err)
+	}
+	if p.callCount() != 1 {
+		t.Errorf("model calls = %d, want 1", p.callCount())
 	}
 }

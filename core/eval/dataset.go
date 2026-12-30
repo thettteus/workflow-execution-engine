@@ -15,6 +15,7 @@ import (
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/policy"
 	"github.com/thettteus/workflow-execution-engine/core/store"
 )
 
@@ -240,7 +241,7 @@ func readInvocationMeta(log *eventlog.Log, executionID, nodeID string) (invocati
 }
 
 func inputHashes(c invocation) []string {
-	out := make([]string, 0, len(c.inputs))
+	out := policy.Hashes(c.asked)
 	for _, in := range c.inputs {
 		if in.Hash != "" {
 			out = append(out, in.Hash)
@@ -252,6 +253,9 @@ func inputHashes(c invocation) []string {
 func addContent(row *DatasetRow, c invocation, st *store.Store, include bool) error {
 	if !include {
 		return nil
+	}
+	for _, in := range c.asked {
+		row.InputContent = append(row.InputContent, string(in.Content))
 	}
 	for _, in := range c.inputs {
 		row.InputContent = append(row.InputContent, string(in.Content))

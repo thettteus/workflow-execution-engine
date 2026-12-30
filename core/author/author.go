@@ -511,7 +511,7 @@ func authorWorker(req Request) (domain.Worker, error) {
 		`A node has either "worker" (an AI step: "id@version" of a Worker in "workers") or "tool" (a tool step), never both.`,
 		fmt.Sprintf("Only these tools exist: %s. A tool step's input must match its schema: %s", strings.Join(names, ", "), strings.Join(schemas, " | ")),
 		"A terminal step's command is one program name, such as go; put every argument in args.",
-		"Reference a workflow input as ${input:name} and declare it in workflow.inputs. Reference a field of an earlier step's output as ${nodeId.field}; that field must be in the producing Worker's outputSchema, and an edge must go from that step to this one.",
+		"In a tool step, reference a workflow input as ${input:name} and declare it in workflow.inputs. An AI step reads an input only when its node names it: contextPolicy {\"mode\":\"parent-only\",\"params\":{\"inputs\":[\"name\"]}}. Reference a field of an earlier step's output as ${nodeId.field}; that field must be in the producing Worker's outputSchema, and an edge must go from that step to this one.",
 		"Every edge connects existing node ids, and the graph has no cycle.",
 		"Each Worker has a contract.outputSchema: a JSON Schema object with required fields.",
 		"Give every new Worker a specific objective, the rules its output must follow, and at least one success criterion a person can check by reading the output. Do not restate the outputSchema.",

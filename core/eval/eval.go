@@ -392,7 +392,7 @@ func runCase(ctx context.Context, st *store.Store, providers *model.Registry, op
 	w.Model = w.Model.WithModel(cand)
 	exec := engine.NewWorkerExecutor(engine.MapWorkerSource{opts.Worker: w}, providers)
 	start := time.Now()
-	res, err := engine.RunDetached(ctx, exec, engine.NodeRequest{Node: c.node, Inputs: c.inputs}, maxTransientRetries)
+	res, err := engine.RunDetached(ctx, exec, engine.NodeRequest{Node: c.node, Inputs: c.inputs, WorkflowInputs: c.runInputs}, maxTransientRetries)
 	row := Row{
 		ExecutionID: c.execID, Node: c.node.ID,
 		Reference: c.reference, ReferenceHash: c.referenceHash,
@@ -427,6 +427,7 @@ type invocation struct {
 	execID        string
 	node          domain.Node
 	worker        domain.Worker // as the run pinned it
+	asked         []policy.Item // the workflow inputs it read (REQ-INPUT-06)
 	inputs        []engine.NodeInput
 	reference     string // provider:model that answered
 	referenceHash string
@@ -532,7 +533,11 @@ func rebuild(st *store.Store, snap engine.Snapshot, w domain.Worker, n domain.No
 	if err != nil {
 		return invocation{}, "", "context policy: " + err.Error()
 	}
-	got := policy.Hashes(admitted)
+	asked, err := policy.Inputs(pol, snap.Inputs)
+	if err != nil {
+		return invocation{}, "", "context policy: " + err.Error()
+	}
+	got := policy.Hashes(append(asked[:len(asked):len(asked)], admitted...))
 	// A cache hit records no context hashes; its input is checked by the
 	// earlier case it repeats.
 	if rec, ok := fin["contextHashes"].([]any); ok && !sameHashes(rec, got) {
@@ -558,7 +563,7 @@ func rebuild(st *store.Store, snap engine.Snapshot, w domain.Worker, n domain.No
 		provider = model.DefaultProvider
 	}
 	return invocation{
-		node: n, worker: w, inputs: inputs,
+		node: n, worker: w, asked: asked, inputs: inputs,
 		reference: provider + ":" + mdl, referenceHash: outputHash, output: out,
 	}, strings.Join(got, ","), ""
 }

@@ -73,6 +73,12 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, err)
 		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "context_policy_invalid", req.Node.ID, "context.resolve", "context policy could not be resolved", "check the node's Context Policy filters and upstream artifact types"))
 	}
+	asked, err := policy.Inputs(pol, req.WorkflowInputs)
+	if err != nil {
+		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, err)
+		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "input_missing", req.Node.ID, "context.resolve", "an input this step reads has no value", "fill the input before the run, or give it a default in the workflow"))
+	}
+	admitted = append(asked, admitted...)
 	admitted = append(admitted, toPolicyItems(review)...) // review context is always admitted (ADR 0019)
 
 	messages := contract.Compile(w, admitted, req.RetryFeedback)
@@ -138,6 +144,7 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		Validated:     true,
 		Continued:     continued,
 		ContextHashes: policy.Hashes(admitted),
+		InputsRead:    asked,
 		Provider:      used.Provider,
 		Model:         used.Model,
 	}, nil

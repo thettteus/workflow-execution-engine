@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -426,6 +427,50 @@ func TestCasesKeepWhatTheStepSaw(t *testing.T) {
 	}
 	if rep.Cases != 1 || len(rep.Skipped) != 0 {
 		t.Fatalf("cases = %d, skipped = %+v; want the one case, with its own input", rep.Cases, rep.Skipped)
+	}
+}
+
+// TestCasesKeepTheInputsTheStepRead: REQ-INPUT-06. A step that read a workflow
+// input is judged with that input, and a dataset can show it.
+func TestCasesKeepTheInputsTheStepRead(t *testing.T) {
+	base := t.TempDir()
+	f := &fake{}
+	wf := *flow
+	wf.Inputs = []domain.InputDecl{{Name: "question"}}
+	wf.Nodes = slices.Clone(flow.Nodes)
+	wf.Nodes[1].ContextPolicy = &domain.ContextPolicy{Mode: domain.ContextParentOnly, Params: &domain.ContextPolicyParams{Inputs: []string{"question"}}}
+	st := store.New(base)
+	s := engine.New(engine.NewWorkerExecutor(engine.MapWorkerSource(workers), registry(f)), st, eventlog.New(base), cache.New(base))
+	for i, q := range []string{"is it safe?", "is it fast?"} {
+		if _, err := s.Run(context.Background(), &wf, engine.RunOptions{ExecutionID: fmt.Sprintf("ask-%d", i), Workers: workers, Inputs: map[string]string{"question": q}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep, err := eval.Run(context.Background(), base, registry(f), eval.Options{
+		Worker: "reviewer@1.0.0", Candidates: candidates("gpt-4o-mini"), Agree: []string{"verdict"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.Cases != 2 || len(rep.Skipped) != 0 || rep.Scores[0].Errors != 0 {
+		t.Fatalf("cases = %d, skipped = %+v, scores = %+v; want one case per question", rep.Cases, rep.Skipped, rep.Scores)
+	}
+	if err := eval.CreateDataset(base, eval.Dataset{ID: "q", Worker: "reviewer@1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	examples, err := eval.Examples(base, "q")
+	if err != nil || len(examples) != 2 {
+		t.Fatalf("examples = %d, %v; want 2", len(examples), err)
+	}
+	for _, ex := range examples {
+		if len(ex.InputHashes) != 2 {
+			t.Errorf("input hashes = %v, want the question and the diff", ex.InputHashes)
+		}
+		for _, h := range ex.InputHashes {
+			if _, err := st.Get(h); err != nil {
+				t.Errorf("an input the step read cannot be opened: %v", err)
+			}
+		}
 	}
 }
 

@@ -52,6 +52,17 @@ actually target" from the record alone.
 - **Delivered by:** M1.14a. **Verified by:** `engine.TestResumeRestoresInputs`,
   `replay.TestAuditExposesResolvedInputs`.
 
+### REQ-INPUT-06 — An AI step reads the inputs it names
+When the context policy of an AI step lists workflow inputs in `params.inputs`, the engine shall give the step the value
+of each one before the results it reads, store that text and record its hash with what the step saw. It shall send no
+input that is not listed, refuse a name the workflow does not declare, and stop the step before the model call when a
+listed input has no value. The editor shall let the person choose them.
+- **Rationale:** PRIN-05, PRIN-01. A workflow that starts from a question needs it in the AI step, and what a step reads
+  stays declared ([ADR 0034](../adr/0034-an-ai-step-names-the-inputs-it-reads.md)).
+- **Delivered by:** M2.26. **Verified by:** `engine.TestAIStepReadsOnlyTheInputsItNames`,
+  `validate.TestGraphChecksInputsAnAIStepReads`, `eval.TestCasesKeepTheInputsTheStepRead`,
+  `ui/src/components/ContextPolicyEditor.test.tsx`.
+
 ## Related
 
 - [../concepts/workflow.md](../concepts/workflow.md) — how this fits the Workflow's overall shape
