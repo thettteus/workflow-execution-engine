@@ -537,7 +537,7 @@ func rebuild(st *store.Store, snap engine.Snapshot, w domain.Worker, n domain.No
 	if err != nil {
 		return invocation{}, "", "context policy: " + err.Error()
 	}
-	got := policy.Hashes(append(asked[:len(asked):len(asked)], admitted...))
+	got := policy.Hashes(append(admitted[:len(admitted):len(admitted)], asked...))
 	// A cache hit records no context hashes; its input is checked by the
 	// earlier case it repeats.
 	if rec, ok := fin["contextHashes"].([]any); ok && !sameHashes(rec, got) {

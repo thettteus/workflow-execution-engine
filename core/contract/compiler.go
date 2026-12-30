@@ -12,7 +12,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -69,15 +71,60 @@ func buildSystem(w domain.Worker) string {
 	return b.String()
 }
 
+// partStart begins the line above each part of the context.
+const partStart = "--- from "
+
 func buildContext(items []policy.Item) string {
 	var b strings.Builder
 	b.WriteString("Context (exactly the artifacts your policy admits):\n")
 	for _, it := range items {
-		fmt.Fprintf(&b, "\n--- from %q (%s) ---\n", it.FromNode, it.Type)
-		b.Write(sendOnce(it.Content))
+		fmt.Fprintf(&b, "\n"+partStart+"%q (%s) ---\n", it.FromNode, it.Type)
+		b.Write(asText(sendOnce(it.Content)))
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// asText writes the texts of an output that have more than one line as they are,
+// under the other fields (REQ-CTXPOL-05). Inside JSON a document is one long line
+// of escaped characters, which costs more and which a small model reads badly.
+// A text with a line that looks like the start of another part stays in JSON.
+func asText(content []byte) []byte {
+	var output map[string]json.RawMessage
+	if !bytes.Contains(content, []byte(`\n`)) || json.Unmarshal(content, &output) != nil {
+		return content
+	}
+	var texts bytes.Buffer
+	for _, name := range slices.Sorted(maps.Keys(output)) {
+		var text string
+		if json.Unmarshal(output[name], &text) != nil || !strings.Contains(strings.TrimSpace(text), "\n") {
+			continue
+		}
+		if strings.HasPrefix(text, partStart) || strings.Contains(text, "\n"+partStart) || strings.Contains(text, "\r") {
+			continue
+		}
+		fmt.Fprintf(&texts, "\n%s:\n%s", name, text)
+		delete(output, name)
+	}
+	if texts.Len() == 0 {
+		return content
+	}
+	if len(output) == 0 {
+		return bytes.TrimPrefix(texts.Bytes(), []byte("\n"))
+	}
+	rest, err := oneLine(output)
+	if err != nil {
+		return content
+	}
+	return append(rest, texts.Bytes()...)
+}
+
+func oneLine(v any) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return bytes.TrimSpace(out.Bytes()), err
 }
 
 // sendOnce leaves bodyJson out of a web response when body already says the same
@@ -98,13 +145,11 @@ func sendOnce(content []byte) []byte {
 		return content
 	}
 	delete(output, "bodyJson")
-	var out bytes.Buffer
-	enc := json.NewEncoder(&out)
-	enc.SetEscapeHTML(false)
-	if enc.Encode(output) != nil {
+	out, err := oneLine(output)
+	if err != nil {
 		return content
 	}
-	return bytes.TrimSpace(out.Bytes())
+	return out
 }
 
 // decode reads one JSON value and keeps its numbers exact.

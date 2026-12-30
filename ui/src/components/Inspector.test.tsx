@@ -173,6 +173,21 @@ describe('Inspector', () => {
     expect(await instructions()).toHaveValue('Only for two')
   })
 
+  it('names what a step read, wherever the inputs of the run are in the record', () => {
+    for (const contextHashes of [['h-diff', 'h-question'], ['h-question', 'h-diff']]) {
+      selectReviewNode()
+      const nodes = [
+        { ...workflow.nodes[0], contextPolicy: { mode: 'parent-only' as const, params: { inputs: ['question'] } } },
+      ]
+      const events = [{ ...audit.events[0], payload: { ...audit.events[0].payload, contextHashes } }]
+      useLive.setState({ audit: { ...audit, workflow: { ...workflow, nodes }, events } })
+      const { unmount } = render(<Inspector />)
+      const names = contextHashes.map((hash) => (hash === 'h-diff' ? 'Diff' : 'Question'))
+      expect(screen.getByText(names.join(', '))).toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('says when connected steps are there but none is chosen', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
     const nodes = [

@@ -37,8 +37,8 @@ Options:
 ```
 
 1. It works with every mode, `none` included: such a step reads the inputs and no result.
-2. The input goes in the message with what the step reads, before the results and with its name. It is never part of the
-   instructions.
+2. The input goes in the message with what the step reads, after the results and with its name: after a long document, a
+   small model answers a question better when it comes last. It is never part of the instructions.
 3. A name the workflow does not declare fails the validation. An input with no value stops the step before the call.
 4. The text is stored and its hash joins what the step saw, so the record, an evaluation and a dataset can open it.
 5. A definition can list inputs too. The policy of the step replaces it, as it does today.

@@ -54,7 +54,7 @@ actually target" from the record alone.
 
 ### REQ-INPUT-06 — An AI step reads the inputs it names
 When the context policy of an AI step lists workflow inputs in `params.inputs`, the engine shall give the step the value
-of each one before the results it reads, store that text and record its hash with what the step saw. It shall send no
+of each one after the results it reads, store that text and record its hash with what the step saw. It shall send no
 input that is not listed, refuse a name the workflow does not declare, and stop the step before the model call when a
 listed input has no value. The editor shall let the person choose them.
 - **Rationale:** PRIN-05, PRIN-01. A workflow that starts from a question needs it in the AI step, and what a step reads

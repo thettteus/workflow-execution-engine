@@ -1,6 +1,6 @@
 # Spec — Context Policies
 
-**Prefix:** `REQ-CTXPOL` · **Status:** STABLE (delivery M1.4) · **Principles:** PRIN-05 (core), PRIN-01,
+**Prefix:** `REQ-CTXPOL` · **Status:** STABLE (delivery M1.4; REQ-CTXPOL-04 M2.26; REQ-CTXPOL-05 M2.27) · **Principles:** PRIN-05 (core), PRIN-01,
 PRIN-02 · **Implementation:** `core/domain/context_policy.go`, `core/policy/` (M1.4)
 
 One of the two strongest differentiators. Each Worker declares exactly what context it may see: parent
@@ -44,3 +44,12 @@ two values differ, both are sent.
 - **Rationale:** PRIN-05 — the step paid for the same text twice. `body` is the one that stays because it is the exact
   text, and a step that corrects a file needs its formatting.
 - **Delivered by:** M2.26. **Verified by:** `contract.TestCompileSendsAWebResponseOnce`.
+
+### REQ-CTXPOL-05 — A long text is sent as text
+When a field of a JSON output holds a text of more than one line, the engine shall send the AI step that text with its
+lines, under the name of the field and after the other fields. The stored output, its hash and `${node.field}` references
+do not change. A text with a line that starts as another part of the context does (`--- from `) stays in JSON, so a
+document cannot pass for an input or for the result of another step.
+- **Rationale:** PRIN-05, PRIN-10. In JSON a document is one long line of escaped characters: it costs more, and a small
+  model misses what is in it.
+- **Delivered by:** M2.27. **Verified by:** `contract.TestCompileSendsLongTextsAsText`.

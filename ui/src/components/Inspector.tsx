@@ -522,12 +522,13 @@ function StepResult({
   const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
   const toolVersion =
     !isAI && audit ? resolvedToolVersion(audit, node.id) : undefined
-  // The inputs a step reads come first in what was recorded.
-  const asked = audit ? inputsRead(audit, node.id) : []
-  const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash, i) => {
-    if (i < asked.length) return inputLabel(asked[i])
+  // What no step wrote is an input of the run, in the order the step names them.
+  const asked = audit ? [...inputsRead(audit, node.id)] : []
+  const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash) => {
     const from = audit ? nodeIdForHash(audit, hash) : undefined
-    return from ? workflowLabel(from) : `${hash.slice(0, 12)}…`
+    if (from) return workflowLabel(from)
+    const input = asked.shift()
+    return input ? inputLabel(input) : `${hash.slice(0, 12)}…`
   })
   const refused = events.filter((e) => e.type === 'ContractViolation').length
   const called = events.findLast((e) => e.type === 'ToolCalled')?.payload?.input

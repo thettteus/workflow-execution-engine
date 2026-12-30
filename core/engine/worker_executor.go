@@ -78,7 +78,7 @@ func (e *WorkerExecutor) Execute(ctx context.Context, req NodeRequest) (NodeResu
 		err = fmt.Errorf("engine: node %q: %w", req.Node.ID, err)
 		return NodeResult{}, Fatal(diagnostic.Wrap(err, diagnostic.KindValidation, "input_missing", req.Node.ID, "context.resolve", "an input this step reads has no value", "fill the input before the run, or give it a default in the workflow"))
 	}
-	admitted = append(asked, admitted...)
+	admitted = append(admitted, asked...)                 // last: after a long text, a small model forgets what came before it
 	admitted = append(admitted, toPolicyItems(review)...) // review context is always admitted (ADR 0019)
 
 	messages := contract.Compile(w, admitted, req.RetryFeedback)
