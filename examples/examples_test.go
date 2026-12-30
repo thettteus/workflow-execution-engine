@@ -1,6 +1,8 @@
 package examples_test
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,6 +17,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/registry"
 	"github.com/thettteus/workflow-execution-engine/core/replay"
 	"github.com/thettteus/workflow-execution-engine/core/serialize"
+	"github.com/thettteus/workflow-execution-engine/core/tool/filesystem"
 	"github.com/thettteus/workflow-execution-engine/core/validate"
 )
 
@@ -196,6 +199,8 @@ func TestDependencyAuditIsReadOnlyLocalFileShape(t *testing.T) {
 func TestPublishedTemplateCatalog(t *testing.T) {
 	expected := map[string]bool{
 		"change-risk": false, "first-review": false, "issue-triage": false, "pr-review": false,
+		"deep-research": false,
+		"ask-your-docs": false, "api-security-review": false, "three-ways": true,
 		"pr-review-autofix": true,
 	}
 	entries, err := filepath.Glob("templates/*.tar")
@@ -221,7 +226,7 @@ func TestPublishedTemplateCatalog(t *testing.T) {
 		if facts.WriteCapable != wantWrite {
 			t.Errorf("%s write-capable = %t, want %t", path, facts.WriteCapable, wantWrite)
 		}
-		if wantWrite {
+		if wf.ID == "pr-review-autofix" {
 			if len(facts.Inputs) != 1 || facts.Inputs[0].Name != "prUrl" || !facts.Inputs[0].Required {
 				t.Errorf("%s inputs = %+v, want required prUrl", path, facts.Inputs)
 			}
@@ -425,8 +430,58 @@ func TestSecondaryDemosAreValid(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewValidator: %v", err)
 	}
-	for _, dir := range []string{"bug-investigation", "prd-generation", "architecture-review", "test-generator", "change-risk", "refactor-plan", "release-notes", "dependency-audit"} {
+	for _, dir := range []string{"bug-investigation", "prd-generation", "architecture-review", "test-generator", "change-risk", "refactor-plan", "release-notes", "dependency-audit",
+		"ask-your-docs", "deep-research", "api-security-review", "three-ways"} {
 		validateExampleDir(t, v, dir)
+	}
+}
+
+// TestAPISecurityReviewSendsNothing: the review reads files, and never calls the
+// API, runs a command or writes.
+func TestAPISecurityReviewSendsNothing(t *testing.T) {
+	for _, n := range readWorkflow(t, "api-security-review/workflow.yaml").Nodes {
+		if n.Tool != nil && (n.Tool.ToolName != "filesystem" || n.Tool.Input["op"] != "read") {
+			t.Errorf("%s uses %s %v, want only file reads", n.ID, n.Tool.ToolName, n.Tool.Input["op"])
+		}
+	}
+}
+
+// TestThreeWaysAreIndependent: no way reads another one, only what the person
+// asked (REQ-INPUT-06).
+func TestThreeWaysAreIndependent(t *testing.T) {
+	wf := readWorkflow(t, "three-ways/workflow.yaml")
+	seen := 0
+	for _, n := range wf.Nodes {
+		if n.ID != "smallest-change" && n.ID != "usual-way" && n.ID != "rethink" {
+			continue
+		}
+		seen++
+		p := n.ContextPolicy
+		if p == nil || p.Mode != domain.ContextNone || p.Params == nil || !slices.Equal(p.Params.Inputs, []string{"problem", "criteria"}) {
+			t.Errorf("%s context policy = %+v, want only the problem and the criteria", n.ID, p)
+		}
+	}
+	if seen != 3 {
+		t.Errorf("ways = %d, want 3", seen)
+	}
+}
+
+// TestAskYourDocsSearch searches the example documents: the right section comes
+// first, with the lines it has in the file (REQ-TOOL-11).
+func TestAskYourDocsSearch(t *testing.T) {
+	raw, err := filesystem.New("ask-your-docs/project").Execute(context.Background(),
+		json.RawMessage(`{"op":"search","path":"docs","query":"requests minute rate limit 429"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct{ Content string }
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	first := strings.Split(out.Content, "\n\n")[1]
+	line := strings.Split(string(readFile(t, "ask-your-docs/project/docs/limits.md")), "\n")[4]
+	if !strings.Contains(first, "\ndocs/limits.md:5-9\n"+line) {
+		t.Errorf("the first passage should be the one about limits, with its lines in its place:\n%s", out.Content)
 	}
 }
 

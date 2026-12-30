@@ -1,6 +1,17 @@
 # Workflow examples
 
-The app ships four read-only starters. Choose **Browse templates** to open one, or run its YAML with the CLI.
+Choose **Browse templates** in the app to open one, or run its YAML with the CLI.
+
+These are complete workflows, whose steps check each other. Each comes with an example, so it runs as it is.
+
+| Workflow | Give it | Get back | Asks before |
+| --- | --- | --- | --- |
+| [Ask Your Docs](ask-your-docs) | A question and a folder | An answer with the passage behind each fact | Nothing: it only reads |
+| [Deep Research](deep-research) | A question | A report with papers for and against | Nothing: it only reads |
+| [API Security Review](api-security-review) | The description of an API and recorded requests | The confirmed flaws, with a correction and a test for each | Nothing: it only reads |
+| [Three Ways](three-ways) | A problem and your criteria | Three independent solutions and a decision | Saving the decision |
+
+These are small read-only starters:
 
 | Workflow | Give it | Get back |
 | --- | --- | --- |

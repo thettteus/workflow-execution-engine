@@ -10,6 +10,10 @@ import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 import { Icon } from './Icon'
 
+// The templates shown first. One of them saves a file, after an approval,
+// and its card says so.
+const featured = ['ask-your-docs', 'deep-research', 'api-security-review', 'three-ways']
+
 const starterOrder: Record<string, number> = {
   'first-review': 0,
   'pr-review': 1,
@@ -18,6 +22,14 @@ const starterOrder: Record<string, number> = {
 }
 
 const templateDescriptions: Record<string, string> = {
+  'ask-your-docs':
+    'Ask a folder of documents a question. The answer names the file and its lines, and another step checks each one.',
+  'deep-research':
+    'Answer a question from published papers, for and against. A reviewer takes out what the sources do not support.',
+  'api-security-review':
+    'Look for access and data flaws in the description of your API and in recorded requests. Another step checks each one.',
+  'three-ways':
+    'Get three solutions that did not see each other, compared by your criteria, and save the decision you approve.',
   'first-review':
     'Review a small change that comes with the example. It needs nothing but a model.',
   'pr-review':
@@ -92,11 +104,16 @@ export function TemplateGallery({
   }, [open, loadTemplates, reload, serverUrl])
 
   if (!open) return null
+  const first = featured.flatMap((name) =>
+    templates.filter((template) => template.name === name),
+  )
   const starters = templates
-    .filter((template) => !template.writeCapable)
+    .filter((template) => !template.writeCapable && !first.includes(template))
     .sort((a, b) => (starterOrder[a.name] ?? 4) - (starterOrder[b.name] ?? 4))
 
-  const advanced = templates.filter((template) => template.writeCapable)
+  const advanced = templates.filter(
+    (template) => template.writeCapable && !first.includes(template),
+  )
   const savedMatches =
     saved?.entries.filter((entry) =>
       `${workflowLabel(entry.name)} ${entry.id}`
@@ -105,7 +122,8 @@ export function TemplateGallery({
     ) ?? []
   const listError = view === 'saved' ? saved?.error : templatesError
   const showAdvanced =
-    view === 'advanced' || (starters.length === 0 && advanced.length > 0)
+    view === 'advanced' ||
+    (first.length + starters.length === 0 && advanced.length > 0)
 
   function retry() {
     setLoadedAddress(null)
@@ -277,6 +295,28 @@ export function TemplateGallery({
           </div>
         ) : (
           <>
+            {!showAdvanced && first.length > 0 && (
+              <section
+                className="workflow-picker-section"
+                aria-label="Complete workflows"
+              >
+                <h3>Complete workflows</h3>
+                <p>
+                  Several steps that check each other. They come with an example,
+                  so you can run them as they are.
+                </p>
+                <div className="template-list">
+                  {first.map((template) => (
+                    <TemplateCard
+                      key={template.name}
+                      template={template}
+                      onOpen={() => pick(template)}
+                      action={action}
+                    />
+                  ))}
+                </div>
+              </section>
+            )}
             {!showAdvanced && starters.length > 0 && (
               <section
                 className="workflow-picker-section"

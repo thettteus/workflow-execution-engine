@@ -462,9 +462,9 @@ pasted link points to, and say next to **Run** what is still missing.
 - **Verified by:** `RunInputsModal.test.tsx`.
 
 ### REQ-UI-36 — Clear workspace tabs and curated templates
-The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show four read-only starters: First Review, PR Review, Change Risk, and Issue Triage. The UI shall list PR Review Autofix separately as an advanced
-template and explain its approval checkpoints before a run starts.
-- **Delivered by:** M2.21; starters set by REQ-ROUTE-17 in M2.17, and First Review added in M2.25.
+The UI shall label workflow and run tabs distinctly, keep remaining runs accessible after closing a workflow, and show first the complete workflows: Ask Your Docs, Deep Research, API Security Review, and Three Ways. After them come four read-only starters: First Review, PR Review, Change Risk, and Issue Triage. The UI shall list PR Review Autofix separately as an advanced
+template. It shall say on the card of a template that runs a command or writes that it asks for approval.
+- **Delivered by:** M2.21; starters set by REQ-ROUTE-17 in M2.17, First Review added in M2.25, and the complete workflows in M2.26.
 - **Verified by:** `examples.TestPublishedTemplateCatalog`, `TemplateGallery.test.tsx`, and the browser walkthrough.
 
 ### REQ-UI-37 — Direct step editing on the canvas
