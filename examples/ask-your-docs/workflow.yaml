@@ -1,0 +1,71 @@
+# Answers a question from a folder of documents, and says where the answer is.
+# No index and no database: the search reads the files by their words, so it
+# works on any folder of text files. People ask with other words than documents
+# answer with, so an AI step first writes sentences that could be the answer, and
+# the search looks for those too.
+#
+# write-search -> find-passages -> answer -> check-citations
+id: ask-your-docs
+version: 1.0.0
+inputs:
+  - name: question
+    default: How many requests can I send in a minute, and what happens when I go over?
+    description: What you want to know, in any language
+  - name: folder
+    default: docs
+    description: The folder with the documents (.md, .mdx, .txt, .rst or .adoc)
+  - name: about
+    default: Tidepost, an online service that tracks parcels
+    description: What the documents are about, in a few words
+  - name: language
+    default: English
+    description: The language the documents are written in
+nodes:
+  - id: write-search
+    worker: write-search@1.0.0
+    contextPolicy:
+      mode: none
+      params:
+        inputs: [question, about, language]
+
+  - id: find-passages
+    tool:
+      toolName: filesystem
+      input:
+        op: search
+        path: "${input:folder}"
+        query: ["${input:question}", "${write-search.lines}"]
+        # About 4,000 tokens, which a small model reads well. Give a large model more.
+        maxCharacters: 16000
+
+  - id: answer
+    worker: answer-question@1.0.0
+    contextPolicy:
+      mode: artifacts
+      params:
+        artifacts: [find-passages]
+        inputs: [question]
+
+  - id: check-citations
+    worker: check-citations@1.0.0
+    contextPolicy:
+      mode: artifacts
+      params:
+        artifacts: [find-passages, answer]
+        inputs: [question]
+
+edges:
+  - { from: write-search, to: find-passages }
+  - { from: find-passages, to: answer }
+  - { from: find-passages, to: check-citations }
+  # When the documents do not have the answer, the reply of "answer" says so, and
+  # there is nothing to check.
+  - from: answer
+    to: check-citations
+    condition: { path: found, op: eq, value: true }
+
+budget:
+  maxCostUsd: 0.05
+  maxTokens: 40000
+  maxDurationMs: 300000
+  maxRetriesPerNode: 2
