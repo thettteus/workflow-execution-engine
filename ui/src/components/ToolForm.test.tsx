@@ -65,6 +65,27 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(step('find').tool?.input).not.toHaveProperty('maxCharacters')
   })
 
+  it('gives a search the sections to open first, and lists the contents of a folder', () => {
+    open({ id: 'find', tool: { toolName: 'filesystem', input: { op: 'search', path: 'docs', query: 'limit' } } })
+    const sections = screen.getByLabelText('Sections to give first (optional)')
+    fireEvent.change(sections, { target: { value: 'a.md > One\nb.md' } })
+    expect(step('find').tool?.input).toEqual({
+      op: 'search', path: 'docs', query: 'limit', sections: ['a.md > One', 'b.md'],
+    })
+    fireEvent.change(sections, { target: { value: '' } })
+    expect(step('find').tool?.input).not.toHaveProperty('sections')
+    const skip = screen.getByLabelText('Leave out what a search gave (optional)')
+    fireEvent.change(skip, { target: { value: 'a.md:1-5' } })
+    expect(step('find').tool?.input.skip).toBe('a.md:1-5')
+    fireEvent.change(skip, { target: { value: '' } })
+    expect(step('find').tool?.input).not.toHaveProperty('skip')
+    fireEvent.change(screen.getByLabelText('Action'), { target: { value: 'contents' } })
+    expect(step('find').tool?.input.op).toBe('contents')
+    expect(screen.getByLabelText('Folder')).toHaveValue('docs')
+    expect(screen.queryByLabelText('Words to find')).toBeNull()
+    expect(screen.getByLabelText('Most characters to give')).toBeInTheDocument()
+  })
+
   it('shows what the step does without asking, and asks again on request', async () => {
     const standing = {
       key: 'k1',

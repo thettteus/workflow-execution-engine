@@ -250,7 +250,7 @@ describe('Canvas', () => {
     render(<Canvas />)
     fireEvent.click(screen.getByLabelText('Add a step after a'))
     const list = screen.getByRole('dialog', { name: 'Add a step' })
-    expect(within(list).getAllByRole('option')).toHaveLength(13)
+    expect(within(list).getAllByRole('option')).toHaveLength(14)
     fireEvent.change(within(list).getByRole('combobox'), { target: { value: 'npm' } })
     expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([
       expect.stringContaining('Run a command'),

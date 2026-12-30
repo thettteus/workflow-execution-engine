@@ -18,7 +18,8 @@ import (
 
 // Tool reads/writes/lists/searches within root. root is treated as the sandbox boundary.
 type Tool struct {
-	root string
+	root   string
+	models SearchModels
 }
 
 // New returns a filesystem tool confined to root.
@@ -37,10 +38,15 @@ func (t *Tool) InputSchema() []byte {
   "additionalProperties": false,
   "required": ["op", "path"],
   "properties": {
-    "op": { "enum": ["read", "write", "list", "search"] },
+    "op": { "enum": ["read", "write", "list", "contents", "search"] },
     "path": { "type": "string" },
     "content": { "type": "string" },
     "query": { "type": ["string", "array"], "items": { "type": ["string", "array"], "items": { "type": "string" } } },
+    "sections": { "type": ["string", "array"], "items": { "type": ["string", "array"], "items": { "type": "string" } } },
+    "skip": { "type": "string" },
+    "embedding": { "type": "string" },
+    "questionPrefix": { "type": "string" },
+    "reranker": { "type": "string" },
     "maxCharacters": { "type": "integer", "minimum": 1 }
   }
 }`)
@@ -56,6 +62,7 @@ func (t *Tool) OutputSchema() []byte {
     "contentType": { "type": "string" },
     "bytesWritten": { "type": "integer" },
     "matches": { "type": "integer" },
+    "warning": { "type": "string" },
     "entries": {
       "type": "array",
       "items": {
@@ -73,11 +80,18 @@ func (t *Tool) OutputSchema() []byte {
 }
 
 type request struct {
-	Op      string `json:"op"`
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	Query   any    `json:"query"`         // a text, or a list of texts
-	Limit   int    `json:"maxCharacters"` // of the passages that a search gives
+	Op       string `json:"op"`
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Query    any    `json:"query"`         // a text, or a list: the question first, then texts that could be the answer
+	Sections any    `json:"sections"`      // that a search gives before what it finds: a text, or a list
+	Skip     string `json:"skip"`          // the content of an earlier search: its passages are left out
+	Limit    int    `json:"maxCharacters"` // of the passages that a search gives, or of the contents
+	// The models of this computer that help a search, each as "server:model", and
+	// what the first one gets before the question.
+	Embedding      string `json:"embedding"`
+	QuestionPrefix string `json:"questionPrefix"`
+	Reranker       string `json:"reranker"`
 }
 
 type entry struct {
@@ -132,22 +146,27 @@ func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMess
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 		return marshal(map[string]any{"entries": entries})
-	case "search":
-		query := ""
-		if req.Query != nil {
-			query = fmt.Sprint(req.Query) // the words of a list count together
-		}
-		content, matches, err := t.search(ctx, abs, req.Path, query, req.Limit)
+	case "contents":
+		found, err := t.contents(ctx, abs, req.Path, req.Limit)
 		if err != nil {
 			return nil, err
 		}
-		return marshal(map[string]any{"content": content, "matches": matches})
+		return marshal(found)
+	case "search":
+		found, err := t.search(ctx, abs, req.Path, wanted{
+			query: texts(req.Query), sections: texts(req.Sections), skip: req.Skip, limit: req.Limit,
+			embedding: strings.TrimSpace(req.Embedding), reranker: strings.TrimSpace(req.Reranker), questionPrefix: req.QuestionPrefix,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return marshal(found)
 	default:
 		return nil, fmt.Errorf("filesystem: unknown op %q", req.Op)
 	}
 }
 
-// DescribeMutation classifies writes as mutating; reads, lists and searches are non-mutating.
+// DescribeMutation classifies writes as mutating; everything else is non-mutating.
 func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {

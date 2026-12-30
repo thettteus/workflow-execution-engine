@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -241,6 +243,72 @@ func TestSearchGivesALimitedText(t *testing.T) {
 	}
 	if passage := strings.Split(out.Content, "\n\n")[1]; strings.Count(passage, "\n") > 13 || !strings.HasPrefix(passage, "# Plans\nplans.md:") {
 		t.Errorf("a passage has its heading, its place and at most 12 lines:\n%s", passage)
+	}
+}
+
+// TestContentsAndSections is REQ-TOOL-14 and REQ-TOOL-15: a model reads the
+// contents, chooses sections, and the search gives them first.
+func TestContentsAndSections(t *testing.T) {
+	root := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("billing.md", "# Billing\n\nYou pay each month.\n\n## Refunds\n\n### In the first week\n\nWe give the money back.\n\n## Taxes\n\nTaxes are added.\n")
+	write("notes.txt", "Just a text\n\nwith no heading\n")
+	write("vision.md", "---\ntitle: 'Our vision'\n---\n\nWe keep it simple.\n")
+	run := func(input string) (out struct{ Content, Warning string }) {
+		t.Helper()
+		raw, err := filesystem.New(root).Execute(context.Background(), []byte(input))
+		if err == nil {
+			err = json.Unmarshal(raw, &out)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	all := "billing.md\n  Billing\n    Refunds\n      In the first week\n    Taxes\nnotes.txt\n  Just a text\nvision.md\n  Our vision\n"
+	for limit, want := range map[int]string{
+		1000: all,
+		95:   "billing.md\n  Billing\n    Refunds\n    Taxes\nnotes.txt\n  Just a text\nvision.md\n  Our vision\n",
+		35:   "billing.md\nnotes.txt\nvision.md\n",
+		15:   "billing.md\n",
+	} {
+		out := run(fmt.Sprintf(`{"op":"contents","path":".","maxCharacters":%d}`, limit))
+		if out.Content != want || (out.Warning != "") != (limit == 15) {
+			t.Errorf("contents in %d characters = %q, warning %q\nwant %q", limit, out.Content, out.Warning, want)
+		}
+	}
+
+	// "taxes" matches another passage best. The chosen sections still come first,
+	// in the order they were chosen, and nothing comes twice.
+	out := run(`{"op":"search","path":".","query":"taxes","sections":["notes.txt",["Billing.md >  refunds"],"billing.md > Prices"]}`)
+	var places []string
+	for _, p := range strings.Split(out.Content, "\n\n")[1:] {
+		places = append(places, strings.Split(p, "\n")[1])
+	}
+	if want := []string{"notes.txt:1-3", "billing.md:9", "billing.md:13"}; !slices.Equal(places, want) {
+		t.Errorf("places = %q, want %q", places, want)
+	}
+	if out.Warning != "No section has this name: billing.md > Prices" {
+		t.Errorf("warning = %q", out.Warning)
+	}
+
+	// A second search leaves out what the first one gave, also in a chosen section.
+	seen, _ := json.Marshal(out.Content[:strings.Index(out.Content, "# Billing > Taxes")])
+	out = run(`{"op":"search","path":".","query":"taxes","sections":"billing.md","skip":` + string(seen) + `}`)
+	if strings.Contains(out.Content, "money back") || strings.Contains(out.Content, "notes.txt") || !strings.Contains(out.Content, "Taxes are added.") || !strings.Contains(out.Content, "You pay") || out.Warning != "" {
+		t.Errorf("after the first search = %q, warning %q", out.Content, out.Warning)
+	}
+
+	// A long page leaves room for the next section, and keeps its own order.
+	write("long.md", "# Long\n"+strings.Repeat("Many words about nothing in this line.\n", 400)+"The zebra is here.\n")
+	out = run(`{"op":"search","path":".","query":"zebra","sections":["long.md","billing.md > Taxes"],"maxCharacters":8000}`)
+	if zebra, taxes := strings.Index(out.Content, "The zebra is here."), strings.Index(out.Content, "Taxes are added."); zebra < 0 || taxes < zebra || taxes > 3_000 {
+		t.Errorf("zebra at %d, taxes at %d, want both in the first 3,000 characters", zebra, taxes)
 	}
 }
 

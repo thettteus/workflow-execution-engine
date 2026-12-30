@@ -54,6 +54,7 @@ describe('steps', () => {
     expect(say('filesystem', { op: 'search', path: 'docs', query: 'limit' })).toMatchObject({
       action: 'Search documents', target: 'docs', needs: undefined,
     })
+    expect(say('filesystem', { op: 'contents', path: 'docs' })).toMatchObject({ action: 'List pages and headings', target: 'docs' })
     expect(say('filesystem', { op: 'search', path: 'docs', query: ['', '${pick.lines}'] }).needs).toBeUndefined()
     expect(say('filesystem', { op: 'search', path: 'docs', query: [''] }).needs).toBe('Type the words to find')
     expect(say('terminal', { command: 'npm', args: ['test'] })).toMatchObject({ action: 'Run a command', target: 'npm test' })
@@ -107,7 +108,8 @@ describe('steps', () => {
     expect(readReference('${env:TOKEN:-}')).toBe('environment variable TOKEN')
     expect(readReference('see ${read.content}')).toBeNull()
     expect(outputsOf({ id: 'r', tool: { toolName: 'filesystem', input: { op: 'read' } } })).toEqual(['content'])
-    expect(outputsOf({ id: 's', tool: { toolName: 'filesystem', input: { op: 'search' } } })).toEqual(['content', 'matches'])
+    for (const op of ['contents', 'search'])
+      expect(outputsOf({ id: 's', tool: { toolName: 'filesystem', input: { op } } })).toEqual(['content', 'matches'])
   })
 
   it('renames a step in the references of other steps', () => {
