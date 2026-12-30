@@ -14,6 +14,7 @@ Discovery uses the OpenAI-compatible endpoints below.
 | Server | Port | CLI provider |
 | --- | --- | --- |
 | MLX or llama.cpp | 8080 | `local-mlx` |
+| oMLX | 8000 | `local-omlx` |
 | Ollama | 11434 | `local-ollama` |
 | LM Studio | 1234 | `local-studio` |
 

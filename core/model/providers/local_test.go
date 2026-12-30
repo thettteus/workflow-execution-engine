@@ -21,7 +21,7 @@ func TestDiscoverLocalListsModelsWithoutCredentials(t *testing.T) {
 		if r.URL.Path == "/redirect-target" {
 			redirected.Store(true)
 		}
-		_, _ = w.Write([]byte(`{"data":[{"id":"qwen:8b"},{"id":"qwen:4b"},{"id":"qwen:8b"},{"id":""}]}`))
+		_, _ = w.Write([]byte(`{"data":[{"id":"qwen:8b"},{"id":"qwen:4b"},{"id":"qwen:8b"},{"id":"nomic-embed-text"},{"id":"bge-reranker-v2"},{"id":"rerank-me","model_type":"llm"},{"id":""}]}`))
 	}))
 	defer catalog.Close()
 	redirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +33,8 @@ func TestDiscoverLocalListsModelsWithoutCredentials(t *testing.T) {
 		{ID: "catalog", BaseURL: catalog.URL + "/v1"},
 		{ID: "redirect", BaseURL: redirect.URL},
 	})
-	if len(servers) != 1 || servers[0].ID != "catalog" || !slices.Equal(servers[0].Models, []string{"qwen:4b", "qwen:8b"}) {
+	if len(servers) != 1 || servers[0].ID != "catalog" || !slices.Equal(servers[0].Models, []string{"qwen:4b", "qwen:8b", "rerank-me"}) ||
+		!slices.Equal(servers[0].Embeddings, []string{"nomic-embed-text"}) || !slices.Equal(servers[0].Rerankers, []string{"bge-reranker-v2"}) {
 		t.Fatalf("unexpected discovery results %+v", servers)
 	}
 	if redirected.Load() {

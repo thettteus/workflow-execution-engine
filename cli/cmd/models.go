@@ -22,19 +22,30 @@ func newModelsCmd() *cobra.Command {
 				return json.NewEncoder(out).Encode(servers)
 			}
 			if len(servers) == 0 {
-				fmt.Fprintln(out, "No local model servers found. Start Ollama, MLX, llama.cpp, or LM Studio and try again.")
+				fmt.Fprintln(out, "No local model servers found. Start Ollama, MLX, oMLX, llama.cpp, or LM Studio and try again.")
 				return nil
 			}
 			for _, server := range servers {
 				fmt.Fprintf(out, "%s (%s)\n", server.Label, server.BaseURL)
-				if len(server.Models) == 0 {
+				if len(server.Models)+len(server.Embeddings)+len(server.Rerankers) == 0 {
 					fmt.Fprintln(out, "  No models listed. Load a model and try again.")
 				}
-				for _, model := range server.Models {
-					fmt.Fprintf(out, "  %s:%s\n", server.ID, model)
+				for _, kind := range []struct {
+					name   string
+					models []string
+				}{{"AI steps", server.Models}, {"embedding, for a search by meaning", server.Embeddings}, {"reranker, for the order of a search", server.Rerankers}} {
+					if len(kind.models) > 0 {
+						fmt.Fprintf(out, "  %s\n", kind.name)
+					}
+					for _, model := range kind.models {
+						fmt.Fprintf(out, "    %s:%s\n", server.ID, model)
+					}
 				}
 			}
-			fmt.Fprintln(out, "\nUse a listed value with wee run <workflow.yaml> --model <provider:model>.")
+			fmt.Fprintln(out, "\nChoose one for the AI steps of a run:\n"+
+				"  wee run <workflow.yaml> --model <provider:model>\n"+
+				"A search takes its two in its own fields, or in the inputs of the workflow.\n"+
+				"The groups come from the server, or from the names. Any model can go in any place.")
 			return nil
 		},
 	}

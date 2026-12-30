@@ -171,7 +171,7 @@ export function RunInputsModal({
     )
   const knownLocal =
     model &&
-    ['local-mlx', 'local-ollama', 'local-studio'].includes(model.provider) &&
+    ['local-mlx', 'local-omlx', 'local-ollama', 'local-studio'].includes(model.provider) &&
     !saved.some(({ connection }) => connection.id === model.provider)
   const unavailable = Boolean(
     knownLocal && !known && discovery.status === 'ready',

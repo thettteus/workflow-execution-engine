@@ -81,6 +81,8 @@ node starts.
 
 
 ### REQ-MODEL-08 — Local model discovery
-When asked to discover local models, the service shall list models from supported fixed local endpoints without sending credentials.
-- **Delivered by:** M2.21.
+When asked to discover local models, the service shall list models from supported fixed local endpoints without sending
+credentials. It shall list apart the models that help a search, by the kind that the server gives or else by their names.
+A kind shall only order a list: any model can be chosen for any use.
+- **Delivered by:** M2.21; the models of a search in M2.27.
 - **Verified by:** `providers.TestDiscoverLocalListsModelsWithoutCredentials` and the MLX browser proof.
