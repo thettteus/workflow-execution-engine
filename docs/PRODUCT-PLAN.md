@@ -16,7 +16,7 @@ This document preserves the substantive content of the WEE evolution brief in a 
 
 WEE is an open-source, local-first platform for creating, running, observing, evaluating, and improving engineering workflows.
 
-**Priority:** E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 (delivered) → M2.22 (delivered) → M2.23 (delivered) → M2.25 (active) → M2.24 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
+**Priority:** E1 (delivered) → DX1 (delivered) → A1 (delivered) → M2.17 (delivered) → M2.22 (delivered) → M2.23 (delivered) → M2.25 (active) → M2.26 (delivered) → M2.27 (active) → M2.24 → E3 → E4 → A2 → A3 → E2 → E5. See [ROADMAP.md](ROADMAP.md) for status and acceptance IDs.
 
 **After E5** — E6 → E7 → E8 → E9 → E10 → E11 (research). The [comparison protocol](#155-comparing-workflows)
 covers complete workflow variants. The current A1 scope and the first training trial remain unchanged.
@@ -639,6 +639,16 @@ Estimates are sizing ranges for planning, not calendar commitments. Each task mu
 | M2.25.1 | M2.25 | P0 | Choose where it runs | none | docs/spec | the image runs in each candidate, and the address is private | S |
 | M2.25.2 | M2.25 | P0 | Recorded demo without credentials (REQ-UI-27, was UX1.1) | replay, catalog | UI, server, examples | plays to completion on a fresh workspace, log verifies, no outbound request | M |
 | M2.25.3 | M2.25 | P0 | Environment with an example project | M2.25.1 | configuration, examples, README | from the link to a finished run without a key; nothing is published | M |
+| M2.26.1 | M2.26 | P0 | [x] An AI step reads the inputs it names (REQ-INPUT-06) | ADR 0034 | engine, schema, UI | nothing that is not named reaches the model; a dataset can open the text | M |
+| M2.26.2 | M2.26 | P0 | [x] Four complete workflows | M2.26.1 | examples, gallery, search tool | each runs from its example, and says what a small model does with it | L |
+| M2.26.3 | M2.26 | P1 | [x] README with the ways of working and pictures of the app | M2.26.2 | README, docs/images | a person sees what WEE does before installing it | S |
+| M2.27.1 | M2.27 | P0 | [x] New questions and their answers, in the repository | ADR 0035 | examples | written before the code, on documents no earlier test used | S |
+| M2.27.2 | M2.27 | P0 | [x] Search by words and meaning, with the saved numbers | M2.27.1 | filesystem tool, model client | only changed passages go to the model; without it, the same result as today | M |
+| M2.27.3 | M2.27 | P0 | A reranker puts the passages in order | M2.27.2 | filesystem tool | the numbers of the acceptance are reached | S |
+| M2.27.5 | M2.27 | P0 | [x] Ask Your Docs chooses sections from the contents, and reads on once more | M2.27.1 | filesystem tool, step form, Ask Your Docs | a second try never reads a passage again | M |
+| M2.27.6 | M2.27 | P0 | [x] Every model chosen in Run or named in the step, none in a template (REQ-MODEL-09, REQ-UI-72) | ADR 0036 | schema, engine, CLI, UI, examples | a run without a model does not start; no name of a model in the code or in a template, but where it is the subject | L |
+| M2.27.7 | M2.27 | P0 | [x] The record says how a search went (REQ-TOOL-17, REQ-TOOL-18, REQ-UI-73) | M2.27.6 | tools, UI | a wrong answer shows if its passage was given | S |
+| M2.27.4 | M2.27 | P1 | Guide for one server with the three models | M2.27.3 | docs, Ask Your Docs | a person follows it to a first answer; the memory used is written | S |
 | M2.24.1 | M2.24 | P0 | Isolation ADR | none | docs/adr | the owner approves what is closed by default on macOS and Linux | S |
 | M2.24.2 | M2.24 | P0 | Terminal commands isolated by the system | M2.24.1 | terminal tool, `wee.yaml`, UI | a command fails to write outside, read a private folder and open a connection, on both systems | L |
 | M2.24.3 | M2.24 | P0 | HTTP checks each redirect and internal addresses | M2.24.1 | HTTP tool, `wee.yaml` | a redirect to a host that is not allowed and an internal address both fail before the request | M |

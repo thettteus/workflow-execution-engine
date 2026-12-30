@@ -1477,3 +1477,282 @@ Verification on 2026-12-28: `go vet ./...`, `go test -race ./...` (35 packages),
 played to its end with no run made and no request to another host. The environment was built with the Dev Containers
 command line in Docker, with a made-up Codespaces address: WEE stayed up, refused another address, and did not have the
 repository token.
+
+## M2.26 — Templates That Do Real Work
+
+**Goal:** the first workflows a person opens show what a workflow does better than one question to a model.
+
+**Depends on:** M2.25. Requested by the owner on 2026-12-28, because the templates that existed were too simple.
+
+**Requirements:** REQ-INPUT-06 ([inputs](spec/inputs.md)), REQ-UI-36 ([interface](spec/ui.md)), REQ-CTXPOL-04
+([context](spec/context-policies.md)), REQ-TOOL-11 ([tools](spec/tools.md)).
+
+What each template tests, as the [product plan](PRODUCT-PLAN.md) asks before the catalog grows:
+
+| Template | The question it answers for us |
+| --- | --- |
+| Ask Your Docs | Does a check of each fact remove what the documents do not say? |
+| Deep Research | Does a reviewer that reads the abstracts again remove findings that go beyond them? |
+| API Security Review | Does writing the facts of each request first stop findings that the evidence does not show? |
+| Three Ways | Are three solutions that did not see each other more different than three asked together? |
+
+Tasks:
+
+- [x] An AI step reads the inputs it names, in the engine, the evaluations, the datasets and the editor.
+- [x] The four templates, with their examples and what a small model did with each.
+- [x] They come first in the gallery, and say when they ask for approval.
+- [x] No script in a template, and no Node.js in the Docker image. The filesystem tool searches documents (REQ-TOOL-11).
+- [x] The README with the ways of working and pictures of the app.
+- [x] A JSON web response reaches an AI step once. Before, the step paid for the same text twice.
+- [x] The owner accepts ADR 0034 (2026-12-30).
+- [ ] A run of each with a larger model. Deferred by the owner when the milestone closed, on 2026-12-30.
+- [x] The Docker image built and tried.
+
+Verification on 2026-12-28, with `Qwen3-4B-4bit`: the four ran from start to end in the terminal, and Three Ways and Ask
+Your Docs also in a browser, up to the approval and to the result. Ask Your Docs answered a question the documents do not
+cover, and was corrected later, as below.
+
+The owner then decided that no template may need JavaScript. Two of them ran a script: it was outside the version and the
+exported file of the workflow, it put Node.js in the image, and permission for `node` is permission for any program. The
+search of Ask Your Docs became an operation of the filesystem tool, with the same passages in the same order. Dependency
+Rescue, which corrected npm packages, gave its place to API Security Review.
+
+With the same small model, API Security Review found two of the three flaws of its example in five runs, with no false
+alarm, and none in a copy where they are corrected, in three runs. In the first version, which asked for a list of flaws, it
+invented one of each kind and the check let them pass. What changed that was an entry for each request, with the facts
+before the conclusion and "nothing wrong" as an answer.
+
+Ask Your Docs was then corrected. For a question the documents do not cover, it said yes and cited lines about something
+else, and its places were often one or two lines off. Now it writes what each line says about the question before it
+answers, the check runs only when something was found, and the search gives each line with its whole place. With the same
+model, eleven of twelve questions were answered well: six of six with an answer in the documents, and five of six without.
+
+The example has five short files, and that hid a weak search. On the guides of WEE, with twenty questions in English and in
+Portuguese that do not use the words of the guides, the passage with the answer reached the AI step for 16 of 40, and
+for 3 of 20 in Portuguese. Three changes took it to 31 of 40:
+
+- The first step writes three lines that could be the answer, in the language of the documents, not a few words.
+- Passages have at most 12 lines, not 40, and about 4,000 tokens of them are given, not six.
+- The headings above a passage and the path of its file count as words of it.
+
+Those numbers were too good, because the changes were chosen with the same questions. With twenty new ones in both
+languages, written about passages drawn at random, the passage was among the ones given for 19 of 40. Then:
+
+- An answer names a passage, its file and its lines, not one line. Of 55 places, 51 were real passages.
+- The amount of text is a setting of the step, `maxCharacters`. With 32,000 characters in place of 16,000 the right
+  passage was there for 27 of 40, but the small model did not answer better, and it took up to two and a half times as long.
+- A step that chooses passages before the answer was tried and left out. The small model lost the right passage in 5 of
+  the 15 questions where it had it.
+- The first step has an example of a statement, because in Portuguese it often wrote the question again. On the new
+  questions this changed nothing: 19 of 40 against 21, which is within chance.
+
+Of twenty answers to new questions, read by one reviewer, 9 were right, 5 incomplete, 3 wrong, and 3 said that the
+documents did not have it when they did. The twelve questions of the example all end well.
+
+Search by meaning was measured with the same passages, outside WEE, with a small embedding model that also runs on a
+laptop. In 16,000 characters, together with the words, it had the right passage for 28 of the 40 new questions, against 18
+with the words alone. The first questions did not show this: 33 against 31. It needs a second model, an index and an ADR,
+so it is not in this milestone.
+
+A real GitHub comparison, as the text of one AI step, went from 13,699 to 7,040 tokens when it was sent once.
+
+## M2.27 — Search That Finds the Answer
+
+**Goal:** a question in the person's own words finds the passage that answers it.
+
+**Depends on:** M2.26. Approved by the owner on 2026-12-29, before M2.24, with
+[ADR 0035](adr/0035-search-by-meaning-with-small-local-models.md) and [ADR 0028](adr/0028-limits-with-a-reason.md).
+
+Tasks:
+
+- [x] The [questions](../examples/ask-your-docs/questions.yaml), with the right passages and answers, before the code.
+- [x] Search by words and meaning, with the numbers of each passage saved (REQ-TOOL-12).
+- [x] A reranker puts the passages in order (REQ-TOOL-13).
+- [x] The search measured with the questions, in WEE itself.
+- [x] The contents of a folder and the sections of a search (REQ-TOOL-14, REQ-TOOL-15), and Ask Your Docs built on them.
+- [x] The models are chosen where the run starts, and no template names one: search models in the step (REQ-TOOL-12), AI
+      steps without a model ([ADR 0036](adr/0036-an-ai-step-may-leave-its-model-to-the-run.md), REQ-MODEL-09), one place
+      to choose (REQ-UI-72).
+- [x] The record of a search says which models it called and why each passage is there (REQ-TOOL-17, REQ-TOOL-18,
+      REQ-UI-73).
+- [ ] The answers measured: at least 14 of 20 right. The first tries did not reach it, and the workflow of 2026-12-30 was
+      only measured with the tuning questions.
+- [ ] A guide for one server with the three models. The one for [oMLX](local-models.md#one-server-for-ask-your-docs) is
+      written; llama.cpp was not measured.
+
+The questions are about the guides of another product: 103 files and 1,052 passages, four times as many as the guides of
+WEE. The passages were drawn at random. With only the words of the question, the right one is among the first five for 5 of
+40, so this set is harder than the last one. The numbers of the acceptance stay as they were.
+
+One server was tried before the code, on 2026-12-29: oMLX 0.8.9 on an Apple M5 with 16 GB, with `Qwen3-4B-4bit`,
+`Qwen3-Embedding-0.6B-4bit-DWQ` and `Qwen3-Reranker-0.6B-4bit`, a limit of 6 GB, for half a minute. It used 4.5 GB at
+most, and 3.5 GB with the three loaded and idle. It read 265 passages in 9 seconds, and put 40 passages in order in 0.8
+seconds. On 14 questions of the last set, words and meaning found the same as the measurement made without a server, and
+the reranker differed by one question. Unloading an idle model was not tried.
+
+The search was then measured in WEE on 2026-12-29, with the 40 questions. The table says for how many the right passage was
+given, by how much text is given:
+
+| Search | 4,000 characters | 8,000 | 16,000 |
+| --- | --- | --- | --- |
+| Words | 10 | 15 | 20 |
+| Words and meaning | 20 | 28 | 31 |
+| Words, then the reranker | 19 | 23 | 25 |
+| Words and meaning, then the reranker | 23 | 29 | 34 |
+
+So the search passes its first number, 30 of 40. The owner then raised it to 35 of 40, on 2026-12-29, and it does not
+pass that one yet. Changes to the search are chosen with 29 other questions, about other passages drawn at random.
+
+The forty were twenty questions in English and in Portuguese: 18 and 16 of 20. On 2026-12-30 the owner chose English
+only. To leave out the Portuguese alone would make the number easier with the same search, so twenty new questions in
+English took its place, and the Portuguese ones are measured apart.
+
+On the forty in English, measured once on 2026-12-30, the same search gives the right passage for **35 of 40**: 18 of the
+first twenty and 17 of the new ones. That is the number the owner asked for, with nothing to spare. By how much text:
+
+| Search | 4,000 characters | 6,000 | 8,000 | 12,000 | 16,000 |
+| --- | --- | --- | --- | --- | --- |
+| The reranker reads 40 passages | 28 | 32 | 32 | 33 | 35 |
+| The reranker reads 60 passages | 27 | 30 | 32 | 32 | 33 |
+| The reranker reads 80 passages | 27 | 30 | 32 | 32 | 32 |
+
+Sixty was a little better with the tuning questions (28 of 29 against 27) and worse here, so it stays at forty. To put the
+two orders together, or to leave out repeated passages, did not help either. In Portuguese, measured only with sixty, it
+is 17 of 20.
+
+The measurement found a defect: WEE sent 40 passages to the reranker in one request, and with the three models loaded
+oMLX went over 6 GB. Now a request has at most 8, the shortest together. The search with the three then took 4.6 GB at
+most, and the whole template 5.5 GB, and no request was refused.
+
+The first search of the folder took 29 seconds, and the next ones less than one.
+
+The first try of the answers did not pass. Of 20, 10 were right, 4 incomplete and 5 wrong, and one did not run. The
+right passage was given for 16 of them, so the model of 4 billion parameters had it and used another. In every answer it
+said that it had found one. The check did not run for 10 of the 20: the inner limit of oMLX was 4.5 GB in this test, and it
+refused the request. With 6 GB there, it went over 6 GB in all.
+
+The second try, on 2026-12-30, had the first twenty questions in English and the answer step without the check: **12 right,
+4 incomplete and 4 wrong**, about 13 seconds each. The number to reach is 14. The passage was given for 18 of them, and
+the model said each time that it had found one. With eight tuning questions, neither 6,000 characters in place of 16,000 nor
+shorter instructions gave more right answers, so the template did not change. The template with its check has not been
+measured again.
+
+A second round, on the same day, did not raise the numbers:
+
+- **80 passages for the reranker.** The tuning questions, with two versions of the text to search for, went from 50 to 55
+  of 58. The forty went from 35 to 32. In all, 85 against 87 of 98: these sets cannot tell the two apart, so it stays at
+  forty, which is faster. The search finds the passage for about 85% of the questions, and 35 of 40 is not a floor.
+- **Neighbours of the best passages, other weights, or a place kept for each list.** No gain over the tuning questions.
+- **A verdict for each passage before the answer.** On the eight hardest tuning questions, worse (0 of 7 used the right
+  passage, against 3 of 8) and almost three times slower.
+- **The thinking phase of the model.** 11 of 20 right, 3 incomplete, 5 wrong and one that said it did not know, 23 seconds
+  each. This ran with 80 passages, and two of the twenty lost their passage because of it.
+
+One defect was found on the way. The documents went to the model as one line of JSON, with the question before them. Now a
+long text goes as text, with the question after it (REQ-CTXPOL-05, REQ-INPUT-06). On the same eight questions it gave the
+same number of right passages, a little faster.
+
+Every version of the answers stays between 10 and 12 of 20 with the model of 4 billion parameters. A hosted small model
+was measured later, below.
+
+**Reading the documents before the question** was tried in a script, on 2026-12-30, with no change in WEE. The model of 4
+billion parameters wrote three questions that each of the 1,052 passages answers: 9 minutes, 4.3 GB at most. The search
+then compared the question with them.
+
+| Search | Tuning (58) | The forty |
+| --- | --- | --- |
+| As it is: the model writes possible answers when the question comes | 50 | 35 |
+| Without those texts | 46 | 29 |
+| Questions written before, in place of those texts | 50 | 32 |
+| Both | 52 | 35 |
+
+So the order of the steps does not decide it. The same data shows where the passage is lost. The first 60 of each list of
+today, about 125 passages, have it for 56 of 58 and 37 of 40. With every list of this test, the questions included, about
+200 passages have it for 58 of 58 and 40 of 40. The reranker of 0.6 billion parameters then puts it among its first five
+for only 40 of 58 and 26 of 40. The step to improve is the one that puts the passages in order. The questions written
+before may be worth their cost after that, and not now.
+
+**A larger reranker** was then tried, `Qwen3-Reranker-4B` in 4 bits (2.1 GB), in WEE itself and with no change in the
+order of the steps.
+
+| The right passage, of 40 | Reranker of 0.6B | Reranker of 4B |
+| --- | --- | --- |
+| Is the first one | 15 | **22** |
+| Is among the first five | 26 | **32** |
+| Is given in 4,000 characters | 28 | **31** |
+| Is given in 12,000 characters | 33 | **35** |
+| Is given in 16,000 characters | 35 | 35 |
+| Time of a search | 1 to 2 seconds | 4.4 seconds |
+
+The tuning questions said the same before: first for 43 of 58, against 25. This is the first change that both sets confirm.
+A request has at most 4 texts now, and the whole template took 5.1 GB at most with the two models of 4 billion
+parameters. How long the first search of a folder takes with 4 texts for each request has not been measured again.
+
+The answers did not follow. With this reranker, 6,000 characters and no check, 11 of 20 were right, 4 incomplete and 5
+wrong, about 17 seconds each. The passage was given for 15, and in 3 of the 12 where it came first the model still missed
+it. Other things that did not help: an instruction for the small reranker, the chat model as the judge (good with the
+tuning questions, little with the forty), and a first search that the model reads before it writes what to search for (26
+of 29 against 25, and 34 of 40 against 35).
+
+**A hosted model for the AI steps** was measured on the same day: `gpt-4o-mini` for the three
+AI steps, with the local search models above, 16,000 characters, and the check of the citations for the first time. It took
+12 seconds and US$ 0.0014 a question. The search models took 4.8 GB at most.
+
+| Of 20 answers | `Qwen3-4B`, 6,000 characters, no check | `gpt-4o-mini`, whole template |
+| --- | --- | --- |
+| Right | 11 | 10 |
+| Incomplete | 4 | 3 |
+| Wrong | 5 | 3 |
+| Says that the documents do not have it | 0 | 4 |
+
+The goal of 14 is not reached, and a hosted small model does not reach it by itself. The two columns are not the same
+setup, and 20 questions are too few to tell 10 from 11. What the run shows:
+
+- With the right passage first, 9 of 12 were right. In the other 8 questions, 1 was right.
+- In 2 of the 4 refusals the right passage came first. In the other 2 it was not given.
+- The check called the 3 wrong answers "supported". It compares an answer with the passages that the answer names, and
+  does not see that a better passage was left out.
+- One answer came in Spanish to a question in English.
+
+**The workflow changed after that**, on the same day, by decision of the owner: the model is not the problem. A step
+wrote what to search for without seeing the documents, the search ran once, and the answer had to do with what came. Now
+the workflow lists the contents of the folder, and an AI step chooses up to five sections from them. A step opens those
+first. When the check finds no answer, a step reads on without the passages that were read, and the workflow answers and
+checks again. These are three more steps and not a loop, as a step with two connections runs only when both are active.
+
+Before any model was asked, the tuning questions gave the best that this can do: with the right section chosen, and no
+model in the search, the passage is given for 29 of 29 and is among the first three for 28. By words alone it is given
+for 16.
+
+`Qwen3-4B` does not choose that well. Of 29 tuning questions it chose the right page for 12 from the full contents
+(24,500 characters, two of them failed for lack of memory) and for 10 from the pages and their titles (7,800). It chooses
+the same few pages for many questions. What it does well is to write the names that the documents use. So with a reranker
+the choice is only one more thing that the reranker reads. A hosted model was not measured in this workflow.
+
+The whole workflow then ran with the three local models, `Qwen3-4B`, `Qwen3-Embedding-0.6B` and `Qwen3-Reranker-4B`, on
+the first 20 tuning questions:
+
+| Of 20 tuning questions | |
+| --- | --- |
+| The right passage is given / comes first | 18 / 17 |
+| Right | 15 |
+| Incomplete | 3 |
+| Wrong | 2 |
+
+It takes about 40 seconds when the first try is enough and 75 when it reads on, and 5.0 GB at most. The workflow before
+this one, with the same reranker, gave the passage for 18 of these 20 and put it first for 14. Its answers to them were
+not measured, so the gain in the answers is not known. These are the questions that the workflow is adjusted with: the
+exam was not run. The second try changed during the run, and the answers of the first 18 questions come from its first
+version, where the model chose the same sections again 4 times of 4. In the only question where the final version read on,
+it turned "the documents do not say" into a wrong answer that the check accepted.
+
+The errors show a limit of the questions too. They were written to avoid the words of the documents, and some became
+riddles: "my rules" for what the documents call templates, when they have another thing called rules. A person who uses
+the app would say its names. They stay as they are until the owner decides.
+
+**The choice of the models was made again**, on 2026-12-30, after the owner tried the app. The search models were in
+Settings, WEE put a sentence before the question of one family of models without saying it, and every template named a
+hosted model. Nothing in a workflow or in its run said why two computers found different passages, and a server that was
+off changed the search in silence. Now each model is chosen in **Run**, or named in the step, and is in the record. WEE
+adds no text and chooses no model. A chosen model that does not answer stops the run. The search itself did not change,
+so the numbers above hold.

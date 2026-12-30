@@ -91,7 +91,7 @@ This opens WEE in a temporary computer of your own GitHub account, with nothing 
 so delete it when you finish. The first start takes a few minutes. If no page opens then, choose **WEE** in the **Ports** tab.
 
 - **Without a model:** choose **Watch a recorded run** to see a real run step by step.
-- **With a model key:** open **First Review**, click **Run**, then follow [its short guide](examples/first-review/README.md)
+- **With a model key:** open **First Review**, click **Run**, choose a model, then follow [its short guide](examples/first-review/README.md)
   to make it fail, correct it and compare the runs. It publishes nothing.
 
 Keep the port private, as it is at the start. WEE has no login, so a public port gives anyone your runs and your key's credit.
@@ -107,7 +107,7 @@ docker compose up --build
 1. Open the app at [localhost:7676](http://localhost:7676).
 2. In the **Editor**, choose **Browse templates** and open **Three Ways**. This saves a copy to your workspace.
 3. Click **Run**. It comes with a problem to solve, or you can write your own.
-4. Choose a detected local model, or use **Manage connections** to add a hosted provider or custom server. Click **Run**, read the three ways, then approve the decision or send it back with a note.
+4. Under **Models**, choose one that runs on your computer, or a hosted one after you add its key in the same list. For another server, use **Settings → Model providers**. Click **Run**, read the three ways, then approve the decision or send it back with a note.
 
 For local inference, start your model server and load a model before opening **Run**. Available models refresh automatically. [Local model setup](docs/local-models.md)
 
@@ -115,7 +115,7 @@ For local inference, start your model server and load a model before opening **R
 
 - **Editor** opens first and restores your open tabs. Changes to saved workflows are written automatically. Open **Details** to edit the workflow budget or select an AI step to change its model.
 - **Orchestrator** shows the workspace’s saved workflows, their next-run setup, recent runs, and pending approvals. **Run metrics** follows the last 30 finished runs from workflow to result and failure reason, by number of runs, AI spend, or working time. Below are the spend and time of each run and the results of each workflow. Select a workflow to narrow the numbers, or a bar to open its run.
-- **Prepare run** remembers the model you choose for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
+- **Prepare run** shows every model that the run calls and where it runs. No template chooses one for you. It remembers your choice for a saved workflow. Click **Save setup** to keep the inputs as well without starting a run.
 - **Arrange cards** lets you drag dashboard cards or move them with the arrow buttons. The browser remembers the order for this workspace.
 
 ## What works today
