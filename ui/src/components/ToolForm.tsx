@@ -13,11 +13,15 @@ import {
   type ValueChoice,
 } from '../core/steps'
 import type { ToolAccess } from '../liveClient'
+import { inputRef, searchUses, type SearchUse } from '../core/searchModels'
+import { useLive } from '../liveStore'
+import { useLocalModels, useModelGroups } from '../modelSelection'
 import { useInputValues } from '../runInputs'
 import { useWorkspace } from '../store'
 import { useAskingSteps, useToolAccess } from '../toolAccess'
 import { useKnownWorkers } from '../workerModels'
 import { CopyButton } from './CopyButton'
+import { ModelName, ModelPicker } from './ModelPicker'
 import { Field, ListField, Part, Row, Switch, TypedField, ValueField, ValueSelect } from './fields'
 
 type Input = Record<string, unknown>
@@ -198,6 +202,7 @@ function FilesForm({ input, set, choices, root }: FormProps) {
             hint="The content of an earlier search. This one gives other passages."
             onChange={(skip) => set({ skip: skip || undefined })}
           />
+          <SearchModels input={input} set={set} />
         </>
       )}
       {(op === 'contents' || op === 'search') && (
@@ -221,6 +226,96 @@ function FilesForm({ input, set, choices, root }: FormProps) {
         />
       )}
     </>
+  )
+}
+
+/** The models that help a search, each named here or asked for in Run. */
+function SearchModels({ input, set }: Pick<FormProps, 'input' | 'set'>) {
+  const server = useLive((s) => s.serverUrl)
+  const groups = useModelGroups(server, useLocalModels(server).servers)
+  // The input that asks for it in Run: the one the step reads, or a new one.
+  const asking = (use: SearchUse) =>
+    /^\$\{.+\}$/.test(str(input[use])) ? str(input[use]) : inputRef(use)
+
+  function choose(use: SearchUse, value: string) {
+    set({
+      [use]: value || undefined,
+      ...(use === 'embedding' && !value && { questionPrefix: undefined }),
+    })
+    // The input comes and goes with the choice, so Run asks for what is used.
+    const { meta, setMeta, nodes } = useWorkspace.getState()
+    const description = searchUses[use].input
+    const declared = meta.inputs?.some(({ name }) => name === use)
+    if (value === inputRef(use) && !declared)
+      setMeta({ ...meta, inputs: [...(meta.inputs ?? []), { name: use, description }] })
+    else if (declared && !JSON.stringify(nodes.map((n) => n.data.node)).includes(inputRef(use)))
+      setMeta({
+        ...meta,
+        inputs: meta.inputs?.filter((d) => d.name !== use || d.description !== description),
+      })
+  }
+
+  return (
+    <div className="rows">
+      {(Object.keys(searchUses) as SearchUse[]).map((use) => {
+        const { label, help, off, offHelp, list } = searchUses[use]
+        const value = str(input[use])
+        return (
+          <Part
+            key={use}
+            label={label}
+            value={
+              !value ? (
+                off
+              ) : value === asking(use) ? (
+                'Chosen in Run'
+              ) : (
+                <ModelName value={value} groups={groups} />
+              )
+            }
+          >
+            {(close) => (
+              <>
+                <p className="field-hint">{help}</p>
+                <ModelPicker
+                  label={label}
+                  kind={list}
+                  value={value}
+                  groups={groups}
+                  others={[
+                    { value: '', label: off, help: offHelp },
+                    {
+                      value: asking(use),
+                      label: 'Chosen in Run',
+                      help: 'Each run asks for it, and can go without one.',
+                    },
+                  ]}
+                  onChange={(next) => choose(use, next)}
+                  onDone={close}
+                />
+              </>
+            )}
+          </Part>
+        )
+      })}
+      {str(input.embedding) && (
+        <Part
+          label="Text before the question"
+          value={str(input.questionPrefix).split('\n')[0] || 'None'}
+        >
+          <TypedField
+            label="Text before the question"
+            hideLabel
+            rows={2}
+            value={str(input.questionPrefix)}
+            read={(text) => text}
+            write={(text) => text}
+            hint="Some embedding models find more when a sentence comes before the question. The page of the model says which one."
+            onChange={(text) => set({ questionPrefix: text || undefined })}
+          />
+        </Part>
+      )}
+    </div>
   )
 }
 

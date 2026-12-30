@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 
-import { readReference, type ValueChoice } from '../core/steps'
+import { readReference, type StepIconName, type ValueChoice } from '../core/steps'
 import { Breakable } from './Breakable'
 import { StepIcon } from './StepIcon'
 import { Icon } from './Icon'
@@ -190,31 +190,57 @@ export function LinesField({
  *  the fields one press away (REQ-UI-38). */
 export function Part({
   label,
+  icon,
+  help,
   value,
   needed,
   children,
 }: {
   label: string
+  icon?: StepIconName
+  help?: ReactNode
   value?: ReactNode
   /** Says what is missing, in place of the value, and starts open. */
   needed?: string
-  children: ReactNode
+  /** A function gets what closes the part and goes back to its line. */
+  children: ReactNode | ((close: () => void) => ReactNode)
 }) {
   // Filling in what was missing must not close it under the person's hands.
   const [open, setOpen] = useState(Boolean(needed))
+  const id = useId()
   return (
     <details
       className="part"
       open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onToggle={(e) => {
+        const part = e.currentTarget
+        // What a press opened comes into view; what started open stays put.
+        if (part.open && !open) part.scrollIntoView?.({ block: 'nearest' })
+        setOpen(part.open)
+      }}
     >
-      <summary>
-        <strong>{label}</strong>
+      <summary id={id}>
+        {icon && <StepIcon name={icon} />}
+        {help ? (
+          <span className="row-text">
+            <strong>{label}</strong>
+            <small>{help}</small>
+          </span>
+        ) : (
+          <strong>{label}</strong>
+        )}
         <span className="part-value" data-needed={Boolean(needed)}>
           {needed ?? value}
         </span>
       </summary>
-      <div className="step-form">{children}</div>
+      <div className="step-form">
+        {typeof children === 'function'
+          ? children(() => {
+              setOpen(false)
+              document.getElementById(id)?.focus()
+            })
+          : children}
+      </div>
     </details>
   )
 }

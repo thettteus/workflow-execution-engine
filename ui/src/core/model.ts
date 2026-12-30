@@ -6,13 +6,17 @@
 // graph.ts) so they never leak into an exported definition — that is what keeps
 // the round-trip drift-free.
 
-export interface ModelConfig {
+export interface ModelRef {
   provider: string
   model: string
+}
+
+// Without a provider and a model, the person chooses one for each run (ADR 0036).
+export interface ModelConfig extends Partial<ModelRef> {
   params?: Record<string, unknown>
   // Further tiers tried in order, one per contract-violation retry (ADR 0018).
-  // A tier never has its own cascade.
-  cascade?: ModelConfig[]
+  // A tier always names its model and never has its own cascade.
+  cascade?: (ModelRef & { params?: Record<string, unknown> })[]
 }
 
 // ContextPolicy mirrors core/domain.ContextPolicy (schemas/context-policy.schema.json)

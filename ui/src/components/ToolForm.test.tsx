@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { LibraryEntry } from '../core/audit'
@@ -84,6 +84,35 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(screen.getByLabelText('Folder')).toHaveValue('docs')
     expect(screen.queryByLabelText('Words to find')).toBeNull()
     expect(screen.getByLabelText('Most characters to give')).toBeInTheDocument()
+  })
+
+  it('lets Run choose the model of a search, or names one in the step (REQ-UI-72)', async () => {
+    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([
+      { id: 'local-omlx', label: 'oMLX', baseUrl: 'http://127.0.0.1:8000/v1', models: [], embeddings: ['small-embedding'] },
+    ])
+    open({ id: 'find', tool: { toolName: 'filesystem', input: { op: 'search', path: 'docs', query: 'limit' } } })
+    // The list of a server is asked once: this one was not asked by another test.
+    act(() => useLive.setState({ serverUrl: 'http://models.test' }))
+    const models = within(screen.getByRole('radiogroup', { name: 'Search by meaning' }))
+    const declared = () => useWorkspace.getState().meta.inputs?.map(({ name }) => name)
+    expect(models.getByRole('radio', { name: /Words only/ })).toBeChecked()
+    expect(screen.queryByLabelText('Text before the question')).not.toBeInTheDocument()
+
+    // Run asks for what the step reads: the input comes and goes with the choice.
+    fireEvent.click(models.getByRole('radio', { name: /Chosen in Run/ }))
+    expect(step('find').tool?.input).toMatchObject({ embedding: '${input:embedding}' })
+    expect(declared()).toEqual(['url', 'embedding'])
+
+    fireEvent.click(await models.findByRole('radio', { name: 'small-embedding' }))
+    expect(step('find').tool?.input).toMatchObject({ embedding: 'local-omlx:small-embedding' })
+    expect(declared()).toEqual(['url'])
+
+    fireEvent.change(screen.getByLabelText('Text before the question'), { target: { value: 'Find: ' } })
+    expect(step('find').tool?.input).toMatchObject({ questionPrefix: 'Find: ' })
+    fireEvent.click(models.getByRole('radio', { name: /Words only/ }))
+    expect(step('find').tool?.input).toEqual({ op: 'search', path: 'docs', query: 'limit' })
   })
 
   it('shows what the step does without asking, and asks again on request', async () => {

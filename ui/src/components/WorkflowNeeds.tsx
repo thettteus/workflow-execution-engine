@@ -56,7 +56,7 @@ function NeedRow({ need }: { need: NeedStatus }) {
           Add key
         </button>
       )}
-      {env && state !== 'ready' && adding && <KeyField name={env} />}
+      {env && state !== 'ready' && adding && <KeyField name={env} autoFocus />}
     </div>
   )
 }
@@ -95,7 +95,8 @@ function stateText({ kind, state, env }: NeedStatus) {
   return ready ? 'Key set' : state === 'open' ? 'No key' : 'Key missing'
 }
 
-function KeyField({ name }: { name: string }) {
+/** KeyField sets the key of a provider where it is missing. */
+export function KeyField({ name, autoFocus = false }: { name: string; autoFocus?: boolean }) {
   const server = useLive((s) => s.serverUrl)
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -120,7 +121,7 @@ function KeyField({ name }: { name: string }) {
     <div className="need-key">
       <input
         type="password"
-        autoFocus
+        autoFocus={autoFocus}
         autoComplete="new-password"
         aria-label={`Value of ${name}`}
         placeholder={name}

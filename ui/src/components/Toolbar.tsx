@@ -8,6 +8,7 @@ import type { RunState } from '../core/live'
 import { fetchCommand, type RunModel } from '../liveClient'
 import {
   modelPreferenceKey,
+  refOf,
   useLocalModels,
   useModelPreferences,
   useWorkflowModel,
@@ -25,13 +26,13 @@ import { placeRun } from '../sessions'
 import { useWorkspace } from '../store'
 import {
   unsavedKeyOf,
-  useDeclaredModelNames,
   useKnownWorkers,
   useUnsavedSteps,
 } from '../workerModels'
 import { useInputValues } from '../runInputs'
 import { useNeeds } from '../setupStatus'
 import { describeStep, notAllowed } from '../core/steps'
+import { searchModelsOf } from '../core/searchModels'
 import { useToolAccess } from '../toolAccess'
 import { Menu } from './Menu'
 import { RunInputsModal } from './RunInputsModal'
@@ -88,10 +89,11 @@ export function Toolbar({
   )
   const storageError = useSaveFeedback((s) => s.storageError)
   const aiNodes = nodes.filter((n) => nodeKind(n.data.node) === 'worker')
-  const aiSteps = aiNodes.map((n) => n.id)
-  const workerRefs = aiNodes.flatMap((n) => n.data.node.worker ?? [])
-  const definitions = useKnownWorkers(workerRefs)
-  const declaredModels = useDeclaredModelNames(workerRefs)
+  const definitions = useKnownWorkers(aiNodes.map((n) => n.data.node.worker ?? ''))
+  const aiSteps = aiNodes.map(({ id }, i) => ({
+    id,
+    model: refOf(definitions[i]?.model) || undefined,
+  }))
 
   const serverUrl = useLive((s) => s.serverUrl)
   const liveError = useLive((s) => s.error)
@@ -113,7 +115,7 @@ export function Toolbar({
   )
 
   // What Run will need, said before the press instead of after a failure.
-  const runModel = selectedModel?.model ?? declaredModels.join(', ')
+  const asksForModel = !selectedModel && aiSteps.some((step, i) => definitions[i] && !step.model)
   const asksFor = (meta.inputs ?? []).filter(
     (d) => d.required && !d.default && !document?.runSetup?.inputs?.[d.name],
   )
@@ -323,7 +325,7 @@ export function Toolbar({
           Open step
         </button>
       </span>
-    ) : aiSteps.length > 0 && !runModel ? (
+    ) : asksForModel ? (
       'You choose a model when you press Run.'
     ) : asksFor.length > 0 ? (
       <span>
@@ -480,7 +482,7 @@ export function Toolbar({
           workflowName={title}
           inputs={meta.inputs ?? []}
           aiSteps={aiSteps}
-          defaultModels={declaredModels}
+          searches={searchModelsOf(nodes.map((n) => n.data.node))}
           discovery={discovery}
           savedModel={selectedModel}
           savedInputs={document?.runSetup?.inputs}

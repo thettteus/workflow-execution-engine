@@ -94,13 +94,13 @@ describe('Canvas', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('asks for a model on a Worker node that has none saved (REQ-UI-33)', async () => {
+  it('says that Run chooses the model of a step that names none (REQ-UI-33)', async () => {
     useLive.setState({ serverUrl: 'http://models-b' })
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
     render(<Canvas />)
 
     expect(
-      await screen.findByText('Choose a model'),
+      await screen.findByText('Model chosen in Run'),
     ).toBeInTheDocument()
   })
 

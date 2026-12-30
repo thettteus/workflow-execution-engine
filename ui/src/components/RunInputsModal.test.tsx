@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as liveClient from '../liveClient'
+import { useModelPreferences } from '../modelSelection'
 import { RunInputsModal } from './RunInputsModal'
 
 const base = {
@@ -117,59 +118,129 @@ describe('RunInputsModal', () => {
     expect(onCancel).toHaveBeenCalledTimes(2)
   })
 
-  it('saves a discovered model, warns about small models, and submits the same model (REQ-UI-34/35)', () => {
-    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    const onModelChange = vi.fn()
-    const onSubmit = vi.fn()
-    const model = { provider: 'local-ollama', model: 'qwen3:4b' }
-    render(
-      <RunInputsModal
-        {...base}
-        aiSteps={['review']}
-        inputs={[]}
-        discovery={{
-          status: 'ready',
-          servers: [
-            {
-              id: 'local-ollama',
-              label: 'Ollama',
-              baseUrl: 'http://127.0.0.1:11434/v1',
-              models: ['qwen3:4b'],
-            },
-          ],
-        }}
-        onCancel={() => {}}
-        onModelChange={onModelChange}
-        onSubmit={onSubmit}
-      />,
-    )
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
-      target: { value: JSON.stringify(['local-ollama', 'qwen3:4b']) },
-    })
-    expect(
-      screen.getByText('Small model · use shorter inputs'),
-    ).toBeInTheDocument()
-    expect(onModelChange).toHaveBeenCalledWith(model)
-    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(onSubmit).toHaveBeenCalledWith({}, model)
-  })
+  describe('models', () => {
+    const omlx = {
+      id: 'local-omlx',
+      label: 'oMLX',
+      baseUrl: 'http://127.0.0.1:8000/v1',
+      models: ['mlx/Qwen3-4B-4bit', 'mlx/Qwen3-14B'],
+      embeddings: ['mlx/small-embedding'],
+      rerankers: ['mlx/small-reranker'],
+    }
+    const discovery = { status: 'ready' as const, servers: [omlx] }
+    const small = { provider: 'local-omlx', model: 'mlx/Qwen3-4B-4bit' }
 
-  it('keeps an offline local model selected and disables Run until it can be used (REQ-UI-35)', () => {
-    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    render(
-      <RunInputsModal
-        {...base}
-        aiSteps={['review']}
-        inputs={[]}
-        savedModel={{ provider: 'local-ollama', model: 'qwen3:4b' }}
-        onCancel={() => {}}
-        onSubmit={() => {}}
-      />,
-    )
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'The saved local model is unavailable',
-    )
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
+    beforeEach(() => {
+      vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+      vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({})
+      useModelPreferences.setState({ choices: {}, last: undefined })
+    })
+
+    function open(props: Partial<Parameters<typeof RunInputsModal>[0]>) {
+      const onSubmit = vi.fn()
+      const onModelChange = vi.fn()
+      render(
+        <RunInputsModal
+          {...base}
+          inputs={[]}
+          discovery={discovery}
+          onCancel={() => {}}
+          {...props}
+          onModelChange={onModelChange}
+          onSubmit={onSubmit}
+        />,
+      )
+      return { onSubmit, onModelChange }
+    }
+    const run = () => screen.getByRole('button', { name: 'Run' })
+    const pick = (list: string, model: string) =>
+      fireEvent.click(
+        within(screen.getByRole('radiogroup', { name: list })).getByRole('radio', { name: new RegExp(model) }),
+      )
+
+    it('asks for the model that no step names, then runs with it (REQ-UI-34/72)', () => {
+      const { onSubmit, onModelChange } = open({ aiSteps: [{ id: 'review' }, { id: 'write' }] })
+      expect(screen.getAllByText('Choose a model')).toHaveLength(1)
+      expect(screen.getByText('Choose a model to run.')).toBeInTheDocument()
+      expect(run()).toBeDisabled()
+
+      pick('AI steps', 'Qwen3-4B-4bit')
+      expect(onModelChange).toHaveBeenCalledWith(small)
+      expect(screen.getByText(/A small model can miss details/)).toBeInTheDocument()
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenCalledWith({}, small)
+    })
+
+    it('starts with the last model chosen in any workflow, in view, while it can be called', () => {
+      useModelPreferences.setState({ last: small })
+      const { onSubmit } = open({ aiSteps: [{ id: 'review' }] })
+      expect(screen.getByRole('radio', { name: /Qwen3-4B-4bit/ })).toBeChecked()
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenCalledWith({}, small)
+    })
+
+    it('does not start with a last model that no server lists', () => {
+      useModelPreferences.setState({ last: { provider: 'local-omlx', model: 'gone' } })
+      open({ aiSteps: [{ id: 'review' }] })
+      expect(run()).toBeDisabled()
+    })
+
+    it('runs a workflow that names its models without asking', () => {
+      const { onSubmit } = open({
+        aiSteps: [{ id: 'review', model: 'local-omlx:mlx/Qwen3-4B-4bit' }, { id: 'write', model: 'openai:gpt-x' }],
+      })
+      expect(screen.getAllByText('As each step says')).not.toHaveLength(0)
+      expect(screen.getByText('Review: mlx/Qwen3-4B-4bit, Write: gpt-x')).toBeInTheDocument()
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenCalledWith({}, undefined)
+    })
+
+    it('leaves alone the models that some steps name, unless the person says so', () => {
+      const { onSubmit } = open({
+        aiSteps: [{ id: 'review', model: 'openai:gpt-x' }, { id: 'write' }],
+      })
+      pick('AI steps', 'Qwen3-4B-4bit')
+      const keep = screen.getByRole('switch', { name: 'Keep the models that steps name' })
+      expect(keep).toBeChecked()
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenLastCalledWith({}, { ...small, keepStepModels: true })
+      fireEvent.click(keep)
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenLastCalledWith({}, small)
+    })
+
+    it('asks for the models of a search as inputs of the run, and words only is a choice (REQ-UI-72)', () => {
+      const { onSubmit } = open({
+        inputs: [{ name: 'question', required: true }, { name: 'embedding' }, { name: 'reranker' }],
+        savedInputs: { question: 'Why?' },
+        searches: [
+          { use: 'embedding', input: 'embedding', steps: ['find'] },
+          { use: 'reranker', input: 'reranker', steps: ['find'] },
+        ],
+      })
+      // They have a place of their own, and no text field.
+      expect(screen.getAllByRole('textbox')).toHaveLength(1)
+      expect(screen.getByRole('radio', { name: /Words only/ })).toBeChecked()
+      pick('Search by meaning', 'small-embedding')
+      fireEvent.click(run())
+      expect(onSubmit).toHaveBeenLastCalledWith(
+        { question: 'Why?', embedding: 'local-omlx:mlx/small-embedding', reranker: '' },
+        undefined,
+      )
+    })
+
+    it('stops a run with a model that no server lists now, and says which (REQ-UI-35)', () => {
+      open({
+        aiSteps: [{ id: 'review' }],
+        savedModel: small,
+        searches: [{ use: 'reranker', model: 'local-ollama:old-reranker', steps: ['find'] }],
+      })
+      expect(screen.getByText('Named in Find')).toBeInTheDocument()
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'old-reranker is not listed by a model server of this computer now.',
+      )
+      expect(run()).toBeDisabled()
+    })
   })
 
   it('checks Autofix PR links before starting and keeps setup guidance nearby', () => {
@@ -178,7 +249,7 @@ describe('RunInputsModal', () => {
       <RunInputsModal
         {...base}
         workflowId="pr-review-autofix"
-        aiSteps={['review']}
+        aiSteps={[{ id: 'review', model: 'openai:gpt-x' }]}
         inputs={[{ name: 'prUrl', required: true }]}
         onCancel={() => {}}
         onSubmit={onSubmit}
@@ -204,32 +275,6 @@ describe('RunInputsModal', () => {
     expect(onSubmit).toHaveBeenCalledWith(
       { prUrl: 'https://github.com/example/repo/pull/42' },
       undefined,
-    )
-  })
-
-  it('allows entering a model ID manually', () => {
-    vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
-    const onSubmit = vi.fn()
-    render(
-      <RunInputsModal
-        {...base}
-        aiSteps={['review']}
-        inputs={[]}
-        onCancel={() => {}}
-        onSubmit={onSubmit}
-      />,
-    )
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), {
-      target: { value: 'manual' },
-    })
-    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled()
-    fireEvent.change(screen.getByRole('textbox', { name: 'Model ID' }), {
-      target: { value: 'my-model' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(onSubmit).toHaveBeenCalledWith(
-      {},
-      { provider: 'openai', model: 'my-model' },
     )
   })
 })

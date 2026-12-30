@@ -87,6 +87,7 @@ beforeEach(() => {
   vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['gpt-4.1', 'gpt-4.1-mini'])
   // Nothing is saved yet for ai-step.
   vi.spyOn(liveClient, 'fetchWorkerVersions').mockImplementation(async (_, id) => (id === 'ai-step' ? [] : [worker('a')]))
+  localStorage.setItem('wee.assistant-model', '{"provider":"openai","model":"gpt-4.1"}')
   edit()
 })
 
@@ -130,6 +131,25 @@ describe('AssistantPanel', () => {
     expect(accept.mock.calls[0][1].draft?.workers[0].objective).toBe('Kept line.\nMy line.')
     expect(accept.mock.calls[0][1].provenance.edited).toBe(true)
     expect(screen.getByText(/You saved this as a new version/)).toBeInTheDocument()
+  })
+
+  it('asks for a model the first time, and never guesses one', async () => {
+    localStorage.clear()
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({ OPENAI_API_KEY: true })
+    const call = drafts()
+    open({ workflow: triage })
+    const model = screen.getByRole('combobox', { name: 'Model that writes the draft' })
+    expect(model).toHaveDisplayValue('Choose a model')
+    ask('Tighten the criteria.')
+    expect(call).not.toHaveBeenCalled()
+    expect(model).toHaveFocus()
+    expect(message()).toHaveValue('Tighten the criteria.')
+
+    await within(model).findByRole('option', { name: 'gpt-4.1-mini' })
+    fireEvent.change(model, { target: { value: '["openai","gpt-4.1-mini"]' } })
+    fireEvent.click(button('Send'))
+    await screen.findByText('The criteria are stricter now.')
+    expect(call.mock.calls[0][1]).toMatchObject({ provider: 'openai', model: 'gpt-4.1-mini' })
   })
 
   it('continues the unsaved draft, and Discard goes back to the saved version', async () => {

@@ -6766,6 +6766,10 @@ kbd {
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
+
+  & > h3 {
+    flex: none;
+  }
 }
 
 .prepare-run .workspace-input {
@@ -6794,17 +6798,237 @@ kbd {
   font-weight: 500;
 }
 
-.prepare-model-line,
-.prepare-model-line > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px 12px;
+/* The models of a run, or of a step: one line each, and its list in place. */
+.model-rows {
+  & > .part > summary {
+    min-height: 60px;
+    padding-inline: 12px;
+  }
+
+  & > div {
+    padding-inline: 12px;
+    gap: 12px;
+  }
+
+  & .row-text {
+    color: var(--color-text);
+    font-size: 14px;
+
+    & small {
+      display: -webkit-box;
+      font-size: 12px;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      white-space: normal;
+    }
+  }
+
+  & .part-value {
+    flex: 0 1 auto;
+    max-width: 48%;
+    font-size: 13px;
+  }
+
+  & > .part[open] > summary {
+    background: var(--fill);
+  }
+
+  & > .part > .step-form {
+    padding: 12px;
+  }
+
+  /* On a phone the model goes under what it is for. */
+  @media (width < 34rem) {
+    & > .part > summary:has(.model-name) {
+      flex-wrap: wrap;
+
+      & .row-text {
+        flex: 1 1 calc(100% - 80px);
+      }
+
+      & .part-value {
+        order: 10;
+        max-width: none;
+        margin-inline-start: 40px;
+      }
+
+      & .model-name {
+        text-align: start;
+      }
+    }
+  }
 }
 
-.prepare-model-line > p {
-  flex: 1 1 10rem;
+.model-name {
+  display: grid;
+  min-width: 0;
+  text-align: end;
+
+  & > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & strong {
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+  }
+}
+
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.model-picker {
+  display: grid;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+
+  & svg {
+    flex: none;
+    width: 15px;
+    height: 15px;
+  }
+
+  & > input[type='search'] {
+    flex: 1;
+    min-width: 0;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    background: none;
+    color: var(--color-text);
+    font-size: 14px;
+    font-weight: 400;
+  }
+
+  &:focus-within {
+    box-shadow: inset 0 -2px 0 var(--color-focus);
+  }
+}
+
+.model-list {
+  max-height: 264px;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  & h4 {
+    position: sticky;
+    z-index: 1;
+    top: -6px;
+    padding: 12px 8px 5px;
+    background: var(--color-surface);
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 600;
+
+    & small {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+    }
+  }
+
+  & > .field-hint {
+    padding: 10px 8px;
+  }
+
+  & .need-key {
+    padding: 2px 8px 10px;
+  }
+}
+
+.model-list > .model-option,
+.model-list > section > .model-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  color: var(--color-text);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background var(--motion-fast);
+
+  &:hover {
+    background: var(--fill);
+  }
+
+  &:has(:checked) {
+    background: var(--fill-hover);
+  }
+
+  &:has(:focus-visible) {
+    outline: 2px solid var(--color-focus);
+    outline-offset: -2px;
+  }
+
+  & > input {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    outline: none;
+    accent-color: var(--color-text);
+  }
+
+  & > span {
+    display: grid;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  & strong {
+    font-weight: 500;
+  }
+
+  & small {
+    color: var(--color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+}
+
+.fallbacks {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+
+  & li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 8px 6px 14px;
+
+    & > .model-name {
+      flex: 1;
+      text-align: start;
+    }
+  }
 }
 
 .prepare-approval {
@@ -6979,40 +7203,7 @@ kbd {
   }
 }
 
-.prepare-notice {
-  display: grid;
-  gap: 3px;
-  padding: 9px 10px;
-  border: 1px solid
-    color-mix(in srgb, var(--color-warning) 32%, var(--color-border));
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface));
-  color: var(--color-text);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.prepare-notice strong {
-  color: var(--color-warning);
-}
-
-.prepare-manual-model {
-  display: grid;
-  gap: 8px;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-}
-
-.prepare-manual-model > label {
-  display: grid;
-  gap: 8px;
-  margin-top: 8px;
-}
-
 @media (max-width: 420px) {
-  .prepare-manual-model {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .editor-tab {
     max-width: 10.5rem;
   }
@@ -8018,7 +8209,7 @@ kbd {
   font-size: 12px;
 }
 
-:is(.step-form, .answer-field) :is(input:not([type='checkbox']), textarea, select:not(.value-select)) {
+:is(.step-form, .answer-field) :is(input:not([type='checkbox'], [type='radio'], [type='search']), textarea, select:not(.value-select)) {
   width: 100%;
   min-width: 0;
   min-height: 34px;
@@ -8135,7 +8326,7 @@ select.value-select:not([multiple], [size]) {
   font-weight: 600;
   overflow-wrap: anywhere;
 
-  & > span {
+  & > span:not(.step-icon) {
     flex: 1;
     min-width: 0;
   }
@@ -11620,6 +11811,11 @@ select.value-select:not([multiple], [size]) {
   color: var(--color-text);
 }
 
+.assistant-bar > select[data-needed='true'] {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
 .assistant-submit {
   display: grid;
   flex: none;
@@ -11989,6 +12185,28 @@ select.value-select:not([multiple], [size]) {
 
 .run-heading h2[data-state='failed'] {
   color: var(--color-danger);
+}
+
+.run-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 20px;
+  margin-top: 10px;
+  font-size: 13px;
+
+  & > div {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+
+  & dt {
+    color: var(--color-text-muted);
+  }
+
+  & dd {
+    overflow-wrap: anywhere;
+  }
 }
 
 .run-heading p {

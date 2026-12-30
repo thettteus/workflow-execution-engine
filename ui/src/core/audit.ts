@@ -347,7 +347,7 @@ export function resolvedModelIdentity(
 ): ModelIdentity | undefined {
   const ref = workerRef(audit, nodeId)
   const worker = ref ? audit.workers?.[ref] : undefined
-  if (!worker) return undefined
+  if (!worker?.model.model) return undefined
   const provider = worker.model.provider || 'openai'
   return {
     worker,

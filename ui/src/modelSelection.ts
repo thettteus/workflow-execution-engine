@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import type { ModelRef } from './core/model'
 import {
   fetchConnectionModels,
   fetchLocalModels,
@@ -9,6 +10,7 @@ import {
   type RunModel,
 } from './liveClient'
 import { useLive } from './liveStore'
+import { useProviderKeys } from './setupStatus'
 import { useWorkspace } from './store'
 
 export function modelPreferenceKey(server: string, path: string) {
@@ -17,6 +19,8 @@ export function modelPreferenceKey(server: string, path: string) {
 
 export const useModelPreferences = create<{
   choices: Record<string, RunModel | null>
+  /** The last one chosen for any workflow: what the next one starts with. */
+  last?: RunModel
   choose: (key: string, model: RunModel | null) => void
 }>()(
   persist(
@@ -25,7 +29,10 @@ export const useModelPreferences = create<{
       choose: (key, model) =>
         set((state) => ({ choices: { ...state.choices, [key]: model } })),
     }),
-    { name: 'wee.workflow-models', partialize: ({ choices }) => ({ choices }) },
+    {
+      name: 'wee.workflow-models',
+      partialize: ({ choices, last }) => ({ choices, last }),
+    },
   ),
 )
 
@@ -93,7 +100,7 @@ export function isSmallModel(id: string): boolean {
 
 export function modelQualityNote(id: string): string | null {
   return isSmallModel(id)
-    ? 'A small model can miss important details or invent findings on long inputs. Use a smaller change or a larger model for results you will act on.'
+    ? 'A small model can miss details in long texts. Read the answer before you act on it.'
     : null
 }
 
@@ -131,33 +138,14 @@ export function groupModelFamilies(models: string[]): ModelFamilyGroup[] {
     }))
 }
 
-// Providers wee knows without a saved connection. Their models are never
-// written here: the UI asks the provider through the server (REQ-MODEL-06).
-export interface ProviderOption {
-  id: string
-  label: string
-  models: string[]
-  /** A saved connection, as opposed to a provider wee knows without one. */
-  connected?: boolean
-  /** What the model server said, for a connection whose models it lists. */
-  hint?: string
-}
-
-/** Built-in providers the server can list models for without a connection. */
-export const LISTED_PROVIDERS = new Set(['openai', 'anthropic'])
-
-export const KNOWN_PROVIDER_OPTIONS: ProviderOption[] = [
-  { id: 'openai', label: 'OpenAI', models: [] },
-  { id: 'anthropic', label: 'Anthropic', models: [] },
-  { id: 'kimi', label: 'Kimi / Moonshot', models: [] },
-]
-
 const providerLists = new Map<string, Promise<string[]>>()
 
 /** useProviderModels is the model list a built-in provider gives the server's
  *  key, asked once per page load; empty while loading or when it cannot list. */
 export function useProviderModels(server: string, provider: string): string[] {
   const [models, setModels] = useState<string[]>([])
+  // A key that was just added is a reason to ask again.
+  const revision = useLive((s) => s.settingsRevision)
   useEffect(() => {
     if (!server || !LISTED_PROVIDERS.has(provider)) return
     const key = `${server} ${provider}`
@@ -174,23 +162,57 @@ export function useProviderModels(server: string, provider: string): string[] {
     return () => {
       live = false
     }
-  }, [server, provider])
+  }, [server, provider, revision])
   return models
 }
 
-/** useModelChoices lists every model a person can pick right now, grouped by
- *  provider: the built-in providers, saved connections and local servers. The
- *  current choice is always listed, even when its provider cannot list models. */
-export function useModelChoices(
+/** refOf names a model as the terminal does: provider:model. */
+export const refOf = (m: Partial<ModelRef> | null | undefined) =>
+  m?.provider && m.model ? `${m.provider}:${m.model}` : ''
+
+/** shortName leaves out who published a model, as in mlx-community/. */
+export const shortName = (model: string) => model.slice(model.lastIndexOf('/') + 1)
+
+/** modelOf reads provider:model. A model ID may have a colon of its own. */
+export function modelOf(ref: string): ModelRef | null {
+  const [, provider, model] = /^([^:\s]+):(\S+)$/.exec(ref.trim()) ?? []
+  return model ? { provider, model } : null
+}
+
+/** Built-in providers the server can list models for without a connection. */
+const LISTED_PROVIDERS = new Set(['openai', 'anthropic'])
+
+/** The models one provider or server has. None is ever written in the app: each
+ *  list is what the provider answers now (REQ-MODEL-06). */
+export interface ModelGroup {
+  id: string
+  label: string
+  /** Runs on this computer, so nothing leaves it. */
+  local: boolean
+  models: string[]
+  /** Told apart by their names, which can be wrong: a list shows them apart and
+   *  hides none. */
+  embeddings: string[]
+  rerankers: string[]
+  /** The key it needs before it can answer. */
+  env?: string
+}
+
+export const everyModel = (g: ModelGroup) => [...g.models, ...g.embeddings, ...g.rerankers]
+
+/** useModelGroups lists every model a person can choose right now: the servers of
+ *  this computer first, then saved connections and the built-in providers. */
+export function useModelGroups(
   server: string,
-  enabled: boolean,
   local: LocalModelServer[],
-  current: { provider: string; model: string },
-): { id: string; label: string; models: string[] }[] {
-  const openai = useProviderModels(enabled ? server : '', 'openai')
-  const anthropic = useProviderModels(enabled ? server : '', 'anthropic')
+  enabled = true,
+): ModelGroup[] {
+  const keys = useProviderKeys(enabled ? server : '')
+  const withKey = (id: string) => (keys?.[id]?.set ? server : '')
+  const openai = useProviderModels(withKey('openai'), 'openai')
+  const anthropic = useProviderModels(withKey('anthropic'), 'anthropic')
   const revision = useLive((s) => s.settingsRevision)
-  const [saved, setSaved] = useState<ProviderOption[]>([])
+  const [saved, setSaved] = useState<{ id: string; label: string; models: string[] }[]>([])
   useEffect(() => {
     if (!server || !enabled) return
     let live = true
@@ -213,23 +235,35 @@ export function useModelChoices(
     }
   }, [server, enabled, revision])
 
-  const groups = [
-    { id: 'openai', label: 'OpenAI', models: openai },
-    { id: 'anthropic', label: 'Anthropic', models: anthropic },
-    ...saved,
+  const hosted = (g: { id: string; label: string; models: string[] }): ModelGroup => ({
+    ...g,
+    local: false,
+    embeddings: [],
+    rerankers: [],
+    env: keys?.[g.id]?.set === false ? keys[g.id].env : undefined,
+  })
+  return [
     ...local
       .filter((s) => !saved.some((c) => c.id === s.id))
-      .map((s) => ({ id: s.id, label: s.label, models: s.models })),
+      .map(({ id, label, models, embeddings = [], rerankers = [] }) => ({
+        id,
+        label,
+        local: true,
+        models,
+        embeddings,
+        rerankers,
+      })),
+    ...saved.map(hosted),
+    hosted({ id: 'openai', label: 'OpenAI', models: openai }),
+    hosted({ id: 'anthropic', label: 'Anthropic', models: anthropic }),
   ]
-  if (!groups.some((g) => g.id === current.provider))
-    groups.push({ id: current.provider, label: current.provider, models: [] })
-  return groups
-    .map((g) => ({
-      ...g,
-      models:
-        g.id === current.provider && !g.models.includes(current.model)
-          ? [current.model, ...g.models]
-          : g.models,
-    }))
-    .filter((g) => g.models.length > 0)
+}
+
+/** isOffline says that a model of this computer is not listed by a running
+ *  server. Undefined while the servers have not answered yet. */
+export function isOffline(ref: string, groups: ModelGroup[], ready: boolean) {
+  const m = modelOf(ref)
+  const group = groups.find((g) => g.id === m?.provider)
+  if (!m || !ready || !(group?.local ?? m.provider.startsWith('local-'))) return false
+  return !group || !everyModel(group).includes(m.model)
 }

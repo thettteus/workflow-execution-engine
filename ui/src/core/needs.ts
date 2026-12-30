@@ -1,4 +1,4 @@
-import type { ModelConfig, Node, Worker } from './model'
+import type { ModelRef, Node, Worker } from './model'
 import { nodeKind } from './model'
 import { hostAllowed, hostsOf } from './steps'
 
@@ -34,8 +34,8 @@ export function needsOf(
     access,
     inputs = {},
   }: {
-    /** One model for every AI step, in place of their own. */
-    model?: Pick<ModelConfig, 'provider' | 'model'> | null
+    /** The model chosen for the run, in place of what the steps name. */
+    model?: (ModelRef & { keepStepModels?: boolean }) | null
     access?: { commands: string[]; hosts: string[] }
     inputs?: Record<string, string>
   } = {},
@@ -59,7 +59,8 @@ export function needsOf(
   for (const node of nodes) {
     if (nodeKind(node) === 'worker') {
       const declared = workerOf(node.worker ?? '')?.model
-      const tiers = model ? [model] : declared ? [declared, ...(declared.cascade ?? [])] : []
+      const own = declared?.model && (!model || model.keepStepModels)
+      const tiers = own ? [declared, ...(declared.cascade ?? [])] : model ? [model] : []
       tiers.forEach((tier, i) => {
         if (!tier.provider || !tier.model) return
         const provider = need('model', tier.provider)

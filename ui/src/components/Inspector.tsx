@@ -31,8 +31,8 @@ import {
   useModelPreferences,
   useWorkflowModel,
 } from '../modelSelection'
-import { persistStepVersion } from '../workspacePersistence'
-import { dirOf, unsavedKeyOf } from '../workerModels'
+import { persistRunSetup, persistStepVersion } from '../workspacePersistence'
+import { dirOf, unsavedKeyOf, useWorker } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { Breakable } from './Breakable'
 import { StepRecovery } from './Recovery'
@@ -438,7 +438,7 @@ function NodeInspector({
           </button>
         )}
         {status === 'failed' && <StepRecovery stepId={node.id} />}
-        {kind === 'worker' && <ModelOverride />}
+        {kind === 'worker' && <ModelOverride workerRef={node.worker} />}
         {kind === 'worker' && node.worker ? (
           <WorkerEditor
             workerRef={node.worker}
@@ -652,13 +652,17 @@ const outcomes: Record<string, string> = {
   cancelled: 'Cancelled',
 }
 
-// A model picked for every AI step of the next run wins over the one below.
-function ModelOverride() {
+// A model chosen for every AI step of the next run wins over the one below.
+function ModelOverride({ workerRef }: { workerRef: string | undefined }) {
   const override = useWorkflowModel()
+  const own = useWorker(workerRef)?.model.model
   const server = useLive((s) => s.serverUrl)
   const path = useWorkspace((s) => s.fileName)
+  const doc = useWorkspace((s) =>
+    s.documents.find((d) => d.id === s.activeDocumentId),
+  )
   const choose = useModelPreferences((s) => s.choose)
-  if (!override) return null
+  if (!override || !own || override.keepStepModels) return null
   return (
     <section className="permission" aria-label="Model for next run">
       <p>
@@ -669,9 +673,14 @@ function ModelOverride() {
         <button
           className="btn"
           type="button"
-          onClick={() => choose(modelPreferenceKey(server, path), null)}
+          onClick={() => {
+            const keep = { ...override, keepStepModels: true }
+            if (doc?.libraryId)
+              void persistRunSetup(server, doc.id, doc.libraryId, { model: keep })
+            else choose(modelPreferenceKey(server, path), keep)
+          }}
         >
-          Use per-step models
+          Keep the models that steps name
         </button>
       )}
     </section>

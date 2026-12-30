@@ -95,7 +95,7 @@ describe('WorkflowNeeds (REQ-UI-62)', () => {
     expect(await screen.findByText('HOOK_TOKEN is not set')).toBeInTheDocument()
     expect(screen.getByText(/so Publish will fail/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Add key' }))
-    expect(await screen.findByText('What this run uses')).toBeInTheDocument()
+    expect(await screen.findByText('What this run needs')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('Publish will fail without HOOK_TOKEN.')).toBeInTheDocument())
     expect(run).not.toHaveBeenCalled()
   })

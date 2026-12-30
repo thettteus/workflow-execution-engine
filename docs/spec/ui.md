@@ -424,11 +424,12 @@ declares or choose one connection and model for the whole run (REQ-MODEL-07).
   `Toolbar.test.tsx`, `liveStore.test.ts`, and the M2.20 browser proof.
 
 ### REQ-UI-33 — Worker model choice
-The Worker editor shall offer the saved model connections first and, for an OpenAI-compatible connection,
-the models its server lists, and shall accept a typed model id. A new Worker shall start with no provider
-and no model, and saving shall wait until both are chosen. Each Worker node on the canvas shall show the
-model, and on hover the provider, its saved definition declares, or ask for a model when it has none.
-- **Delivered by:** M2.20. **Verified by:** `WorkerEditor.test.tsx` and `Canvas.test.tsx`.
+The editor of an AI step shall offer the models that can be called now, grouped by the server or the provider that lists
+them, and shall accept a typed `provider:model`. **Chosen in Run** shall be one of the choices and the first one of a new
+step (REQ-MODEL-09). Each AI step on the canvas shall show the model that it names, with its provider on hover, or say
+that Run chooses it.
+- **Delivered by:** M2.20; the choice left to Run in M2.27. **Verified by:** `WorkerEditor.test.tsx`,
+  `ModelPicker.test.tsx` and `Canvas.test.tsx`.
 
 ### NFR-UI-01 — Accessibility (WCAG 2.1 AA)
 The UI shall meet WCAG 2.1 AA: full keyboard operation, visible focus, contrast in both themes, appropriate
@@ -884,3 +885,23 @@ token it receives. WEE shall host nothing.
 - **Rationale:** installing a tool to find out whether it is useful is the largest cost of trying it.
 - **Planned for:** M2.25. **Acceptance:** a person who never saw WEE goes from the link to a finished run without help and
   without a key.
+
+### REQ-UI-72 — Choose the models of a run
+**Prepare run** shall show, in one place, each model that the run calls: the one of the AI steps, and the ones of a search
+of documents when a step reads them from inputs (REQ-TOOL-12, REQ-TOOL-13). Each line shall say what the model is for and
+which steps call it. A model that a step names shall be shown with that step.
+- The list to choose from shall have what the servers and the providers list now, with the kind that fits the use first and
+  the others after it. It shall hide none, find by any part of the name, accept a typed `provider:model`, and ask in place
+  for a key that a provider needs.
+- When no step names a model, **Run** shall wait until the person chooses. The next workflow shall start from the last
+  model chosen, on screen and only if it can be called. When some steps name one, the person shall choose whether those
+  stay (REQ-MODEL-07).
+- If a local model that the run would call is not listed by a running server, then **Run** shall wait, and the dialog shall
+  name the model.
+- The form of a search step shall offer, for each of the two uses, no model, **Chosen in Run**, or a model. **Chosen in
+  Run** shall declare the input of the workflow, and leaving it shall remove the input that nothing else reads.
+- **Rationale:** [ADR 0035](../adr/0035-search-by-meaning-with-small-local-models.md) and
+  [ADR 0036](../adr/0036-an-ai-step-may-leave-its-model-to-the-run.md). A model chosen on another screen is not seen by
+  the person who starts the run.
+- **Delivered by:** M2.27. **Verified by:** `RunInputsModal.test.tsx`, `ModelPicker.test.tsx`, `ToolForm.test.tsx`,
+  `core/searchModels.test.ts`, `core/needs.test.ts`.

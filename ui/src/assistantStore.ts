@@ -440,9 +440,6 @@ export async function ask(
       {
         description: a.text,
         ...a.model,
-        // A local model needs no key, and what its steps read stays here. Left to
-        // choose, it names a hosted one.
-        executionModel: a.model.provider.startsWith('local-') ? a.model : undefined,
         maxTokens: a.look ? MAX_TOKENS_LOOKING : MAX_TOKENS,
         look: a.look || undefined,
         known: a.look && known.length ? known : undefined,

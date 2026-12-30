@@ -7,7 +7,7 @@
 import type { Audit, BranchWatch, ExecutionSummary, ImportedTemplate, LibraryEntry, LibraryRunSetup, Settings, Template, WatchEvent } from './core/audit'
 import type { RaisedLimits } from './core/budget'
 import type { WFEvent } from './core/live'
-import type { Workflow, Worker } from './core/model'
+import type { ModelRef, Workflow, Worker } from './core/model'
 
 export interface WatchHandlers {
   onEvent: (ev: WFEvent) => void
@@ -74,11 +74,11 @@ export interface RunResponse {
   executionId: string
 }
 
-/** RunModel is a run-level model override (REQ-MODEL-07): the provider (a
- *  model connection id or a built-in provider) and model every Worker calls. */
-export interface RunModel {
-  provider: string
-  model: string
+/** RunModel is the model chosen for a run (REQ-MODEL-07): the provider (a model
+ *  connection id or a built-in provider) and model that every AI step calls. */
+export interface RunModel extends ModelRef {
+  /** Only for the steps that name none; the others keep theirs. */
+  keepStepModels?: boolean
 }
 
 /** startRun POSTs /api/run and returns the new execution id. workflow is a path
@@ -136,6 +136,9 @@ export interface LocalModelServer {
   label: string
   baseUrl: string
   models: string[]
+  /** Models that help a search of documents, told apart by their names. */
+  embeddings?: string[]
+  rerankers?: string[]
 }
 
 export function fetchLocalModels(baseUrl: string): Promise<LocalModelServer[]> {
@@ -908,8 +911,6 @@ export interface AuthorRequest {
   description: string
   provider: string
   model: string
-  /** What new AI steps run on, unless the description names another. */
-  executionModel?: { provider: string; model: string }
   maxTokens: number
   libraryId?: string
   /** The one step that may change. */
