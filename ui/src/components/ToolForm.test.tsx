@@ -53,6 +53,18 @@ describe('ToolForm (REQ-UI-42)', () => {
     expect(screen.getByText('/repo/wee.yaml')).toBeInTheDocument()
   })
 
+  it('gives a search its texts and its size, and leaves out a size that is not a number', () => {
+    open({ id: 'find', tool: { toolName: 'filesystem', input: { op: 'search', path: 'docs', query: 'limit' } } })
+    fireEvent.change(screen.getByLabelText('Words to find'), { target: { value: 'limit\nrequests' } })
+    const size = screen.getByLabelText('Most characters to give')
+    fireEvent.change(size, { target: { value: '60000' } })
+    expect(step('find').tool?.input).toEqual({
+      op: 'search', path: 'docs', query: ['limit', 'requests'], maxCharacters: 60000,
+    })
+    fireEvent.change(size, { target: { value: 'many' } })
+    expect(step('find').tool?.input).not.toHaveProperty('maxCharacters')
+  })
+
   it('shows what the step does without asking, and asks again on request', async () => {
     const standing = {
       key: 'k1',

@@ -1,6 +1,6 @@
 # Spec — Tool Interface & Built-in Tools
 
-**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5; REQ-TOOL-10 M2.22) ·
+**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5; REQ-TOOL-10 M2.22; REQ-TOOL-11 M2.26) ·
 **Principles:** PRIN-02, PRIN-04, PRIN-10 · **Implementation:** `core/tool/` (M1.5)
 
 Workers invoke tools — git, filesystem, terminal, HTTP — through one simple interface. Nothing AI-specific.
@@ -46,7 +46,7 @@ workflow definitions, not in the HTTP tool implementation.
 The built-in filesystem, terminal, git, and HTTP tools shall classify validated inputs as mutating or
 read-only before invocation, so the runtime can persist an approval checkpoint before any local or remote
 mutation. Filesystem writes, terminal commands, git add/commit/branch-create, and non-GET HTTP calls are
-mutating; filesystem read/list, git status/diff/branch-list, and HTTP GET are read-only. A filesystem write
+mutating; filesystem read/list/search, git status/diff/branch-list, and HTTP GET are read-only. A filesystem write
 also describes the unified diff against the file as it is now, for review, unless either side is over
 512 KiB or binary; resolved secret values in that diff are redacted like the rest of the payload.
 - **Delivered by:** M2.5; the write diff by M2.19 (REQ-UI-30). **Verified by:** per-tool `DescribeMutation`
@@ -112,3 +112,19 @@ command shall read one only when the workflow's `wee.yaml` names it under `termi
   M2.24 is about files and the network.
 - **Delivered by:** M2.22. **Verified by:** `terminal.TestCommandsDoNotReadCredentials`,
   `git.TestHooksDoNotReadCredentials`.
+
+### REQ-TOOL-11 — Search a folder of documents
+Where a filesystem call has the operation `search`, the tool shall read the text documents under `path` (`.md`, `.mdx`,
+`.txt`, `.rst`, `.adoc`) and return in `content` the passages that best match the words of `query`, up to
+`maxCharacters` in all (16,000 when it is not given), and in `matches` how many passages matched. `query` is a text or a
+list of texts, whose words count together. A passage has at most 12 lines and ends at the line that passes 1,500
+characters. The headings that lead to it are above it, with its place: the file, the first line and the last one. The
+words of the path and of those headings count for each passage. The tool shall not follow links, nor read hidden files or
+files over 1 MiB. If the folder has no document, or `query` has no word, then the call shall fail.
+- **Rationale:** a workflow that answers from documents needed a script, and so another language on the machine and
+  permission to run any program written in it.
+- **Limits:** it matches words, not meanings, and reads every document each time. An AI step before it can write the
+  words that the documents may use, as Ask Your Docs does.
+- **Delivered by:** M2.26. **Verified by:** `filesystem.TestSearch`, `TestSearchGivesALimitedText`,
+  `TestSearchStaysInTheWorkspace`,
+  `examples.TestAskYourDocsSearch`.

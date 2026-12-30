@@ -155,17 +155,39 @@ function FilesForm({ input, set, choices, root }: FormProps) {
           ['read', 'Read a file'],
           ['write', 'Write a file'],
           ['list', 'List a folder'],
+          ['search', 'Search documents'],
         ]}
         onChange={(op) => set({ op })}
       />
       <ValueField
-        label={op === 'list' ? 'Folder' : 'File'}
+        label={op === 'list' || op === 'search' ? 'Folder' : 'File'}
         value={str(input.path)}
         choices={choices}
-        placeholder={op === 'list' ? '.' : 'docs/notes.md'}
+        placeholder={op === 'list' || op === 'search' ? '.' : 'docs/notes.md'}
         hint={<WorksIn root={root} />}
         onChange={(path) => set({ path })}
       />
+      {op === 'search' && (
+        <>
+          <ValueField
+            label="Words to find"
+            value={[input.query].flat().map(str).join('\n')}
+            choices={choices}
+            rows={3}
+            hint="One text on each line. They count together."
+            onChange={(query) => set({ query: query.includes('\n') ? query.split('\n') : query })}
+          />
+          <TypedField
+            label="Most characters to give"
+            value={input.maxCharacters}
+            read={(text) => Number(text.replace(/\D/g, '')) || undefined}
+            write={(value) => (typeof value === 'number' ? String(value) : '')}
+            placeholder="16000"
+            hint="Four characters are about one token. Give a large model more."
+            onChange={(maxCharacters) => set({ maxCharacters })}
+          />
+        </>
+      )}
       {op === 'write' && (
         <ValueField
           label="Content"

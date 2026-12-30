@@ -30,6 +30,7 @@ describe('steps', () => {
     expect(asks('git', { op: 'branch', name: 'fix' })).toBe(true)
     expect(asks('http', { method: 'POST' })).toBe(true)
     expect(asks('filesystem', { op: 'read' })).toBe(false)
+    expect(asks('filesystem', { op: 'search' })).toBe(false)
     expect(asks('git', { op: 'diff' })).toBe(false)
     expect(asks('git', { op: 'branch' })).toBe(false)
     expect(asks('http', { method: 'GET' })).toBe(false)
@@ -50,6 +51,11 @@ describe('steps', () => {
       exact: false,
     })
     expect(say('filesystem', { op: 'list', path: '.' }).target).toBe('The workspace folder')
+    expect(say('filesystem', { op: 'search', path: 'docs', query: 'limit' })).toMatchObject({
+      action: 'Search documents', target: 'docs', needs: undefined,
+    })
+    expect(say('filesystem', { op: 'search', path: 'docs', query: ['', '${pick.lines}'] }).needs).toBeUndefined()
+    expect(say('filesystem', { op: 'search', path: 'docs', query: [''] }).needs).toBe('Type the words to find')
     expect(say('terminal', { command: 'npm', args: ['test'] })).toMatchObject({ action: 'Run a command', target: 'npm test' })
     expect(say('http', { method: 'POST', url: 'https://api.test/x' })).toMatchObject({ action: 'Send to a URL', target: 'api.test/x' })
     expect(say('git', { op: 'commit' }).needs).toBe('Write the message')
@@ -60,7 +66,7 @@ describe('steps', () => {
     // Only an AI step, or an action with nothing left to fill in, starts ready.
     const waiting = stepActions.filter((a) => a.tool && describeStep({ id: a.id, tool: a.tool }).needs)
     expect(waiting.map((a) => a.id)).toEqual([
-      'read-file', 'write-file', 'run-command', 'get-url', 'send-to-url', 'git-add', 'git-commit',
+      'read-file', 'search-documents', 'write-file', 'run-command', 'get-url', 'send-to-url', 'git-add', 'git-commit',
     ])
   })
 
@@ -101,6 +107,7 @@ describe('steps', () => {
     expect(readReference('${env:TOKEN:-}')).toBe('environment variable TOKEN')
     expect(readReference('see ${read.content}')).toBeNull()
     expect(outputsOf({ id: 'r', tool: { toolName: 'filesystem', input: { op: 'read' } } })).toEqual(['content'])
+    expect(outputsOf({ id: 's', tool: { toolName: 'filesystem', input: { op: 'search' } } })).toEqual(['content', 'matches'])
   })
 
   it('renames a step in the references of other steps', () => {

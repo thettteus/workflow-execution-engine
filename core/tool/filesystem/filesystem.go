@@ -1,4 +1,4 @@
-// Package filesystem is a Tool that reads, writes, and lists files, confined to
+// Package filesystem is a Tool that reads, writes, lists and searches files, confined to
 // a single workspace root (REQ-TOOL-03, PRIN-10). Every path is resolved and
 // checked before use: absolute paths, "..", and symlinks that would escape the
 // root are all rejected with a distinct error — never silently followed.
@@ -16,7 +16,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
-// Tool reads/writes/lists within root. root is treated as the sandbox boundary.
+// Tool reads/writes/lists/searches within root. root is treated as the sandbox boundary.
 type Tool struct {
 	root string
 }
@@ -37,9 +37,11 @@ func (t *Tool) InputSchema() []byte {
   "additionalProperties": false,
   "required": ["op", "path"],
   "properties": {
-    "op": { "enum": ["read", "write", "list"] },
+    "op": { "enum": ["read", "write", "list", "search"] },
     "path": { "type": "string" },
-    "content": { "type": "string" }
+    "content": { "type": "string" },
+    "query": { "type": ["string", "array"], "items": { "type": ["string", "array"], "items": { "type": "string" } } },
+    "maxCharacters": { "type": "integer", "minimum": 1 }
   }
 }`)
 }
@@ -53,6 +55,7 @@ func (t *Tool) OutputSchema() []byte {
     "contentBase64": { "type": "string" },
     "contentType": { "type": "string" },
     "bytesWritten": { "type": "integer" },
+    "matches": { "type": "integer" },
     "entries": {
       "type": "array",
       "items": {
@@ -73,6 +76,8 @@ type request struct {
 	Op      string `json:"op"`
 	Path    string `json:"path"`
 	Content string `json:"content"`
+	Query   any    `json:"query"`         // a text, or a list of texts
+	Limit   int    `json:"maxCharacters"` // of the passages that a search gives
 }
 
 type entry struct {
@@ -83,7 +88,7 @@ type entry struct {
 
 // Execute dispatches on op. Every op resolves its path through Resolve first,
 // so a traversal or escape fails before any I/O.
-func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessage, error) {
+func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {
 		return nil, fmt.Errorf("filesystem: decode input: %w", err)
@@ -127,12 +132,22 @@ func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessag
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 		return marshal(map[string]any{"entries": entries})
+	case "search":
+		query := ""
+		if req.Query != nil {
+			query = fmt.Sprint(req.Query) // the words of a list count together
+		}
+		content, matches, err := t.search(ctx, abs, req.Path, query, req.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return marshal(map[string]any{"content": content, "matches": matches})
 	default:
 		return nil, fmt.Errorf("filesystem: unknown op %q", req.Op)
 	}
 }
 
-// DescribeMutation classifies writes as mutating; reads/lists are non-mutating.
+// DescribeMutation classifies writes as mutating; reads, lists and searches are non-mutating.
 func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {

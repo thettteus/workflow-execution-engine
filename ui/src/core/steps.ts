@@ -43,6 +43,15 @@ export const stepActions: StepAction[] = [
     tool: files('read'),
   },
   {
+    id: 'search-documents',
+    label: 'Search documents',
+    hint: 'Find passages by words',
+    group: 'Files',
+    icon: 'files',
+    words: 'find query text folder markdown filesystem',
+    tool: files('search', '.'),
+  },
+  {
     id: 'write-file',
     label: 'Write a file',
     hint: 'Save text or a result',
@@ -224,7 +233,8 @@ export function describeStep(node: WFNode, inputs: Record<string, string> = {}):
   const folder = { ...about(''), target: workspaceFolder, exact: false }
   switch (toolName) {
     case 'filesystem':
-      if (op === 'list') return ['', '.'].includes(text(input.path)) ? folder : about(input.path)
+      if (op === 'search' && ![input.query].flat().some(text)) return { ...folder, needs: 'Type the words to find' }
+      if (op === 'list' || op === 'search') return ['', '.'].includes(text(input.path)) ? folder : about(input.path)
       return about(input.path, 'Choose the file')
     case 'terminal':
       return about(input.command && joinCommand(text(input.command), input.args), 'Type the command')
@@ -301,6 +311,7 @@ export function outputsOf(node: WFNode, worker?: Worker | null): string[] {
     return fields && typeof fields === 'object' ? Object.keys(fields) : []
   }
   const { toolName, input } = node.tool ?? { toolName: '', input: {} }
+  if (toolName === 'filesystem' && input.op === 'search') return ['content', 'matches']
   if (toolName === 'filesystem' && input.op !== 'read')
     return input.op === 'write' ? ['bytesWritten'] : ['entries']
   return tools[toolName]?.outputs ?? []

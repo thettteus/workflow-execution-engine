@@ -91,7 +91,7 @@ func writeCapable(t *domain.ToolCall) bool {
 		return !(op == "status" || op == "diff")
 	case "filesystem":
 		op, _ := t.Input["op"].(string)
-		return !(op == "read" || op == "list")
+		return !(op == "read" || op == "list" || op == "search")
 	case "http":
 		method, _ := t.Input["method"].(string)
 		// GET is the only safe literal. POST always counts as write-capable
