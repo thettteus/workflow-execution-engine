@@ -10,3 +10,7 @@ tmp
 LOCAL-MODEL-TEST.md
 M2.21-RUN-READINESS.md
 docs/private/
+
+# Keys stay out of the build context and its cache.
+.env
+.env.*
