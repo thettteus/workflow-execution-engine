@@ -16,14 +16,18 @@ type fakeTool struct {
 	ran     bool
 	runErr  error
 	output  json.RawMessage
+	note    any
 }
 
 func (f *fakeTool) Name() string         { return "fake" }
 func (f *fakeTool) Version() string      { return "1.0.0" }
 func (f *fakeTool) InputSchema() []byte  { return f.in }
 func (f *fakeTool) OutputSchema() []byte { return f.out }
-func (f *fakeTool) Execute(_ context.Context, _ json.RawMessage) (json.RawMessage, error) {
+func (f *fakeTool) Execute(ctx context.Context, _ json.RawMessage) (json.RawMessage, error) {
 	f.ran = true
+	if f.note != nil {
+		tool.Note(ctx, "how", f.note)
+	}
 	if f.runErr != nil {
 		return nil, f.runErr
 	}
@@ -65,6 +69,24 @@ func TestInvokeHappyPathEmitsEventPair(t *testing.T) {
 	if _, ok := rec.events[1].Payload["output"]; !ok {
 		t.Errorf("ToolResult missing output payload: %v", rec.events[1].Payload)
 	}
+}
+
+// TestANoteIsInTheRecordAndNotInTheOutput is REQ-TOOL-17: what a tool notes is
+// kept with the call, also when it fails, and the next step does not get it.
+func TestANoteIsInTheRecordAndNotInTheOutput(t *testing.T) {
+	for _, runErr := range []error{nil, errors.New("off")} {
+		ft := &fakeTool{in: []byte(objInputSchema), out: []byte(objOutputSchema), output: []byte(`{"ok":true}`), runErr: runErr, note: "by words"}
+		rec := &recorder{}
+		out, _ := tool.Invoke(context.Background(), ft, json.RawMessage(`{"x":1}`), rec.emit, nil)
+		record, _ := rec.events[len(rec.events)-1].Payload["record"].(json.RawMessage)
+		if string(record) != `{"how":"by words"}` {
+			t.Errorf("error %v: record = %s", runErr, record)
+		}
+		if runErr == nil && string(out) != `{"ok":true}` {
+			t.Errorf("output = %s", out)
+		}
+	}
+	tool.Note(context.Background(), "how", "outside a call") // does nothing
 }
 
 func TestInvokeRejectsBadInputBeforeExecute(t *testing.T) {

@@ -128,3 +128,11 @@ files over 1 MiB. If the folder has no document, or `query` has no word, then th
 - **Delivered by:** M2.26. **Verified by:** `filesystem.TestSearch`, `TestSearchGivesALimitedText`,
   `TestSearchStaysInTheWorkspace`,
   `examples.TestAskYourDocsSearch`.
+
+### REQ-TOOL-17 — What the record says and the next step does not get
+A tool may add facts about a call to its `ToolResult` event, under `record`. They shall not be in the output, so no step
+reads them and they cost no tokens. They shall be there also when the call fails, with the values of secrets hidden as in
+the rest of the event.
+- **Rationale:** PRIN-02. How a result was made is for the person who checks it.
+- **Delivered by:** M2.27. **Verified by:** `tool.TestANoteIsInTheRecordAndNotInTheOutput`,
+  `engine.TestRedactBytesAndString`.

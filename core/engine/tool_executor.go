@@ -203,7 +203,7 @@ func redactPayload(payload map[string]any, secrets map[string]string) map[string
 	out := make(map[string]any, len(payload))
 	for k, v := range payload {
 		switch k {
-		case "input", "output":
+		case "input", "output", "record":
 			if raw, ok := v.(json.RawMessage); ok {
 				out[k] = json.RawMessage(redactBytes(raw, secrets))
 				continue

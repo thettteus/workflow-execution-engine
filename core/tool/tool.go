@@ -73,6 +73,17 @@ func (r *Registry) Register(t Tool) { r.tools[t.Name()] = t }
 // Get returns the tool registered under name.
 func (r *Registry) Get(name string) (Tool, bool) { t, ok := r.tools[name]; return t, ok }
 
+type noteKey struct{}
+
+// Note adds a fact about the call to its ToolResult event, under "record"
+// (REQ-TOOL-17). It is for the person who reads the run: the next step does not
+// get it, so it costs no tokens. Outside Invoke it does nothing.
+func Note(ctx context.Context, name string, value any) {
+	if notes, ok := ctx.Value(noteKey{}).(map[string]any); ok {
+		notes[name] = value
+	}
+}
+
 // Invoke runs one tool call end to end (REQ-TOOL-01, REQ-TOOL-02):
 //  1. validate input against the tool's InputSchema — an invalid call is
 //     rejected before Execute touches anything;
@@ -108,30 +119,34 @@ func Invoke(ctx context.Context, t Tool, input json.RawMessage, emit Emit, now f
 	})
 
 	start := now()
-	out, err := t.Execute(ctx, input)
+	notes := map[string]any{}
+	out, err := t.Execute(context.WithValue(ctx, noteKey{}, notes), input)
 	durationMs := now().Sub(start).Milliseconds()
+	result := func(payload map[string]any) {
+		payload["tool"], payload["durationMs"] = t.Name(), durationMs
+		if record, err := json.Marshal(notes); err == nil && len(notes) > 0 {
+			payload["record"] = json.RawMessage(record)
+		}
+		emit(domain.ToolResult, payload)
+	}
 
 	if err != nil {
 		// A tool that knows what went wrong has already said what to do.
 		if _, known := diagnostic.From(err); !known {
 			err = diagnostic.Wrap(err, diagnostic.KindTool, "tool_execute_failed", "", "tool.execute", "tool execution failed", "check the tool sandbox configuration and local resource availability")
 		}
-		emit(domain.ToolResult, map[string]any{"tool": t.Name(), "error": err.Error(), "diagnostic": diagnostic.Payload(err, ""), "durationMs": durationMs})
+		result(map[string]any{"error": err.Error(), "diagnostic": diagnostic.Payload(err, "")})
 		return nil, err
 	}
 
 	if verr := validateAgainst(t.OutputSchema(), out); verr != nil {
 		e := fmt.Errorf("tool %q: output failed its schema: %w", t.Name(), verr)
 		e = diagnostic.Wrap(e, diagnostic.KindValidation, "tool_output_schema_invalid", "", "tool.output.validate", "tool output failed its schema", "fix the tool implementation or output schema")
-		emit(domain.ToolResult, map[string]any{"tool": t.Name(), "error": e.Error(), "diagnostic": diagnostic.Payload(e, ""), "durationMs": durationMs})
+		result(map[string]any{"error": e.Error(), "diagnostic": diagnostic.Payload(e, "")})
 		return nil, e
 	}
 
-	emit(domain.ToolResult, map[string]any{
-		"tool":       t.Name(),
-		"output":     json.RawMessage(out),
-		"durationMs": durationMs,
-	})
+	result(map[string]any{"output": json.RawMessage(out)})
 	return out, nil
 }
 
