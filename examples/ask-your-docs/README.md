@@ -4,74 +4,90 @@ Ask a question to a folder of documents. The answer comes with the passage behin
 lines, and a second AI step checks them before you read it.
 
 ```text
-Write search → Find passages → Answer → Check citations
+List contents → Choose sections → Open sections → Answer → Check citations
+                                          no answer found? └→ Read on → Answer again → Check again
 ```
 
-- **Write search** (AI) reads only your question and writes three lines that could be the answer, in the language of the
-  documents. People ask with other words than documents answer with. This is also how a question in Portuguese finds an
-  answer in English.
-- **Find passages** (no AI) looks for the words of your question and of those lines, and gives the passages that match
-  best, with their headings, their file and their lines. There is no index to build and no database: it reads the files
-  each time.
+- **List contents** (no AI) gives the pages of the folder and their headings, like the contents of a book. There is no
+  index to build and no database: it reads the files each time.
+- **Choose sections** (AI) reads your question and the contents, and chooses up to five sections. It sees the names that
+  the documents use, so you do not have to know them.
+- **Open sections** (no AI) gives the text of those sections first, with the file and the lines of each passage. The space
+  that is left has the passages that match the words of your question.
 - **Answer** (AI) writes what each passage says about your question, and only then the answer, with the place of each part.
-  When no passage has it, the answer says so and the run ends there.
-- **Check citations** (AI) looks for each sentence of the answer in the passages, removes what is not there, and says
-  when what is left does not answer the question.
+- **Check citations** (AI) looks for each sentence of the answer in the passages, removes what is not there, and says what
+  part of your question is still without an answer.
 
-The search matches words, not meanings. It suits up to a few thousand pages of Markdown or text. PDF files are not read.
+When the check finds no answer, **Read on** gives the next passages, without the ones that were read, and **Answer again**
+and **Check again** work with those. That happens once, so a run has an end. If the documents still do not say it, the
+answer says so.
+
+It suits up to a few hundred pages of Markdown or text. In a larger folder the contents lose their deepest headings, so
+point **folder** at a part of it. PDF files are not read.
 
 ## Try it in the app
 
 1. Choose **Browse templates → Ask Your Docs**. You get a copy with the documentation of Tidepost, a product that does
    not exist, so a model cannot know the answers.
-2. Click **Run** and choose a model. It only reads files, so nothing asks for approval. The answer should say 300 requests
-   a minute, from [limits.md](project/docs/limits.md).
+2. Click **Run** and choose a model for the AI steps. **Search by meaning** and **Best passages first** can stay as they
+   are. It only reads files, so nothing asks for approval. The answer should say 300 requests a minute, from
+   [limits.md](project/docs/limits.md).
 3. Ask something the documents do not have, such as *Can I host Tidepost on my own servers?* The right answer is that
    they do not say.
 
 For your own documents:
 
 1. Change `workspaceRoot` in `wee.yaml` to the folder that holds yours.
-2. Change three inputs: **folder** is its name, **about** says in a few words what the documents are about, and
-   **language** is the one they are written in. The search depends on the last two.
+2. Change the input **folder** to its name.
 
-The passages that are found go to the model you choose. **Find passages** gives up to 16,000 characters of them, about
-4,000 tokens, which suits a small model. With a large model, open that step and give it more, such as 60,000.
+The contents and the passages go to the model you choose. **Open sections** gives up to 16,000 characters, about 4,000
+tokens, which suits a small model. With a large model, open that step and give it more, such as 60,000, and give **List
+contents** 32,000, so it shows more headings.
+
+## Models
+
+No model comes with the template. You choose up to three when you run it, and the record of the run keeps the names:
+
+| In **Run** | In the terminal | What it does |
+| --- | --- | --- |
+| AI steps | `--model` | reads and writes. Any model, on your computer or hosted |
+| Search by meaning | `-i embedding=` | finds text that says the same in other words. Optional |
+| Best passages first | `-i reranker=` | reads what was found and puts the best first. Optional |
+
+The two for the search run only on your computer, because every document goes to them. Use them with a small model, which
+often chooses the wrong section: the second one then decides which passages come first. If you choose one and its server
+is off, the run does not start.
+
+`wee models` lists what you have, and [this guide](../../docs/local-models.md#one-server-for-ask-your-docs) sets up one
+server with the three.
+
+To see why an answer is good or bad, open the result of **Open sections**. It says which models it called, and for each
+passage if it came from a chosen section, from the words or from the meaning.
 
 ## Terminal
 
 ```sh
-wee run examples/ask-your-docs/workflow.yaml -i question="How long is the history of a parcel kept?"
+wee run examples/ask-your-docs/workflow.yaml --model provider:model \
+  -i question="How long is the history of a parcel kept?"
 ```
 
-The budget stops a run at $0.05, 40,000 tokens or five minutes.
+The budget stops a run at $0.05, 60,000 tokens or five minutes.
 
-## What a small model does with it
+## What to expect
 
-Runs of 2026-12-29 with `Qwen3-4B-4bit` on a laptop.
-
-The example, twelve questions, from 8 to 25 seconds each:
-
-| Questions | How many | Result |
-| --- | --- | --- |
-| The documents have the answer, one of them asked in Portuguese | 6 | Right each time, in the language of the question |
-| The documents do not have it | 6 | Each time the end of the run says so, three times because the check refused the answer |
-
-The guides of WEE, 24 files, twenty questions in English and Portuguese that nobody used to adjust this template, asked
-with other words than the guides use, about 30 seconds each:
+Runs of 2026-12-30 on a laptop with 16 GB, with `Qwen3-4B` for the AI steps, `Qwen3-Embedding-0.6B` and
+`Qwen3-Reranker-4B` for the search, all in 4 bits. The documents were the guides of another product, 103 files, and the
+twenty questions used other words than the guides. Each answer was compared with the guides:
 
 | The answer | How many |
 | --- | --- |
-| Right | 9 of 20 |
-| Incomplete, or right for a wrong reason | 5 |
-| Wrong | 3 |
-| Says that the documents do not have it, and they do | 3 |
+| Right | 15 of 20 |
+| Incomplete | 3 |
+| Wrong | 2 |
 
-So on your own documents, expect it to miss. The search is the weak part: it matches words, and for questions like these
-the passage with the answer was among the ones it gave about half of the times. Ask with the words of the documents when
-you know them. The check let the wrong answers pass, so open the passage before you act on an answer that matters.
-
-Twice as much text did not help this model, and it took up to two and a half times as long. A larger model was not tried.
+An answer took about 40 seconds, or 75 when it read on, and the three models took 5 GB of memory. These questions were
+also used to adjust the template, so expect less on your own documents. The check accepted both wrong answers. Open the
+passage before you act on an answer that matters.
 
 ## Measuring it
 

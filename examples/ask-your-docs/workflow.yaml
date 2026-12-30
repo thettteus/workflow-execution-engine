@@ -1,10 +1,11 @@
 # Answers a question from a folder of documents, and says where the answer is.
-# No index and no database: the search reads the files by their words, so it
-# works on any folder of text files. People ask with other words than documents
-# answer with, so an AI step first writes sentences that could be the answer, and
-# the search looks for those too.
+# It works as a person does with a book: read the contents, open the sections that
+# may have the answer, answer, and check. When the check finds no answer, it reads
+# on once more, without what it read before. No index and no database: a step reads
+# the files each time.
 #
-# write-search -> find-passages -> answer -> check-citations
+# list-contents -> choose-sections -> open-sections -> answer -> check-citations
+#   only when the check finds no answer: -> read-on -> answer-again -> check-again
 id: ask-your-docs
 version: 1.0.0
 inputs:
@@ -14,27 +15,45 @@ inputs:
   - name: folder
     default: docs
     description: The folder with the documents (.md, .mdx, .txt, .rst or .adoc)
-  - name: about
-    default: Tidepost, an online service that tracks parcels
-    description: What the documents are about, in a few words
-  - name: language
-    default: English
-    description: The language the documents are written in
+  # Two small models can help the search, each one alone or together. Empty means
+  # that it goes by words. "wee models" lists the ones on this computer.
+  - name: embedding
+    description: Model that finds text that says the same in other words
+  - name: reranker
+    description: Model that reads what was found and puts the best first
 nodes:
-  - id: write-search
-    worker: write-search@1.0.0
-    contextPolicy:
-      mode: none
-      params:
-        inputs: [question, about, language]
+  - id: list-contents
+    tool:
+      toolName: filesystem
+      input:
+        op: contents
+        path: "${input:folder}"
+        # About 2,500 tokens. A larger folder loses its deepest headings first. A
+        # large model can read more, such as 32,000, and see more headings.
+        maxCharacters: 8000
 
-  - id: find-passages
+  - id: choose-sections
+    worker: choose-sections@1.0.0
+    contextPolicy:
+      mode: artifacts
+      params:
+        artifacts: [list-contents]
+        inputs: [question]
+
+  - id: open-sections
     tool:
       toolName: filesystem
       input:
         op: search
         path: "${input:folder}"
-        query: ["${input:question}", "${write-search.lines}"]
+        # The sections come first. The space that is left has what the search finds.
+        sections: "${choose-sections.sections}"
+        query: ["${input:question}", "${choose-sections.lines}"]
+        embedding: "${input:embedding}"
+        # What Qwen3-Embedding expects before a question. Another model may want
+        # another text, or none: its page says it.
+        questionPrefix: "Instruct: Given a question, retrieve passages of the documents that answer it\nQuery:"
+        reranker: "${input:reranker}"
         # About 4,000 tokens, which a small model reads well. Give a large model more.
         maxCharacters: 16000
 
@@ -43,7 +62,7 @@ nodes:
     contextPolicy:
       mode: artifacts
       params:
-        artifacts: [find-passages]
+        artifacts: [open-sections]
         inputs: [question]
 
   - id: check-citations
@@ -51,21 +70,61 @@ nodes:
     contextPolicy:
       mode: artifacts
       params:
-        artifacts: [find-passages, answer]
+        artifacts: [open-sections, answer]
+        inputs: [question]
+
+  # The second try reads on where the first one stopped. It is the last one, so a
+  # run has an end.
+  - id: read-on
+    tool:
+      toolName: filesystem
+      input:
+        op: search
+        path: "${input:folder}"
+        sections: "${choose-sections.sections}"
+        query: ["${input:question}", "${choose-sections.lines}"]
+        embedding: "${input:embedding}"
+        # What Qwen3-Embedding expects before a question. Another model may want
+        # another text, or none: its page says it.
+        questionPrefix: "Instruct: Given a question, retrieve passages of the documents that answer it\nQuery:"
+        reranker: "${input:reranker}"
+        skip: "${open-sections.content}"
+        maxCharacters: 16000
+
+  - id: answer-again
+    worker: answer-question@1.0.0
+    contextPolicy:
+      mode: artifacts
+      params:
+        artifacts: [read-on]
+        inputs: [question]
+
+  - id: check-again
+    worker: check-citations@1.0.0
+    contextPolicy:
+      mode: artifacts
+      params:
+        artifacts: [read-on, answer-again]
         inputs: [question]
 
 edges:
-  - { from: write-search, to: find-passages }
-  - { from: find-passages, to: answer }
-  - { from: find-passages, to: check-citations }
-  # When the documents do not have the answer, the reply of "answer" says so, and
-  # there is nothing to check.
-  - from: answer
-    to: check-citations
-    condition: { path: found, op: eq, value: true }
+  - { from: list-contents, to: choose-sections }
+  - { from: choose-sections, to: open-sections }
+  - { from: open-sections, to: answer }
+  - { from: open-sections, to: check-citations }
+  - { from: answer, to: check-citations }
+  # "partly" ends here: the person reads what is there and what is missing.
+  - from: check-citations
+    to: read-on
+    condition: { path: verdict, op: eq, value: not-supported }
+  - { from: choose-sections, to: read-on }
+  - { from: open-sections, to: read-on }
+  - { from: read-on, to: answer-again }
+  - { from: read-on, to: check-again }
+  - { from: answer-again, to: check-again }
 
 budget:
   maxCostUsd: 0.05
-  maxTokens: 40000
+  maxTokens: 60000
   maxDurationMs: 300000
   maxRetriesPerNode: 2

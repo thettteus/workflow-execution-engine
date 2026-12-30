@@ -8,7 +8,7 @@ tools: []
 contextPolicy:
   mode: artifacts
   params:
-    artifacts: [find-passages]
+    artifacts: [open-sections]
     inputs: [question]
 # The model writes the fields in alphabetical order: what each passage says about
 # the question comes before the reply.
@@ -18,8 +18,8 @@ contract:
     - asked is the question again, in its own language.
     - evidence has the passages that help to answer it, at most three, the ones that answer it best. One is often enough. place is a copy of the line under the heading of the passage, its file and lines, as in docs/prices.md:12-20.
     - saysAboutIt is what that passage alone says about the thing that was asked. Write nothing when the passage has words of the question but is about something else.
-    - found is true only when a passage with something in saysAboutIt answers the question. No passage that says it is possible means that the documents do not say if it is possible.
-    - reply answers in the language of asked, in one to three short sentences, and each sentence ends with its place in parentheses. It uses only what is in saysAboutIt, and leaves out what was not asked. When two passages disagree, prefer the one that says how it is now over a history of changes.
+    - found is true when a passage with something in saysAboutIt answers the question, also when the answer follows from it. "Every order has a number" answers if an order can be without one. When no passage says or implies it, found is false, and silence is not a no.
+    - reply is in the same language as asked, whatever the names in it, in one to three short sentences, and each sentence ends with its place in parentheses. It uses only what is in saysAboutIt, and leaves out what was not asked. When two passages disagree, prefer the one that says how it is now over a history of changes.
     - When found is false, reply says in one sentence that the documents do not say it, with no place and no guess.
   successCriteria:
     - Every number, name and condition of the reply is in the passage that its place names.
@@ -48,8 +48,6 @@ contract:
         type: string
         maxLength: 1200
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1500
