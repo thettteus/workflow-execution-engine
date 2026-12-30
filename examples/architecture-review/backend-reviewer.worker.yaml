@@ -1,5 +1,5 @@
 id: backend-reviewer
-version: 1.0.0
+version: 1.0.1
 objective: Review a design spec for backend implications — data model, API surface, service boundaries, failure modes.
 constraints:
   - Judge only what the spec states; do not assume an implementation the spec doesn't describe.
@@ -28,7 +28,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

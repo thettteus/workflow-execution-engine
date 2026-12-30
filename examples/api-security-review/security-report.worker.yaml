@@ -26,8 +26,6 @@ contract:
       confirmed: { type: array, maxItems: 20, items: { type: string, maxLength: 160 } }
       report: { type: string, maxLength: 6000 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1800

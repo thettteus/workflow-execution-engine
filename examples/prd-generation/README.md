@@ -22,8 +22,7 @@ of what a field inside it is named or contains (see [concepts/artifact.md](../..
 ## Running it
 
 ```sh
-export OPENAI_API_KEY=sk-...
-wee run workflow.yaml --input briefPath=/path/to/brief.md
+wee run workflow.yaml --input briefPath=/path/to/brief.md --model provider:model
 ```
 
 `read-brief` reads its path via `briefPath`, a declared workflow input (REQ-INPUT-01, M1.14a) — same
@@ -31,8 +30,8 @@ pattern as [bug-investigation](../bug-investigation/README.md)'s `logPath`.
 
 ## Expected cost
 
-Five LLM Workers, four cheap `gpt-4o-mini` calls (`research`, `pm`, `architect`, `reviewer`) and one
-`gpt-4o` call for the final `prd` synthesis step (the one that has to hold the most context and produce the
-longest output). A typical run costs a few cents, comfortably inside the workflow's own `maxCostUsd: 0.30`
+Five LLM Workers on the model you choose. `prd`, the last one, holds the most context and writes the longest
+output, so it is the first to give a stronger model of its own. A run on a [local model](../../docs/local-models.md)
+costs nothing. A typical run on a small hosted one costs a few cents, comfortably inside the workflow's own `maxCostUsd: 0.30`
 ceiling. The actual figure for any specific run is real accounting, not an estimate — see it via
 `wee inspect <id>` or the UI's Metrics panel ([concepts/budget.md](../../docs/concepts/budget.md)).

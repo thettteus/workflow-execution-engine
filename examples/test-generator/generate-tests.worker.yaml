@@ -1,5 +1,5 @@
 id: generate-tests
-version: 1.0.0
+version: 1.0.1
 objective: Generate a focused test file from the fetched source and the approved test plan.
 constraints:
   - Use the language and testing framework selected by analyze-tests.
@@ -35,8 +35,6 @@ contract:
         type: string
         maxLength: 200
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1200

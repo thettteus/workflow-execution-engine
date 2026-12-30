@@ -1,5 +1,5 @@
 id: analyze-tests
-version: 1.0.0
+version: 1.0.1
 objective: Analyze one source file and identify the smallest useful test plan for its observable behavior.
 constraints:
   - Read source code only from fetch-source.body.
@@ -48,8 +48,6 @@ contract:
             target: { type: string, maxLength: 100 }
             assertion: { type: string, maxLength: 180 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 700

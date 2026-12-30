@@ -47,8 +47,6 @@ contract:
         maxItems: 4
         items: { type: string, maxLength: 240 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1800

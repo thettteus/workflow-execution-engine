@@ -1,5 +1,5 @@
 id: research
-version: 1.0.0
+version: 1.0.1
 objective: Read a short feature brief and produce structured research findings — prior art, constraints, and risks a PM should know before scoping.
 constraints:
   - Judge only what the brief states; do not invent market data you cannot ground in the brief.
@@ -33,7 +33,5 @@ contract:
         type: string
         maxLength: 500
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0.2

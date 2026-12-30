@@ -12,7 +12,7 @@
 # no forge account: point wee.yaml's workspaceRoot at any local git checkout
 # with uncommitted changes and run.
 id: refactor-plan
-version: 1.0.0
+version: 1.0.1
 nodes:
   - id: fetch-diff
     tool:
@@ -21,7 +21,7 @@ nodes:
         op: diff
 
   - id: plan
-    worker: plan@1.0.0
+    worker: plan@1.0.1
 
 edges:
   - { from: fetch-diff, to: plan }

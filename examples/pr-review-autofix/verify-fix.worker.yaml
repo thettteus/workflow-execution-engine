@@ -1,5 +1,5 @@
 # REQ-CONTRACT-05, the verifier-node pattern (mirrors
-# examples/bug-investigation/verify-patch.worker.yaml): a cheap, separate
+# examples/bug-investigation/verify-patch.worker.yaml): a separate
 # Worker judges fixer's own artifact before apply-fix ever touches a file —
 # the producer never gates itself. Added after real-repo validation (M1.15)
 # surfaced the exact failure this exists to catch: fixer occasionally emits a
@@ -11,7 +11,7 @@
 # (workflow.yaml) catches immediately — read-original lets this judge compare
 # content against the actual original, not just pattern-match diff syntax.
 id: verify-fix
-version: 1.1.1
+version: 1.1.2
 description: Independently verifies a proposed correction before any workspace mutation.
 objective: Judge whether fixer's proposed change should actually be applied — that a fix is genuinely warranted, that content is a real complete corrected file, and that it matches the original file plus only the intended edit.
 constraints:
@@ -48,7 +48,5 @@ contract:
         type: string
         maxLength: 300
 model:
-  provider: openai
-  model: gpt-4.1
   params:
     temperature: 0

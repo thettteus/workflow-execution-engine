@@ -1,5 +1,5 @@
 id: hypothesis
-version: 1.0.0
+version: 1.0.1
 objective: Read raw log output and form a single, falsifiable root-cause hypothesis.
 constraints:
   - Judge only what the logs show; do not assume unshown context.
@@ -37,7 +37,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

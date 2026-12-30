@@ -1,9 +1,9 @@
-# locate-file: a cheap extraction step that gives read-original both the
+# locate-file: a small extraction step that gives read-original both the
 # changed path and the raw GitHub URL for the file at the PR base commit. This
 # keeps public-PR review/fix proposal remote-first; a local checkout is only
 # needed later if the workflow actually applies/tests/commits a fix.
 id: locate-file
-version: 1.0.2
+version: 1.0.3
 description: Resolves the changed file and its immutable base-version source URL.
 objective: Read GitHub PR metadata plus a unified diff, then report the exact changed path and the raw URL for that file at the PR base commit.
 constraints:
@@ -41,7 +41,5 @@ contract:
         maxLength: 1000
         pattern: "^https://raw\\.githubusercontent\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[0-9a-f]{40}/.+$"
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

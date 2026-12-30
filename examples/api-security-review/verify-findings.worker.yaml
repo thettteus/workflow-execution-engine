@@ -47,8 +47,6 @@ contract:
       verdict:
         enum: [flaws-found, nothing-found]
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1600

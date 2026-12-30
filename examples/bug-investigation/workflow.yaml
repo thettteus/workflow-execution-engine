@@ -1,8 +1,7 @@
 # Secondary demo (VISION.md): "logs -> hypothesis -> patch -> tests -> review".
 # Also the reference implementation of REQ-CONTRACT-05's verifier-node
-# pattern: verify-patch is a CHEAP, separate Worker judging the (potentially
-# more expensive) patch Worker's own artifact against objective criteria,
-# gating apply-patch via a conditional edge — the producer never gates
+# pattern: verify-patch is a separate Worker judging the patch Worker's own
+# artifact against objective criteria, gating apply-patch via a conditional edge — the producer never gates
 # itself (contrast examples/pr-review-autofix/fixer.worker.yaml, where the
 # producer's own field gates the edge; here a second, independent Worker
 # does the judging, PRIN-08's "verification is a graph pattern, not a hope").
@@ -13,7 +12,7 @@
 # (`wee run --input logPath=...`, the UI's Run dialog, or POST /api/run)
 # rather than an env var (see README.md).
 id: bug-investigation
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: logPath
     required: true
@@ -27,13 +26,13 @@ nodes:
         path: "${input:logPath}"
 
   - id: hypothesis
-    worker: hypothesis@1.0.0
+    worker: hypothesis@1.0.1
 
   - id: patch
-    worker: patch@1.0.0
+    worker: patch@1.0.1
 
   - id: verify-patch
-    worker: verify-patch@1.0.0
+    worker: verify-patch@1.0.1
 
   - id: apply-patch
     tool:
@@ -51,7 +50,7 @@ nodes:
         args: ["test", "./..."]
 
   - id: review
-    worker: review@1.0.0
+    worker: review@1.0.1
 
 edges:
   - { from: read-logs, to: hypothesis }

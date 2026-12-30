@@ -1,6 +1,6 @@
 # Read-only change risk report from a public GitHub compare endpoint.
 id: change-risk
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: compareUrl
     required: true
@@ -17,10 +17,10 @@ nodes:
           Authorization: "${env:GITHUB_AUTH_HEADER:-}"
 
   - id: extract-signals
-    worker: extract-signals@1.0.0
+    worker: extract-signals@1.0.1
 
   - id: risk-report
-    worker: risk-report@1.0.0
+    worker: risk-report@1.0.1
 
 edges:
   - { from: fetch-changes, to: extract-signals }

@@ -1,5 +1,5 @@
 id: review
-version: 1.0.0
+version: 1.0.1
 objective: Summarize the whole investigation — hypothesis, verifier's judgment, and test outcome — for a human to read in ten seconds.
 constraints:
   - Never restate the raw logs; summarize the reasoning chain, not the input.
@@ -25,7 +25,5 @@ contract:
         type: string
         maxLength: 500
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

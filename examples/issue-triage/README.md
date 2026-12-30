@@ -4,14 +4,14 @@ Reads a public GitHub issue and returns one type: `bug`, `feature`, `docs`, or `
 makes one model call.
 
 ```sh
-wee run examples/issue-triage/workflow.yaml -i issueUrl=https://github.com/OWNER/REPO/issues/NUMBER
+wee run examples/issue-triage/workflow.yaml -i issueUrl=https://github.com/OWNER/REPO/issues/NUMBER --model provider:model
 ```
 
 The AI step sees only the opening title and body. The request names them in `responseFields`, so labels,
 comments, and the resolution are dropped before anything is recorded and cannot reach the model, a dataset,
 or a report. GitHub returns the text as it is now, so an author's later edits are included.
 
-Requires `OPENAI_API_KEY`, or a [local model](../../docs/local-models.md) with `--model`.
+You choose the model, [local](../../docs/local-models.md) or hosted, with `--model` or in Run.
 `GITHUB_AUTH_HEADER` is optional and raises GitHub's rate limit. The budget stops a run at $0.02, 40,000
 tokens, or 120 seconds.
 

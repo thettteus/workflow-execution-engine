@@ -107,8 +107,8 @@ stated root cause?" isn't a shape question. The producer grading its own work is
 guards against: don't add a `confidence: number` field to the producer's own schema and call it verified.
 Instead, add a second, independent Worker whose entire job is judging the first one's Artifact, gating the
 graph with a conditional edge. `examples/bug-investigation/verify-patch.worker.yaml` is the reference
-implementation — a cheap `gpt-4o-mini` judge with a two-field Contract, deliberately smaller than the
-`gpt-4o` producer it grades:
+implementation — a judge with a two-field Contract, much smaller than the one of the producer it grades. It can
+run on a cheaper model, or on another one, when each step names its own:
 
 ```yaml
 outputSchema:

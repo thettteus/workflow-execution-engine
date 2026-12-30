@@ -46,7 +46,7 @@ have flaws.
 ## Terminal
 
 ```sh
-wee run examples/api-security-review/workflow.yaml
+wee run examples/api-security-review/workflow.yaml --model provider:model
 ```
 
 The budget stops a run at $0.10, 80,000 tokens or ten minutes.

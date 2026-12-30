@@ -17,7 +17,7 @@
 #         v
 #       fixer        (reads the diff + all three reviews + the real original file)
 #         v
-#       verify-fix   (REQ-CONTRACT-05 — a separate, cheap judge; the producer
+#       verify-fix   (REQ-CONTRACT-05 — a separate judge; the producer
 #                     never gates itself, see verify-fix.worker.yaml)
 #         v (conditional: approved == true)
 #       push-plan    (composes branch name / Git Data API URLs / PR title+body)
@@ -102,8 +102,8 @@
 # only upstream Worker. test runs a fixed command and offers only approve
 # and reject.
 #
-# Requires (see README.md): OPENAI_API_KEY (or ANTHROPIC_API_KEY, per each
-# worker's model.provider) for the seven LLM Workers. GitHub public PR reads
+# Requires (see README.md): a model for the seven LLM Workers, chosen when you
+# run it. GitHub public PR reads
 # are anonymous by default, with optional GITHUB_AUTH_HEADER when the public
 # API's shared-IP quota is exhausted — but GITHUB_AUTH_HEADER (a token with
 # write access to the target repo) is required, not optional, once
@@ -113,7 +113,7 @@
 # (test command, timeouts, budget) is expected — see M1.15's validation notes
 # once run against real repositories.
 id: pr-review-autofix
-version: 1.3.1
+version: 1.3.2
 inputs:
   - name: prUrl
     required: true
@@ -150,14 +150,14 @@ nodes:
           Authorization: "${env:GITHUB_AUTH_HEADER:-}"
 
   - id: reviewer-a
-    worker: reviewer-a@1.0.1
+    worker: reviewer-a@1.0.2
   - id: reviewer-b
-    worker: reviewer-b@1.0.4
+    worker: reviewer-b@1.0.5
   - id: security-reviewer
-    worker: security-reviewer@1.0.1
+    worker: security-reviewer@1.0.2
 
   - id: locate-file
-    worker: locate-file@1.0.2
+    worker: locate-file@1.0.3
 
   - id: read-original
     tool:
@@ -169,13 +169,13 @@ nodes:
           Accept: "text/plain"
 
   - id: fixer
-    worker: fixer@1.1.0
+    worker: fixer@1.1.1
 
   - id: verify-fix
-    worker: verify-fix@1.1.1
+    worker: verify-fix@1.1.2
 
   - id: push-plan
-    worker: push-plan@1.0.1
+    worker: push-plan@1.0.2
 
   - id: checkout-branch
     tool:

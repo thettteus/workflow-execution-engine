@@ -1,5 +1,5 @@
 id: risk-report
-version: 1.0.0
+version: 1.0.1
 objective: Turn observed change signals into a concise engineering risk report with scored dimensions and actions.
 constraints:
   - Base every score and finding on fetch-changes or extract-signals.
@@ -59,8 +59,6 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 180 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1000

@@ -30,7 +30,7 @@ Nothing leaves this computer except the problem and the criteria, which go to th
 ## Terminal
 
 ```sh
-wee run examples/three-ways/workflow.yaml -i problem="…" -i criteria="…"
+wee run examples/three-ways/workflow.yaml -i problem="…" -i criteria="…" --model provider:model
 ```
 
 The budget stops a run at $0.10, 40,000 tokens or ten minutes.

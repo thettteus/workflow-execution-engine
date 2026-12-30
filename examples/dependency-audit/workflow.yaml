@@ -10,7 +10,7 @@
 # PRIN-07's vetting discipline cautions against) — see README.md for that
 # disclosed scope boundary and the natural extension it names.
 id: dependency-audit
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: manifestPath
     required: true
@@ -25,7 +25,7 @@ nodes:
         path: "${input:manifestPath}"
 
   - id: audit
-    worker: audit@1.0.0
+    worker: audit@1.0.1
 
 edges:
   - { from: read-manifest, to: audit }

@@ -94,7 +94,7 @@ func TestARevisionReturnsOnlyWhatChanges(t *testing.T) {
 	if !res.Valid() || res.Reply != "The instructions are shorter now." || res.Unchanged {
 		t.Fatalf("result = %+v", res)
 	}
-	if len(res.Changes) != 1 || res.Changes[0].Detail != "instructions" || res.Changes[0].Target != "worker fixer@1.1.0" {
+	if len(res.Changes) != 1 || res.Changes[0].Detail != "instructions" || res.Changes[0].Target != "worker fixer@1.1.1" {
 		t.Fatalf("changes = %+v", res.Changes)
 	}
 	if !reflect.DeepEqual(res.Draft.Workflow, base.Workflow) {

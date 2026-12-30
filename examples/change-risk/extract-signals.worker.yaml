@@ -1,5 +1,5 @@
 id: extract-signals
-version: 1.0.0
+version: 1.0.1
 objective: Extract factual change signals from a GitHub compare response without scoring risk yet.
 constraints:
   - Use only fetch-changes.body.
@@ -36,8 +36,6 @@ contract:
         maxItems: 8
         items: { type: string, maxLength: 180 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 700

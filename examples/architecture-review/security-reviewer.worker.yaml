@@ -1,5 +1,5 @@
 id: security-reviewer
-version: 1.0.0
+version: 1.0.1
 objective: Review a design spec for security implications — authn/authz boundaries, data exposure, trust boundaries the spec crosses.
 constraints:
   - Judge only what the spec states; do not assume an implementation the spec doesn't describe.
@@ -28,7 +28,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

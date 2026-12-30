@@ -43,8 +43,6 @@ contract:
             kind: { enum: [nothing-wrong, other-accounts-data, no-login] }
             problem: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
     max_tokens: 1800

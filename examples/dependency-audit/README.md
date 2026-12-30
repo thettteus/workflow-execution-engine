@@ -10,7 +10,7 @@ Point `wee.yaml`'s `workspaceRoot` at the repository to audit
 root:
 
 ```sh
-wee run examples/dependency-audit/workflow.yaml --input manifestPath=go.mod
+wee run examples/dependency-audit/workflow.yaml --input manifestPath=go.mod --model provider:model
 ```
 
 Works the same way for `package.json`, `requirements.txt`, or any other
@@ -27,7 +27,8 @@ exactly the kind of dependency risk this project's own vetting discipline
 version of this limitation instead: it must never state a CVE, a specific
 vulnerable version, or an advisory it wasn't actually given.
 
-Only `OPENAI_API_KEY` is required. Budget is capped at $0.03 / 30k tokens / 90
+You choose the model, [local](../../docs/local-models.md) or hosted, with
+`--model provider:model` or in Run. Nothing else is required. Budget is capped at $0.03 / 30k tokens / 90
 seconds. Re-running against an unchanged manifest reuses the cached audit
 artifact for free. This workflow never writes files, creates branches, or
 commits.

@@ -1,8 +1,8 @@
-# The expensive producer verify-patch.worker.yaml judges (REQ-CONTRACT-05) —
-# a bigger model, since writing a correct whole-file patch is the hard step;
-# the judge only has to check it, which is cheap (see verify-patch's model).
+# The step that verify-patch.worker.yaml judges (REQ-CONTRACT-05). To write a
+# correct whole file is the hard part of this workflow: if your model fails
+# here, name a stronger one in this file and keep the run's choice for the rest.
 id: patch
-version: 1.0.0
+version: 1.0.1
 objective: Given a root-cause hypothesis, write the minimal patch that fixes it — the complete corrected file, nothing else touched.
 constraints:
   - path must be exactly one of hypothesis.affectedFiles, never invented.
@@ -34,7 +34,5 @@ contract:
         type: string
         maxLength: 300
 model:
-  provider: openai
-  model: gpt-4o
   params:
     temperature: 0

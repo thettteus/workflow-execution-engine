@@ -1,5 +1,5 @@
 id: merge
-version: 1.0.0
+version: 1.0.1
 objective: Synthesize four independent reviews (backend, frontend, security, performance) into one merge verdict for the spec.
 constraints:
   - request-changes if any of the four reviewers requested changes — never soften a request-changes into an approve.
@@ -29,7 +29,5 @@ contract:
         maxItems: 10
         items: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o
   params:
     temperature: 0

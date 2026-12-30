@@ -4,7 +4,7 @@
 # purpose: one schema the Fixer already knows how to read from all three,
 # not three different formats to reconcile.
 id: security-reviewer
-version: 1.0.1
+version: 1.0.2
 description: Reviews the diff only for introduced security vulnerabilities.
 objective: Review a unified diff for security vulnerabilities only — injection, auth/authz gaps, unsafe deserialization, secrets, path traversal.
 constraints:
@@ -52,7 +52,5 @@ contract:
               type: string
               maxLength: 200
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

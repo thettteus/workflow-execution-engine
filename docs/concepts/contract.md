@@ -54,7 +54,7 @@ markers, so a future edit that loosens it fails CI.
 The strongest verification isn't a bigger Contract on the producer — it's a *second*, independent Worker
 judging the producer's Artifact against objective criteria, gating the graph via a conditional edge.
 [examples/bug-investigation](../../examples/bug-investigation/README.md) is the reference implementation:
-`verify-patch` (cheap, `gpt-4o-mini`) judges `patch`'s (expensive, `gpt-4o`) output before `apply-patch` ever
+`verify-patch` judges `patch`'s output before `apply-patch` ever
 runs. The producer never gates itself — a separate judge does.
 
 ## Related

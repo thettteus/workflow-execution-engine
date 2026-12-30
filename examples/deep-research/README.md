@@ -31,7 +31,8 @@ When arXiv or Crossref answers that there were too many requests, wait a minute 
 ## Terminal
 
 ```sh
-wee run examples/deep-research/workflow.yaml -i question="Does spaced repetition help adults learn a language?"
+wee run examples/deep-research/workflow.yaml -i question="Does spaced repetition help adults learn a language?" \
+  --model provider:model
 ```
 
 The budget stops a run at $0.10, 90,000 tokens or ten minutes.

@@ -5,7 +5,7 @@
 # sibling's, so this adversarial framing can't bias or be biased by the
 # others (REQ-CTXPOL-01).
 id: reviewer-b
-version: 1.0.4
+version: 1.0.5
 description: Challenges the diff as an adversarial second correctness opinion.
 objective: Review a unified diff assuming it is wrong until the diff itself proves otherwise — the adversarial second opinion.
 constraints:
@@ -56,7 +56,5 @@ contract:
               type: string
               maxLength: 200
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0.3
