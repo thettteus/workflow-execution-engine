@@ -106,7 +106,7 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 		old, existed := oldWorkers[w.ID]
 		target := "worker " + w.ID + "@" + w.Version
 		if !existed {
-			add("added", target, ConcernModel, w.Model.Provider+":"+w.Model.Model)
+			add("added", target, ConcernModel, modelName(w.Model))
 			if len(w.Tools) > 0 {
 				add("added", target, ConcernTool, fmt.Sprint("tools ", w.Tools))
 			}
@@ -117,7 +117,7 @@ func Diff(base *Bundle, draft Bundle, tools []Tool) []Change {
 			continue
 		}
 		if !same(old.Model, w.Model) {
-			add("changed", target, ConcernModel, fmt.Sprintf("%s:%s → %s:%s", old.Model.Provider, old.Model.Model, w.Model.Provider, w.Model.Model))
+			add("changed", target, ConcernModel, modelName(old.Model)+" → "+modelName(w.Model))
 		}
 		if !same(old.Tools, w.Tools) {
 			add("changed", target, ConcernTool, fmt.Sprintf("tools %v → %v", old.Tools, w.Tools))
@@ -215,4 +215,11 @@ func asksApproval(n domain.Node, tools []Tool) (string, bool) {
 		return m.Summary, m.Mutating
 	}
 	return "", false
+}
+
+func modelName(m domain.ModelConfig) string {
+	if m.Model == "" {
+		return "chosen for each run"
+	}
+	return m.Provider + ":" + m.Model
 }

@@ -191,11 +191,11 @@ func (a answer) apply(saved, from Bundle, step string) (_ Bundle, problems []str
 func ref(w domain.Worker) string { return w.ID + "@" + w.Version }
 
 // blankSteps names each AI step that nobody has written yet, with the definition
-// it asks for. A person may have started one without choosing its model.
+// it asks for. A person may have started one and not said what it does.
 func (b Bundle) blankSteps() []string {
 	var out []string
 	for _, n := range b.Workflow.Nodes {
-		if n.Worker != "" && !slices.ContainsFunc(b.Workers, func(w domain.Worker) bool { return ref(w) == n.Worker && w.Model.Model != "" }) {
+		if n.Worker != "" && !slices.ContainsFunc(b.Workers, func(w domain.Worker) bool { return ref(w) == n.Worker && w.Objective != "" }) {
 			out = append(out, fmt.Sprintf("%s (%s)", n.ID, n.Worker))
 		}
 	}

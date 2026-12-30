@@ -131,7 +131,7 @@ func newServeCmd() *cobra.Command {
 // the workspace folder, which wins over the environment the server started with. The
 // concrete provider packages stay behind providers.Configured (REQ-MODEL-01).
 func runAssembler(dir, workspace string) server.Assembler {
-	return func(ref string, model *domain.ModelConfig) (*server.Assembly, error) {
+	return func(ref string, model *domain.RunModel) (*server.Assembly, error) {
 		path := filepath.Join(dir, ref)
 		set, _ := settings.New(workspace).Load()
 		cfg := providerConfig(set)
@@ -152,6 +152,9 @@ func runAssembler(dir, workspace string) server.Assembler {
 			DefinitionHashes: asm.Registry.DefinitionHashes(*asm.Workflow),
 			Workers:          asm.Workers(),
 			ConnectionRefs:   connectionRefs(set, asm.Workers()),
+			CheckInputs: func(inputs map[string]string) error {
+				return runner.CheckSearchModels(context.Background(), asm.Workflow, inputs)
+			},
 		}, nil
 	}
 }

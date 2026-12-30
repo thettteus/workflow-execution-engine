@@ -287,8 +287,7 @@
           "version",
           "objective",
           "contextPolicy",
-          "contract",
-          "model"
+          "contract"
         ],
         "properties": {
           "id": {
@@ -387,10 +386,17 @@
           "model": {
             "type": "object",
             "additionalProperties": false,
-            "required": [
-              "provider",
-              "model"
-            ],
+            "dependentRequired": {
+              "provider": [
+                "model"
+              ],
+              "model": [
+                "provider"
+              ],
+              "cascade": [
+                "model"
+              ]
+            },
             "properties": {
               "provider": {
                 "type": "string"

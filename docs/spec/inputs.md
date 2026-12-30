@@ -21,11 +21,13 @@ The engine shall let a Workflow declare zero or more named inputs (`name`, `requ
 ### REQ-INPUT-02 — Fail-fast on a missing required value
 If a declared input is `required` and neither a supplied value nor a `default` satisfies it, then the
 engine shall fail the run before any node dispatches, with a distinct sentinel error
-(`engine.ErrMissingInput`).
+(`engine.ErrMissingInput`). An input that is not required and has no value shall be an empty text, as when a person
+leaves its field empty.
 - **Rationale:** PRIN-05 — "before the call, not after," the same discipline Budget enforcement already
   follows; a run half-executed on incomplete parameters is worse than one that never started.
 - **Delivered by:** M1.14a. **Verified by:** `engine.TestRunFailsFastOnMissingRequiredInput`,
-  `cmd.TestRunMissingRequiredInputExits3` (CLI: exit code 3, the validation-failure class).
+  `cmd.TestRunMissingRequiredInputExits3` (CLI: exit code 3, the validation-failure class). The empty text: M2.27,
+  `engine.TestAnOptionalInputWithoutAValueIsEmpty`.
 
 ### REQ-INPUT-03 — Static reference validation
 The engine (`wee validate` and pre-run validation) shall reject any `"${input:NAME}"` reference whose

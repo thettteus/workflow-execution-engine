@@ -39,7 +39,7 @@ func (s *Server) handlePrepareCommand(w http.ResponseWriter, r *http.Request) {
 		Cache:                         string(s.effectiveCache(req.Cache)),
 		BudgetUSD:                     s.effectiveBudget(wf, req.BudgetUsd).MaxCostUSD,
 		AllowMutationsWithoutApproval: req.AllowMutationsWithoutApproval,
-		Model:                         req.Model.config(),
+		Model:                         tidy(req.Model),
 	})
 }
 
@@ -80,6 +80,9 @@ func runCommand(path, workspace string, rp runParams) string {
 	}
 	if rp.Model != nil {
 		args = append(args, "--model", rp.Model.Provider+":"+rp.Model.Model)
+		if rp.Model.KeepStepModels {
+			args = append(args, "--keep-step-models")
+		}
 	}
 	if rp.BudgetUSD > 0 {
 		args = append(args, "--budget", strconv.FormatFloat(rp.BudgetUSD, 'f', -1, 64))

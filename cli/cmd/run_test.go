@@ -367,6 +367,70 @@ func TestRunModelFlagOverridesEveryWorker(t *testing.T) {
 	}
 }
 
+// TestRunAsksForTheModelThatNoStepNames is REQ-MODEL-09 from the terminal: the
+// run stops before any call and says how to choose, a chosen model runs it, and
+// a resume takes the recorded choice.
+func TestRunAsksForTheModelThatNoStepNames(t *testing.T) {
+	srv, calls := startLocalModel(t)
+	wf := setupLocalModelRun(t, srv.URL+"/v1")
+	open := strings.Replace(localWorker, "model:\n  provider: local\n  model: tiny-local-model\n", "", 1)
+	if err := os.WriteFile("writer.worker.yaml", []byte(open), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := execCLI(t, "run", wf)
+	assertExit(t, err, ExitValidation)
+	for _, want := range []string{"choose a model for this run: write", "--model openai:<model>", "wee models"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not say %q: %v", want, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workspaceDir, "executions")); err == nil {
+		t.Error("a run without a model left a record")
+	}
+
+	out, err := execCLI(t, "run", wf, "--json", "--model", "local:qwen3:4b")
+	if err != nil {
+		t.Fatalf("run returned: %v\noutput:\n%s", err, out)
+	}
+	var first domain.Event
+	if err := json.Unmarshal([]byte(strings.SplitN(out, "\n", 2)[0]), &first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := execCLI(t, "run", wf, "--resume", first.ExecutionID); err != nil {
+		t.Errorf("a resume did not take the recorded model: %v", err)
+	}
+	if got := calls(); len(got) != 1 || got[0] != "qwen3:4b" {
+		t.Errorf("local endpoint saw models %v, want one call to qwen3:4b", got)
+	}
+}
+
+// TestRunKeepsTheModelsThatStepsName is REQ-MODEL-07: with --keep-step-models,
+// --model is only for the steps that name none.
+func TestRunKeepsTheModelsThatStepsName(t *testing.T) {
+	srv, calls := startLocalModel(t)
+	wf := setupLocalModelRun(t, srv.URL+"/v1")
+	two := strings.Replace(localWorkflow, "edges: []", "  - id: again\n    worker: other@1.0.0\nedges: [{from: write, to: again}]", 1)
+	other := strings.Replace(strings.Replace(localWorker, "id: writer", "id: other", 1), "model:\n  provider: local\n  model: tiny-local-model\n", "", 1)
+	for name, text := range map[string]string{wf: two, "other.worker.yaml": other} {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := execCLI(t, "run", wf, "--keep-step-models")
+	assertExit(t, err, ExitValidation)
+	if out, err := execCLI(t, "run", wf, "--cache", "off", "--model", "local:chosen", "--keep-step-models"); err != nil {
+		t.Fatalf("run returned: %v\noutput:\n%s", err, out)
+	}
+	if out, err := execCLI(t, "run", wf, "--cache", "off", "--model", "local:chosen"); err != nil {
+		t.Fatalf("run returned: %v\noutput:\n%s", err, out)
+	}
+	if got := strings.Join(calls(), " "); got != "tiny-local-model chosen chosen chosen" {
+		t.Errorf("models called = %s", got)
+	}
+}
+
 func TestParseModelFlag(t *testing.T) {
 	m, err := parseModelFlag("local:qwen3:4b")
 	if err != nil || m.Provider != "local" || m.Model != "qwen3:4b" {

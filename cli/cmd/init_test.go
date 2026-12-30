@@ -41,6 +41,13 @@ func TestInitScaffoldsRunnableExample(t *testing.T) {
 	if _, err := execCLI(t, "validate", filepath.Join("examples", "hello.yaml")); err != nil {
 		t.Errorf("scaffolded hello.yaml failed validation: %v", err)
 	}
+
+	// It names no model: the person chooses one, and the refusal says how.
+	_, err := execCLI(t, "run", filepath.Join("examples", "hello.yaml"))
+	assertExit(t, err, ExitValidation)
+	if !strings.Contains(err.Error(), "--model") {
+		t.Errorf("the first run does not say how to choose a model: %v", err)
+	}
 }
 
 // TestInitNeverOverwrites: a second init leaves an edited example untouched.

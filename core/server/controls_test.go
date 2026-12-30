@@ -90,7 +90,7 @@ func waitForState(t *testing.T, log *eventlog.Log, id, want string) {
 // sharedAssembler returns an Assembler whose Scheduler always uses the same exec
 // and workflow over ws — so a run and its later resume/retry share one counter.
 func sharedAssembler(ws string, exec engine.NodeExecutor, wf *domain.Workflow) Assembler {
-	return func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
+	return func(_ string, _ *domain.RunModel) (*Assembly, error) {
 		sched := engine.New(exec, store.New(ws), eventlog.New(ws), cache.New(ws))
 		return &Assembly{Scheduler: sched, Workflow: wf}, nil
 	}
@@ -176,7 +176,7 @@ func mutationServer(t *testing.T) (*Server, *eventlog.Log, string) {
 			"op": "write", "path": "out.txt", "content": "ok",
 		}}}},
 	}
-	asm := func(_ string, _ *domain.ModelConfig) (*Assembly, error) {
+	asm := func(_ string, _ *domain.RunModel) (*Assembly, error) {
 		tools := tool.NewRegistry()
 		tools.Register(filesystem.New(root))
 		sched := engine.New(engine.NewToolExecutor(tools), store.New(ws), eventlog.New(ws), cache.New(ws))
@@ -512,7 +512,7 @@ func TestResumeReadsAConnectionAgain(t *testing.T) {
 	wf := &domain.Workflow{ID: "conn", Version: "1.0.0", Nodes: []domain.Node{{ID: "read", Tool: &domain.ToolCall{
 		ToolName: "filesystem", Input: map[string]any{"op": "read", "path": "${connection:docs.file}"},
 	}}}}
-	asm := func(string, *domain.ModelConfig) (*Assembly, error) {
+	asm := func(string, *domain.RunModel) (*Assembly, error) {
 		tools := tool.NewRegistry()
 		tools.Register(filesystem.New(root))
 		return &Assembly{Scheduler: engine.New(engine.NewToolExecutor(tools), store.New(ws), eventlog.New(ws), cache.New(ws)), Workflow: wf}, nil

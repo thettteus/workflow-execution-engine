@@ -39,7 +39,7 @@ type Assembly struct {
 	Store     *store.Store
 	BaseDir   string
 	// model is the run-level override every Worker calls, if any (ADR 0020).
-	model *domain.ModelConfig
+	model *domain.RunModel
 }
 
 // Workers returns the resolved Worker behind each of the workflow's Worker
@@ -49,7 +49,7 @@ func (a *Assembly) Workers() map[string]domain.Worker {
 	ws := a.Registry.Workers(*a.Workflow)
 	if a.model != nil {
 		for ref, w := range ws {
-			w.Model = w.Model.WithModel(*a.model)
+			w.Model = a.model.Over(w.Model)
 			ws[ref] = w
 		}
 	}
@@ -78,7 +78,7 @@ func LoadWith(workflowPath, baseDir string, provReg *model.Registry) (*Assembly,
 // and model instead of its declared model and cascade, keeping its other
 // model parameters. An override naming an unregistered provider fails here,
 // before any node runs. root is the folder saved in Settings, "" for none.
-func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, override *domain.ModelConfig, root string) (*Assembly, error) {
+func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, override *domain.RunModel, root string) (*Assembly, error) {
 	if override != nil {
 		if override.Provider == "" || override.Model == "" {
 			return nil, fmt.Errorf("model override needs a provider and a model")
@@ -135,13 +135,13 @@ func LoadWithModel(workflowPath, baseDir string, provReg *model.Registry, overri
 // own, so the call, the cache key, and the pinned definition all use it.
 type overrideSource struct {
 	src   engine.WorkerSource
-	model domain.ModelConfig
+	model domain.RunModel
 }
 
 func (o overrideSource) Lookup(ref string) (domain.Worker, bool) {
 	w, ok := o.src.Lookup(ref)
 	if ok {
-		w.Model = w.Model.WithModel(o.model)
+		w.Model = o.model.Over(w.Model)
 	}
 	return w, ok
 }

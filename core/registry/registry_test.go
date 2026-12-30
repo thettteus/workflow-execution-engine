@@ -213,7 +213,10 @@ func TestCheckCascade(t *testing.T) {
 	if err := r.RegisterWorker(withCascade(1, tier)); err != nil {
 		t.Errorf("one tier with one contract retry: %v", err)
 	}
+	noFirst := withCascade(1, tier)
+	noFirst.Model.Provider, noFirst.Model.Model = "", ""
 	cases := map[string]domain.Worker{
+		"no first model":         noFirst,
 		"longer than maxRetries": withCascade(1, tier, tier),
 		"tier without model":     withCascade(2, domain.ModelConfig{Provider: "openai"}),
 		"nested cascade":         withCascade(2, domain.ModelConfig{Provider: "openai", Model: "gpt-4.1", Cascade: []domain.ModelConfig{tier}}),

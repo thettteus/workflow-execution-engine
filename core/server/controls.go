@@ -384,7 +384,7 @@ func (s *Server) keepApproval(ref, execID string, a Approval) error {
 
 // assembleRun assembles a run that the approvals kept with its workflow also
 // answer in (ADR 0027).
-func (s *Server) assembleRun(ref string, model *domain.ModelConfig) (*Assembly, error) {
+func (s *Server) assembleRun(ref string, model *domain.RunModel) (*Assembly, error) {
 	asm, err := s.assemble(ref, model)
 	if err != nil {
 		return nil, err
@@ -519,7 +519,7 @@ type runParams struct {
 	Trigger                       *RunTrigger `json:"trigger,omitempty"`
 	// Model is the run's model override; resume, retry, re-run, and approval
 	// decisions assemble with it again (REQ-MODEL-07).
-	Model *domain.ModelConfig `json:"model,omitempty"`
+	Model *domain.RunModel `json:"model,omitempty"`
 	// StepTest is the step the run tests alone (REQ-CTRL-10).
 	StepTest string `json:"stepTest,omitempty"`
 }

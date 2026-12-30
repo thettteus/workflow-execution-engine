@@ -2,6 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-05
+- **Extended by:** [ADR 0036](0036-an-ai-step-may-leave-its-model-to-the-run.md): a step may name no model, and a run can
+  keep the ones that steps name
 
 ## Context
 

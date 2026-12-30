@@ -95,8 +95,8 @@ type Request struct {
 	// Talks means that a person answers: the model may ask a question instead of
 	// guessing, and suggest a note to keep.
 	Talks bool
-	// ExecutionModel is suggested for new AI steps. Empty leaves the choice to
-	// the description or the base version.
+	// ExecutionModel is suggested for new AI steps. Without it they name none,
+	// unless the description does, and the person chooses for each run (ADR 0036).
 	ExecutionModel *domain.ModelConfig
 	// MaxTokens and MaxCostUSD bound the authoring calls; at least one is required.
 	MaxTokens   int64
@@ -474,7 +474,7 @@ func defaultLists(b *Bundle) {
 	}
 }
 
-const example = `{"reply":"The workflow reads the issue, labels it, and saves the label to a file.","workflow":{"id":"issue-triage","version":"0.1.0","nodes":[{"id":"read-issue","tool":{"toolName":"filesystem","input":{"op":"read","path":"${input:issueFile}"}}},{"id":"classify","worker":"issue-classifier@0.1.0"},{"id":"save-label","tool":{"toolName":"filesystem","input":{"op":"write","path":"triage-label.txt","content":"${classify.label}"}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"save-label"}],"inputs":[{"name":"issueFile","required":true}],"budget":{"maxCostUsd":0.05,"maxTokens":8000,"maxDurationMs":60000,"maxRetriesPerNode":1}},"workers":[{"id":"issue-classifier","version":"0.1.0","objective":"Classify the issue in the preceding step's output.","constraints":["Return exactly one label."],"tools":[],"contextPolicy":{"mode":"parent-only"},"contract":{"goal":"Return the issue classification.","rules":["Use other when the issue fits none of the labels."],"outputSchema":{"type":"object","additionalProperties":false,"required":["label"],"properties":{"label":{"type":"string","enum":["bug","feature","docs","other"]}}},"successCriteria":["The label matches the main request in the issue, not a side comment."],"maxRetries":1},"model":{"provider":"openai","model":"gpt-4.1-mini"}}]}`
+const example = `{"reply":"The workflow reads the issue, labels it, and saves the label to a file.","workflow":{"id":"issue-triage","version":"0.1.0","nodes":[{"id":"read-issue","tool":{"toolName":"filesystem","input":{"op":"read","path":"${input:issueFile}"}}},{"id":"classify","worker":"issue-classifier@0.1.0"},{"id":"save-label","tool":{"toolName":"filesystem","input":{"op":"write","path":"triage-label.txt","content":"${classify.label}"}}}],"edges":[{"from":"read-issue","to":"classify"},{"from":"classify","to":"save-label"}],"inputs":[{"name":"issueFile","required":true}],"budget":{"maxCostUsd":0.05,"maxTokens":8000,"maxDurationMs":60000,"maxRetriesPerNode":1}},"workers":[{"id":"issue-classifier","version":"0.1.0","objective":"Classify the issue in the preceding step's output.","constraints":["Return exactly one label."],"tools":[],"contextPolicy":{"mode":"parent-only"},"contract":{"goal":"Return the issue classification.","rules":["Use other when the issue fits none of the labels."],"outputSchema":{"type":"object","additionalProperties":false,"required":["label"],"properties":{"label":{"type":"string","enum":["bug","feature","docs","other"]}}},"successCriteria":["The label matches the main request in the issue, not a side comment."],"maxRetries":1}}]}`
 
 // authorWorker is the authoring role. It exists only in memory: it is never
 // registered, cached or run by the engine.
@@ -535,9 +535,11 @@ func authorWorker(req Request) (domain.Worker, error) {
 	if !revising {
 		c = append(c, "Example bundle: "+example)
 	}
+	models := `Leave "model" out of a new Worker unless the description names one: the person chooses it for each run.`
 	if m := req.ExecutionModel; m != nil {
-		c = append(c, fmt.Sprintf("New AI steps use model {\"provider\":%q,\"model\":%q} unless the description names another.", m.Provider, m.Model))
+		models = fmt.Sprintf("New AI steps use model {\"provider\":%q,\"model\":%q} unless the description names another.", m.Provider, m.Model)
 	}
+	c = append(c, models)
 	return domain.Worker{
 		ID:            "workflow-author",
 		Version:       "0.2.0",

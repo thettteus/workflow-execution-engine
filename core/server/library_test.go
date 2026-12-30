@@ -120,7 +120,7 @@ func TestLibraryRunSetupSurvivesRestartAndVersionConflict(t *testing.T) {
 	libraryCall(t, ts, "POST", "/api/workflows", librarySaveRequest{Workflow: wf}, http.StatusCreated, &entry)
 	initialHash := entry.Hash
 	setup := LibraryRunSetup{
-		Model:  &RunModel{Provider: "local-mlx", Model: "qwen-4b"},
+		Model:  &domain.RunModel{Provider: "local-mlx", Model: "qwen-4b"},
 		Inputs: map[string]string{"filePath": "go.mod"},
 	}
 	libraryCall(t, ts, "PUT", path+"/run-setup", setup, http.StatusOK, &entry)

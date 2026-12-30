@@ -49,6 +49,7 @@ decision. Reference `docs/VISION.md`/`docs/ROADMAP.md` sections for background r
 | [0033](0033-the-assistant-keeps-its-history-in-the-project.md) | Conversations with the assistant and short notes live in the workspace folder, one file each, and two windows join instead of overwriting; the assistant suggests a note and only a person keeps one | Accepted | 2026-12-27 |
 | [0034](0034-an-ai-step-names-the-inputs-it-reads.md) | An AI step reads an input of the run only when its context policy names it, in `params.inputs`; the text is stored with what the step saw (extends 0011) | Accepted | 2026-12-28 |
 | [0035](0035-search-by-meaning-with-small-local-models.md) | A search of documents can use an embedding model and a reranker from a model server on the person's computer, named by the step or chosen in Run; without them it matches words, a chosen one that fails stops the run, and the record says why each passage is there | Accepted | 2026-12-29 |
+| [0036](0036-an-ai-step-may-leave-its-model-to-the-run.md) | An AI step may name no model: the person chooses it for each run, a run without one does not start, and WEE never chooses (extends 0020) | Accepted | 2026-12-30 |
 
 IDs are stable: never renumbered, never reused. A superseded ADR keeps its number and gets `Status:
 Superseded by ADR-NNNN` — see [spec/README.md](../spec/README.md) for the project-wide ID scheme (`ADR-NNNN`

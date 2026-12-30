@@ -14,11 +14,13 @@ import (
 const workspaceDir = ".workflow"
 
 // helloWorkflow and greeterWorker are the zero-config first-run pair (REQ-CLI-02):
-// `wee init && wee run examples/hello.yaml` runs with only OPENAI_API_KEY set.
+// after `wee init`, `wee run examples/hello.yaml --model provider:model` is enough.
 // The worker file sits next to the workflow so `wee run`'s worker loader (same
 // directory, *.worker.yaml) resolves greeter@1.0.0.
 const helloWorkflow = `# The smallest runnable workflow: one Worker, no tools, no inputs.
-# Run it with:  wee run examples/hello.yaml   (needs OPENAI_API_KEY)
+# Run it with the model you choose:
+#   wee run examples/hello.yaml --model provider:model
+# "wee models" lists the ones on this computer.
 id: hello
 version: 1.0.0
 nodes:
@@ -57,24 +59,24 @@ contract:
       greeting:
         type: string
         maxLength: 200
+# No model is named here, so you choose one for each run. To always use the same
+# one in this step, add its provider and model.
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0
 `
 
 // newInitCmd implements `wee init` (REQ-CLI-01): scaffold the workspace state
-// directory and a minimal, runnable example so a first run needs zero config
-// beyond a provider key (REQ-CLI-02).
+// directory and a minimal, runnable example so a first run needs nothing but a
+// model (REQ-CLI-02).
 func newInitCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "init",
 		Short: "Scaffold a workspace with a minimal, runnable example workflow",
 		Long: "Init creates the .workflow/ state directory and an examples/ folder with a\n" +
-			"minimal hello workflow and its Worker. After running it,\n" +
-			"`wee run examples/hello.yaml` works with only OPENAI_API_KEY set. Existing\n" +
-			"files are never overwritten.",
+			"minimal hello workflow and its Worker. Run it with the model you choose:\n" +
+			"`wee run examples/hello.yaml --model provider:model`. Existing files are\n" +
+			"never overwritten.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runInit(cmd)
@@ -110,7 +112,9 @@ func runInit(cmd *cobra.Command) error {
 		}
 	}
 
-	fmt.Fprint(out, "\nNext: set OPENAI_API_KEY, then run\n  wee run examples/hello.yaml\n")
+	fmt.Fprint(out, "\nNext, choose a model:\n"+
+		"  wee models                                             lists the ones on this computer\n"+
+		"  wee run examples/hello.yaml --model provider:model     for example --model openai:<model>, with OPENAI_API_KEY set\n")
 	return nil
 }
 
