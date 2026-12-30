@@ -2,10 +2,11 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
-import { workflowLabel } from '../core/labels'
+import { inputLabel, workflowLabel } from '../core/labels'
 import type { Audit } from '../core/audit'
 import {
   contextHashesFor,
+  inputsRead,
   nodeIdForHash,
   resolvedModelIdentity,
   resolvedToolVersion,
@@ -357,6 +358,10 @@ function NodeInspector({
     ),
   )
 
+  const inputs = useWorkspace(
+    useShallow((s) => (s.meta.inputs ?? []).map(({ name }) => name)),
+  )
+
   // Prefer the audit's recorded events (available as soon as the snapshot is
   // fetched, incl. for a run started before this page loaded); fall back to
   // the live stream's own event buffer so a just-connected watch still shows
@@ -469,6 +474,7 @@ function NodeInspector({
                   policy={node.contextPolicy}
                   workerDefault={workerDefaultPolicy}
                   before={before}
+                  inputs={inputs}
                   onChange={(policy) => {
                     const next = { ...node }
                     if (policy) next.contextPolicy = policy
@@ -516,7 +522,10 @@ function StepResult({
   const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
   const toolVersion =
     !isAI && audit ? resolvedToolVersion(audit, node.id) : undefined
-  const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash) => {
+  // The inputs a step reads come first in what was recorded.
+  const asked = audit ? inputsRead(audit, node.id) : []
+  const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash, i) => {
+    if (i < asked.length) return inputLabel(asked[i])
     const from = audit ? nodeIdForHash(audit, hash) : undefined
     return from ? workflowLabel(from) : `${hash.slice(0, 12)}…`
   })

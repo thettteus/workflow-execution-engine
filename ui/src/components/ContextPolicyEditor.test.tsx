@@ -1,16 +1,17 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ContextPolicy } from '../core/model'
 import { ContextPolicyEditor } from './ContextPolicyEditor'
 
-function show(policy?: ContextPolicy, workerDefault?: ContextPolicy, before = ['fetch-diff']) {
+function show(policy?: ContextPolicy, workerDefault?: ContextPolicy, before = ['fetch-diff'], inputs: string[] = []) {
   const onChange = vi.fn()
   render(
     <ContextPolicyEditor
       policy={policy}
       workerDefault={workerDefault}
       before={before}
+      inputs={inputs}
       onChange={onChange}
     />,
   )
@@ -51,6 +52,19 @@ describe('ContextPolicyEditor', () => {
     const onChange = show({ mode: 'artifacts', params: { artifacts: ['gone'] } })
     fireEvent.click(screen.getByLabelText('Gone'))
     expect(onChange).toHaveBeenCalledWith({ mode: 'artifacts', params: { artifacts: [] } })
+  })
+
+  it('offers the inputs of the run, and keeps the chosen ones in another mode', () => {
+    const onChange = show({ mode: 'none' }, undefined, [], ['question'])
+    fireEvent.click(screen.getByLabelText('Question'))
+    expect(onChange).toHaveBeenCalledWith({ mode: 'none', params: { inputs: ['question'] } })
+    cleanup()
+
+    const again = show({ mode: 'none', params: { inputs: ['question'] } }, undefined, [], ['question'])
+    fireEvent.change(mode(), { target: { value: 'parent-only' } })
+    expect(again).toHaveBeenCalledWith({ mode: 'parent-only', params: { inputs: ['question'] } })
+    fireEvent.click(screen.getByLabelText('Question'))
+    expect(again).toHaveBeenLastCalledWith({ mode: 'none' })
   })
 
   it('"Reset" removes the override of the step', () => {

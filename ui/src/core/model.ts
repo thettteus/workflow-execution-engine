@@ -17,10 +17,11 @@ export interface ModelConfig {
 
 // ContextPolicy mirrors core/domain.ContextPolicy (schemas/context-policy.schema.json)
 // exactly: mode plus, for "artifacts" mode only, the upstream node ids to
-// admit by producing-node identity (concepts/context-policy.md).
+// admit by producing-node identity (concepts/context-policy.md), and in any
+// mode the workflow inputs the step reads (REQ-INPUT-06).
 export interface ContextPolicy {
   mode: string
-  params?: { artifacts?: string[] }
+  params?: { artifacts?: string[]; inputs?: string[] }
 }
 
 export interface Contract {

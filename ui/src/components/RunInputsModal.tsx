@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ChangeEvent } from 'react'
 
 import type { Connection } from '../core/audit'
 import { focusOnOpen } from '../core/keyboard'
@@ -302,6 +302,7 @@ export function RunInputsModal({
             <legend className="sr-only">Workflow inputs</legend>
             {inputs.map((d, index) => {
               const fieldId = `${formId}-${index}`
+              const Field = (d.default ?? '').length > 60 ? 'textarea' : 'input'
               const isPRLink = expectsGitHubPR && d.name === 'prUrl'
               const invalid = isPRLink && invalidPR
               const note = invalid
@@ -317,15 +318,20 @@ export function RunInputsModal({
                     <label htmlFor={fieldId}>{inputLabel(d.name)}</label>
                     {!d.required && <span>Optional</span>}
                   </div>
-                  <input
+                  {/* A default that is a sentence asks for one: it needs lines. */}
+                  <Field
                     id={fieldId}
-                    type={/url$/i.test(d.name) ? 'url' : 'text'}
+                    {...(Field === 'input'
+                      ? { type: /url$/i.test(d.name) ? 'url' : 'text' }
+                      : { rows: 3 })}
                     required={d.required}
                     ref={index === 0 ? focusOnOpen : undefined}
                     aria-invalid={invalid || undefined}
                     aria-describedby={note ? `${fieldId}-note` : undefined}
                     value={values[d.name] ?? ''}
-                    onChange={(e) => {
+                    onChange={(
+                      e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+                    ) => {
                       setValues((v) => ({ ...v, [d.name]: e.target.value }))
                       setSaveFeedback((now) => (now?.failed ? now : null))
                     }}

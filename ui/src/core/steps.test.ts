@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  whatItReads,
   asksFirst,
   describeStep,
   joinCommand,
@@ -13,6 +14,13 @@ import {
 } from './steps'
 
 describe('steps', () => {
+  it('names the inputs a step reads before the results', () => {
+    const policy = { mode: 'parent-only', params: { inputs: ['question'] } }
+    expect(whatItReads(policy, ['find-passages'])).toBe('Question, Find Passages')
+    expect(whatItReads(policy, [])).toBe('Question')
+    expect(whatItReads({ mode: 'none' }, ['find-passages'])).toBe('Nothing')
+  })
+
   it('knows which steps ask a person before they act (REQ-UI-69)', () => {
     const asks = (toolName: string, input: Record<string, unknown>) =>
       asksFirst({ id: 's', tool: { toolName, input } })

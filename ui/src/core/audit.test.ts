@@ -5,6 +5,7 @@ import {
   contentDataURL,
   contentText,
   contextHashesFor,
+  inputsRead,
   nodeIdForHash,
   resolvedModelIdentity,
   resolvedToolVersion,
@@ -79,6 +80,16 @@ describe('contentDataURL', () => {
 
   it('returns undefined when there is no content', () => {
     expect(contentDataURL({ state: 'pending' })).toBeUndefined()
+  })
+})
+
+describe('inputsRead', () => {
+  it("reads the step's own policy before the one of its definition", () => {
+    const audit = baseAudit({})
+    const node = audit.workflow.nodes.find((n) => n.id === 'fix')!
+    expect(inputsRead(audit, 'fix')).toEqual([])
+    node.contextPolicy = { mode: 'none', params: { inputs: ['question'] } }
+    expect(inputsRead(audit, 'fix')).toEqual(['question'])
   })
 })
 

@@ -1,4 +1,4 @@
-import { workflowLabel } from '../core/labels'
+import { inputLabel, workflowLabel } from '../core/labels'
 import type { ContextPolicy } from '../core/model'
 import { Icon } from './Icon'
 
@@ -11,18 +11,30 @@ export function ContextPolicyEditor({
   policy,
   workerDefault,
   before,
+  inputs,
   onChange,
 }: {
   policy: ContextPolicy | undefined
   workerDefault: ContextPolicy | undefined
   /** The steps connected before this one: all it can read. */
   before: string[]
+  /** The inputs a run of this workflow is given. */
+  inputs: string[]
   onChange: (policy: ContextPolicy | undefined) => void
 }) {
   const used = policy ?? workerDefault
   const chosen = used?.params?.artifacts ?? []
   // A step chosen before it was disconnected stays, so it can be taken out.
   const offered = [...new Set([...before, ...chosen])]
+  const asked = used?.params?.inputs ?? []
+  const offeredInputs = [...new Set([...inputs, ...asked])]
+  const set = (mode: string, artifacts: string[], asked: string[]) => {
+    const params = {
+      ...(mode === 'artifacts' && { artifacts }),
+      ...(asked.length > 0 && { inputs: asked }),
+    }
+    onChange(Object.keys(params).length > 0 ? { mode, params } : { mode })
+  }
   const shown = used && modes.find((mode) => labels[mode] === labels[used.mode])
 
   return (
@@ -30,11 +42,7 @@ export function ContextPolicyEditor({
       <div className="field">
         <select
           value={shown ?? ''}
-          onChange={({ target: { value: mode } }) =>
-            onChange(
-              mode === 'artifacts' ? { mode, params: { artifacts: chosen } } : { mode },
-            )
-          }
+          onChange={({ target: { value: mode } }) => set(mode, chosen, asked)}
           aria-label="What this step can read"
         >
           {!shown && <option value="">{used?.mode ?? 'Not set'}</option>}
@@ -55,20 +63,28 @@ export function ContextPolicyEditor({
             <input
               type="checkbox"
               checked={chosen.includes(id)}
-              onChange={() =>
-                onChange({
-                  mode: 'artifacts',
-                  params: {
-                    artifacts: chosen.includes(id)
-                      ? chosen.filter((other) => other !== id)
-                      : [...chosen, id],
-                  },
-                })
-              }
+              onChange={() => set('artifacts', toggled(chosen, id), asked)}
             />
             {workflowLabel(id)}
           </label>
         ))}
+      {offeredInputs.length > 0 && (
+        <fieldset className="field">
+          <legend className="field-label">Inputs of the run it reads</legend>
+          {offeredInputs.map((name) => (
+            <label key={name} className="field-check" title={name}>
+              <input
+                type="checkbox"
+                checked={asked.includes(name)}
+                onChange={() =>
+                  set(used?.mode ?? 'parent-only', chosen, toggled(asked, name))
+                }
+              />
+              {inputLabel(name)}
+            </label>
+          ))}
+        </fieldset>
+      )}
       {policy && (
         <button
           type="button"
@@ -83,6 +99,9 @@ export function ContextPolicyEditor({
     </>
   )
 }
+
+const toggled = (list: string[], item: string) =>
+  list.includes(item) ? list.filter((other) => other !== item) : [...list, item]
 
 const modes = ['parent-only', 'diff-only', 'artifacts', 'none']
 

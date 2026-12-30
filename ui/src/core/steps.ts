@@ -1,4 +1,4 @@
-import { workflowLabel } from './labels'
+import { inputLabel, workflowLabel } from './labels'
 import { nodeKind, type ContextPolicy, type Node as WFNode, type Worker } from './model'
 
 // Everything the editor says about a step in plain words: what kinds there
@@ -306,9 +306,16 @@ export function outputsOf(node: WFNode, worker?: Worker | null): string[] {
   return tools[toolName]?.outputs ?? []
 }
 
-/** whatItReads names the results an AI step is given, of the steps connected
- *  before it. */
+/** whatItReads names what an AI step is given: the inputs of the run it reads,
+ *  and the results of the steps connected before it. */
 export function whatItReads(policy: ContextPolicy | undefined, before: string[]) {
+  const inputs = (policy?.params?.inputs ?? []).map(inputLabel)
+  const results = resultsItReads(policy, before)
+  if (inputs.length === 0) return results
+  return /^Nothing/.test(results) ? inputs.join(', ') : [...inputs, results].join(', ')
+}
+
+function resultsItReads(policy: ContextPolicy | undefined, before: string[]) {
   if (policy?.mode === 'none') return 'Nothing'
   const chosen = policy?.params?.artifacts
   const steps =

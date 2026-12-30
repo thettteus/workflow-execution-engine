@@ -322,6 +322,13 @@ export function workerRef(audit: Audit, nodeId: string): string | undefined {
   return audit.workflow.nodes.find((n) => n.id === nodeId)?.worker
 }
 
+/** inputsRead names the inputs of the run an AI step was given (REQ-INPUT-06). */
+export function inputsRead(audit: Audit, nodeId: string): string[] {
+  const node = audit.workflow.nodes.find((n) => n.id === nodeId)
+  const policy = node?.contextPolicy ?? audit.workers?.[node?.worker ?? '']?.contextPolicy
+  return policy?.params?.inputs ?? []
+}
+
 export interface ModelIdentity {
   worker: Worker
   provider: string

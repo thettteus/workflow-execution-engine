@@ -31,6 +31,22 @@ describe('RunInputsModal', () => {
     )
   })
 
+  it('gives lines to an input whose default is a long text', () => {
+    render(
+      <RunInputsModal
+        {...base}
+        inputs={[
+          { name: 'problem', default: 'The checkout page is slow. '.repeat(4) },
+          { name: 'folder', default: 'docs' },
+        ]}
+        onCancel={() => {}}
+        onSubmit={vi.fn()}
+      />,
+    )
+    expect(screen.getByLabelText('Problem').tagName).toBe('TEXTAREA')
+    expect(screen.getByLabelText('Folder').tagName).toBe('INPUT')
+  })
+
   it('disables Run until every required field is filled in (REQ-UI-21)', () => {
     const onSubmit = vi.fn()
     render(
