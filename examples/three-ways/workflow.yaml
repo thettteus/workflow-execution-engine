@@ -1,0 +1,65 @@
+# Three AI steps solve the same problem from three starting points, and none sees
+# what the others wrote. A fourth compares the three by your criteria and writes
+# the decision, which is saved only after you approve it, change it or send it
+# back with a note.
+#
+# smallest-change, usual-way, rethink (in parallel) -> decide -> save-decision
+id: three-ways
+version: 1.0.0
+inputs:
+  - name: problem
+    default: >-
+      Our web shop makes a PDF invoice while the customer waits for the checkout page. It takes 4 seconds, and on busy
+      days some requests time out and the customer pays twice. We run one Python application and one PostgreSQL database.
+      The team is two people.
+    description: What has to be solved, with the facts that matter (sizes, limits, team, what exists today)
+  - name: criteria
+    default: No customer pays twice. Two people can keep it running. It is live in two weeks.
+    description: How to choose, the most important first
+nodes:
+  - id: smallest-change
+    worker: smallest-change@1.0.0
+    contextPolicy:
+      mode: none
+      params:
+        inputs: [problem, criteria]
+  - id: usual-way
+    worker: usual-way@1.0.0
+    contextPolicy:
+      mode: none
+      params:
+        inputs: [problem, criteria]
+  - id: rethink
+    worker: rethink@1.0.0
+    contextPolicy:
+      mode: none
+      params:
+        inputs: [problem, criteria]
+
+  - id: decide
+    worker: decide@1.0.0
+    contextPolicy:
+      mode: parent-only
+      params:
+        inputs: [problem, criteria]
+
+  - id: save-decision
+    revise: decide
+    tool:
+      toolName: filesystem
+      input:
+        op: write
+        path: "${decide.file}"
+        content: "${decide.text}"
+
+edges:
+  - { from: smallest-change, to: decide }
+  - { from: usual-way, to: decide }
+  - { from: rethink, to: decide }
+  - { from: decide, to: save-decision }
+
+budget:
+  maxCostUsd: 0.10
+  maxTokens: 40000
+  maxDurationMs: 600000
+  maxRetriesPerNode: 2
