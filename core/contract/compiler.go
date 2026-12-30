@@ -9,8 +9,10 @@
 package contract
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/thettteus/workflow-execution-engine/core/domain"
@@ -72,10 +74,49 @@ func buildContext(items []policy.Item) string {
 	b.WriteString("Context (exactly the artifacts your policy admits):\n")
 	for _, it := range items {
 		fmt.Fprintf(&b, "\n--- from %q (%s) ---\n", it.FromNode, it.Type)
-		b.Write(it.Content)
+		b.Write(sendOnce(it.Content))
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// sendOnce leaves bodyJson out of a web response when body already says the same
+// value (REQ-CTXPOL-04). body stays because it is the exact text: a step that
+// corrects a file needs its formatting. The stored output does not change.
+func sendOnce(content []byte) []byte {
+	if !bytes.Contains(content, []byte(`"bodyJson"`)) {
+		return content
+	}
+	var output map[string]json.RawMessage
+	var body string
+	if json.Unmarshal(content, &output) != nil || json.Unmarshal(output["body"], &body) != nil {
+		return content
+	}
+	text, ok := decode([]byte(body))
+	parsed, parsedOK := decode(output["bodyJson"])
+	if !ok || !parsedOK || !reflect.DeepEqual(text, parsed) {
+		return content
+	}
+	delete(output, "bodyJson")
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(output) != nil {
+		return content
+	}
+	return bytes.TrimSpace(out.Bytes())
+}
+
+// decode reads one JSON value and keeps its numbers exact.
+func decode(raw []byte) (any, bool) {
+	if !json.Valid(raw) {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	err := dec.Decode(&v)
+	return v, err == nil
 }
 
 func writeBullets(b *strings.Builder, heading string, items []string) {

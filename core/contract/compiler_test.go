@@ -87,3 +87,30 @@ func TestCompileExcludesWorkerDescription(t *testing.T) {
 		}
 	}
 }
+
+// TestCompileSendsAWebResponseOnce is REQ-CTXPOL-04: the http tool stores a JSON
+// response as text and as a parsed value, and the model gets the text alone.
+func TestCompileSendsAWebResponseOnce(t *testing.T) {
+	cases := map[string]struct{ stored, want string }{
+		"the same value":          {`{"body":"{\n  \"n\": 12345678901234567890, \"t\": \"a<b\"\n}","bodyJson":{"n":12345678901234567890,"t":"a<b"},"status":200}`, `{"body":"{\n  \"n\": 12345678901234567890, \"t\": \"a<b\"\n}","status":200}`},
+		"a list":                  {`{"body":"[1, 2]","bodyJson":[1,2],"status":200}`, `{"body":"[1, 2]","status":200}`},
+		"a different value":       {`{"body":"{\"n\":1}","bodyJson":{"n":2}}`, `{"body":"{\"n\":1}","bodyJson":{"n":2}}`},
+		"body is not JSON":        {`{"body":"hello","bodyJson":{"n":2}}`, `{"body":"hello","bodyJson":{"n":2}}`},
+		"text after the value":    {`{"body":"[1] [2]","bodyJson":[1]}`, `{"body":"[1] [2]","bodyJson":[1]}`},
+		"a request, with no body": {`{"bodyJson":{"n":2}}`, `{"bodyJson":{"n":2}}`},
+		"not an object":           {`says bodyJson`, `says bodyJson`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			item := policy.Item{FromNode: "fetch", Type: domain.ArtifactJSON, Content: []byte(c.stored)}
+			msgs := contract.Compile(domain.Worker{}, []policy.Item{item}, "")
+			_, got, _ := strings.Cut(msgs[1].Content, "---\n")
+			if strings.TrimSpace(got) != c.want {
+				t.Errorf("the model got %s, want %s", got, c.want)
+			}
+			if string(item.Content) != c.stored {
+				t.Error("the stored output changed")
+			}
+		})
+	}
+}
