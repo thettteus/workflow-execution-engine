@@ -1,0 +1,60 @@
+# Looks for security flaws in an API without sending it a single request: it
+# reads the description of the API and requests somebody recorded.
+#
+# read-api, read-requests -> check-access, check-data (in parallel)
+#                         -> verify -> report
+#
+# One step looks at who gets in and another at what goes in and out, because a
+# narrow question gets a better answer. A third one did not write the findings
+# and looks for the evidence of each of them.
+id: api-security-review
+version: 1.0.0
+inputs:
+  - name: api
+    default: openapi.yaml
+    description: The file that describes the API (OpenAPI, or any text)
+  - name: requests
+    default: requests.md
+    description: The file with recorded requests and answers, with no real key or personal data
+nodes:
+  - id: read-api
+    tool:
+      toolName: filesystem
+      input: { op: read, path: "${input:api}" }
+
+  - id: read-requests
+    tool:
+      toolName: filesystem
+      input: { op: read, path: "${input:requests}" }
+
+  - id: check-access
+    worker: check-access@1.0.0
+
+  - id: check-data
+    worker: check-data@1.0.0
+
+  - id: verify
+    worker: verify-findings@1.0.0
+
+  - id: report
+    worker: security-report@1.0.0
+
+edges:
+  - { from: read-api, to: check-access }
+  - { from: read-requests, to: check-access }
+  - { from: read-api, to: check-data }
+  - { from: read-requests, to: check-data }
+  - { from: read-api, to: verify }
+  - { from: read-requests, to: verify }
+  - { from: check-access, to: verify }
+  - { from: check-data, to: verify }
+  # With nothing confirmed there is nothing to write, and the run ends here.
+  - from: verify
+    to: report
+    condition: { path: verdict, op: eq, value: flaws-found }
+
+budget:
+  maxCostUsd: 0.10
+  maxTokens: 80000
+  maxDurationMs: 600000
+  maxRetriesPerNode: 2
