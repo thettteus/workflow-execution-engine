@@ -31,7 +31,7 @@ func chain(ids ...string) *domain.Workflow {
 }
 
 func workers(objective string) map[string]domain.Worker {
-	return map[string]domain.Worker{"w@1.0.0": {ID: "w", Version: "1.0.0", Objective: objective}}
+	return map[string]domain.Worker{"w@1.0.0": {ID: "w", Version: "1.0.0", Objective: objective, Model: domain.ModelConfig{Provider: "p", Model: "m"}}}
 }
 
 // A step test runs exactly one step and records where the other outputs came

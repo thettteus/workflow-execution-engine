@@ -3,7 +3,7 @@ import { useState } from 'react'
 
 import { assistantOnStep, useAssistant } from '../assistantStore'
 import type { CanvasNode } from '../core/graph'
-import type { ModelConfig } from '../core/model'
+import type { ModelRef } from '../core/model'
 import { duration } from '../core/chartData'
 import { errorParts, tookMs, type NodeStatus } from '../core/live'
 import { workflowLabel } from '../core/labels'
@@ -15,6 +15,9 @@ import { describeStep, stepLook } from '../core/steps'
 import {
   groupModelFamilies,
   isSmallModel,
+  modelOf,
+  refOf,
+  shortName,
   useProviderModels,
   useLocalModels,
   useWorkflowModel,
@@ -100,8 +103,12 @@ export function WorkflowNode({
   const declared = worker && worker.model
   const purpose = worker?.description || worker?.objective
   const preference = useWorkflowModel()
-  const actual = isWatching && live.state === 'running' ? requested : undefined
-  const effective = actual ?? preference ?? declared
+  // The model that the step names, when no choice for the next run replaces it.
+  const named = declared && modelOf(refOf(declared))
+  const own = preference && !preference.keepStepModels ? null : named
+  const running = isWatching && live.state === 'running' ? requested : undefined
+  const actual = running?.keepStepModels && named ? named : running
+  const effective = actual ?? own ?? preference
   const target = ai ? purpose : (action.needs ?? action.target)
   // A small card says what went wrong where it said what the step is for.
   const problem = data.compact ? wrong?.what : undefined
@@ -159,25 +166,21 @@ export function WorkflowNode({
               aria-label={`Model for step ${id}`}
             >
               <span className="sr-only">{label}</span>
-              {!actual && !preference && declared?.model && node.worker ? (
-                <StepModelPicker
-                  stepId={id}
-                  workerRef={node.worker}
-                  model={declared}
-                />
+              {!actual && own && node.worker ? (
+                <StepModelPicker stepId={id} workerRef={node.worker} model={own} />
               ) : effective?.model ? (
                 <div
                   className="step-card-model-name"
                   title={`${actual ? 'Model in this run' : 'Model for the next run'}: ${effective.provider} · ${effective.model}`}
                 >
-                  {effective.model}
+                  {shortName(effective.model)}
                 </div>
               ) : (
                 <span className="token-muted">
-                  {declared === undefined ? 'Resolving model…' : 'Choose a model'}
+                  {declared === undefined ? 'Resolving model…' : 'Model chosen in Run'}
                 </span>
               )}
-              {(actual || preference) && (
+              {(actual || (preference && !own)) && (
                 <span className="step-card-scope">
                   {actual ? 'this run' : 'next run'}
                 </span>
@@ -323,7 +326,7 @@ function StepModelPicker({
 }: {
   stepId: string
   workerRef: string
-  model: ModelConfig
+  model: ModelRef
 }) {
   const server = useLive((s) => s.serverUrl)
   const documentId = useWorkspace((s) => s.activeDocumentId)

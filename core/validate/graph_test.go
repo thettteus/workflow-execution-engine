@@ -163,6 +163,27 @@ func TestGraphRejectsUndeclaredInputRef(t *testing.T) {
 	}
 }
 
+// TestGraphChecksInputsAnAIStepReads: REQ-INPUT-06, the names in a step's
+// contextPolicy are declared inputs.
+func TestGraphChecksInputsAnAIStepReads(t *testing.T) {
+	wf := &domain.Workflow{
+		ID: "inputs", Version: "1.0.0",
+		Inputs: []domain.InputDecl{{Name: "question", Required: true}},
+		Nodes: []domain.Node{{ID: "ask", Worker: "ask@1.0.0", ContextPolicy: &domain.ContextPolicy{
+			Mode: domain.ContextParentOnly, Params: &domain.ContextPolicyParams{Inputs: []string{"question"}},
+		}}},
+		Edges:  []domain.Edge{},
+		Budget: domain.Budget{MaxCostUSD: 1, MaxTokens: 1, MaxDurationMs: 1, MaxRetriesPerNode: 1},
+	}
+	if err := validate.Graph(wf, nil); err != nil {
+		t.Errorf("a declared input should pass: %v", err)
+	}
+	wf.Inputs[0].Name = "topic"
+	if err := validate.Graph(wf, nil); err == nil || !strings.Contains(err.Error(), "/nodes/0/contextPolicy/params/inputs/0") {
+		t.Errorf("expected the undeclared input to be reported at its place, got: %v", err)
+	}
+}
+
 func TestGraphAcceptsDeclaredInputRef(t *testing.T) {
 	wf := &domain.Workflow{
 		ID: "inputs", Version: "1.0.0",

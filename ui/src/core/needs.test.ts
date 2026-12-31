@@ -43,6 +43,20 @@ describe('needsOf (REQ-UI-62)', () => {
     expect(models).toMatchObject([{ name: 'local', models: ['m'], fallbacks: [] }])
   })
 
+  it('needs both when the run keeps the models that steps name (REQ-MODEL-07)', () => {
+    const plain = { model: {} } as Worker
+    const models = needsOf(
+      [...nodes, { id: 'write', worker: 'w@1.0.0' }],
+      (ref) => (ref === 'w@1.0.0' ? plain : worker),
+      { model: { provider: 'local', model: 'm', keepStepModels: true } },
+    ).filter((n) => n.kind === 'model')
+    expect(models).toMatchObject([
+      { name: 'openai', steps: ['review'] },
+      { name: 'anthropic', steps: ['review'] },
+      { name: 'local', models: ['m'], steps: ['write'] },
+    ])
+  })
+
   it('says nothing about a site or a rule it does not know', () => {
     const found = list({})
     expect(found.some((n) => n.name === 'ci.test')).toBe(false)

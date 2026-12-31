@@ -194,12 +194,13 @@ describe('EvalRuns', () => {
       name: 'MLX, on this computer',
     })
     expect(within(local).getByText(/Free/)).toBeInTheDocument()
-    const openai = screen.getByRole('group', { name: 'OpenAI' })
+    // Each list arrives by itself.
+    const openai = await screen.findByRole('group', { name: 'OpenAI' })
     expect(
-      within(openai).getByText(/Uses the key in MY_OPENAI_KEY/),
+      await within(openai).findByText(/Uses the key in MY_OPENAI_KEY/),
     ).toBeInTheDocument()
     expect(
-      within(openai).getByRole('checkbox', { name: 'gpt-4o-mini' }),
+      await within(openai).findByRole('checkbox', { name: 'gpt-4o-mini' }),
     ).toBeInTheDocument()
     // The reference is not offered as a candidate.
     expect(

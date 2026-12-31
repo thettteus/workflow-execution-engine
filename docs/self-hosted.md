@@ -39,7 +39,8 @@ wee serve --addr 127.0.0.1:7676 --workspace .workflow --dir . --templates exampl
 Run a read-only template from the CLI:
 
 ```sh
-wee run examples/refactor-plan/workflow.yaml --input goal="summarize the project" --workspace .workflow
+wee run examples/refactor-plan/workflow.yaml --input goal="summarize the project" \
+  --model provider:model --workspace .workflow
 wee inspect <execution-id> --workspace .workflow
 wee replay <execution-id> --workspace .workflow
 ```

@@ -9,7 +9,7 @@
 # workflow is gallery-eligible immediately (WriteCapable == false,
 # core/registry.DeriveTemplateFacts) — no M2.5 approval-gate wait.
 id: release-notes
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: patchUrl
     required: true
@@ -26,7 +26,7 @@ nodes:
           Accept: text/plain
 
   - id: notes
-    worker: notes@1.0.0
+    worker: notes@1.0.1
 
 edges:
   - { from: fetch-patch, to: notes }

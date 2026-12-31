@@ -1,5 +1,5 @@
 id: architect
-version: 1.0.0
+version: 1.0.1
 objective: Given a scoped PRD (problem, goals, non-goals, success metrics), propose a technical approach — major components and the risks the approach itself introduces.
 constraints:
   - Only propose components needed to satisfy the stated goals — nothing for non-goals.
@@ -31,7 +31,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 200 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0.2

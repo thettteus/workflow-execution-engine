@@ -1,7 +1,7 @@
 # ADR 0028: The Phase 1 non-goals end, and each limit gets a reason
 
-- **Status:** Proposed
-- **Date:** 2026-12-25
+- **Status:** Accepted
+- **Date:** 2026-12-25 (accepted by the project owner 2026-12-29)
 
 ## Context
 

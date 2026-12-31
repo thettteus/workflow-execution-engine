@@ -10,6 +10,7 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/diagnostic"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/model"
+	"github.com/thettteus/workflow-execution-engine/core/policy"
 )
 
 // NodeInput is one upstream artifact made available to a node, carried by an
@@ -74,6 +75,9 @@ type NodeResult struct {
 	Hash          string // set by the engine, not the executor
 	Validated     bool
 	ContextHashes []string
+	// InputsRead holds the workflow inputs an AI step read (REQ-INPUT-06). The
+	// engine stores them, so each admitted hash can be opened later.
+	InputsRead []policy.Item
 	// Continued marks an answer cut at its output limit and finished by one more
 	// call (REQ-BUDGET-05).
 	Continued bool
@@ -308,6 +312,11 @@ func (s *Scheduler) executeNode(
 	res.Tokens += failedTokens
 
 	hash, err := s.store.Put(res.Content)
+	for _, in := range res.InputsRead {
+		if err == nil {
+			_, err = s.store.Put(in.Content)
+		}
+	}
 	if err != nil {
 		wrapped := fmt.Errorf("store node %q artifact: %w", logicalID, err)
 		wrapped = diagnostic.Wrap(wrapped, diagnostic.KindArtifact, "artifact_store_failed", logicalID, "artifact.put", "artifact could not be persisted", "reduce output size or check workspace storage permissions")

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  whatItReads,
   asksFirst,
   describeStep,
   joinCommand,
@@ -13,6 +14,13 @@ import {
 } from './steps'
 
 describe('steps', () => {
+  it('names the inputs a step reads before the results', () => {
+    const policy = { mode: 'parent-only', params: { inputs: ['question'] } }
+    expect(whatItReads(policy, ['find-passages'])).toBe('Question, Find Passages')
+    expect(whatItReads(policy, [])).toBe('Question')
+    expect(whatItReads({ mode: 'none' }, ['find-passages'])).toBe('Nothing')
+  })
+
   it('knows which steps ask a person before they act (REQ-UI-69)', () => {
     const asks = (toolName: string, input: Record<string, unknown>) =>
       asksFirst({ id: 's', tool: { toolName, input } })
@@ -22,6 +30,7 @@ describe('steps', () => {
     expect(asks('git', { op: 'branch', name: 'fix' })).toBe(true)
     expect(asks('http', { method: 'POST' })).toBe(true)
     expect(asks('filesystem', { op: 'read' })).toBe(false)
+    expect(asks('filesystem', { op: 'search' })).toBe(false)
     expect(asks('git', { op: 'diff' })).toBe(false)
     expect(asks('git', { op: 'branch' })).toBe(false)
     expect(asks('http', { method: 'GET' })).toBe(false)
@@ -42,6 +51,12 @@ describe('steps', () => {
       exact: false,
     })
     expect(say('filesystem', { op: 'list', path: '.' }).target).toBe('The workspace folder')
+    expect(say('filesystem', { op: 'search', path: 'docs', query: 'limit' })).toMatchObject({
+      action: 'Search documents', target: 'docs', needs: undefined,
+    })
+    expect(say('filesystem', { op: 'contents', path: 'docs' })).toMatchObject({ action: 'List pages and headings', target: 'docs' })
+    expect(say('filesystem', { op: 'search', path: 'docs', query: ['', '${pick.lines}'] }).needs).toBeUndefined()
+    expect(say('filesystem', { op: 'search', path: 'docs', query: [''] }).needs).toBe('Type the words to find')
     expect(say('terminal', { command: 'npm', args: ['test'] })).toMatchObject({ action: 'Run a command', target: 'npm test' })
     expect(say('http', { method: 'POST', url: 'https://api.test/x' })).toMatchObject({ action: 'Send to a URL', target: 'api.test/x' })
     expect(say('git', { op: 'commit' }).needs).toBe('Write the message')
@@ -52,7 +67,7 @@ describe('steps', () => {
     // Only an AI step, or an action with nothing left to fill in, starts ready.
     const waiting = stepActions.filter((a) => a.tool && describeStep({ id: a.id, tool: a.tool }).needs)
     expect(waiting.map((a) => a.id)).toEqual([
-      'read-file', 'write-file', 'run-command', 'get-url', 'send-to-url', 'git-add', 'git-commit',
+      'read-file', 'search-documents', 'write-file', 'run-command', 'get-url', 'send-to-url', 'git-add', 'git-commit',
     ])
   })
 
@@ -93,6 +108,8 @@ describe('steps', () => {
     expect(readReference('${env:TOKEN:-}')).toBe('environment variable TOKEN')
     expect(readReference('see ${read.content}')).toBeNull()
     expect(outputsOf({ id: 'r', tool: { toolName: 'filesystem', input: { op: 'read' } } })).toEqual(['content'])
+    for (const op of ['contents', 'search'])
+      expect(outputsOf({ id: 's', tool: { toolName: 'filesystem', input: { op } } })).toEqual(['content', 'matches'])
   })
 
   it('renames a step in the references of other steps', () => {

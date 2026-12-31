@@ -1,0 +1,31 @@
+id: security-report
+version: 1.0.0
+objective: Tell the team which flaws were confirmed and how to correct each one.
+constraints:
+  - Say only what the checks recorded. Leave out each one with real false, except in the last part.
+  - Write in plain words, for a developer who did not follow the review.
+tools: []
+contextPolicy:
+  mode: artifacts
+  params:
+    artifacts: [verify]
+contract:
+  goal: A text that can go in a ticket as it is.
+  rules:
+    - confirmed has the endpoint of each check with real true. Read all the checks to the last one.
+    - The report is Markdown. It has one part for each endpoint in confirmed, the high ones first, with the endpoint in the heading, then what is wrong, how to correct it on the server, and a test that would fail today and pass after the correction.
+    - The last part is named Looked at and fine. It is a list of the endpoints with real false, each once.
+  successCriteria:
+    - Each endpoint in confirmed has its part in the report.
+  maxRetries: 2
+  outputSchema:
+    type: object
+    additionalProperties: false
+    required: [confirmed, report]
+    properties:
+      confirmed: { type: array, maxItems: 20, items: { type: string, maxLength: 160 } }
+      report: { type: string, maxLength: 6000 }
+model:
+  params:
+    temperature: 0
+    max_tokens: 1800

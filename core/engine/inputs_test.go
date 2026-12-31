@@ -55,6 +55,15 @@ func TestRunUsesDefaultWhenInputNotSupplied(t *testing.T) {
 	}
 }
 
+// TestAnOptionalInputWithoutAValueIsEmpty verifies REQ-INPUT-02: left out of the
+// command is the same as left empty in the form.
+func TestAnOptionalInputWithoutAValueIsEmpty(t *testing.T) {
+	got, err := engine.ResolveWorkflowInputs([]domain.InputDecl{{Name: "embedding"}}, nil)
+	if value, ok := got["embedding"]; err != nil || !ok || value != "" {
+		t.Errorf("inputs = %v (%v), want an empty embedding", got, err)
+	}
+}
+
 // TestRunSuppliedInputOverridesDefault confirms a caller-supplied value wins
 // over a declared Default.
 func TestRunSuppliedInputOverridesDefault(t *testing.T) {

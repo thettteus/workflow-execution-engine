@@ -29,6 +29,7 @@ type runFlags struct {
 	inputs                        map[string]string
 	allowMutationsWithoutApproval bool
 	model                         string
+	keepStepModels                bool
 }
 
 // newRunCmd implements `wee run <workflow.yaml>` (REQ-CLI-01/03/04). It assembles
@@ -63,6 +64,7 @@ func newRunCmd() *cobra.Command {
 	fl.StringToStringVarP(&f.inputs, "input", "i", nil, "workflow input KEY=VALUE (repeatable)")
 	fl.BoolVar(&f.allowMutationsWithoutApproval, "allow-mutations-without-approval", false, "explicitly allow mutating tool calls without approval checkpoints")
 	fl.StringVar(&f.model, "model", "", "use one model for all AI steps (provider:model). See wee models for local options")
+	fl.BoolVar(&f.keepStepModels, "keep-step-models", false, "with --model: an AI step that names its own model keeps it")
 	return cmd
 }
 
@@ -72,9 +74,15 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 		return coded(ExitValidation, err)
 	}
 
-	override, err := parseModelFlag(f.model)
+	named, err := parseModelFlag(f.model)
 	if err != nil {
 		return coded(ExitValidation, err)
+	}
+	var override *domain.RunModel
+	if named != nil {
+		override = &domain.RunModel{Provider: named.Provider, Model: named.Model, KeepStepModels: f.keepStepModels}
+	} else if f.keepStepModels {
+		return coded(ExitValidation, errors.New("--keep-step-models needs --model, the model of the other steps"))
 	}
 	set, _ := settings.New(f.workspace).Load()
 	cfg := providerConfig(set)
@@ -82,7 +90,13 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 	if os.Getenv(runner.RootEnv) != "" {
 		root = "" // what the person set for this command wins over Settings
 	}
-	asm, err := runner.LoadWithModel(path, f.workspace, providers.Configured(cfg), override, root)
+	load := func(m *domain.RunModel) (*runner.Assembly, error) {
+		return runner.LoadWithModel(path, f.workspace, providers.Configured(cfg), m, root)
+	}
+	asm, err := load(override)
+	if err == nil && f.resume != "" && override == nil {
+		asm, err = withModelOf(asm, f.resume, load)
+	}
 	if err != nil {
 		return coded(ExitValidation, err)
 	}
@@ -92,8 +106,17 @@ func runRun(cmd *cobra.Command, path string, f runFlags) error {
 	}
 
 	if f.resume == "" {
+		if steps := engine.WithoutModel(asm.Workflow, asm.Workers()); len(steps) > 0 {
+			return coded(ExitValidation, chooseModel(steps, providers.DiscoverLocal(cmd.Context())))
+		}
 		if err := providers.CheckLocalModels(cmd.Context(), cfg, asm.Workers()); err != nil {
 			return coded(ExitValidation, err)
+		}
+		// A missing input is said by the engine, which looks at every input.
+		if inputs, err := engine.ResolveWorkflowInputs(asm.Workflow.Inputs, f.inputs); err == nil {
+			if err := runner.CheckSearchModels(cmd.Context(), asm.Workflow, inputs); err != nil {
+				return coded(ExitValidation, err)
+			}
 		}
 	}
 
@@ -190,7 +213,7 @@ func exitForRun(res *engine.Result, err error) error {
 		return coded(ExitBudget, err)
 	case errors.Is(err, engine.ErrCancelled) || errors.Is(err, context.Canceled):
 		return coded(ExitCancelled, err)
-	case errors.Is(err, engine.ErrMissingInput):
+	case errors.Is(err, engine.ErrMissingInput), errors.Is(err, engine.ErrMissingModel):
 		// Same class as a schema/graph validation failure: a malformed
 		// invocation caught before any node dispatched, not a run outcome.
 		return coded(ExitValidation, err)
@@ -237,6 +260,43 @@ func parseModelFlag(v string) (*domain.ModelConfig, error) {
 		return nil, fmt.Errorf("--model wants provider:model, for example local:qwen3:4b")
 	}
 	return &domain.ModelConfig{Provider: provider, Model: id}, nil
+}
+
+// chooseModel says how to choose the model that the steps do not name, with the
+// models that are running now (ADR 0036).
+func chooseModel(steps []string, servers []providers.LocalServer) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%v: %s", engine.ErrMissingModel, strings.Join(steps, ", "))
+	b.WriteString("\n\nAdd one of these to the command:\n")
+	for _, server := range servers {
+		for _, m := range server.Models {
+			fmt.Fprintf(&b, "  --model %s:%s\n", server.ID, m)
+		}
+	}
+	for _, hosted := range []struct{ id, env string }{{"openai", "OPENAI_API_KEY"}, {"anthropic", "ANTHROPIC_API_KEY"}} {
+		state := "is not set"
+		if os.Getenv(hosted.env) != "" {
+			state = "is set"
+		}
+		fmt.Fprintf(&b, "  --model %s:<model>   (%s %s)\n", hosted.id, hosted.env, state)
+	}
+	b.WriteString("\nwee models lists the models of the servers on this computer.")
+	return errors.New(b.String())
+}
+
+// withModelOf assembles the run execID again with the model that was chosen for
+// it, when the workflow still has steps that name none.
+func withModelOf(asm *runner.Assembly, execID string, load func(*domain.RunModel) (*runner.Assembly, error)) (*runner.Assembly, error) {
+	var snap engine.Snapshot
+	if err := asm.Log.ReadSnapshot(execID, &snap); err != nil {
+		return asm, nil // the engine reports an unknown execution itself
+	}
+	for ref, w := range asm.Workers() {
+		if pinned := snap.Workers[ref].Model; w.Model.Model == "" && pinned.Model != "" {
+			return load(&domain.RunModel{Provider: pinned.Provider, Model: pinned.Model, KeepStepModels: true})
+		}
+	}
+	return asm, nil
 }
 
 // sameModels refuses a resume without --model that would call different

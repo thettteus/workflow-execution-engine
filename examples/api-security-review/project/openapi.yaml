@@ -1,0 +1,68 @@
+openapi: 3.0.3
+info:
+  title: Tidepost API
+  version: "2.4"
+  description: >
+    Tidepost tells the customers of a shop where their parcels are. Each shop is
+    an account. An account must see and change only its own data, and only the
+    plan it pays for.
+servers:
+  - url: https://api.tidepost.example/v2
+security:
+  - accountKey: []
+components:
+  securitySchemes:
+    accountKey:
+      type: http
+      scheme: bearer
+      description: The key of one account.
+paths:
+  /status:
+    get:
+      summary: Says if the service is up. Public, for the status page.
+      security: []
+      responses:
+        "200": { description: "{ up: boolean }" }
+  /parcels:
+    get:
+      summary: Lists the parcels of the account of the key.
+      parameters:
+        - { name: carrier, in: query, schema: { type: string } }
+      responses:
+        "200": { description: A list of parcels. }
+        "400": { description: The carrier is not known. }
+  /parcels/{parcelId}:
+    get:
+      summary: Gives one parcel, with the name and the address of the person who receives it.
+      parameters:
+        - { name: parcelId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: The parcel. }
+        "404": { description: There is no such parcel. }
+  /webhooks/{webhookId}:
+    get:
+      summary: Gives one webhook of the account of the key.
+      parameters:
+        - { name: webhookId, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200": { description: The webhook. }
+        "404": { description: There is no such webhook in this account. }
+  /account:
+    patch:
+      summary: Changes the name and the email of the account of the key.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                email: { type: string }
+      responses:
+        "200": { description: The account as it is now. }
+  /internal/accounts:
+    get:
+      summary: Lists every account, for the support team of Tidepost.
+      security: []
+      responses:
+        "200": { description: A list of accounts. }

@@ -27,7 +27,7 @@ type stepTest struct {
 	asm   *Assembly
 	wf    *domain.Workflow
 	test  *engine.StepTest
-	model *domain.ModelConfig
+	model *domain.RunModel
 	in    map[string]string
 	path  string // of the saved workflow
 }
@@ -97,7 +97,7 @@ func (s *Server) prepareStepTest(w http.ResponseWriter, r *http.Request) (*stepT
 	t := &stepTest{path: e.Path}
 	saved := map[string]string{}
 	if e.RunSetup != nil {
-		t.model, saved = e.RunSetup.Model.config(), e.RunSetup.Inputs
+		t.model, saved = tidy(e.RunSetup.Model), e.RunSetup.Inputs
 	}
 	if t.asm, err = s.assembleRun(t.path, t.model); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)

@@ -96,7 +96,7 @@ function WholeStep({ node, worker, edges }: { node: Node; worker: Worker; edges:
     [
       'Model',
       [
-        `${model.model} (${model.provider})`,
+        model.model ? `${model.model} (${model.provider})` : 'chosen in Run',
         ...(model.cascade ?? []).map((next) => next.model),
       ].join(', then '),
     ],

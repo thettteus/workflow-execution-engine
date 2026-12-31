@@ -90,14 +90,12 @@ describe('Toolbar', () => {
     render(<Toolbar tabs="tabs" onOpenTemplates={() => {}} onOpenSettings={() => {}} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    await screen.findByRole('option', { name: 'qwen3:4b' })
-    const choice = JSON.stringify(['local-ollama', 'qwen3:4b'])
-    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: choice } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'qwen3:4b' }))
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Run' }))
     await waitFor(() => expect(run).toHaveBeenCalledWith('wf.yaml', ['review'], {}, { provider: 'local-ollama', model: 'qwen3:4b' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     fireEvent.click(screen.getByRole('button', { name: 'Run' }))
-    expect(screen.getByRole('combobox', { name: 'Model' })).toHaveValue(choice)
+    expect(await screen.findByRole('radio', { name: 'qwen3:4b' })).toBeChecked()
   })
 
   it('keeps Run in view and the file actions in one menu (REQ-UI-45)', () => {

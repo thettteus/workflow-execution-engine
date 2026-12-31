@@ -21,13 +21,13 @@ package, with filled-in help text.
   `cmd.TestRunStarterExecutesInBackground`, `cmd.TestBackupCreateRestoreRoundTrip`,
   `cmd.TestBackupRestoreRefusesNonEmptyWithoutForce`, `cmd.TestCLICommandRunsZeroConfigExperience`.
 
-### REQ-CLI-02 — Zero-config first run
-`wee init && wee run examples/hello.yaml` shall work with only the default provider's key in the
-environment (`OPENAI_API_KEY`; `ANTHROPIC_API_KEY` if the workflow selects Anthropic; none for a keyless
-self-hosted endpoint per REQ-MODEL-04) — no other configuration.
-- **Delivered by:** M1.9. `wee init` scaffolds the hello workflow + its Worker; a run needs only the key.
-  **Verified by:** `cmd.TestInitScaffoldsRunnableExample` (init's output validates); the model call itself
-  needs a live key, so an end-to-end paid run is a manual/CI check, not a unit test.
+### REQ-CLI-02 — First run without configuration
+`wee init`, then `wee run examples/hello.yaml --model provider:model`, shall work with no other configuration: a model on
+the person's computer needs no key, and a hosted one needs only the key of its provider in the environment. The example
+shall name no model. Without `--model`, the run shall not start and shall list the models that can be called now
+(REQ-MODEL-09).
+- **Delivered by:** M1.9; without a named model in M2.27. **Verified by:** `cmd.TestInitScaffoldsRunnableExample`,
+  `cmd.TestRunAsksForTheModelThatNoStepNames`. The model call itself needs a model, so a run to the end is a manual check.
 
 ### REQ-CLI-03 — Dual output: human and machine
 `wee run` shall render live per-node status (spinner→check, running cost, cache badges) for humans, and

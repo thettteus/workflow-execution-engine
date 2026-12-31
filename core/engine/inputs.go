@@ -18,7 +18,8 @@ var ErrMissingInput = errors.New("engine: missing required workflow input")
 // ResolveWorkflowInputs merges a Workflow's declared Inputs with the values a
 // caller supplied for this run: supplied values win, a declared Default fills
 // the gap otherwise, and a Required declaration satisfied by neither is a
-// fatal, pre-dispatch error. Supplied keys the Workflow never declared pass
+// fatal, pre-dispatch error. An optional one with no value is an empty text.
+// Supplied keys the Workflow never declared pass
 // through unused — harmless, the same way an unread OS environment variable
 // is harmless.
 func ResolveWorkflowInputs(decls []domain.InputDecl, supplied map[string]string) (map[string]string, error) {
@@ -37,7 +38,9 @@ func ResolveWorkflowInputs(decls []domain.InputDecl, supplied map[string]string)
 		}
 		if d.Required {
 			missing = append(missing, d.Name)
+			continue
 		}
+		resolved[d.Name] = "" // left out is the same as left empty in Run
 	}
 	if len(missing) > 0 {
 		sort.Strings(missing)

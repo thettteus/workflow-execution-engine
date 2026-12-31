@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -187,6 +188,10 @@ func TestRedactBytesAndString(t *testing.T) {
 		if got := redactBytes([]byte(`{"bodyBase64":"`+binary+`"}`), secrets); !strings.Contains(string(got), "${env:") {
 			t.Errorf("a secret after %q stays readable in base64: %s", before, got)
 		}
+	}
+	noted := redactPayload(map[string]any{"record": json.RawMessage(`{"search":{"place":"sk-super-secret.md"}}`)}, secrets)
+	if got := string(noted["record"].(json.RawMessage)); strings.Contains(got, "sk-super-secret") {
+		t.Errorf("a secret stays readable in the record of a call: %s", got)
 	}
 	s := redactString("request failed: token sk-super-secret rejected", secrets)
 	if s != "request failed: token ${env:WEE_TEST_TOKEN} rejected" {

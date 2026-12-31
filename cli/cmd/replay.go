@@ -7,8 +7,11 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/thettteus/workflow-execution-engine/cli/internal/runner"
+	"github.com/thettteus/workflow-execution-engine/core/domain"
 	"github.com/thettteus/workflow-execution-engine/core/eventlog"
+	"github.com/thettteus/workflow-execution-engine/core/model/providers"
 	"github.com/thettteus/workflow-execution-engine/core/replay"
+	"github.com/thettteus/workflow-execution-engine/core/settings"
 	"github.com/thettteus/workflow-execution-engine/core/store"
 )
 
@@ -81,7 +84,14 @@ func runReplayExecute(cmd *cobra.Command, execID string, f replayFlags) error {
 
 	// Assemble an engine over the same workspace (so the shared cache/store make
 	// unchanged nodes free) using the Workers beside --workflow.
-	asm, err := runner.Load(f.workflow, f.workspace)
+	set, _ := settings.New(f.workspace).Load()
+	load := func(m *domain.RunModel) (*runner.Assembly, error) {
+		return runner.LoadWithModel(f.workflow, f.workspace, providers.Configured(providerConfig(set)), m, "")
+	}
+	asm, err := load(nil)
+	if err == nil {
+		asm, err = withModelOf(asm, execID, load)
+	}
 	if err != nil {
 		return coded(ExitValidation, err)
 	}

@@ -46,7 +46,7 @@ conditional edge (REQ-RUNTIME-02). A mutating verifier workflow shall enter the 
 after REQ-RUNTIME-07 and REQ-UI-06 are delivered.
 - **Rationale:** PRIN-08 — verification is a graph shape, not a hope; composes from existing primitives.
 - **Delivered by:** M1.14 (template), docs in M1.15. **Verified by:** `examples/bug-investigation` —
-  `verify-patch` (a distinct Worker, gpt-4o-mini) judges `patch` (the producer, gpt-4o) against objective
+  `verify-patch` (a distinct Worker) judges `patch` (the producer) against objective
   criteria, gating `apply-patch` via a conditional edge; locked in by
   `examples/examples_test.go`'s `TestBugInvestigationHasVerifierNode` (asserts the gate's `From` is the
   judge, not the producer). It remains a source example until the human-approval requirements land.

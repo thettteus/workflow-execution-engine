@@ -4,7 +4,7 @@
 # tools), so this renders in the Inspector's JSON tree view, not the
 # Markdown viewer — a real, disclosed Phase 1 limitation, not a bug here.
 id: prd
-version: 1.0.0
+version: 1.0.1
 objective: Synthesize research, scope, approach, and review verdict into one finished PRD document.
 constraints:
   - Include the reviewer's verdict and every open issue verbatim — never soften a request-changes into an approve.
@@ -30,7 +30,5 @@ contract:
       markdown:
         type: string
 model:
-  provider: openai
-  model: gpt-4o
   params:
     temperature: 0.1

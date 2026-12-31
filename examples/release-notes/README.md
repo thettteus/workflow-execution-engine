@@ -17,7 +17,8 @@ https://github.com/OWNER/REPO/commit/SHA.diff
 
 ```sh
 wee run examples/release-notes/workflow.yaml \
-  --input patchUrl=https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11.diff
+  --input patchUrl=https://github.com/octocat/Hello-World/commit/7fd1a60b01f91b314f59955a4e4d4e80d8edf11.diff \
+  --model provider:model
 ```
 
 A GitLab merge request's `.diff` URL, a Bitbucket pull request's diff
@@ -26,7 +27,8 @@ endpoint, or any hosted `.patch` file works the same way — add that host to
 pass its URL as `patchUrl`. The workflow itself carries no forge-specific
 knowledge; only the allowlist and the URL change.
 
-Only `OPENAI_API_KEY` is required. Budget is capped at $0.03 / 30k tokens / 90
+You choose the model, [local](../../docs/local-models.md) or hosted, with
+`--model provider:model` or in Run. Nothing else is required. Budget is capped at $0.03 / 30k tokens / 90
 seconds. Re-running against an unchanged `patchUrl` reuses the cached notes
 artifact for free; the HTTP fetch itself is not cached and always refreshes.
 This workflow never writes files, creates branches, or commits.

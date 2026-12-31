@@ -1,4 +1,4 @@
-import { workflowLabel } from './labels'
+import { inputLabel, workflowLabel } from './labels'
 import { nodeKind, type ContextPolicy, type Node as WFNode, type Worker } from './model'
 
 // Everything the editor says about a step in plain words: what kinds there
@@ -41,6 +41,24 @@ export const stepActions: StepAction[] = [
     icon: 'files',
     words: 'open load input filesystem',
     tool: files('read'),
+  },
+  {
+    id: 'search-documents',
+    label: 'Search documents',
+    hint: 'Find passages by words',
+    group: 'Files',
+    icon: 'files',
+    words: 'find query text folder markdown filesystem',
+    tool: files('search', '.'),
+  },
+  {
+    id: 'list-contents',
+    label: 'List pages and headings',
+    hint: 'The contents of a folder of documents',
+    group: 'Files',
+    icon: 'files',
+    words: 'table of contents outline sections markdown filesystem',
+    tool: files('contents', '.'),
   },
   {
     id: 'write-file',
@@ -224,7 +242,8 @@ export function describeStep(node: WFNode, inputs: Record<string, string> = {}):
   const folder = { ...about(''), target: workspaceFolder, exact: false }
   switch (toolName) {
     case 'filesystem':
-      if (op === 'list') return ['', '.'].includes(text(input.path)) ? folder : about(input.path)
+      if (op === 'search' && ![input.query].flat().some(text)) return { ...folder, needs: 'Type the words to find' }
+      if (op === 'list' || op === 'contents' || op === 'search') return ['', '.'].includes(text(input.path)) ? folder : about(input.path)
       return about(input.path, 'Choose the file')
     case 'terminal':
       return about(input.command && joinCommand(text(input.command), input.args), 'Type the command')
@@ -301,14 +320,22 @@ export function outputsOf(node: WFNode, worker?: Worker | null): string[] {
     return fields && typeof fields === 'object' ? Object.keys(fields) : []
   }
   const { toolName, input } = node.tool ?? { toolName: '', input: {} }
+  if (toolName === 'filesystem' && (input.op === 'contents' || input.op === 'search')) return ['content', 'matches']
   if (toolName === 'filesystem' && input.op !== 'read')
     return input.op === 'write' ? ['bytesWritten'] : ['entries']
   return tools[toolName]?.outputs ?? []
 }
 
-/** whatItReads names the results an AI step is given, of the steps connected
- *  before it. */
+/** whatItReads names what an AI step is given: the inputs of the run it reads,
+ *  and the results of the steps connected before it. */
 export function whatItReads(policy: ContextPolicy | undefined, before: string[]) {
+  const inputs = (policy?.params?.inputs ?? []).map(inputLabel)
+  const results = resultsItReads(policy, before)
+  if (inputs.length === 0) return results
+  return /^Nothing/.test(results) ? inputs.join(', ') : [...inputs, results].join(', ')
+}
+
+function resultsItReads(policy: ContextPolicy | undefined, before: string[]) {
   if (policy?.mode === 'none') return 'Nothing'
   const chosen = policy?.params?.artifacts
   const steps =

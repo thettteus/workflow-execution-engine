@@ -158,6 +158,41 @@ describe('TemplateGallery', () => {
     ).toBeInTheDocument()
   })
 
+  it('shows the complete workflows first, with the ones that ask for approval (REQ-UI-36)', async () => {
+    const template = (name: string, writeCapable: boolean): Template => ({
+      name,
+      workflowId: name,
+      version: '1.0.0',
+      nodeCount: 5,
+      tools: ['terminal'],
+      writeCapable,
+      expectedCostUsd: 0.1,
+      expectedDurationMs: 60000,
+      inputs: [],
+    })
+    useLive.setState({
+      templates: [
+        template('pr-review-autofix', true),
+        template('pr-review', false),
+        template('three-ways', true),
+        template('deep-research', false),
+      ],
+    })
+    render(<TemplateGallery open onOpenChange={() => {}} />)
+
+    const first = await screen.findByRole('region', { name: 'Complete workflows' })
+    expect(within(first).getAllByRole('heading', { level: 4 }).map((h) => h.textContent)).toEqual([
+      'Deep Research',
+      'Three Ways',
+    ])
+    expect(within(first).getAllByText('Approval required')).toHaveLength(1)
+    const starters = screen.getByRole('region', { name: 'Read-only starters' })
+    expect(within(starters).queryByText('Deep Research')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(screen.queryByText('Three Ways')).not.toBeInTheDocument()
+    expect(screen.getByText('PR Review Autofix')).toBeInTheDocument()
+  })
+
   it('shows a next step when no templates are configured (REQ-UI-20)', async () => {
     render(<TemplateGallery open onOpenChange={() => {}} />)
     expect(

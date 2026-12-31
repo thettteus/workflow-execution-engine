@@ -84,10 +84,14 @@ func emptyLists(w domain.Worker) domain.Worker {
 	return w
 }
 
-// CheckCascade enforces REQ-ROUTE-01: a cascade tier names a model and has no
+// CheckCascade enforces REQ-ROUTE-01: a cascade follows a model that the step
+// names, a tier names a model and has no
 // cascade of its own, and every tier must be reachable, so a cascade may not be
 // longer than the contract's retries (each contract retry advances one tier).
 func CheckCascade(w domain.Worker) error {
+	if len(w.Model.Cascade) > 0 && w.Model.Model == "" {
+		return fmt.Errorf("registry: worker %q: a cascade needs the model it starts from", w.ID)
+	}
 	for i, t := range w.Model.Cascade {
 		if t.Model == "" {
 			return fmt.Errorf("registry: worker %q: cascade tier %d names no model", w.ID, i+1)

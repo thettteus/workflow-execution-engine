@@ -168,7 +168,7 @@ func TestAuthoringHasNoAuthority(t *testing.T) {
 func TestRevisionShowsOnlyWhatChanged(t *testing.T) {
 	base := exampleBundle(t)
 	draft := exampleBundle(t)
-	draft.Workers[0].Model.Model = "gpt-4.1"
+	draft.Workers[0].Model.Provider, draft.Workers[0].Model.Model = "openai", "gpt-4.1"
 	raw, _ := json.Marshal(draft)
 
 	req := request(&script{replies: []string{string(raw)}}, "Use gpt-4.1 for the classifier.")
@@ -177,7 +177,7 @@ func TestRevisionShowsOnlyWhatChanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Changes) != 1 || res.Changes[0].Concern != ConcernModel || res.Changes[0].Target != "worker issue-classifier@0.1.0" {
+	if len(res.Changes) != 1 || res.Changes[0].Concern != ConcernModel || res.Changes[0].Target != "worker issue-classifier@0.1.0" || res.Changes[0].Detail != "chosen for each run → openai:gpt-4.1" {
 		t.Fatalf("changes = %+v", res.Changes)
 	}
 	if res.Provenance.BaseHash == "" {

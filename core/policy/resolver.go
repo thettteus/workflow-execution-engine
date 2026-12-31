@@ -13,6 +13,7 @@ package policy
 import (
 	"fmt"
 
+	"github.com/thettteus/workflow-execution-engine/core/canonical"
 	"github.com/thettteus/workflow-execution-engine/core/domain"
 )
 
@@ -66,6 +67,27 @@ func Resolve(p domain.ContextPolicy, available []Item) ([]Item, error) {
 	default:
 		return nil, fmt.Errorf("policy: unknown context mode %q", p.Mode)
 	}
+}
+
+// Inputs returns the Workflow inputs the policy names, in its order, as items
+// (REQ-INPUT-06). A named input with no value is an error: the Worker would
+// answer without what it was told to read.
+func Inputs(p domain.ContextPolicy, values map[string]string) ([]Item, error) {
+	if p.Params == nil {
+		return nil, nil
+	}
+	var out []Item
+	for _, name := range p.Params.Inputs {
+		value := values[name]
+		if value == "" {
+			return nil, fmt.Errorf("policy: workflow input %q has no value", name)
+		}
+		out = append(out, Item{
+			FromNode: "input:" + name, Type: domain.ArtifactMarkdown,
+			Hash: canonical.HashBytes([]byte(value)), Content: []byte(value),
+		})
+	}
+	return out, nil
 }
 
 // Hashes returns the content hashes of the admitted items, for the audit record

@@ -1,0 +1,232 @@
+# Forty questions in English, to measure how well Ask Your Docs finds and answers. They do not change to improve a result.
+# The first twenty were written on 2026-12-29, before the search by meaning (M2.27), with a version in Portuguese (pt).
+# The last twenty were written on 2026-12-30, after it, and before any search was tried with them.
+#
+# The documents are the guides of Actual Budget, a budget app. They are not copied here:
+#
+#   git clone https://github.com/actualbudget/docs.git
+#   git -C docs checkout 8ad6e1440cb9ff78926f708cdd14d17a62a13792
+#
+# The folder to ask is `docs` inside it, without `releases.md`, which lists changes and is as long as all the others.
+#
+# How they were made: passages of those guides were drawn at random, and the first twenty that hold an answer were used
+# (three were skipped: a general introduction and two pieces of code). Each question uses other words than its passage.
+# The last twenty come from the same draw, from place 200 on (two were skipped: a general introduction and a passage in use).
+#
+#   found   the right passage was found when it has any of these texts. Every passage known to answer is listed.
+#   answer  what a right answer says, for the person who reads the answers.
+#
+# The search is measured with the forty in English, and the answers are read for the first twenty of them. The twenty in
+# Portuguese are measured apart. Until 2026-12-30 the forty were the first twenty in both languages.
+documents:
+  repository: https://github.com/actualbudget/docs
+  commit: 8ad6e1440cb9ff78926f708cdd14d17a62a13792
+  folder: docs
+  leaveOut: [releases.md]
+questions:
+  - en: Can the money I move from one of my accounts to another be recorded by itself?
+    pt: O dinheiro que passo de uma conta minha para outra pode ser registrado sozinho?
+    answer: Yes. A transfer is a special payee, so a rule can create it.
+    found:
+      - which will automatically create transfers
+      - Rules can be used to automatically create transfers
+      - they can set the "notes" field, create a transfer
+      - Transfers are actually just custom payees
+  - en: One receipt of the supermarket has food and clothes. Can I put it in two places?
+    pt: Uma compra do mercado tem comida e roupa. Posso colocar em dois lugares?
+    answer: Yes. Split the transaction into more than one category.
+    found:
+      - It is possible to split a transaction into more than one category
+      - For example when splitting a transaction
+  - en: I want a $10,000 car in December and it is January. How much do I put aside each month?
+    pt: Quero um carro de $10.000 em dezembro e estamos em janeiro. Quanto separo por mês?
+    answer: $833.33 a month, which the template "#template 10000 by 2025-12" works out.
+    found:
+      - "| $ 833.33 |"
+  - en: Can the color show how close I am to everything I want to save, and not only to this month's part?
+    pt: A cor pode mostrar quanto falta para tudo o que quero juntar, e não só para a parte deste mês?
+    answer: Yes, with "#goal". It compares the total balance, not what was budgeted this month.
+    found:
+      - the indication is based on the total balance
+      - color to be based on the category `Balance` instead
+  - en: Is it fine to leave part of my salary without deciding what it is for?
+    pt: Tudo bem deixar uma parte do salário sem decidir para que serve?
+    answer: Not in this method. All income gets a category, and no money is left without one.
+    found:
+      - leaving no money unallocated
+      - A basic idea with zero-sum budgeting is
+      - When you "give every dollar a job,"
+  - en: My rent falls on a Saturday. Can the date change by itself?
+    pt: Meu aluguel cai num sábado. A data pode mudar sozinha?
+    answer: Yes. "Move schedule" puts it before or after the weekend. It does not know about holidays.
+    found:
+      - either before or after a weekend
+  - en: If an account is only there to be watched, does its money count when I share out what I have?
+    pt: Se uma conta está lá só para eu acompanhar, o dinheiro dela conta quando divido o que tenho?
+    answer: No. The balance of an off budget account is not part of the money to budget.
+    found:
+      - the balance is not reflected when you assign money
+      - off budget accounts are only for tracking
+  - en: Why did the number next to a category turn orange?
+    pt: Por que o número ao lado de uma categoria ficou laranja?
+    answer: Its goal was not met.
+    found:
+      - goal not met(orange)
+  - en: Someone opened a report because their bank does not connect. What should the team do with it?
+    pt: Alguém abriu um relato porque o banco não conecta. O que a equipe deve fazer com ele?
+    answer: Close it, explain kindly that the community gives support, and send the person to Discord.
+    found:
+      - close issues that are tech support requests
+  - en: I was paid early. Can I keep this money for two months from now?
+    pt: Recebi adiantado. Posso guardar esse dinheiro para daqui a dois meses?
+    answer: Yes. Use "Hold for next month", and do it again in each month until then.
+    found:
+      - It is possible to hold money multiple months ahead
+      - Repeat for all desired months
+  - en: My program knows what a category is called, but not its code. How does it get it?
+    pt: Meu programa sabe o nome de uma categoria, mas não o código dela. Como ele descobre?
+    answer: With getIDByName, giving the type and the name.
+    found:
+      - by providing the corresponding name
+  - en: Where do I put what I am saving for when I stop working?
+    pt: Onde coloco o que estou juntando para quando parar de trabalhar?
+    answer: In an off budget account.
+    found:
+      - The most common off budget accounts would be
+      - long view, like your retirement
+  - en: If a program in front of the app signs me in, does my old way of getting in stop?
+    pt: Se um programa na frente do app faz a minha entrada, o jeito antigo de entrar para de funcionar?
+    answer: No. The normal password still works.
+    found:
+      - the normal password authentication will still work
+  - en: I am publishing a version and the list of what changed was not put together. What do I do?
+    pt: Estou publicando uma versão e a lista do que mudou não foi montada. O que eu faço?
+    answer: Push an empty commit to start the automatic checks.
+    found:
+      - push an empty commit in order to trigger CI
+  - en: How do I note what the other person puts in for the bills we share?
+    pt: Como anoto o que a outra pessoa coloca para as contas que dividimos?
+    answer: >-
+      With an income category such as "Partner Contribution", or by giving the deposit directly to the shared categories.
+    found:
+      - called **Partner Contribution**
+      - When your partner makes a contribution to the joint account
+      - the same result could be achieved by treating the new income
+  - en: The person I live with bought something for themselves with our card. How do I deal with that?
+    pt: Quem mora comigo comprou algo só para si com o nosso cartão. Como lido com isso?
+    answer: >-
+      Have one category for it, "Partner Personal Spending", that rolls over, and add the money to it when it is paid back.
+    found:
+      - personal spending by mistake
+      - use this amount against the _Partner Personal Spending_ category
+  - en: Can I look for entries by a pattern, and not by the exact text?
+    pt: Posso procurar lançamentos por um padrão, e não pelo texto exato?
+    answer: Yes. The "matches" condition takes a regular expression.
+    found:
+      - The `matches` operator uses
+      - "- `matches` is a [regular expressions]"
+  - en: Somebody else keeps the program running for me. When do I get a new version?
+    pt: Outra empresa mantém o programa no ar para mim. Quando recebo uma versão nova?
+    answer: On PikaPods, from a couple of days to about a week after it comes out.
+    found:
+      - PikaPods seems to refresh their image automatically
+      - PikaPods will automatically update anywhere from
+  - en: I pay for something in one month and skip the next. How do I put money aside for it?
+    pt: Pago uma coisa num mês sim, no outro não. Como separo dinheiro para ela?
+    answer: With a template such as "#template 100 repeat every 2 months starting 2025-01-01".
+    found:
+      - "`#template 100 repeat every 2 months starting"
+  - en: Where does the machine that serves the app keep what I typed?
+    pt: Onde a máquina que serve o app guarda o que eu digitei?
+    answer: In /data/user-files, or in the folder user-files next to package.json. ACTUAL_USER_FILES changes it.
+    found:
+      - The server will put all the budget files in this directory
+      - tells the container where to store your budget data
+  - en: "How do I move the version I run in a container to the newest one?"
+    answer: "Stop the container, remove it, and run it again with --pull=always."
+    found:
+      - "$ docker container rm my_actual_budget"
+      - "$ docker compose pull && docker compose up -d"
+      - "docker stop my_actual_budget && docker container rm"
+  - en: "Which chart tells me whether I have more or less in hand as time goes by?"
+    answer: "The Cash Flow graph. It shows the balance of the budgeted accounts over time, with income and expenses."
+    found:
+      - "Cash flow shows your spending over time"
+      - "tracks your spending over time by focusing solely on budget accounts"
+  - en: "I fixed a defect in the code. Which label do I put on the text that announces it?"
+    answer: "Bugfix."
+    found:
+      - "- `Bugfix`: Bug fixes"
+  - en: "I made an automation today. Can it also change the purchases that I already have?"
+    answer: "Yes. Open the rule, select the transactions in the list, and click \"Apply actions\"."
+    found:
+      - "You can even manually apply all the actions to the transactions"
+      - "allows you to manually apply actions to some or all of them"
+  - en: "How do I send everything that is left over to my savings?"
+    answer: "Put `#template remainder` in the savings category."
+    found:
+      - "Add all remaining funds to a single category"
+  - en: "Which two colors must I not draw together on a screenshot, because some people cannot tell them apart?"
+    answer: "Red and green."
+    found:
+      - "avoid using red and green annotation colors"
+  - en: "I take a lot of money out of the cash machine. How should I work out my first numbers?"
+    answer: "With the spreadsheet method."
+    found:
+      - "If you have a lot of cash withdrawals during a month"
+  - en: "When I pay the card bill, why does my plan stay the same?"
+    answer: "The budget counts cash minus debt, and the payment does not change that total."
+    found:
+      - "you're letting positive dollars and negative dollars touch each other"
+  - en: "Can a formula in an automation use the money that the account had on the day of the purchase?"
+    answer: "Yes, with the variable `balance`."
+    found:
+      - "Balance of account as of the date of the transaction"
+  - en: "Can I try the Brazilian bank link with a pretend bank first?"
+    answer: "Yes. Use the sandbox environment, with the test credentials of the Pluggy Docs."
+    found:
+      - "Use the sandbox environment for testing"
+  - en: "I get paid in the middle of the month. How do I live on what I earned the month before?"
+    answer: "With the month ahead method: hold this month's income with \"Hold for next month\", and budget it next month."
+    found:
+      - "this is called the *month ahead* method"
+      - "to \"hold\" income you make this month"
+      - "instead gradually get one month ahead"
+  - en: "Can I fill the plan from my rules without losing the numbers that I typed by hand?"
+    answer: "Yes. \"Apply budget template\" only fills the categories that have 0 budgeted."
+    found:
+      - "This will leave any existing budget amounts intact"
+  - en: "Which keys save a new purchase, no matter which field I am in?"
+    answer: "Cmd (or Ctrl) and Enter."
+    found:
+      - "will add it regardless of where you are editing"
+  - en: "In a query, how do I get everything from January 2021?"
+    answer: "Filter the date with `$transform: '$month'` and `$eq: '2021-01'`."
+    found:
+      - "a reference example you can use to search by month or year"
+  - en: "A sentence on the screen has a link in the middle. How do I make it ready for other languages?"
+    answer: "With the `<Trans>` component of react-i18next."
+    found:
+      - "we ask that you use the [`<Trans>` component]"
+  - en: "Should the card be one of the accounts that count for the plan, or stay outside it?"
+    answer: "It should be On Budget."
+    found:
+      - "We recommend that you place all your credit card accounts **On Budget**"
+  - en: "My insurance gets dearer every year. Can I put money aside for the rise before the bill comes?"
+    answer: "Yes. Add an increase to the schedule template, as in `[increase 20%]`."
+    found:
+      - "This feature adds percentage adjustments to templates"
+  - en: "In the example with four weeks, how much is left to eat out after the third one?"
+    answer: "$85."
+    found:
+      - "Let's track the expenses in Week 3"
+  - en: "In a query, can I look for a category by its name when I do not know its id?"
+    answer: "Yes, with a dot: `category.name`."
+    found:
+      - "you often don't have a category id and want to just quickly search by category name"
+  - en: "Where do I open the settings of the program?"
+    answer: "In the sidebar, under More."
+    found:
+      - "this is where you find the software settings"
+      - "going to the sidebar and clicking More > Settings"
+      - "click 'More' > 'Settings'"

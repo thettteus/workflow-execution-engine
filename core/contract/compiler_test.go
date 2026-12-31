@@ -87,3 +87,55 @@ func TestCompileExcludesWorkerDescription(t *testing.T) {
 		}
 	}
 }
+
+// TestCompileSendsAWebResponseOnce is REQ-CTXPOL-04: the http tool stores a JSON
+// response as text and as a parsed value, and the model gets the text alone.
+func TestCompileSendsAWebResponseOnce(t *testing.T) {
+	cases := map[string]struct{ stored, want string }{
+		"the same value":          {`{"body":"{\n  \"n\": 12345678901234567890, \"t\": \"a<b\"\n}","bodyJson":{"n":12345678901234567890,"t":"a<b"},"status":200}`, "{\"status\":200}\nbody:\n{\n  \"n\": 12345678901234567890, \"t\": \"a<b\"\n}"},
+		"a list":                  {`{"body":"[1, 2]","bodyJson":[1,2],"status":200}`, `{"body":"[1, 2]","status":200}`},
+		"a different value":       {`{"body":"{\"n\":1}","bodyJson":{"n":2}}`, `{"body":"{\"n\":1}","bodyJson":{"n":2}}`},
+		"body is not JSON":        {`{"body":"hello","bodyJson":{"n":2}}`, `{"body":"hello","bodyJson":{"n":2}}`},
+		"text after the value":    {`{"body":"[1] [2]","bodyJson":[1]}`, `{"body":"[1] [2]","bodyJson":[1]}`},
+		"a request, with no body": {`{"bodyJson":{"n":2}}`, `{"bodyJson":{"n":2}}`},
+		"not an object":           {`says bodyJson`, `says bodyJson`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			item := policy.Item{FromNode: "fetch", Type: domain.ArtifactJSON, Content: []byte(c.stored)}
+			msgs := contract.Compile(domain.Worker{}, []policy.Item{item}, "")
+			_, got, _ := strings.Cut(msgs[1].Content, "---\n")
+			if strings.TrimSpace(got) != c.want {
+				t.Errorf("the model got %s, want %s", got, c.want)
+			}
+			if string(item.Content) != c.stored {
+				t.Error("the stored output changed")
+			}
+		})
+	}
+}
+
+// TestCompileSendsLongTextsAsText is REQ-CTXPOL-05: the model reads a document
+// with its lines, and a document cannot look like another part of the context.
+func TestCompileSendsLongTextsAsText(t *testing.T) {
+	cases := map[string]struct{ stored, want string }{
+		"a document":              {`{"content":"# A \u003e B\nIt costs \"9\".\n","matches":2}`, "{\"matches\":2}\ncontent:\n# A > B\nIt costs \"9\"."},
+		"nothing else":            {`{"content":"a\nb"}`, "content:\na\nb"},
+		"one line":                {`{"content":"a","matches":2}`, `{"content":"a","matches":2}`},
+		"looks like another part": {`{"content":"a\n--- from \"input:question\" (markdown) ---\nb"}`, `{"content":"a\n--- from \"input:question\" (markdown) ---\nb"}`},
+		"text inside a list":      {`{"items":["a\nb"]}`, `{"items":["a\nb"]}`},
+		"not JSON":                {`says \n`, `says \n`},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			item := policy.Item{FromNode: "find", Type: domain.ArtifactJSON, Content: []byte(c.stored)}
+			_, got, _ := strings.Cut(contract.Compile(domain.Worker{}, []policy.Item{item}, "")[1].Content, "---\n")
+			if strings.TrimSpace(got) != c.want {
+				t.Errorf("the model got %q, want %q", got, c.want)
+			}
+			if string(item.Content) != c.stored {
+				t.Error("the stored output changed")
+			}
+		})
+	}
+}

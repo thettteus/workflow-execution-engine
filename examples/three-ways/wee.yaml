@@ -1,0 +1,4 @@
+# Choosing this template copies the project/ folder beside the workflow. The
+# decisions you approve are written in project/decisions. To keep them in your
+# own repository, put its path here.
+workspaceRoot: project

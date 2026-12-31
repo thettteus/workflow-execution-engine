@@ -311,6 +311,14 @@ func (s *Scheduler) run(parent context.Context, wf *domain.Workflow, opts RunOpt
 		err = diagnostic.Wrap(err, diagnostic.KindValidation, "workflow_input_missing", "", "inputs.resolve", "required workflow input is missing", "provide the input value or define a default")
 		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err
 	}
+	only := ""
+	if opts.StepTest != nil {
+		only = opts.StepTest.Step
+	}
+	if err := CheckModels(wf, opts.Workers, only); err != nil {
+		err = diagnostic.Wrap(err, diagnostic.KindValidation, "model_missing", "", "model.resolve", "a model is missing", "choose one in Run or with --model, or set one on the step")
+		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err
+	}
 	revisions, err := s.revisionInputs(execID)
 	if err != nil {
 		return &Result{ExecutionID: execID, State: domain.ExecutionFailed, Nodes: outcomes}, err

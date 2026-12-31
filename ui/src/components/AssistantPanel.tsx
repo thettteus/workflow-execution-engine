@@ -63,7 +63,7 @@ import {
 } from '../liveClient'
 import { useLive } from '../liveStore'
 import { useWorkspace } from '../store'
-import { useModelChoices } from '../modelSelection'
+import { useModelGroups } from '../modelSelection'
 import { recheckWorkers, useWorker } from '../workerModels'
 import { AssistantHistory } from './AssistantHistory'
 import { AssistantNotes } from './AssistantNotes'
@@ -84,6 +84,7 @@ const none: ReturnType<typeof useNotes.getState>['notes'] = []
 const MODEL_KEY = 'wee.assistant-model'
 const ADD_PROVIDER = 'add'
 
+/** The model of the last request, or none: a first one is never guessed. */
 function savedModel(): { provider: string; model: string } {
   try {
     const saved = JSON.parse(localStorage.getItem(MODEL_KEY) ?? '')
@@ -91,7 +92,7 @@ function savedModel(): { provider: string; model: string } {
   } catch {
     // Nothing saved yet.
   }
-  return { provider: 'openai', model: 'gpt-4.1' }
+  return { provider: '', model: '' }
 }
 
 export interface AssistantWorkflow {
@@ -249,7 +250,7 @@ export function AssistantPanel({
   const formId = useId()
   const serverUrl = useLive((s) => s.serverUrl)
   const [chosen, setChosen] = useState(savedModel)
-  const choices = useModelChoices(serverUrl, open, localServers, chosen)
+  const choices = useModelGroups(serverUrl, localServers, open)
   const { reads, error: readsError, allow } = useAssistantReads(serverUrl, open)
   const looks = reads?.includes(chosen.provider) ?? false
   const [viewing, setViewing] = useState(false)
@@ -259,6 +260,7 @@ export function AssistantPanel({
   const [suggested, setSuggested] = useState<Turn>()
   const [file, setFile] = useState<string>()
   const input = useRef<HTMLTextAreaElement>(null)
+  const modelField = useRef<HTMLSelectElement>(null)
   const { nodes, run, edits } = useOnScreen()
   useFollowSelection(serverUrl)
 
@@ -289,12 +291,12 @@ export function AssistantPanel({
   const text = c?.text ?? ''
   // A step nobody has written yet, on screen or in the draft.
   const unwritten = useWorker(step?.worker) === null && !pending
-  // A step without a model is not complete: only a request about it can use it.
+  // A step without instructions is not complete: only a request about it can use it.
   const newEdits = libraryId
     ? edits.filter(
         (e) =>
           !pending?.carries?.includes(e.worker) &&
-          (e.worker.model.model || e.step === step?.id),
+          (e.worker.objective.trim() || e.step === step?.id),
       )
     : []
 
@@ -435,6 +437,10 @@ export function AssistantPanel({
   function send(request: string, more: Partial<Ask> = {}, about?: StepTest) {
     const words = request.trim()
     if (!words) return
+    if (!chosen.model) {
+      modelField.current?.focus()
+      return
+    }
     const only = 'step' in more ? more.step : step?.id
     const left = c?.without ?? []
     const a: Ask = {
@@ -1004,7 +1010,7 @@ export function AssistantPanel({
         onSubmit={(e) => {
           e.preventDefault()
           if (!text.trim()) return
-          write({ text: '' })
+          if (chosen.model) write({ text: '' })
           send(text)
         }}
       >
@@ -1203,6 +1209,8 @@ export function AssistantPanel({
             <select
               aria-label="Model that writes the draft"
               title="The model that writes the draft. Each AI step keeps its own."
+              ref={modelField}
+              data-needed={!chosen.model}
               value={JSON.stringify([chosen.provider, chosen.model])}
               onChange={(e) => {
                 if (e.target.value === ADD_PROVIDER) {
@@ -1217,7 +1225,12 @@ export function AssistantPanel({
                 )
               }}
             >
-              {choices.map((group) => (
+              {!choices.some((g) => g.id === chosen.provider && g.models.includes(chosen.model)) && (
+                <option value={JSON.stringify([chosen.provider, chosen.model])}>
+                  {chosen.model || 'Choose a model'}
+                </option>
+              )}
+              {choices.filter((g) => g.models.length > 0).map((group) => (
                 <optgroup key={group.id} label={group.label}>
                   {group.models.map((m) => (
                     <option key={m} value={JSON.stringify([group.id, m])}>

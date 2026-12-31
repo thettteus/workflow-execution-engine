@@ -10,7 +10,6 @@ import {
   type EvalSource,
 } from '../../liveClient'
 import { useLive } from '../../liveStore'
-import { KNOWN_PROVIDER_OPTIONS } from '../../modelSelection'
 import {
   groupEvaluationModels,
   message,
@@ -31,10 +30,10 @@ interface ModelGroup {
   error?: string
 }
 
-const hostedKeys: Record<string, string> = {
-  openai: 'OPENAI_API_KEY',
-  anthropic: 'ANTHROPIC_API_KEY',
-}
+const hosted = [
+  { id: 'openai', label: 'OpenAI', env: 'OPENAI_API_KEY' },
+  { id: 'anthropic', label: 'Anthropic', env: 'ANTHROPIC_API_KEY' },
+]
 
 /** loadModelGroups lists models wee can call: local servers, the hosted
  * providers it knows, and the model connections saved in Settings. */
@@ -61,12 +60,11 @@ async function loadModelGroups(baseUrl: string): Promise<ModelGroup[]> {
         error: e instanceof Error ? e.message : String(e),
       }),
     )
-  for (const p of KNOWN_PROVIDER_OPTIONS) {
-    if (!hostedKeys[p.id]) continue
+  for (const p of hosted) {
     groups.push({
       id: p.id,
       title: p.label,
-      note: `Charged per call by ${p.label}. Uses the key in ${settings?.providerKeyEnv?.[p.id] || hostedKeys[p.id]} where wee runs. The models ${p.label} lists for that key:`,
+      note: `Charged per call by ${p.label}. Uses the key in ${settings?.providerKeyEnv?.[p.id] || p.env} where wee runs. The models ${p.label} lists for that key:`,
       ...(await listed(p.id)),
     })
   }
@@ -373,7 +371,7 @@ export function NewEvaluation({
                         if (typedValid) addTyped()
                       }
                     }}
-                    placeholder="openai:gpt-4o-mini"
+                    placeholder="provider:model"
                   />
                 </label>
                 <button

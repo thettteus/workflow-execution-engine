@@ -111,6 +111,32 @@ describe('Timeline run controls', () => {
     expect(screen.queryByText('no such file')).not.toBeInTheDocument()
   })
 
+  it('shows what a run was given and the models it called (REQ-UI-73)', () => {
+    const search = { toolName: 'filesystem', input: { op: 'search', embedding: '${input:embedding}', reranker: '${input:reranker}' } }
+    useLive.setState({
+      live: { ...emptyLive(['find', 'answer']), executionId: 'exec-1', state: 'succeeded' },
+      audit: {
+        executionId: 'exec-1',
+        inputs: { question: 'Why?', embedding: 'local-omlx:e', reranker: '' },
+        workflow: { id: 'demo', nodes: [{ id: 'find', tool: search }, { id: 'answer', worker: 'a@1.0.0' }] },
+        workers: { 'a@1.0.0': { model: { provider: 'local-omlx', model: 'qwen' } } },
+        nodes: { find: { state: 'succeeded' } },
+        events: [{ nodeId: 'find', type: 'ToolResult', payload: { record: { search: { passages: 9, given: [] } } } }],
+      } as unknown as Audit,
+      connected: false,
+    })
+    render(<Timeline page={{ onBack: () => {}, backLabel: 'Orchestrator', onShowStep: () => {} }} />)
+    const fact = (name: string) => screen.getByText(name, { selector: 'dt' }).nextElementSibling
+    expect(fact('Question')).toHaveTextContent('Why?')
+    expect(fact('AI steps')).toHaveTextContent('local-omlx:qwen')
+    expect(fact('Search by meaning')).toHaveTextContent('local-omlx:e')
+    expect(fact('Best passages first')).toHaveTextContent('Off')
+
+    fireEvent.click(screen.getByRole('button', { name: /^find, / }))
+    expect(screen.getByText('How it searched')).toBeInTheDocument()
+    expect(screen.getByText('0 of 9 passages')).toBeInTheDocument()
+  })
+
   it('says that a person stopped the run, not that something broke', () => {
     useLive.setState({
       live: {

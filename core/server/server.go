@@ -59,6 +59,9 @@ type Assembly struct {
 	DefinitionHashes map[string]string
 	Workers          map[string]domain.Worker
 	ConnectionRefs   map[string]engine.ConnectionRef
+	// CheckInputs, when set, looks at the values of a run before it starts, such
+	// as the models that its searches name.
+	CheckInputs func(inputs map[string]string) error
 }
 
 // Assembler builds an Assembly from a workflow ref (a path under Dir). The CLI
@@ -67,9 +70,9 @@ type Assembly struct {
 // nil Assembler makes the server read-only: it still streams and audits existing
 // executions, but every run control returns 501.
 //
-// model is the run's model override (REQ-MODEL-07, ADR 0020), nil when the run
-// keeps the models its Workers declare.
-type Assembler func(ref string, model *domain.ModelConfig) (*Assembly, error)
+// model is the model chosen for the run (REQ-MODEL-07, ADR 0020 and 0036), nil
+// when the run keeps the models its Workers declare.
+type Assembler func(ref string, model *domain.RunModel) (*Assembly, error)
 
 // defaultPoll is how often the live WebSocket handler re-reads the log for new
 // events. It matches `wee run`'s streamer tick: fast enough to feel live, cheap
@@ -487,24 +490,17 @@ type runRequest struct {
 	BudgetUsd                     float64           `json:"budgetUsd,omitempty"`
 	Connections                   []string          `json:"connections,omitempty"`
 	AllowMutationsWithoutApproval bool              `json:"allowMutationsWithoutApproval,omitempty"`
-	// Model, when set, is the one model every Worker of the run calls
-	// (REQ-MODEL-07, ADR 0020).
-	Model *RunModel `json:"model,omitempty"`
+	// Model, when set, is the model the person chose for the run (REQ-MODEL-07,
+	// ADR 0020 and 0036).
+	Model *domain.RunModel `json:"model,omitempty"`
 }
 
-// RunModel is a run-level model override: a provider (a built-in provider or a
-// model connection id) and a model id.
-type RunModel struct {
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-}
-
-// config returns the override as a model config, trimmed; nil when unset.
-func (m *RunModel) config() *domain.ModelConfig {
+// tidy returns a copy of the choice without spaces around its names; nil when unset.
+func tidy(m *domain.RunModel) *domain.RunModel {
 	if m == nil {
 		return nil
 	}
-	return &domain.ModelConfig{Provider: strings.TrimSpace(m.Provider), Model: strings.TrimSpace(m.Model)}
+	return &domain.RunModel{Provider: strings.TrimSpace(m.Provider), Model: strings.TrimSpace(m.Model), KeepStepModels: m.KeepStepModels}
 }
 
 type runResponse struct {
@@ -544,13 +540,20 @@ func (s *Server) startRun(req runRequest, trigger *RunTrigger) (string, int, err
 	if req.Workflow == "" {
 		return "", http.StatusBadRequest, fmt.Errorf("workflow is required")
 	}
-	model := req.Model.config()
+	model := tidy(req.Model)
 	asm, err := s.assembleRun(req.Workflow, model)
 	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
 
-	if _, err := engine.ResolveWorkflowInputs(asm.Workflow.Inputs, req.Inputs); err != nil {
+	inputs, err := engine.ResolveWorkflowInputs(asm.Workflow.Inputs, req.Inputs)
+	if err == nil {
+		err = engine.CheckModels(asm.Workflow, asm.Workers, "")
+	}
+	if err == nil && asm.CheckInputs != nil {
+		err = asm.CheckInputs(inputs)
+	}
+	if err != nil {
 		return "", http.StatusBadRequest, err
 	}
 
@@ -729,6 +732,9 @@ func requiredModelConnections(workers map[string]domain.Worker) []string {
 	seen := map[string]bool{}
 	for _, worker := range workers {
 		for _, tier := range worker.Model.Tiers() {
+			if tier.Model == "" {
+				continue // chosen for each run
+			}
 			provider := tier.Provider
 			if provider == "" {
 				provider = "openai"

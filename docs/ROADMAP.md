@@ -1,7 +1,7 @@
 # WEE — Definitive Public Roadmap
 
-**Updated:** 2026-12-27
-**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 closed with owner approval on 2026-12-28; its try with a local model is deferred. M2.25 is active. M2.24 follows it, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
+**Updated:** 2026-12-28
+**Current state:** M2.14 and E1 delivered. E1 closed with owner approval on 2026-12-20. DX1 closed with owner approval on 2026-12-20 (`v0.1.0` published); its timed external first run is deferred. A1 closed with owner approval on 2026-12-21. M2.17 closed with owner approval on 2026-12-22. M2.18 closed with owner approval on 2026-12-25. M2.22 closed with owner approval on 2026-12-26. M2.23 closed with owner approval on 2026-12-28; its try with a local model is deferred. M2.25 is active. M2.26 closed with owner approval on 2026-12-30; a run of each template with a larger model is deferred. M2.27 is active since 2026-12-29: its code is in, and the answers with the new questions and the guide are left. M2.24 follows them, then E3, which starts with a person reviewing the `other` labels. That review can happen at any time.
 **Execution source:** this document defines the public direction; [PRODUCT-PLAN.md](PRODUCT-PLAN.md) contains the full architecture, decision, backlog, and gate plan; [PHASE-2-PLAN.md](PHASE-2-PLAN.md) preserves the detailed operational playbook and history.
 
 ## 1. Product and success criterion
@@ -419,6 +419,47 @@ authentication. WEE hosts nothing.
 One that cannot keep the address private is left out.
 
 **Acceptance:** a person who never saw WEE goes from the link to a finished run without help and without a key.
+
+### M2.26 — Templates That Do Real Work **[DELIVERED]**
+
+**Delivers:** REQ-INPUT-06, REQ-CTXPOL-04, REQ-TOOL-11, REQ-UI-36 (changed).
+
+**Objective:** the first workflows a person opens show what a workflow does better than one question to a model.
+
+**Scope:** four templates, each with steps that check each other and an example that runs as it is. Ask Your Docs answers
+from a folder with the passage behind each fact. Deep Research joins papers for and against and removes what they do not
+support. API Security Review finds the flaws that recorded requests show, without sending the API a request. Three Ways
+compares solutions that did not see each other. No template needs another language on the machine: documents are
+searched by the filesystem tool (REQ-TOOL-11). An AI step can read the inputs of a run it names
+([ADR 0034](adr/0034-an-ai-step-names-the-inputs-it-reads.md)). The README shows them.
+
+**Out of scope:** a vector database, an index of documents, and security tests that send requests to a running API.
+
+**Acceptance:** each one runs from the gallery to its result, its README says what a small model does with it, and none
+writes or runs a command without an approval.
+
+### M2.27 — Search That Finds the Answer **[ACTIVE]**
+
+**Objective:** a question in the person's own words finds the passage that answers it.
+
+**Scope:** the search of documents also compares meanings, and a small model puts the passages in order
+([ADR 0035](adr/0035-search-by-meaning-with-small-local-models.md)). Both models run on a server of the
+person's own computer and are optional. An AI step chooses sections from the contents of the documents before the search,
+and the workflow reads on once more when the check finds no answer (asked for by the owner on 2026-12-30). The person
+chooses every model where the run starts, no template names one
+([ADR 0036](adr/0036-an-ai-step-may-leave-its-model-to-the-run.md)), and the record says why each passage was given (asked
+for by the owner on 2026-12-30). A guide shows the setup with one server, for Apple computers (oMLX) and for the others
+(llama.cpp).
+
+**Out of scope:** hosted embedding models, a vector database, and PDF files.
+
+**Before implementation:** done on 2026-12-29. The owner accepted ADR 0035 and ADR 0028. The
+[questions](../examples/ask-your-docs/questions.yaml) used to judge it were written before the code, on documents that no
+earlier test used.
+
+**Acceptance:** with those new questions and a 4B model, the passage with the answer is given for at least 35 of 40, and
+at least 14 of 20 answers are right (words alone gave 19 and 9 on the last set). Without the two models, everything works
+as it does today. The memory that the setup uses is measured and written.
 
 ### M2.24 — Steps That Stay in Bounds **[PLANNED]**
 

@@ -2,16 +2,18 @@ import type { ReactNode } from 'react'
 import { useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 
-import { workflowLabel } from '../core/labels'
+import { inputLabel, workflowLabel } from '../core/labels'
 import type { Audit } from '../core/audit'
 import {
   contextHashesFor,
+  inputsRead,
   nodeIdForHash,
   resolvedModelIdentity,
   resolvedToolVersion,
 } from '../core/audit'
 import type { WorkflowMeta } from '../core/graph'
 import { emptyLive, tookMs, type LiveState } from '../core/live'
+import { searchOf } from '../core/searchRecord'
 import { signal } from '../core/status'
 import { stepId, stepLook, whatItReads } from '../core/steps'
 import {
@@ -30,8 +32,8 @@ import {
   useModelPreferences,
   useWorkflowModel,
 } from '../modelSelection'
-import { persistStepVersion } from '../workspacePersistence'
-import { dirOf, unsavedKeyOf } from '../workerModels'
+import { persistRunSetup, persistStepVersion } from '../workspacePersistence'
+import { dirOf, unsavedKeyOf, useWorker } from '../workerModels'
 import { ArtifactViewer } from './ArtifactViewer'
 import { Breakable } from './Breakable'
 import { StepRecovery } from './Recovery'
@@ -41,6 +43,7 @@ import { ContextPolicyEditor } from './ContextPolicyEditor'
 import { EventList } from './EventList'
 import { CrossIcon, Field as FormField, Part } from './fields'
 import { RunMark } from './RunMark'
+import { SearchDetails } from './SearchDetails'
 import { StepIcon } from './StepIcon'
 import { ToolForm } from './ToolForm'
 import { WorkerEditor } from './WorkerEditor'
@@ -357,6 +360,10 @@ function NodeInspector({
     ),
   )
 
+  const inputs = useWorkspace(
+    useShallow((s) => (s.meta.inputs ?? []).map(({ name }) => name)),
+  )
+
   // Prefer the audit's recorded events (available as soon as the snapshot is
   // fetched, incl. for a run started before this page loaded); fall back to
   // the live stream's own event buffer so a just-connected watch still shows
@@ -433,7 +440,7 @@ function NodeInspector({
           </button>
         )}
         {status === 'failed' && <StepRecovery stepId={node.id} />}
-        {kind === 'worker' && <ModelOverride />}
+        {kind === 'worker' && <ModelOverride workerRef={node.worker} />}
         {kind === 'worker' && node.worker ? (
           <WorkerEditor
             workerRef={node.worker}
@@ -469,6 +476,7 @@ function NodeInspector({
                   policy={node.contextPolicy}
                   workerDefault={workerDefaultPolicy}
                   before={before}
+                  inputs={inputs}
                   onChange={(policy) => {
                     const next = { ...node }
                     if (policy) next.contextPolicy = policy
@@ -516,11 +524,16 @@ function StepResult({
   const frozen = audit ? resolvedModelIdentity(audit, node.id) : undefined
   const toolVersion =
     !isAI && audit ? resolvedToolVersion(audit, node.id) : undefined
+  // What no step wrote is an input of the run, in the order the step names them.
+  const asked = audit ? [...inputsRead(audit, node.id)] : []
   const read = (audit ? contextHashesFor(audit, node.id) : []).map((hash) => {
     const from = audit ? nodeIdForHash(audit, hash) : undefined
-    return from ? workflowLabel(from) : `${hash.slice(0, 12)}…`
+    if (from) return workflowLabel(from)
+    const input = asked.shift()
+    return input ? inputLabel(input) : `${hash.slice(0, 12)}…`
   })
   const refused = events.filter((e) => e.type === 'ContractViolation').length
+  const searched = searchOf(events, node.id)
   const called = events.findLast((e) => e.type === 'ToolCalled')?.payload?.input
   const address = (called as { url?: unknown } | undefined)?.url
   // Static once the step ends: a ticking clock belongs to the Timeline.
@@ -533,7 +546,11 @@ function StepResult({
         `$${(live?.costUsd ?? record?.costUsd ?? 0).toFixed(4)}`,
         `${(live?.tokens ?? record?.tokens ?? 0).toLocaleString('en-US')} tokens`,
       ]
-    : [took, toolVersion && `${node.tool?.toolName} ${toolVersion}`, 'No model used']
+    : [
+        took,
+        toolVersion && `${node.tool?.toolName} ${toolVersion}`,
+        searched?.models?.length ? 'With models of this computer' : 'No model used',
+      ]
 
   return (
     <>
@@ -573,6 +590,7 @@ function StepResult({
           <ArtifactViewer record={record} name={node.id} step={node.id} />
         </section>
       )}
+      {searched && <SearchDetails search={searched} />}
       <div className="rows">
         {frozen && (
           <Part label="Model used" value={answeredBy ?? frozen.model}>
@@ -642,13 +660,17 @@ const outcomes: Record<string, string> = {
   cancelled: 'Cancelled',
 }
 
-// A model picked for every AI step of the next run wins over the one below.
-function ModelOverride() {
+// A model chosen for every AI step of the next run wins over the one below.
+function ModelOverride({ workerRef }: { workerRef: string | undefined }) {
   const override = useWorkflowModel()
+  const own = useWorker(workerRef)?.model.model
   const server = useLive((s) => s.serverUrl)
   const path = useWorkspace((s) => s.fileName)
+  const doc = useWorkspace((s) =>
+    s.documents.find((d) => d.id === s.activeDocumentId),
+  )
   const choose = useModelPreferences((s) => s.choose)
-  if (!override) return null
+  if (!override || !own || override.keepStepModels) return null
   return (
     <section className="permission" aria-label="Model for next run">
       <p>
@@ -659,9 +681,14 @@ function ModelOverride() {
         <button
           className="btn"
           type="button"
-          onClick={() => choose(modelPreferenceKey(server, path), null)}
+          onClick={() => {
+            const keep = { ...override, keepStepModels: true }
+            if (doc?.libraryId)
+              void persistRunSetup(server, doc.id, doc.libraryId, { model: keep })
+            else choose(modelPreferenceKey(server, path), keep)
+          }}
         >
-          Use per-step models
+          Keep the models that steps name
         </button>
       )}
     </section>

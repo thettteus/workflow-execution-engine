@@ -1,6 +1,6 @@
 # Read-only test generation from a public source file: fetch, analyze, generate.
 id: test-generator
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: sourceUrl
     required: true
@@ -16,10 +16,10 @@ nodes:
           Accept: text/plain
 
   - id: analyze-tests
-    worker: analyze-tests@1.0.0
+    worker: analyze-tests@1.0.1
 
   - id: generate-tests
-    worker: generate-tests@1.0.0
+    worker: generate-tests@1.0.1
 
 edges:
   - { from: fetch-source, to: analyze-tests }

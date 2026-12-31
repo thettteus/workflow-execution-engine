@@ -106,7 +106,7 @@ type LibraryStanding struct {
 // LibraryRunSetup stores reusable, non-secret run inputs (REQ-INPUT-01).
 // A null model explicitly selects the models from the workflow steps.
 type LibraryRunSetup struct {
-	Model  *RunModel         `json:"model"`
+	Model  *domain.RunModel  `json:"model"`
 	Inputs map[string]string `json:"inputs,omitempty"`
 }
 
@@ -482,7 +482,7 @@ func (s *Server) handleLibrarySave(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLibraryRunSetup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Model  *RunModel          `json:"model"`
+		Model  *domain.RunModel   `json:"model"`
 		Inputs *map[string]string `json:"inputs"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -490,12 +490,11 @@ func (s *Server) handleLibraryRunSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Model != nil {
-		cfg := req.Model.config()
-		if cfg.Provider == "" || cfg.Model == "" {
+		req.Model = tidy(req.Model)
+		if req.Model.Provider == "" || req.Model.Model == "" {
 			http.Error(w, "provider and model are required", http.StatusBadRequest)
 			return
 		}
-		req.Model = &RunModel{Provider: cfg.Provider, Model: cfg.Model}
 	}
 	s.libraryMu.Lock()
 	defer s.libraryMu.Unlock()

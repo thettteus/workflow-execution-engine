@@ -19,8 +19,12 @@ type ContextPolicy struct {
 	Params *ContextPolicyParams `json:"params,omitempty" yaml:"params,omitempty"`
 }
 
-// ContextPolicyParams carries the extra configuration for the "artifacts"
-// variant: the ids of upstream nodes whose output artifacts to include.
+// ContextPolicyParams carries the extra configuration of a policy.
 type ContextPolicyParams struct {
+	// Artifacts is for the "artifacts" mode: the ids of upstream nodes whose
+	// output artifacts to include.
 	Artifacts []string `json:"artifacts,omitempty" yaml:"artifacts,omitempty"`
+	// Inputs names the Workflow inputs the Worker may read, in any mode
+	// (REQ-INPUT-06).
+	Inputs []string `json:"inputs,omitempty" yaml:"inputs,omitempty"`
 }

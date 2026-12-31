@@ -586,7 +586,10 @@ export function SettingsModal({
                 >
                   <h4>Detected model servers</h4>
                   <div className="rows">
-                    {local.servers.map((server) => (
+                    {local.servers.map(({ models, embeddings = [], rerankers = [], ...server }) => ({
+                      ...server,
+                      models: [...models, ...embeddings, ...rerankers],
+                    })).map((server) => (
                       <details key={server.id} className="settings-connection">
                         <summary>
                           <span className="model-online" data-online={true}>

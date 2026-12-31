@@ -15,7 +15,7 @@ fetch-diff
         v
       fixer        (reads the diff + all three reviews + the real original file)
         v
-      verify-fix   (REQ-CONTRACT-05 — a separate, cheap judge; see below)
+      verify-fix   (REQ-CONTRACT-05 — a separate judge; see below)
         v (conditional: approved == true)
       push-plan    (composes branch name / Git Data API URLs / PR title+body)
         v
@@ -116,7 +116,7 @@ Requires:
 
 - `prUrl` — a declared workflow input ([concepts/workflow.md](../../docs/concepts/workflow.md),
   REQ-INPUT-01): the specific PR diff URL this run reviews. Supply it with
-  `wee run workflow.yaml --input prUrl=https://api.github.com/repos/OWNER/REPO/pulls/N`, or pick it in the
+  `wee run workflow.yaml --input prUrl=https://api.github.com/repos/OWNER/REPO/pulls/N --model provider:model`, or pick it in the
   UI's Run dialog after importing the template — either way it's recorded in the run's audit trail.
 - Public GitHub PR reads are anonymous by default. If the shared-IP quota is exhausted — or once
   `checkout-branch` onward is allowed to run at all — set `GITHUB_AUTH_HEADER` to `Bearer <token>` in
@@ -127,7 +127,8 @@ Requires:
   `stage`/`commit`); point it at a real disposable git checkout of the **target** repo before allowing those
   nodes to run — never this engine's own repo, and never a path under its own `.workflow/` directory (that
   directory is gitignored; `git add` from inside a gitignored directory fails before any commit is made).
-- `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY`, per each Worker's `model.provider`) for the seven LLM Workers.
+- A model for the seven LLM Workers: `--model provider:model`, or the choice in Run. No step names one, so to give
+  `fixer` a stronger model, add its `provider` and `model` to `fixer.worker.yaml` and run with `--keep-step-models`.
 
 Per-repo tuning (test command, timeouts, budget) is expected — this bundle's defaults are a starting point,
 not a one-size-fits-all config. See "Real-repo validation" below for what tuning three actual repos needed.
@@ -140,12 +141,11 @@ not a one-size-fits-all config. See "Real-repo validation" below for what tuning
 
 ## Expected cost
 
-Seven LLM Workers per run: three `gpt-4o-mini` reviewers (parallel, cheap), one `gpt-4o-mini` `locate-file`
-(cheap — path + raw URL extraction), one `gpt-4.1` fixer (the expensive call), one `gpt-4.1` verifier, and one
-`gpt-4o-mini` `push-plan` (cheap — composes the branch name/API URLs/PR title+body, gated behind
-`verify-fix`'s approval so a rejected fix never pays for it). The GitHub push/PR tail itself
+Seven LLM Workers per run: three reviewers in parallel, `locate-file` (path + raw URL extraction), the fixer (the
+hard step), its verifier, and `push-plan` (the branch name/API URLs/PR title+body, gated behind `verify-fix`'s
+approval so a rejected fix never pays for it). The GitHub push/PR tail itself
 (`get-base-commit` through `open-pr`) is all deterministic `http` tool calls — no further model cost. A
-typical run costs a few cents and can approach fifteen cents for a larger corrected file — see the real
+typical run on a hosted model costs a few cents and can approach fifteen cents for a larger corrected file — see the real
 figures below — inside the workflow's own `maxCostUsd: 0.60` ceiling; a run where `verify-fix` rejects the fix skips
 `checkout-branch` onward (including the entire push/PR tail) and costs less still. The actual figure for any
 specific run is real accounting, not an estimate — see it via `wee inspect <id>` or the UI's Metrics panel
@@ -218,7 +218,7 @@ The final target returned to [go-chi/chi PR #1142](https://github.com/go-chi/chi
 explicit-token-versus-wildcard defect yields a material correction from base. Before the final run, the
 failed-safe attempts above drove narrowly scoped template hardening: the adversarial review now checks
 ordered fallback precedence, the Fixer must return raw JSON and implement rather than repeat a reviewed
-hunk, `gpt-4.1` handles the two full-file reasoning steps, and `fixer -> apply-fix` directly wires the
+hunk, `gpt-4.1` handled the two full-file reasoning steps, and `fixer -> apply-fix` directly wires the
 artifact that the filesystem input references.
 
 Execution `pr-review-autofix-20260723T172016-1d0337` ran workflow `pr-review-autofix@1.1.1` with cache off,
@@ -284,7 +284,7 @@ alone can reject (`content` is just `{type: string}`; a diff fragment is still a
 string). Concretely, this once **overwrote prometheus's `AGENTS.md` with diff syntax** instead of the real
 corrected file, in a disposable local clone — a genuine, if contained, failure. `verify-fix` (mirroring
 [bug-investigation](../bug-investigation/README.md)'s `verify-patch` pattern) was added specifically to
-catch this: a separate, cheap Worker judges `fixer`'s own output before `apply-fix` ever runs.
+catch this: a separate Worker judges `fixer`'s own output before `apply-fix` ever runs.
 
 **Root cause found and fixed:** with `gpt-4o` at `temperature: 0`, `fixer` produced a diff-fragment
 `content` far more often than a real full-file rewrite when it's shown the diff as its own context. The
@@ -294,7 +294,7 @@ no source for most of that file's own content, the model had little choice but t
 diff-shaped. Across repeated runs against all three validation repos, `verify-fix` correctly rejected this
 every time (`"content is a diff fragment, not a full file."`), so **no file was ever corrupted** — but it
 also meant the auto-fix step frequently never reached an applied fix. Fixed by adding `locate-file` (a
-cheap Worker that extracts the modified path from the diff and builds the raw GitHub URL for the PR base
+Worker that extracts the modified path from the diff and builds the raw GitHub URL for the PR base
 file) and `read-original` (an `http` read of that real file) upstream of `fixer`, so `fixer` now edits the
 actual file content instead of reconstructing it from a partial diff — and `verify-fix` now also sees
 `read-original`, so it can reject a `content` whose unrelated lines diverge from the real file, not just

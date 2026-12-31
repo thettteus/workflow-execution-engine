@@ -3,6 +3,7 @@ package cmd
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -178,6 +179,82 @@ func TestServeRecordsTheRunModelAndReappliesIt(t *testing.T) {
 	if got := calls(); len(got) != 2 {
 		t.Errorf("an unknown provider still called a model: %v", got)
 	}
+}
+
+// TestServeRefusesARunWithoutItsModels is REQ-MODEL-09 and REQ-TOOL-12 through
+// the real serve wiring: a step without a model, or a search model that does not
+// answer, is said before the run starts, and nothing is recorded.
+func TestServeRefusesARunWithoutItsModels(t *testing.T) {
+	local, calls := startLocalModel(t)
+	setupLocalModelRun(t, local.URL+"/v1")
+	dir, _ := os.Getwd()
+	workspace := filepath.Join(dir, workspaceDir)
+	files := map[string]string{
+		"writer.worker.yaml": strings.Replace(localWorker, "model:\n  provider: local\n  model: tiny-local-model\n", "", 1),
+		"search.yaml": `id: search
+version: 1.0.0
+inputs:
+  - name: embedding
+nodes:
+  - id: find
+    tool:
+      toolName: filesystem
+      input: {op: search, path: ., query: "refund", embedding: "${input:embedding}"}
+edges: []
+budget: {maxCostUsd: 1, maxTokens: 1000, maxDurationMs: 30000, maxRetriesPerNode: 0}
+`,
+		"guide.md": "# Refunds\n\nA refund takes five days.\n",
+	}
+	for name, text := range files {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := server.New(server.Config{
+		Workspace: workspace, Assemble: runAssembler(dir, workspace), NewID: runner.NewExecutionID, Dir: dir,
+	})
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	post := func(body string) (int, string) {
+		resp, err := http.Post(ts.URL+"/api/run", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		said, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(said)
+	}
+
+	if code, said := post(`{"workflow":"wf.yaml"}`); code != http.StatusBadRequest || !strings.Contains(said, "choose a model for this run: write") {
+		t.Errorf("no model: %d %s", code, said)
+	}
+	if code, said := post(`{"workflow":"search.yaml","inputs":{"embedding":"nowhere:some-model"}}`); code != http.StatusBadRequest || !strings.Contains(said, "nowhere:some-model") {
+		t.Errorf("an unknown search model: %d %s", code, said)
+	}
+	if kept, _ := filepath.Glob(filepath.Join(workspace, "executions", "*")); len(kept) != 0 || len(calls()) != 0 {
+		t.Errorf("a refused run left %v and called %v", kept, calls())
+	}
+
+	code, said := post(`{"workflow":"wf.yaml","model":{"provider":"local","model":"qwen3:4b","keepStepModels":true}}`)
+	if code != http.StatusOK {
+		t.Fatalf("run status %d: %s", code, said)
+	}
+	var started struct{ ExecutionID string }
+	_ = json.Unmarshal([]byte(said), &started)
+	waitSucceeded(t, eventlog.New(workspace), started.ExecutionID)
+	resp, err := http.Get(ts.URL + "/api/executions/" + started.ExecutionID + "/command")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if command, _ := io.ReadAll(resp.Body); !strings.Contains(string(command), "--model local:qwen3:4b --keep-step-models") {
+		t.Errorf("the command does not keep the choice: %s", command)
+	}
+	if code, said = post(`{"workflow":"search.yaml"}`); code != http.StatusOK {
+		t.Fatalf("a search by words needs no model: %d %s", code, said)
+	}
+	_ = json.Unmarshal([]byte(said), &started)
+	waitSucceeded(t, eventlog.New(workspace), started.ExecutionID)
 }
 
 // TestServeCommandRepeatsTheRun is REQ-UI-29: the command the app offers, split

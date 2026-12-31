@@ -5,11 +5,12 @@ Every `wee` command and its flags. Each command prints the same help with `-h` o
 ## `wee init`
 
 Creates `.workflow/` (state directory) and an `examples/` folder with a minimal `hello.yaml` and its
-Worker. After running it, `wee run examples/hello.yaml` works with only `OPENAI_API_KEY` set. **Existing
-files are never overwritten** — safe to run in a directory that already has an `examples/` of its own.
+Worker. The example names no model, so you choose one when you run it. **Existing files are never
+overwritten** — safe to run in a directory that already has an `examples/` of its own.
 
 ```sh
 wee init
+wee run examples/hello.yaml --model provider:model
 ```
 
 No flags besides `-h`.
@@ -47,8 +48,10 @@ wee validate examples/hello.yaml
 
 ## `wee models`
 
-Lists models available from detected local servers. Copy a listed `provider:model` value to
-`wee run --model`. Use `wee models --json` for the server addresses and model IDs as JSON.
+Lists the models of the local servers that are running, in three groups: for AI steps, for a search by
+meaning (`embedding`), and for the order of a search (`reranker`). The groups come from
+what the server says, or else from the names, so any model can go in any place. Copy a listed `provider:model` value to `wee run --model`, or to
+an input that asks for a model. `wee models --json` gives the server addresses and model IDs as JSON.
 
 ## `wee run <workflow.yaml>`
 
@@ -63,23 +66,29 @@ WebSocket transport consumes (ADR 0010).
 | `--concurrency` | `0` | max nodes to run in parallel (`0` = engine default) |
 | `--input`, `-i` | | workflow input `KEY=VALUE` (repeatable — see [concepts/workflow.md](concepts/workflow.md)'s Inputs section, REQ-INPUT-01) |
 | `--json` | | emit line-delimited event JSON instead of live status |
-| `--model` | | run every Worker on one model, as `provider:model`; the provider is `openai`, `anthropic`, or a model connection id from Settings (see [local-models.md](local-models.md), REQ-MODEL-07) |
+| `--model` | | run every AI step on one model, as `provider:model`; the provider is `openai`, `anthropic`, a local server that `wee models` lists, or a model connection id from Settings (see [local-models.md](local-models.md), REQ-MODEL-07). Needed when a step names no model |
+| `--keep-step-models` | | with `--model`: an AI step that names its own model keeps it |
 | `--resume` | | resume a prior execution by id instead of starting fresh; `--cache` applies to the rest of it |
 | `--workspace` | `".workflow"` | workspace state directory |
 | `--allow-mutations-without-approval` | | explicitly allow mutating tool calls without approval checkpoints |
 | `-h`, `--help` | | help for run |
 
 **Exit codes:** `0` success, `1` node failure, `2` budget exceeded, `3` validation error (including a
-missing required Input — a malformed invocation, not a node failure), `130` SIGINT.
+missing required Input, an AI step without a model, or a search model that does not answer: nothing ran),
+`130` SIGINT.
 
 ```sh
-wee run examples/hello.yaml
+wee run examples/hello.yaml --model openai:gpt-4o-mini
 wee run workflow.yaml --budget 0.01 --json > run.ndjson
 wee run workflow.yaml --resume exec-abc123
 wee run workflow.yaml --resume exec-abc123 --budget 0.50
 wee run examples/bug-investigation/workflow.yaml --input logPath=/var/log/app.log
 wee run workflow.yaml --model local:mlx-community/Qwen3-4B-4bit
+wee run workflow.yaml --model openai:gpt-4o-mini --keep-step-models
 ```
+
+When a step names no model and `--model` is absent, the run stops before it starts and lists the models that
+you can choose now. A resume uses the model of the run it continues, so it needs no `--model`.
 
 `wee run` resolves providers from the workspace settings, like `wee serve`: a Worker or `--model` can name
 any model connection saved there (REQ-CLI-06). A `wee.yaml` that names `${WEE_WORKSPACE_ROOT}` gets the workspace

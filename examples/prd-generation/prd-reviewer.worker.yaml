@@ -1,5 +1,5 @@
 id: prd-reviewer
-version: 1.0.0
+version: 1.0.1
 objective: Judge whether the proposed technical approach actually satisfies the PM's stated goals, and flag anything the approach's own risks leave unaddressed.
 constraints:
   - Judge the approach against goals/non-goals only — do not introduce new scope of your own.
@@ -26,7 +26,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 300 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

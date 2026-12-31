@@ -1,0 +1,4 @@
+# The example API. Choosing this template copies it beside the workflow. For
+# yours, put here the path of the folder that has the two files, and give their
+# names in the inputs of the run.
+workspaceRoot: project

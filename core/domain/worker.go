@@ -4,10 +4,11 @@ package domain
 // free-form (temperature, max tokens, etc.) and passes through to the provider.
 // Cascade lists further, usually costlier, tiers: each contract-violation retry
 // moves to the next one (ADR 0018, REQ-ROUTE-01). A tier never has its own
-// cascade.
+// cascade. Without a Provider and a Model, the person chooses one for the run
+// (ADR 0036); Params still apply.
 type ModelConfig struct {
-	Provider string         `json:"provider" yaml:"provider"`
-	Model    string         `json:"model" yaml:"model"`
+	Provider string         `json:"provider,omitempty" yaml:"provider,omitempty"`
+	Model    string         `json:"model,omitempty" yaml:"model,omitempty"`
 	Params   map[string]any `json:"params,omitempty" yaml:"params,omitempty"`
 	Cascade  []ModelConfig  `json:"cascade,omitempty" yaml:"cascade,omitempty"`
 }

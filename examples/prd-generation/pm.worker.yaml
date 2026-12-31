@@ -1,5 +1,5 @@
 id: pm
-version: 1.0.0
+version: 1.0.1
 objective: Given research findings, scope the feature — problem statement, goals, explicit non-goals, and success metrics.
 constraints:
   - Every goal must be traceable to a finding or a risk research raised.
@@ -35,7 +35,5 @@ contract:
         maxItems: 5
         items: { type: string, maxLength: 200 }
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0.2

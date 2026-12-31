@@ -1,6 +1,6 @@
 # Spec — Tool Interface & Built-in Tools
 
-**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5; REQ-TOOL-10 M2.22) ·
+**Prefix:** `REQ-TOOL` · **Status:** STABLE (delivery M1.5; mutation classification M2.5; REQ-TOOL-10 M2.22; REQ-TOOL-11 M2.26; REQ-TOOL-12..13 M2.27) ·
 **Principles:** PRIN-02, PRIN-04, PRIN-10 · **Implementation:** `core/tool/` (M1.5)
 
 Workers invoke tools — git, filesystem, terminal, HTTP — through one simple interface. Nothing AI-specific.
@@ -46,7 +46,7 @@ workflow definitions, not in the HTTP tool implementation.
 The built-in filesystem, terminal, git, and HTTP tools shall classify validated inputs as mutating or
 read-only before invocation, so the runtime can persist an approval checkpoint before any local or remote
 mutation. Filesystem writes, terminal commands, git add/commit/branch-create, and non-GET HTTP calls are
-mutating; filesystem read/list, git status/diff/branch-list, and HTTP GET are read-only. A filesystem write
+mutating; filesystem read/list/search, git status/diff/branch-list, and HTTP GET are read-only. A filesystem write
 also describes the unified diff against the file as it is now, for review, unless either side is over
 512 KiB or binary; resolved secret values in that diff are redacted like the rest of the payload.
 - **Delivered by:** M2.5; the write diff by M2.19 (REQ-UI-30). **Verified by:** per-tool `DescribeMutation`
@@ -112,3 +112,91 @@ command shall read one only when the workflow's `wee.yaml` names it under `termi
   M2.24 is about files and the network.
 - **Delivered by:** M2.22. **Verified by:** `terminal.TestCommandsDoNotReadCredentials`,
   `git.TestHooksDoNotReadCredentials`.
+
+### REQ-TOOL-11 — Search a folder of documents
+Where a filesystem call has the operation `search`, the tool shall read the text documents under `path` (`.md`, `.mdx`,
+`.txt`, `.rst`, `.adoc`) and return in `content` the passages that best match the words of `query`, up to
+`maxCharacters` in all (16,000 when it is not given), and in `matches` how many passages matched. `query` is a text or a
+list of texts, whose words count together. A passage has at most 12 lines and ends at the line that passes 1,500
+characters. The headings that lead to it are above it, with its place: the file, the first line and the last one. The
+words of the path and of those headings count for each passage. The tool shall not follow links, nor read hidden files or
+files over 1 MiB. If the folder has no document, or `query` has no word, then the call shall fail.
+- **Rationale:** a workflow that answers from documents needed a script, and so another language on the machine and
+  permission to run any program written in it.
+- **Limits:** alone it matches words, not meanings (REQ-TOOL-12), and it reads every document each time. An AI step
+  before it can write the words that the documents may use, as Ask Your Docs does.
+- **Delivered by:** M2.26. **Verified by:** `filesystem.TestSearch`, `TestSearchGivesALimitedText`,
+  `TestSearchStaysInTheWorkspace`,
+  `examples.TestAskYourDocsSearch`.
+
+### REQ-TOOL-12 — Search by meaning
+Where a search has `embedding`, a model as `server:model`, it shall also compare the meaning of each passage with the
+first text of `query`, the question, and with the other texts of it, which can be answers. It joins these lists with the
+one by words. The numbers of each passage are kept in the workspace, by its text, its folder and the model, and only a
+passage that changed goes to the model again. The model shall be one of a model server on the same computer
+(REQ-MODEL-08). Where the search has `questionPrefix`, that text goes before the question; the tool shall add no text of
+its own. An empty `embedding` is the same as none, and then the search calls no model.
+- If a model that a search names does not answer, then the call shall fail and name it. If no server lists it when the run
+  starts, then the run shall not start.
+- **Rationale:** [ADR 0035](../adr/0035-search-by-meaning-with-small-local-models.md). People ask with other words than
+  documents use. The choice is in the workflow or in the inputs of the run, where the person sees it.
+- **Limits:** the first search of a folder sends every passage to the model.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestSearchByMeaning`, `TestSearchStopsWhenAModelFails`,
+  `providers.TestSearchModels`, `cmd.TestServeRefusesARunWithoutItsModels`.
+
+### REQ-TOOL-13 — The best passages first
+Where a search has `reranker`, a model as `server:model`, it shall ask it how well each of the first 40 passages answers
+the question, and give them in that order. A request to a model of a search has at most 4 texts. The rules of REQ-TOOL-12
+about the server, an empty value and a failure apply. It shall work without an embedding model.
+- **Rationale:** a model has less to read when the right passage is near the top. The memory that a model server takes
+  grows with the texts of one request: with three models loaded, oMLX went from 4.6 GB with 8 texts to 6.3 GB with 40.
+  At most 4 leaves room for a larger reranker.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestSearchOrderedByAReranker`,
+  `TestSearchRerankInParts`, `TestSearchStopsWhenAModelFails`, `providers.TestSearchModels`.
+
+### REQ-TOOL-14 — The contents of a folder of documents
+Where a filesystem call has the operation `contents`, the tool shall return in `content` a line for each page under
+`path` that a search reads (REQ-TOOL-11), and under it a line for each of its headings, indented by the headings above
+it. `matches` is the number of pages. The text has at most `maxCharacters` (16,000 when it is not given). If it does not
+fit, then the tool shall leave out the deepest headings first, and after them the last pages, and `warning` says how many
+pages are there. The operation reads only, so it asks for no approval.
+- **Rationale:** a person's words are often not in the documents. A model that sees the names in the contents can tell
+  which section is about the question, as a reader does with a book.
+- **Limits:** a page without headings has only its title.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestContentsAndSections`.
+
+### REQ-TOOL-15 — Open chosen sections
+Where a search has `sections`, a text or a list, it shall give the passages of those sections first, in the order of the
+list, and then what the search found, with no passage twice. A section is a page, or a page and one of its headings, as in
+`docs/prices.md > Discounts`, and has the headings under it. The case of the letters does not matter. A section gives at
+most a quarter of `maxCharacters`: its best passages, in the order of the page. If no section has a name of the list, then
+the search shall go on and say so in `warning`. With a reranker (REQ-TOOL-13), the reranker reads the chosen sections
+besides its 40 passages, and its order counts.
+- **Rationale:** with the right section chosen, 28 of 29 tuning questions had their passage among the first three, and by
+  words alone 6. No model of a search was used. A small model often chooses a wrong section, so a reranker decides when
+  there is one.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestContentsAndSections`, `TestSearchReranksChosenSections`.
+
+### REQ-TOOL-16 — Read on after a search
+Where a search has `skip`, the `content` of an earlier search, it shall leave out every passage whose place is in that
+text, also in a chosen section.
+- **Rationale:** asked to choose other sections for a second try, a small model chose the same ones 4 times of 4. The
+  workflow makes sure of it instead.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestContentsAndSections`.
+
+### REQ-TOOL-17 — What the record says and the next step does not get
+A tool may add facts about a call to its `ToolResult` event, under `record`. They shall not be in the output, so no step
+reads them and they cost no tokens. They shall be there also when the call fails, with the values of secrets hidden as in
+the rest of the event.
+- **Rationale:** PRIN-02. How a result was made is for the person who checks it.
+- **Delivered by:** M2.27. **Verified by:** `tool.TestANoteIsInTheRecordAndNotInTheOutput`,
+  `engine.TestRedactBytesAndString`.
+
+### REQ-TOOL-18 — How a search went
+The record of a search shall have the number of passages in the folder, each model that it called with its requests, its
+texts, the passages that an earlier search had already sent and the time, and for each passage that it gave: its place,
+its headings, what brought it (`section`, `words`, `meaning`) and the score of the reranker.
+- **Rationale:** [ADR 0035](../adr/0035-search-by-meaning-with-small-local-models.md). When an answer is wrong, the person
+  sees if the right passage was missing, or was there and was not used.
+- **Delivered by:** M2.27. **Verified by:** `filesystem.TestSearchByMeaning`, `TestSearchOrderedByAReranker`,
+  `TestSearchStopsWhenAModelFails`.

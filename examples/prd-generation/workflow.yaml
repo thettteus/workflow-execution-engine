@@ -10,7 +10,7 @@
 # (`wee run --input briefPath=...`, the UI's Run dialog, or POST /api/run)
 # rather than an env var (see README.md).
 id: prd-generation
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: briefPath
     required: true
@@ -24,15 +24,15 @@ nodes:
         path: "${input:briefPath}"
 
   - id: research
-    worker: research@1.0.0
+    worker: research@1.0.1
   - id: pm
-    worker: pm@1.0.0
+    worker: pm@1.0.1
   - id: architect
-    worker: architect@1.0.0
+    worker: architect@1.0.1
   - id: reviewer
-    worker: prd-reviewer@1.0.0
+    worker: prd-reviewer@1.0.1
   - id: prd
-    worker: prd@1.0.0
+    worker: prd@1.0.1
 
 edges:
   - { from: read-brief, to: research }

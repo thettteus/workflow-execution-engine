@@ -122,15 +122,6 @@ describe('assistant conversations', () => {
     expect(on('a')?.turns[1].carries).toEqual([worker])
   })
 
-  it('has the steps run on the model that drafts them when it is on this computer', async () => {
-    const calls = model_()
-    const local = { provider: 'local-ollama', model: 'qwen3:4b' }
-    void ask(server, 'a', request('Classify.', { model: local }))
-    void ask(server, 'b', request('Classify.'))
-    await vi.waitFor(() => expect(calls).toHaveLength(2))
-    expect(calls.map(({ body }) => body.executionModel)).toEqual([local, undefined])
-  })
-
   it('follows what the model does, attempt by attempt', async () => {
     const calls = model_()
     const done = ask(server, 'a', request('Fix.'))

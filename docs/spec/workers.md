@@ -12,7 +12,7 @@ Worker changes cost and quality, never the workflow's shape.
 ### REQ-WORKER-01 — Worker as declarative role
 The engine shall define a Worker entirely by its declared objective, constraints, tool allowlist, context
 policy, output contract, and model configuration (`provider`, `model`, `params`) — no imperative code, no
-hidden state.
+hidden state. `provider` and `model` may be left to the run (REQ-MODEL-09).
 - **Rationale:** PRIN-04; roles are reviewable data (versionable per REQ-VERSION-01).
 - **Delivered by:** M1.1 (struct + schema), M1.4 (execution). **Verified by:** schema tests (M1.1);
   `engine.TestNoMalformedOutputCrossesBoundary` (M1.4 execution).

@@ -67,10 +67,10 @@ AI steps and sandboxed tools. In YAML, the `worker:` field points to an AI step'
 Write for the person running or building a workflow. Use familiar terms and explain serialized names
 where readers encounter them. Keep existing YAML keys and public APIs compatible.
 
-## Phase 1 non-goals — see CONSTITUTION.md for the full list
+## What wee does not do — see CONSTITUTION.md for the reasons
 
-Chat interface · RAG · vector DBs · multi-tenancy/billing/marketplace · fine-tuning · autonomous
-long-running loops · knowledge bases.
+A chat product · a database or service that search depends on · teams/billing/marketplace · a loop without
+a limit · a promise that a model answers the same twice.
 
 Later priorities include a bounded QLoRA experiment. Follow the approved milestone order in ROADMAP.
 A proposed reorder needs an owner decision before work starts.

@@ -29,7 +29,7 @@ With no model connected, the first screen offers **Watch a recorded run** of thi
 ## Terminal
 
 ```sh
-wee run examples/first-review/workflow.yaml
+wee run examples/first-review/workflow.yaml --model local-ollama:qwen3:4b
 wee run examples/first-review/workflow.yaml -i change=changes/discount-fixed.diff --model local-ollama:qwen3:4b
 ```
 

@@ -94,13 +94,13 @@ describe('Canvas', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('asks for a model on a Worker node that has none saved (REQ-UI-33)', async () => {
+  it('says that Run chooses the model of a step that names none (REQ-UI-33)', async () => {
     useLive.setState({ serverUrl: 'http://models-b' })
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
     render(<Canvas />)
 
     expect(
-      await screen.findByText('Choose a model'),
+      await screen.findByText('Model chosen in Run'),
     ).toBeInTheDocument()
   })
 
@@ -250,7 +250,7 @@ describe('Canvas', () => {
     render(<Canvas />)
     fireEvent.click(screen.getByLabelText('Add a step after a'))
     const list = screen.getByRole('dialog', { name: 'Add a step' })
-    expect(within(list).getAllByRole('option')).toHaveLength(12)
+    expect(within(list).getAllByRole('option')).toHaveLength(14)
     fireEvent.change(within(list).getByRole('combobox'), { target: { value: 'npm' } })
     expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual([
       expect.stringContaining('Run a command'),

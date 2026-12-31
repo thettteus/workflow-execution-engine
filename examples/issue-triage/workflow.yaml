@@ -1,6 +1,6 @@
 # Read-only triage of a public GitHub issue from its opening text.
 id: issue-triage
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: issueUrl
     required: true
@@ -24,7 +24,7 @@ nodes:
           Authorization: "${env:GITHUB_AUTH_HEADER:-}"
 
   - id: classify-issue
-    worker: classify-issue@1.0.0
+    worker: classify-issue@1.0.1
 
 edges:
   - { from: read-issue, to: classify-issue }

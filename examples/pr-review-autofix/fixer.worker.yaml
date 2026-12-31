@@ -11,12 +11,12 @@
 # whole corrected file has no sensible fixed cap) — every other field is
 # bounded/enumerated, and the conditional edge (shouldFix == true,
 # workflow.yaml) is what stands in for a separate verifier gate here: the
-# producer gates itself. A gate judged by a SEPARATE cheap Worker
+# producer gates itself. A gate judged by a SEPARATE Worker
 # (REQ-CONTRACT-05's verifier-node pattern) is demonstrated instead in
 # examples/bug-investigation, where the producer and the judge are two
 # different Workers.
 id: fixer
-version: 1.1.0
+version: 1.1.1
 description: Proposes a bounded full-file correction from the diff, reviews, and original file.
 objective: Read a diff, three independent review verdicts, and the real original file, and decide whether a fix is warranted — if so, produce the complete corrected file.
 constraints:
@@ -62,7 +62,5 @@ contract:
         type: string
         maxLength: 300
 model:
-  provider: openai
-  model: gpt-4.1
   params:
     temperature: 0

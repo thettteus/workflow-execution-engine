@@ -10,7 +10,7 @@
 # specPath=...`, the UI's Run dialog, or POST /api/run) rather than an env var
 # (see README.md).
 id: architecture-review
-version: 1.0.0
+version: 1.0.1
 inputs:
   - name: specPath
     required: true
@@ -24,16 +24,16 @@ nodes:
         path: "${input:specPath}"
 
   - id: backend
-    worker: backend-reviewer@1.0.0
+    worker: backend-reviewer@1.0.1
   - id: frontend
-    worker: frontend-reviewer@1.0.0
+    worker: frontend-reviewer@1.0.1
   - id: security
-    worker: security-reviewer@1.0.0
+    worker: security-reviewer@1.0.1
   - id: performance
-    worker: performance-reviewer@1.0.0
+    worker: performance-reviewer@1.0.1
 
   - id: merge
-    worker: merge@1.0.0
+    worker: merge@1.0.1
 
 edges:
   - { from: read-spec, to: backend }

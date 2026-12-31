@@ -1,11 +1,10 @@
-# REQ-CONTRACT-05, the verifier-node pattern: a cheap Worker judging an
-# expensive producer's artifact (patch.worker.yaml) against objective
-# criteria, gating the graph via a conditional edge (workflow.yaml:
-# verify-patch -> apply-patch, condition approved truthy). Cheap on purpose —
-# gpt-4o-mini, temperature 0, a two-field output — judging is a bounded
-# yes/no-plus-reason task; it never needs the bigger model the producer does.
+# REQ-CONTRACT-05, the verifier-node pattern: a separate Worker judges the
+# artifact of patch.worker.yaml against objective criteria and gates the graph
+# via a conditional edge (workflow.yaml: verify-patch -> apply-patch, condition
+# approved truthy). Its answer is a yes or no and a reason, so a small model is
+# often enough here.
 id: verify-patch
-version: 1.0.0
+version: 1.0.1
 objective: Judge whether a proposed patch actually addresses the stated hypothesis and stays minimal — nothing more.
 constraints:
   - approved is true only if the patch's content plausibly fixes rootCause AND touches nothing the hypothesis didn't implicate.
@@ -31,7 +30,5 @@ contract:
         type: string
         maxLength: 300
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

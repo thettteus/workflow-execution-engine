@@ -1,0 +1,4 @@
+# The example documents. Choosing this template copies them beside the workflow.
+# For your own, put here the path of the folder that holds your documents, and
+# give its name in the "folder" input of the run.
+workspaceRoot: project

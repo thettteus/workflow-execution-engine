@@ -1,32 +1,26 @@
 import type { RJSFSchema } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnswerFields } from './AnswerFields'
 import { ChangesDialog } from './ChangesDialog'
 import { CrossIcon, Field, LinesField, ListField, Part } from './fields'
+import { ModelName, ModelPicker } from './ModelPicker'
 import { StepIcon } from './StepIcon'
 import { WorkspaceDialog } from './WorkspaceDialog'
 
-import {
-  fetchConnectionModels,
-  fetchSettings,
-  fetchWorkerVersions,
-  saveWorker,
-} from '../liveClient'
-import type { Connection } from '../core/audit'
+import { fetchWorkerVersions, saveWorker } from '../liveClient'
 import { definitionChanges, withFile } from '../core/definitionChanges'
 import { focusOnOpen } from '../core/keyboard'
 import { countOf } from '../core/labels'
-import type { ModelConfig, Worker } from '../core/model'
+import type { ModelConfig, ModelRef, Worker } from '../core/model'
 import { worker as workerSchema } from '../schemas'
-import { useLive } from '../liveStore'
 import {
-  groupModelFamilies,
-  KNOWN_PROVIDER_OPTIONS,
-  LISTED_PROVIDERS,
+  modelOf,
   modelQualityNote,
-  type ProviderOption,
+  refOf,
   useLocalModels,
+  useModelGroups,
+  type ModelGroup,
 } from '../modelSelection'
 import { rememberWorker, useUnsavedSteps, useWorker } from '../workerModels'
 import { Icon } from './Icon'
@@ -122,16 +116,7 @@ export function WorkerEditor({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
-  const settingsRevision = useLive((s) => s.settingsRevision)
-  const [savedOptions, setProviderOptions] = useState<ProviderOption[]>(
-    KNOWN_PROVIDER_OPTIONS,
-  )
-  const providerOptions = [
-    ...local.servers.map((server) => ({ ...server, connected: true })),
-    ...savedOptions.filter(
-      (option) => !local.servers.some((server) => server.id === option.id),
-    ),
-  ]
+  const groups = useModelGroups(serverUrl, local.servers)
   const [expandedEditor, setExpandedEditor] = useState<LongText | null>(null)
   // The edit itself, what this version changed, or the version to go to, while
   // its changes are on screen.
@@ -219,51 +204,6 @@ export function WorkerEditor({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, dir, serverUrl])
-
-  useEffect(() => {
-    let cancelled = false
-    fetchSettings(serverUrl)
-      .then((settings) => {
-        if (cancelled) return
-        const options = providerOptionsFromConnections(settings.connections)
-        setProviderOptions(options)
-        // An OpenAI-compatible server (a local model, a gateway) serves its
-        // own models: ask it rather than offering another provider's names.
-        for (const option of options) {
-          if (!option.connected && !LISTED_PROVIDERS.has(option.id)) continue
-          fetchConnectionModels(serverUrl, option.id)
-            .then((models) =>
-              models.length > 0
-                ? {
-                    models,
-                    hint: `${models.length} model${models.length === 1 ? '' : 's'} listed.`,
-                  }
-                : {
-                    models,
-                    hint: 'The server lists no models; type the model id.',
-                  },
-            )
-            .catch((e) => ({
-              models: [] as string[],
-              hint: modelListHint(option.label, e instanceof Error ? e.message : String(e)),
-            }))
-            .then((patch) => {
-              if (cancelled) return
-              setProviderOptions((current) =>
-                current.map((o) =>
-                  o.id === option.id ? { ...o, ...patch } : o,
-                ),
-              )
-            })
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setProviderOptions(KNOWN_PROVIDER_OPTIONS)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [serverUrl, settingsRevision])
 
   // Looking at another step must not throw away what was typed here.
   useEffect(() => {
@@ -364,18 +304,14 @@ export function WorkerEditor({
     if (modelOnly && savedVersion) {
       candidate = {
         ...savedVersion,
-        model: {
-          ...savedVersion.model,
-          ...modelOnly,
-          model: modelOnly.model.trim(),
-        },
+        model: modelOnly,
       }
     } else {
       try {
         candidate = {
           ...draft,
           ...(modelOnly
-            ? { model: { ...modelOnly, model: modelOnly.model.trim() } }
+            ? { model: modelOnly }
             : {}),
           contract: { ...draft.contract, outputSchema: JSON.parse(schemaText) },
         }
@@ -398,11 +334,7 @@ export function WorkerEditor({
             current && {
               ...current,
               version: saved.version,
-              model: {
-                ...current.model,
-                provider: saved.model.provider,
-                model: saved.model.model,
-              },
+              model: withModel(current.model, modelOf(refOf(saved.model))),
             },
         )
         onWorkerLoaded?.(saved)
@@ -425,31 +357,25 @@ export function WorkerEditor({
     }
   }
 
-  function updateModel(provider: string, model: string, fromList = false) {
+  function updateModel(next: ModelConfig) {
     if (!draft) return
-    const next = { ...draft.model, provider, model }
     setDraft({ ...draft, model: next })
-    if (fromList) commitModel(next)
+    commitModel(next)
   }
 
   function commitModel(next: ModelConfig) {
-    if (!persistVersion || !next.provider || !next.model.trim()) return
+    if (!persistVersion) return
     const pinned = versions?.find(
       (v) => `${v.id}@${v.version}` === workerRef,
     )?.model
-    if (
-      pinned &&
-      JSON.stringify({ ...next, model: next.model.trim() }) ===
-        JSON.stringify({ ...pinned, model: pinned.model.trim() }) &&
-      !saveError
-    )
+    if (pinned && JSON.stringify(next) === JSON.stringify(pinned) && !saveError)
       return
     void onSave(next)
   }
 
   if (!draft) return <p className="field-hint">Loading…</p>
-  const modelChosen =
-    draft.model.provider.trim() !== '' && draft.model.model.trim() !== ''
+  const model = refOf(draft.model)
+  const qualityNote = draft.model.model && modelQualityNote(draft.model.model)
   const edited = isEdited(draft, schemaText, versions)
   const at = versions?.findIndex((v) => v.version === draft.version) ?? -1
   const savedVersion = versions?.[at]
@@ -525,33 +451,22 @@ export function WorkerEditor({
         <div className="rows">
           <Part
             label="Model"
-            value={draft.model.model}
-            needed={modelChosen ? undefined : 'Choose a model'}
+            value={model ? <ModelName value={model} groups={groups} /> : 'Chosen in Run'}
           >
-            <ModelChoice
-              value={draft.model}
-              options={providerOptions}
-              providerLabel="Model provider"
-              modelLabel="Model"
-              onChange={updateModel}
-              onCommit={(provider, model) =>
-                commitModel({ ...draft.model, provider, model })
-              }
-              disabled={saving}
-              showModelList={Boolean(persistVersion)}
+            <ModelPicker
+              label="this step"
+              value={model}
+              groups={groups}
+              others={[
+                {
+                  value: '',
+                  label: 'Chosen in Run',
+                  help: 'Each run asks for it, so the step works with the models you have.',
+                },
+              ]}
+              onChange={(ref) => updateModel(withModel(draft.model, modelOf(ref)))}
             />
-            {persistVersion && modelQualityNote(draft.model.model) && (
-              <div className="prepare-notice" role="status">
-                <strong>Small model</strong>
-                <span>{modelQualityNote(draft.model.model)}</span>
-              </div>
-            )}
-            {!providerOptions.some((o) => o.connected) && (
-              <p className="field-hint">
-                For a custom server, open <strong>Settings</strong>, choose{' '}
-                <strong>Add custom server</strong>, and save.
-              </p>
-            )}
+            {qualityNote && <p className="field-hint">{qualityNote}</p>}
             <Field
               label="Temperature"
               hint="Lower gives steadier answers. Empty uses the model's own."
@@ -653,8 +568,8 @@ export function WorkerEditor({
             </Field>
             <CascadeEditor
               tiers={cascade}
-              providerOptions={providerOptions}
-              defaultProvider={draft.model.provider}
+              groups={groups}
+              first={model}
               onChange={(cascade) =>
                 setDraft({
                   ...draft,
@@ -785,7 +700,7 @@ export function WorkerEditor({
             type="button"
             className={edited ? 'btn btn-primary' : 'btn'}
             onClick={() => void onSave()}
-            disabled={saving || !modelChosen || !edited}
+            disabled={saving || !edited}
           >
             <Icon name="save" />
             {saving ? 'Saving…' : 'Save step'}
@@ -795,11 +710,9 @@ export function WorkerEditor({
           <p className="text-xs text-red-600" role="alert">
             {saveError}
           </p>
-        ) : edited || !modelChosen ? (
+        ) : edited ? (
           <p className="field-hint">
-            {modelChosen
-              ? `Not saved yet. Saving makes version ${nextVersionAfter(versions)}${versions?.length ? ' and keeps the ones before it.' : '.'}`
-              : 'Choose a model to save this step.'}
+            {`Not saved yet. Saving makes version ${nextVersionAfter(versions)}${versions?.length ? ' and keeps the ones before it.' : '.'}`}
           </p>
         ) : (
           savedNotice &&
@@ -868,7 +781,7 @@ export function WorkerEditor({
             type="button"
             className="btn btn-primary"
             disabled={
-              saving || (reviewing === 'edit' && (!modelChosen || !edited))
+              saving || (reviewing === 'edit' && !edited)
             }
             onClick={() => {
               setReviewing(null)
@@ -923,191 +836,23 @@ function blankWorker(id: string, version: string): Worker {
       successCriteria: [],
       maxRetries: 0,
     },
-    // No model until the person picks one: a guess would run on a provider
-    // they may not have.
-    model: { provider: '', model: '', params: {} },
+    // No model until the person picks one, here or in Run: a guess would run on
+    // a provider they may not have.
+    model: { params: {} },
   }
 }
 
-// A refused list almost always means the key is missing or wrong.
-function modelListHint(label: string, error: string) {
-  return /\b40[13]\b/.test(error)
-    ? `Add a working ${label} key in Settings to choose from a list, or type the model ID.`
-    : `The model list could not be read. Type the model ID. (${error})`
-}
-
-function providerOptionsFromConnections(
-  connections: Connection[] | undefined,
-): ProviderOption[] {
-  const options = KNOWN_PROVIDER_OPTIONS.map((o) =>
-    LISTED_PROVIDERS.has(o.id)
-      ? { ...o, hint: 'Asking the provider for its models…' }
-      : o,
-  )
-  for (const connection of connections ?? []) {
-    if (connection.kind !== 'model-provider') continue
-    const next: ProviderOption = {
-      id: connection.id,
-      label: connection.label,
-      models: [],
-      connected: true,
-      hint: 'Asking the server for its models…',
-    }
-    const existing = options.findIndex((option) => option.id === next.id)
-    if (existing === -1) options.push(next)
-    else
-      options[existing] = {
-        ...options[existing],
-        ...next,
-        models: options[existing].models,
-      }
+/** The settings of a model kept for another one. Without one the step has no
+ *  first model, so it has none to fall back from. */
+function withModel(
+  { params, cascade }: ModelConfig,
+  next: ModelRef | null,
+): ModelConfig {
+  return {
+    ...next,
+    ...(params && { params }),
+    ...(next && cascade && { cascade }),
   }
-  return options
-}
-
-// ModelChoice picks a provider and a model id: the provider from the saved
-// connections and the providers wee knows, the model from that provider's
-// list or typed freely, since servers name models however they like.
-const OTHER_MODEL = '\u0000other'
-
-function ModelChoice({
-  value,
-  options,
-  providerLabel,
-  modelLabel,
-  onChange,
-  onCommit,
-  disabled,
-  showModelList,
-}: {
-  value: ModelConfig
-  options: ProviderOption[]
-  providerLabel: string
-  modelLabel: string
-  onChange: (provider: string, model: string, fromList?: boolean) => void
-  onCommit?: (provider: string, model: string) => void
-  disabled?: boolean
-  showModelList?: boolean
-}) {
-  const listId = useId()
-  const current = options.find((o) => o.id === value.provider)
-  const connected = options.filter((o) => o.connected)
-  const others = options.filter((o) => !o.connected)
-  const unknown = value.provider !== '' && !current
-  // One field: a list when the provider names its models, a typed id otherwise
-  // or when the person picks "Other model ID".
-  const listed = Boolean(showModelList && current && current.models.length > 1)
-  const [typing, setTyping] = useState(false)
-  const inList = listed && Boolean(current?.models.includes(value.model))
-  const showInput = !listed || typing || (value.model !== '' && !inList)
-  return (
-    <div className="step-form">
-      <label className="field">
-        <span className="field-label">
-          {providerLabel}
-        </span>
-        <select
-          value={value.provider}
-          disabled={disabled}
-          onChange={(e) => {
-            const provider = e.target.value
-            const models = options.find((o) => o.id === provider)?.models ?? []
-            setTyping(false)
-            onChange(
-              provider,
-              models.length === 1 || !showModelList ? (models[0] ?? '') : '',
-              true,
-            )
-          }}
-                  >
-          {value.provider === '' && <option value="">Choose a provider</option>}
-          {unknown && <option value={value.provider}>{value.provider}</option>}
-          {connected.length > 0 && (
-            <optgroup label="Your connections">
-              {connected.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          <optgroup
-            label={connected.length > 0 ? 'Other providers' : 'Providers'}
-          >
-            {others.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </optgroup>
-        </select>
-      </label>
-      <div className="min-w-0">
-        {listed && (
-          <label className="field">
-            <span className="field-label">
-              {modelLabel}
-            </span>
-            <select
-              value={inList ? value.model : showInput ? OTHER_MODEL : ''}
-                            disabled={disabled}
-              onChange={(e) => {
-                const picked = e.target.value
-                setTyping(picked === OTHER_MODEL)
-                if (picked === OTHER_MODEL) onChange(value.provider, '')
-                else onChange(value.provider, picked, true)
-              }}
-            >
-              <option value="">Choose an available model</option>
-              {groupModelFamilies(current?.models ?? []).map((group) => (
-                <optgroup key={group.label} label={group.label}>
-                  {group.models.map((id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              <option value={OTHER_MODEL}>Other model ID…</option>
-            </select>
-          </label>
-        )}
-        {showInput && (
-          <label className={listed ? 'field mt-3' : 'field'}>
-            <span className="field-label">
-              {listed ? `${modelLabel} ID` : modelLabel}
-            </span>
-            <input
-              type="text"
-              list={listId}
-              value={value.model}
-              disabled={disabled || value.provider === ''}
-              onBlur={(e) => onCommit?.(value.provider, e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur()
-              }}
-              onChange={(e) => onChange(value.provider, e.target.value)}
-              placeholder={
-                value.provider === '' ? 'choose a provider first' : 'model id'
-              }
-              spellCheck={false}
-              className="font-mono"
-            />
-            <datalist id={listId}>
-              {(current?.models ?? []).map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </label>
-        )}
-        {current?.hint && (
-          <p className="field-hint mt-1" role="status">
-            {current.hint}
-          </p>
-        )}
-      </div>
-    </div>
-  )
 }
 
 function linesOf(text: string): string[] {
@@ -1210,62 +955,66 @@ function LongTextModal({
 // usually costlier, tried in order, one per contract-violation retry.
 function CascadeEditor({
   tiers,
-  providerOptions,
-  defaultProvider,
+  groups,
+  first,
   onChange,
 }: {
-  tiers: ModelConfig[]
-  providerOptions: ProviderOption[]
-  defaultProvider: string
-  onChange: (tiers: ModelConfig[]) => void
+  tiers: NonNullable<ModelConfig['cascade']>
+  groups: ModelGroup[]
+  /** The model that answers before them. */
+  first: string
+  onChange: (tiers: NonNullable<ModelConfig['cascade']>) => void
 }) {
-  const setTier = (i: number, tier: ModelConfig) =>
-    onChange(tiers.map((t, j) => (j === i ? tier : t)))
+  if (!first)
+    return (
+      <p className="field-hint">
+        Each retry can ask another model. To set that up, choose a model for this
+        step above first.
+      </p>
+    )
+  const add = (ref: string) => {
+    const next = modelOf(ref)
+    if (next) onChange([...tiers, next])
+  }
   return (
-    <fieldset className="block">
+    <fieldset className="fallbacks">
       <legend className="field-label">Fallback models</legend>
       <p className="field-hint">
         Each retry asks the next one, so a cheaper model can go first.
       </p>
-      {tiers.map((tier, i) => (
-        <div
-          key={i}
-          className="mt-1 grid grid-cols-[1.5rem_minmax(0,1fr)_auto] items-end gap-2"
-        >
-          <span className="pb-1.5 font-mono text-xs text-neutral-500">
-            {i + 1}.
-          </span>
-          <ModelChoice
-            value={tier}
-            options={providerOptions}
-            providerLabel={`Fallback ${i + 1} provider`}
-            modelLabel={`Fallback ${i + 1} model`}
-            onChange={(provider, model) =>
-              setTier(i, { ...tier, provider, model })
-            }
-          />
-          <button
-            type="button"
-            aria-label={`Remove fallback ${i + 1}`}
-            onClick={() => onChange(tiers.filter((_, j) => j !== i))}
-            className="icon-button"
-          >
-            <CrossIcon />
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        onClick={() => {
-          const provider = defaultProvider
-          const model =
-            providerOptions.find((o) => o.id === provider)?.models[0] ?? ''
-          onChange([...tiers, { provider, model }])
-        }}
-        className="btn mt-1"
-      >
-        Add fallback model
-      </button>
+      {tiers.length > 0 && (
+        <ol className="rows">
+          {tiers.map((tier, i) => (
+            <li key={i}>
+              <span>{i + 1}</span>
+              <ModelName value={refOf(tier)} groups={groups} />
+              <button
+                type="button"
+                aria-label={`Remove fallback ${i + 1}`}
+                onClick={() => onChange(tiers.filter((_, j) => j !== i))}
+                className="icon-button"
+              >
+                <CrossIcon />
+              </button>
+            </li>
+          ))}
+        </ol>
+      )}
+      <div className="rows">
+        <Part label="Add a fallback model">
+          {(close) => (
+            <ModelPicker
+              label="a fallback"
+              value=""
+              groups={groups}
+              onChange={(ref) => {
+                add(ref)
+                close()
+              }}
+            />
+          )}
+        </Part>
+      </div>
     </fieldset>
   )
 }

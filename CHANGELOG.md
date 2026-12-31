@@ -9,6 +9,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Added
 
+- Four complete workflows, first in **Browse templates**. **Ask Your Docs** answers from a folder of documents with the
+  passage behind each fact. **Deep Research** answers from published papers, for and against. **API Security
+  Review** finds the flaws of an API in its description and in recorded requests, and sends it nothing. **Three Ways**
+  compares three solutions that did not see each other.
+- An AI step can read the inputs of a run, such as a question. Choose them in **Reads**
+  ([ADR 0034](docs/adr/0034-an-ai-step-names-the-inputs-it-reads.md)).
+- **Search documents**, a step that finds the passages of a folder about some words, with their headings, their
+  file and their lines. You choose how much text it gives. It only reads, so it asks for no approval.
+- A search of documents can also compare meanings and put the best passages first, with two small models of a model
+  server on your computer. Choose them in **Run**, or name them in the step. Without them it matches words. If one does
+  not answer, the run stops and says which ([ADR 0035](docs/adr/0035-search-by-meaning-with-small-local-models.md)).
+- The result of a search says which models it called, and why each passage is there: a chosen section, its words or its
+  meaning. The page of a run shows the models that it used.
+- **Prepare run** shows every model of a run in one place, with a list that you can search. An AI step can leave its model
+  to **Run**, and `--keep-step-models` keeps the ones that steps name
+  ([ADR 0036](docs/adr/0036-an-ai-step-may-leave-its-model-to-the-run.md)).
+- **List pages and headings**, a step that gives the contents of a folder of documents. An AI step chooses sections from
+  it, and **Search documents** opens those first. A search can also leave out what an earlier one gave. **Ask Your Docs**
+  works this way, and reads on once more when the check finds no answer.
+- An AI step reads a long text as text, with its lines, and not as one line of JSON. The inputs of the run that it reads
+  come after it.
+- WEE finds the models of oMLX.
 - Try WEE in the browser, from a link in the README. It opens in a temporary computer of your own GitHub account.
 - **Watch a recorded run** on the first screen when no model is set up. It plays a real run at the pace it had, and
   nothing runs.
@@ -138,13 +160,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Changed
 
+- An AI step that reads a JSON web response gets it once, not twice. On a GitHub comparison, that part of the request
+  went from 13,699 to 7,040 tokens.
 - The assistant and AI steps send fewer tokens: the format of the answer goes without white space. Between its calls the
   assistant also reuses what the provider kept of the one before, and says how many tokens that was. Costs now use the
   lower price of cached input, for OpenAI and Anthropic.
 - A cost or token limit stops only what has not started. Steps at work finish and keep their results. **A run that passes
   a limit in its last steps now succeeds with a warning, and `wee run` returns 0 for it instead of 2.**
-- AI steps drafted by a model on your computer run on that model, unless you name another. They used to name a
-  hosted one.
+- **Templates and `wee init` name no model any more.** Choose one in **Run** or with `--model provider:model`; without
+  one the run does not start, and says which models you can choose. A step that names a model works as before. PR Review
+  still names two, because its cascade is what it shows. The assistant leaves the model out of the steps it writes unless
+  you name one, and asks which model to use the first time.
 - The template gallery keeps the workflows whose results can be compared and labeled: PR Review, Change Risk,
   Issue Triage and PR Review Autofix. Test Generator and Dependency Audit stay in `examples/`.
 - The canvas draws connections in right angles around the steps, writes each condition on its line ("if
@@ -223,6 +249,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Thi
 
 ### Fixed
 
+- `.env` stays out of the Docker build context. It never reached the image, but its keys stayed in the build cache.
 - The assistant suggested the same note again with its words in another order, also after you kept it.
 - **Ask for the whole workflow** now holds for the requests after it. They went back to the step chosen before.
 - The assistant no longer loses a draft when WEE finds a problem in it. The model now sees its own answer and corrects it.

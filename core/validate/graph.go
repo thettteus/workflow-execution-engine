@@ -46,6 +46,7 @@ func Graph(wf *domain.Workflow, src LineResolver) error {
 
 	problems = append(problems, checkNodeRef(wf, src)...)
 	problems = append(problems, checkInputRefs(wf, src)...)
+	problems = append(problems, checkContextInputs(wf, src)...)
 	problems = append(problems, checkMixedRefs(wf, index, src)...)
 
 	// Edge resolution. Only edges whose endpoints both exist feed the graph
@@ -209,6 +210,30 @@ func checkInputRefs(wf *domain.Workflow, src LineResolver) []Problem {
 				}))
 			}
 		})
+	}
+	return problems
+}
+
+// checkContextInputs verifies that every workflow input a node's ContextPolicy
+// names is declared (REQ-INPUT-06).
+func checkContextInputs(wf *domain.Workflow, src LineResolver) []Problem {
+	declared := make(map[string]bool, len(wf.Inputs))
+	for _, d := range wf.Inputs {
+		declared[d.Name] = true
+	}
+	var problems []Problem
+	for i, n := range wf.Nodes {
+		if n.ContextPolicy == nil || n.ContextPolicy.Params == nil {
+			continue
+		}
+		for j, name := range n.ContextPolicy.Params.Inputs {
+			if !declared[name] {
+				problems = append(problems, resolveLine(src, Problem{
+					Pointer: fmt.Sprintf("/nodes/%d/contextPolicy/params/inputs/%d", i, j),
+					Message: fmt.Sprintf("node %q reads undeclared workflow input %q (add it to the workflow's top-level \"inputs\")", n.ID, name),
+				}))
+			}
+		}
 	}
 	return problems
 }

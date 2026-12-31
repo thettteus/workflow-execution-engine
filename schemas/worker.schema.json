@@ -4,7 +4,7 @@
   "title": "Worker",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "version", "objective", "constraints", "tools", "contextPolicy", "contract", "model"],
+  "required": ["id", "version", "objective", "constraints", "tools", "contextPolicy", "contract"],
   "properties": {
     "id": { "type": "string" },
     "version": { "type": "string" },
@@ -16,8 +16,9 @@
     "contract": { "$ref": "https://wee.dev/schemas/contract.schema.json" },
     "model": {
       "type": "object",
+      "description": "The model that the step calls. Without a provider and a model, the person chooses one for each run (ADR 0036).",
       "additionalProperties": false,
-      "required": ["provider", "model"],
+      "dependentRequired": { "provider": ["model"], "model": ["provider"], "cascade": ["model"] },
       "properties": {
         "provider": { "type": "string" },
         "model": { "type": "string" },

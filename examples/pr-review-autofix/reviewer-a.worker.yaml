@@ -2,7 +2,7 @@
 # the exact same tight-Contract shape as examples/pr-review/reviewer.worker.yaml
 # (anti-slop, PRIN-08) — only the objective/constraints differ per reviewer.
 id: reviewer-a
-version: 1.0.1
+version: 1.0.2
 description: Reviews the diff for style, correctness, and obvious logic defects.
 objective: Review a unified diff for style and correctness issues — naming, formatting, dead code, obvious logic errors.
 constraints:
@@ -50,7 +50,5 @@ contract:
               type: string
               maxLength: 200
 model:
-  provider: openai
-  model: gpt-4o-mini
   params:
     temperature: 0

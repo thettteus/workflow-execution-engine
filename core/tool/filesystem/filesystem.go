@@ -1,4 +1,4 @@
-// Package filesystem is a Tool that reads, writes, and lists files, confined to
+// Package filesystem is a Tool that reads, writes, lists and searches files, confined to
 // a single workspace root (REQ-TOOL-03, PRIN-10). Every path is resolved and
 // checked before use: absolute paths, "..", and symlinks that would escape the
 // root are all rejected with a distinct error — never silently followed.
@@ -16,9 +16,10 @@ import (
 	"github.com/thettteus/workflow-execution-engine/core/tool"
 )
 
-// Tool reads/writes/lists within root. root is treated as the sandbox boundary.
+// Tool reads/writes/lists/searches within root. root is treated as the sandbox boundary.
 type Tool struct {
-	root string
+	root   string
+	models SearchModels
 }
 
 // New returns a filesystem tool confined to root.
@@ -37,9 +38,16 @@ func (t *Tool) InputSchema() []byte {
   "additionalProperties": false,
   "required": ["op", "path"],
   "properties": {
-    "op": { "enum": ["read", "write", "list"] },
+    "op": { "enum": ["read", "write", "list", "contents", "search"] },
     "path": { "type": "string" },
-    "content": { "type": "string" }
+    "content": { "type": "string" },
+    "query": { "type": ["string", "array"], "items": { "type": ["string", "array"], "items": { "type": "string" } } },
+    "sections": { "type": ["string", "array"], "items": { "type": ["string", "array"], "items": { "type": "string" } } },
+    "skip": { "type": "string" },
+    "embedding": { "type": "string" },
+    "questionPrefix": { "type": "string" },
+    "reranker": { "type": "string" },
+    "maxCharacters": { "type": "integer", "minimum": 1 }
   }
 }`)
 }
@@ -53,6 +61,8 @@ func (t *Tool) OutputSchema() []byte {
     "contentBase64": { "type": "string" },
     "contentType": { "type": "string" },
     "bytesWritten": { "type": "integer" },
+    "matches": { "type": "integer" },
+    "warning": { "type": "string" },
     "entries": {
       "type": "array",
       "items": {
@@ -70,9 +80,18 @@ func (t *Tool) OutputSchema() []byte {
 }
 
 type request struct {
-	Op      string `json:"op"`
-	Path    string `json:"path"`
-	Content string `json:"content"`
+	Op       string `json:"op"`
+	Path     string `json:"path"`
+	Content  string `json:"content"`
+	Query    any    `json:"query"`         // a text, or a list: the question first, then texts that could be the answer
+	Sections any    `json:"sections"`      // that a search gives before what it finds: a text, or a list
+	Skip     string `json:"skip"`          // the content of an earlier search: its passages are left out
+	Limit    int    `json:"maxCharacters"` // of the passages that a search gives, or of the contents
+	// The models of this computer that help a search, each as "server:model", and
+	// what the first one gets before the question.
+	Embedding      string `json:"embedding"`
+	QuestionPrefix string `json:"questionPrefix"`
+	Reranker       string `json:"reranker"`
 }
 
 type entry struct {
@@ -83,7 +102,7 @@ type entry struct {
 
 // Execute dispatches on op. Every op resolves its path through Resolve first,
 // so a traversal or escape fails before any I/O.
-func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessage, error) {
+func (t *Tool) Execute(ctx context.Context, input json.RawMessage) (json.RawMessage, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {
 		return nil, fmt.Errorf("filesystem: decode input: %w", err)
@@ -127,12 +146,27 @@ func (t *Tool) Execute(_ context.Context, input json.RawMessage) (json.RawMessag
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].Name < entries[j].Name })
 		return marshal(map[string]any{"entries": entries})
+	case "contents":
+		found, err := t.contents(ctx, abs, req.Path, req.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return marshal(found)
+	case "search":
+		found, err := t.search(ctx, abs, req.Path, wanted{
+			query: texts(req.Query), sections: texts(req.Sections), skip: req.Skip, limit: req.Limit,
+			embedding: strings.TrimSpace(req.Embedding), reranker: strings.TrimSpace(req.Reranker), questionPrefix: req.QuestionPrefix,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return marshal(found)
 	default:
 		return nil, fmt.Errorf("filesystem: unknown op %q", req.Op)
 	}
 }
 
-// DescribeMutation classifies writes as mutating; reads/lists are non-mutating.
+// DescribeMutation classifies writes as mutating; everything else is non-mutating.
 func (t *Tool) DescribeMutation(input json.RawMessage) (tool.Mutation, error) {
 	var req request
 	if err := json.Unmarshal(input, &req); err != nil {

@@ -11,12 +11,16 @@ import { signal } from '../core/status'
 import { useKept } from '../kept'
 import { useLive } from '../liveStore'
 import { useWorkflowName, useWorkspace } from '../store'
+import { searchModelsOf, searchUses } from '../core/searchModels'
+import { searchOf } from '../core/searchRecord'
+import { refOf } from '../modelSelection'
 import { ArtifactViewer } from './ArtifactViewer'
 import { BackLink } from './BackLink'
 import { Breakable } from './Breakable'
 import { Icon } from './Icon'
 import { StepRecovery } from './Recovery'
 import { RunControls } from './RunControls'
+import { SearchDetails } from './SearchDetails'
 import { StepWriting } from './StepWriting'
 
 const count = new Intl.NumberFormat()
@@ -86,13 +90,44 @@ export function RunHeading({
             ` The results of the steps before it come from the run ${audit.stepTest.source}.`}
         </p>
       )}
-      {Object.entries(audit?.inputs ?? {}).map(([name, value]) => (
-        <p key={name} className="setup-value">
-          {inputLabel(name)}: <Breakable text={value} />
-        </p>
-      ))}
+      {audit && (
+        <dl className="run-facts">
+          {runFacts(audit).map(([name, value]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>
+                <Breakable text={value} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </header>
   )
+}
+
+/** What the run was given: its inputs, and the models that it called. */
+function runFacts({ inputs = {}, workflow, workers = {} }: Audit): [string, string][] {
+  const searches = searchModelsOf(workflow.nodes)
+  const asked = (name: string) => searches.find((s) => s.input === name)
+  const steps = new Map<string, string[]>()
+  for (const { id, worker } of workflow.nodes) {
+    const model = refOf(worker ? workers[worker]?.model : undefined)
+    if (model) steps.set(model, [...(steps.get(model) ?? []), workflowLabel(id)])
+  }
+  return [
+    ...Object.entries(inputs)
+      .filter(([name]) => !asked(name))
+      .map(([name, value]): [string, string] => [inputLabel(name), value || 'Not given']),
+    ...[...steps].map(([model, names]): [string, string] => [
+      steps.size === 1 ? 'AI steps' : names.join(', '),
+      model,
+    ]),
+    ...searches.map(({ use, input, model }): [string, string] => [
+      searchUses[use].label,
+      model ?? (inputs[input ?? ''] || searchUses[use].off),
+    ]),
+  ]
 }
 
 /** Every step on the run's own time. Choosing one shows what it produced, and
@@ -239,6 +274,7 @@ function StepOutput({
 }) {
   const record = audit.nodes?.[step.id]
   const error = reported ?? record?.error
+  const searched = searchOf(audit.events, step.id)
   return (
     <section className="run-output" aria-label="Recorded step output">
       <header>
@@ -270,6 +306,7 @@ function StepOutput({
       {error && <pre className="run-error">{error}</pre>}
       <StepRecovery stepId={step.id} />
       {step.kind === 'ai' && <StepWriting stepId={step.id} />}
+      {searched && <SearchDetails search={searched} />}
       {record?.hash ? (
         <ArtifactViewer record={record} name={step.id} step={step.id} />
       ) : (

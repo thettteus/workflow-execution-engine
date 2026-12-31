@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { create } from 'zustand'
 
-import type { ModelConfig, Node, Worker } from './core/model'
+import type { Node, Worker } from './core/model'
 import { fetchWorkerVersions } from './liveClient'
 import { useLive } from './liveStore'
 import { useWorkspace, type WorkspaceState } from './store'
@@ -129,19 +129,3 @@ export function useKnownWorkers(refs: string[]): (Worker | null | undefined)[] {
     useShallow((s) => refs.map((ref) => s.byKey[keyOf(server, dir, ref)])),
   )
 }
-
-// The canvas loads these immutable definitions. Run preparation uses the same
-// cache so the model summary agrees with the graph.
-function useDeclared(refs: string[], pick: (m: ModelConfig) => string[]) {
-  const server = useLive((s) => s.serverUrl)
-  const dir = dirOf(useWorkspace((s) => s.fileName))
-  return useWorkerModels(useShallow((s) =>
-    Array.from(new Set(refs.flatMap((ref) => {
-      const model = s.byKey[keyOf(server, dir, ref)]?.model
-      return model ? pick(model).filter(Boolean) : []
-    }))),
-  ))
-}
-
-export const useDeclaredModelNames = (refs: string[]) =>
-  useDeclared(refs, (m) => [m.model])

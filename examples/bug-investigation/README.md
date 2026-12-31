@@ -1,16 +1,16 @@
 # bug-investigation
 
 Secondary demo ([VISION.md](../../docs/VISION.md)): `logs -> hypothesis -> patch -> verify -> apply ->
-test -> review`. Also the reference implementation of **REQ-CONTRACT-05's verifier-node pattern**: a cheap,
-independent Worker judges an expensive Worker's own output before anything downstream trusts it.
+test -> review`. Also the reference implementation of **REQ-CONTRACT-05's verifier-node pattern**: an
+independent Worker judges another Worker's own output before anything downstream trusts it.
 
 ```
 read-logs -> hypothesis -+-> patch -> verify-patch -> apply-patch -> test -+-> review
                           \_____________________________________________/
 ```
 
-`verify-patch` (`gpt-4o-mini`, temperature 0, a two-field `{approved, reason}` Contract) judges `patch`'s
-(`gpt-4o`) proposed fix against the stated root cause before `apply-patch` ever runs — the conditional edge
+`verify-patch` (temperature 0, a two-field `{approved, reason}` Contract) judges `patch`'s
+proposed fix against the stated root cause before `apply-patch` ever runs — the conditional edge
 `verify-patch -> apply-patch` carries `condition: {path: approved, op: truthy}`. The producer never gates
 itself; a separate judge does. See [writing-contracts.md](../../docs/writing-contracts.md) for why this
 pattern beats a self-reported confidence field.
@@ -18,8 +18,7 @@ pattern beats a self-reported confidence field.
 ## Running it
 
 ```sh
-export OPENAI_API_KEY=sk-...
-wee run workflow.yaml --input logPath=/path/to/some.log
+wee run workflow.yaml --input logPath=/path/to/some.log --model provider:model
 ```
 
 `read-logs` reads its path via `logPath`, a declared workflow input (REQ-INPUT-01, M1.14a — see
@@ -29,9 +28,9 @@ with (`go` by default) and a real git checkout as the workspace root.
 
 ## Expected cost
 
-Four LLM Workers: three cheap `gpt-4o-mini` calls (`hypothesis`, `verify-patch`, `review`) and one `gpt-4o`
-call (`patch`, the only one that has to produce actual working code). A typical run costs a few cents,
-comfortably inside the workflow's own `maxCostUsd: 0.30` ceiling; a run where `approved` comes back false
+Four LLM Workers on the model you choose. `patch` is the only one that has to produce working code, so it is the
+first to give a stronger model of its own. A run on a [local model](../../docs/local-models.md) costs nothing. A
+typical run on a small hosted one costs a few cents, comfortably inside the workflow's own `maxCostUsd: 0.30` ceiling; a run where `approved` comes back false
 skips `apply-patch` and `test` and costs less still. The actual figure for any specific run is real
 accounting, not an estimate — see it via `wee inspect <id>` or the UI's Metrics panel
 ([concepts/budget.md](../../docs/concepts/budget.md)).

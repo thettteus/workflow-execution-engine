@@ -11,14 +11,15 @@ Point `wee.yaml`'s `workspaceRoot` at a local git checkout with uncommitted
 changes (`WEE_WORKSPACE_ROOT`), or run this from inside one:
 
 ```sh
-wee run examples/refactor-plan/workflow.yaml
+wee run examples/refactor-plan/workflow.yaml --model provider:model
 ```
 
 No GitHub account, PR URL, or network access is needed — `git diff` never
 reaches a remote (the `git` tool has no push or clone, workspace-scoped only)
 and reads the working tree directly.
 
-Only `OPENAI_API_KEY` is required. Budget is capped at $0.03 / 30k tokens / 90
+You choose the model, [local](../../docs/local-models.md) or hosted, with
+`--model provider:model` or in Run. Nothing else is required. Budget is capped at $0.03 / 30k tokens / 90
 seconds — the same shape as `pr-review`. Re-running against an unchanged diff
 reuses the cached plan artifact for free; changing the diff produces a fresh
 one. Because `git diff` is read-only (no `add`/`commit`/`branch` anywhere in

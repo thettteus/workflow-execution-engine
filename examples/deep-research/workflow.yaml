@@ -1,0 +1,98 @@
+# Answers a question from published research. The searches look for papers on both
+# sides, an AI step joins what they say with the source of each statement, and
+# another one tries to take each statement down before the report is written.
+#
+# plan-searches -> search-for, search-against, search-preprints (in parallel)
+#               -> synthesize -> review -> write-report
+#
+# Every request is a GET to Crossref or arXiv, so nothing asks for approval.
+id: deep-research
+version: 1.0.0
+inputs:
+  - name: question
+    default: Does working from home make software teams more or less productive?
+    description: What you want to know, in any language
+nodes:
+  - id: plan-searches
+    worker: plan-searches@1.0.0
+    contextPolicy:
+      mode: none
+      params:
+        inputs: [question]
+
+  - id: search-for
+    tool:
+      toolName: http
+      input:
+        method: GET
+        url: "${plan-searches.supporting}"
+        urlRewrite:
+          - match: '^([A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*)$'
+            replace: "https://api.crossref.org/works?rows=4&filter=has-abstract:true,type:journal-article&select=DOI,title,abstract,issued,is-referenced-by-count&query.bibliographic=$1"
+        responseFields: [message]
+        failOnStatus: true
+
+  - id: search-against
+    tool:
+      toolName: http
+      input:
+        method: GET
+        url: "${plan-searches.opposing}"
+        urlRewrite:
+          - match: '^([A-Za-z0-9]+(?:\+[A-Za-z0-9]+)*)$'
+            replace: "https://api.crossref.org/works?rows=4&filter=has-abstract:true,type:journal-article&select=DOI,title,abstract,issued,is-referenced-by-count&query.bibliographic=$1"
+        responseFields: [message]
+        failOnStatus: true
+
+  - id: search-preprints
+    tool:
+      toolName: http
+      input:
+        method: GET
+        url: "${plan-searches.preprints}"
+        urlRewrite:
+          - match: '^([A-Za-z0-9]+)\+([A-Za-z0-9]+)$'
+            replace: "https://export.arxiv.org/api/query?max_results=3&sortBy=relevance&search_query=abs:$1+AND+abs:$2"
+          - match: '^([A-Za-z0-9]+)\+([A-Za-z0-9]+)\+([A-Za-z0-9]+)(?:\+[A-Za-z0-9]+)*$'
+            replace: "https://export.arxiv.org/api/query?max_results=3&sortBy=relevance&search_query=abs:$1+AND+abs:$2+AND+abs:$3"
+        failOnStatus: true
+
+  - id: synthesize
+    worker: synthesize-findings@1.0.0
+    contextPolicy:
+      mode: parent-only
+      params:
+        inputs: [question]
+
+  - id: review
+    worker: review-findings@1.0.0
+    contextPolicy:
+      mode: parent-only
+      params:
+        inputs: [question]
+
+  - id: write-report
+    worker: write-report@1.0.0
+    contextPolicy:
+      mode: parent-only
+      params:
+        inputs: [question]
+
+edges:
+  - { from: plan-searches, to: search-for }
+  - { from: plan-searches, to: search-against }
+  - { from: plan-searches, to: search-preprints }
+  - { from: search-for, to: synthesize }
+  - { from: search-against, to: synthesize }
+  - { from: search-preprints, to: synthesize }
+  - { from: search-for, to: review }
+  - { from: search-against, to: review }
+  - { from: search-preprints, to: review }
+  - { from: synthesize, to: review }
+  - { from: review, to: write-report }
+
+budget:
+  maxCostUsd: 0.10
+  maxTokens: 90000
+  maxDurationMs: 600000
+  maxRetriesPerNode: 2

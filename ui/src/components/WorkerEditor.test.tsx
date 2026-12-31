@@ -26,21 +26,18 @@ function demoWorker(version: string, objective = 'review code'): Worker {
   }
 }
 
-// A provider's model is chosen with it only once its list is here.
-async function pickProvider(id: string) {
-  const field = screen.getByLabelText('Model provider')
-  const pick = (value: string) => fireEvent.change(field, { target: { value } })
-  pick(id)
-  await screen.findByText(/models? listed\.$/)
-  pick(id === 'openai' ? 'anthropic' : 'openai')
-  pick(id)
-}
+// A model is there to choose only once the list of its provider arrives.
+const models = (of = 'this step') => within(screen.getByRole('radiogroup', { name: of }))
+const pick = async (model: RegExp, of?: string) =>
+  fireEvent.click(await models(of).findByRole('radio', { name: model }))
 
 describe('WorkerEditor', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
     useUnsavedSteps.setState({}, true)
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
+    vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({ OPENAI_API_KEY: true, ANTHROPIC_API_KEY: true })
     // The providers' own lists, as the server relays them.
     vi.spyOn(liveClient, 'fetchConnectionModels').mockImplementation(
       async (_, id) =>
@@ -174,7 +171,6 @@ describe('WorkerEditor', () => {
     const { unmount } = render(editor)
     await text()
     expect(screen.getByRole('button', { name: 'Write with AI' })).toBeInTheDocument()
-    expect(screen.getByText('Choose a model to save this step.')).toBeInTheDocument()
     expect(useUnsavedSteps.getState().x).toBeUndefined()
     fireEvent.change(await text(), { target: { value: 'Sum up the notes.' } })
     unmount()
@@ -300,7 +296,7 @@ describe('WorkerEditor', () => {
     expect(onWorkerRefChange).toHaveBeenCalledWith('reviewer@1.0.1')
   })
 
-  it('edits model provider, model name, and temperature, then saves them (M1.14e)', async () => {
+  it('edits the model and its temperature, then saves them (M1.14e)', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([
       demoWorker('1.0.0'),
     ])
@@ -319,12 +315,7 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
-    fireEvent.change(screen.getByLabelText('Model provider'), {
-      target: { value: 'anthropic' },
-    })
-    fireEvent.change(screen.getByLabelText('Model'), {
-      target: { value: 'claude-sonnet-4-5' },
-    })
+    await pick(/claude-sonnet-4-5/)
     fireEvent.change(screen.getByLabelText('Temperature'), {
       target: { value: '0.7' },
     })
@@ -414,9 +405,9 @@ describe('WorkerEditor', () => {
     )
 
     // maxRetries is 2: two tiers are reachable, a third is not.
-    for (let i = 0; i < 3; i++) {
-      fireEvent.click(screen.getByRole('button', { name: 'Add fallback model' }))
-    }
+    await pick(/gpt-4o-mini/, 'a fallback')
+    await pick(/gpt-4\.1/, 'a fallback')
+    await pick(/claude-sonnet-4-5/, 'a fallback')
     await waitFor(() =>
       expect(
         screen.getByText(/3 fallback models need at least 3 max retries, not 2/),
@@ -425,11 +416,8 @@ describe('WorkerEditor', () => {
     fireEvent.click(
       screen.getByRole('button', { name: 'Remove fallback 3' }),
     )
-    fireEvent.change(screen.getByLabelText('Fallback 2 model'), {
-      target: { value: 'gpt-4.1' },
-    })
     await waitFor(() =>
-      expect(screen.queryByText(/cascade has/)).not.toBeInTheDocument(),
+      expect(screen.queryByText(/fallback models need/)).not.toBeInTheDocument(),
     )
     fireEvent.click(
       screen.getByRole('button', { name: 'Save step' }),
@@ -441,7 +429,7 @@ describe('WorkerEditor', () => {
         expect.objectContaining({
           model: expect.objectContaining({
             cascade: [
-              expect.objectContaining({ provider: 'openai' }),
+              { provider: 'openai', model: 'gpt-4o-mini' },
               { provider: 'openai', model: 'gpt-4.1' },
             ],
           }),
@@ -451,7 +439,7 @@ describe('WorkerEditor', () => {
     )
   })
 
-  it('filters model choices by provider and saves Kimi as its own provider', async () => {
+  it('lists the models of a saved connection under its name, and saves its own provider', async () => {
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({
       connections: [
         {
@@ -482,10 +470,8 @@ describe('WorkerEditor', () => {
       expect(screen.getByDisplayValue('review code')).toBeInTheDocument(),
     )
 
-    await pickProvider('kimi')
-
-    expect(screen.getByLabelText('Model')).toHaveValue('kimi-k2.6')
-    expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
+    expect(await models().findByRole('region', { name: 'Kimi / Moonshot' })).toHaveTextContent('kimi-k2.6')
+    await pick(/kimi-k2\.6/)
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Save step' }),
@@ -554,7 +540,6 @@ describe('WorkerEditor', () => {
     fireEvent.change(screen.getByLabelText('Instructions'), {
       target: { value: 'draft objective' },
     })
-    await pickProvider('openai')
     fireEvent.click(
       screen.getByRole('button', { name: 'Save step' }),
     )
@@ -566,7 +551,7 @@ describe('WorkerEditor', () => {
           id: 'reviewer',
           version: '1.0.0',
           objective: 'draft objective',
-          model: { provider: 'openai', model: 'gpt-4o-mini', params: {} },
+          model: { params: {} },
         }),
         '',
       ),
@@ -603,8 +588,9 @@ describe('WorkerEditor', () => {
     expect(screen.getByLabelText('Rules 1')).toBeVisible()
   })
 
-  it('starts a new Worker without a model and saves only once one is chosen', async () => {
+  it('leaves the model of a new step to Run, and a step can go back to that (ADR 0036)', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
+    const save = vi.spyOn(liveClient, 'saveWorker').mockImplementation(async (_, worker) => worker)
     render(
       <WorkerEditor
         workerRef="fresh@1.0.0"
@@ -613,24 +599,18 @@ describe('WorkerEditor', () => {
         onWorkerRefChange={() => {}}
       />,
     )
+    const line = async () => (await screen.findByText('Model', { selector: 'summary > strong' })).parentElement
+    expect(await line()).toHaveTextContent('Chosen in Run')
+    expect(screen.getByRole('radio', { name: /Chosen in Run/ })).toBeChecked()
+    expect(screen.getByText(/choose a model for this step above first/)).toBeInTheDocument()
 
-    // What is missing says so on its line, and starts open.
-    expect(await screen.findByText('Choose a model')).toBeVisible()
-    expect(screen.getByLabelText('Model provider')).toBeVisible()
-    expect(screen.getByLabelText('Model provider')).toHaveValue('')
-    expect(screen.getByLabelText('Model')).toHaveValue('')
-    expect(screen.getByLabelText('Model')).toBeDisabled()
-    expect(
-      screen.getByRole('button', { name: /save step/i }),
-    ).toBeDisabled()
-
-    await pickProvider('anthropic')
-    expect(screen.getByLabelText('Model')).toHaveValue('claude-sonnet-4-5')
-    expect(
-      screen.getByRole('button', { name: /save step/i }),
-    ).toBeEnabled()
-    expect(screen.queryByText('Choose a model')).toBe(null)
-    expect(screen.getByLabelText('Model provider')).toBeVisible()
+    await pick(/claude-sonnet-4-5/)
+    expect(await line()).toHaveTextContent('claude-sonnet-4-5Anthropic')
+    await pick(/Chosen in Run/)
+    fireEvent.change(screen.getByLabelText('Instructions'), { target: { value: 'Sum up.' } })
+    fireEvent.click(screen.getByRole('button', { name: /save step/i }))
+    await waitFor(() => expect(save).toHaveBeenCalled())
+    expect(save.mock.calls[0][1].model).toEqual({ params: {} })
   })
 
   it('offers a local model connection with the models its server lists (REQ-UI-33)', async () => {
@@ -666,17 +646,9 @@ describe('WorkerEditor', () => {
       expect(modelsSpy).toHaveBeenCalledWith('http://x', 'local'),
     )
     await screen.findByDisplayValue('review code')
-    expect(
-      screen.getByRole('option', { name: 'Local model' }),
-    ).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Model provider'), {
-      target: { value: 'local' },
-    })
-    expect(screen.getByLabelText('Model')).toHaveValue(
-      'mlx-community/Qwen3-4B-4bit',
+    fireEvent.click(
+      within(await models().findByRole('region', { name: 'Local model' })).getByRole('radio', { name: /Qwen3-4B-4bit/ }),
     )
-    expect(screen.getByText('1 model listed.')).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: 'gpt-4o-mini' })).toBe(null)
 
     fireEvent.click(
       screen.getByRole('button', { name: 'Save step' }),
@@ -692,7 +664,7 @@ describe('WorkerEditor', () => {
     )
   })
 
-  it('points to Settings without a local connection and lists it once Settings are saved', async () => {
+  it('lists a connection once Settings are saved', async () => {
     const settingsSpy = vi
       .spyOn(liveClient, 'fetchSettings')
       .mockResolvedValue({})
@@ -711,8 +683,9 @@ describe('WorkerEditor', () => {
       />,
     )
 
-    expect(await screen.findByText(/For a custom server/)).toBeInTheDocument()
-    expect(screen.queryByRole('option', { name: 'Local model' })).toBe(null)
+    await screen.findByDisplayValue('review code')
+    await models().findByRole('region', { name: 'OpenAI' })
+    expect(models().queryByRole('region', { name: 'Local model' })).toBe(null)
 
     settingsSpy.mockResolvedValue({
       connections: [
@@ -728,9 +701,8 @@ describe('WorkerEditor', () => {
     act(() => useLive.getState().settingsSaved())
 
     expect(
-      await screen.findByRole('option', { name: 'Local model' }),
+      await models().findByRole('region', { name: 'Local model' }),
     ).toBeInTheDocument()
-    expect(screen.queryByText(/For a custom server/)).toBe(null)
   })
 
   it('shows what the last version changed, when nothing is being edited', async () => {

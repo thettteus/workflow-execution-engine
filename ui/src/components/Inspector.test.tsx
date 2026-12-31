@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Audit, LibraryEntry } from '../core/audit'
@@ -173,6 +173,21 @@ describe('Inspector', () => {
     expect(await instructions()).toHaveValue('Only for two')
   })
 
+  it('names what a step read, wherever the inputs of the run are in the record', () => {
+    for (const contextHashes of [['h-diff', 'h-question'], ['h-question', 'h-diff']]) {
+      selectReviewNode()
+      const nodes = [
+        { ...workflow.nodes[0], contextPolicy: { mode: 'parent-only' as const, params: { inputs: ['question'] } } },
+      ]
+      const events = [{ ...audit.events[0], payload: { ...audit.events[0].payload, contextHashes } }]
+      useLive.setState({ audit: { ...audit, workflow: { ...workflow, nodes }, events } })
+      const { unmount } = render(<Inspector />)
+      const names = contextHashes.map((hash) => (hash === 'h-diff' ? 'Diff' : 'Question'))
+      expect(screen.getByText(names.join(', '))).toBeInTheDocument()
+      unmount()
+    }
+  })
+
   it('says when connected steps are there but none is chosen', async () => {
     vi.spyOn(liveClient, 'fetchWorkerVersions').mockResolvedValue([])
     const nodes = [
@@ -340,6 +355,7 @@ describe('Inspector', () => {
     vi.mocked(liveClient.fetchWorkerVersions).mockResolvedValue([original])
     vi.spyOn(liveClient, 'fetchSettings').mockResolvedValue({})
     vi.spyOn(liveClient, 'fetchLocalModels').mockResolvedValue([])
+    vi.spyOn(liveClient, 'fetchSecretsStatus').mockResolvedValue({ OPENAI_API_KEY: true })
     vi.spyOn(liveClient, 'fetchConnectionModels').mockResolvedValue(['gpt-4o-mini', 'gpt-4.1'])
     const saved = { ...original, version: '1.0.1', model: { ...original.model, model: 'gpt-4.1' } }
     const writeWorker = vi.spyOn(liveClient, 'saveWorker').mockResolvedValue(saved)
@@ -349,10 +365,8 @@ describe('Inspector', () => {
     })
 
     render(<Inspector />)
-    // The list arrives from the provider; until then the field is a typed id.
-    await screen.findByRole('option', { name: 'gpt-4.1' })
-    const model = screen.getByRole('combobox', { name: 'Model' })
-    fireEvent.change(model, { target: { value: 'gpt-4.1' } })
+    const models = await screen.findByRole('radiogroup', { name: 'this step' })
+    fireEvent.click(await within(models).findByRole('radio', { name: 'gpt-4.1' }))
     expect(await screen.findByText('Model saved')).toBeInTheDocument()
     expect(writeWorker).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ model: saved.model }), 'workflows/demo')
     expect(writeWorkflow).toHaveBeenCalledWith(expect.any(String), 'demo', expect.objectContaining({

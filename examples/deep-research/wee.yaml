@@ -1,0 +1,3 @@
+# The two public indexes of papers this workflow reads. It needs no key for them.
+http:
+  allow: [api.crossref.org, export.arxiv.org]

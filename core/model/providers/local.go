@@ -29,6 +29,9 @@ type LocalServer struct {
 	Label   string   `json:"label"`
 	BaseURL string   `json:"baseUrl"`
 	Models  []string `json:"models"`
+	// Models for a search of documents, by what the server or their names say (ADR 0035).
+	Embeddings []string `json:"embeddings,omitempty"`
+	Rerankers  []string `json:"rerankers,omitempty"`
 }
 
 func LocalServers() []LocalServer {
@@ -38,6 +41,7 @@ func LocalServers() []LocalServer {
 	}
 	return []LocalServer{
 		{ID: "local-mlx", Label: "MLX / llama.cpp", BaseURL: "http://" + host + ":8080/v1"},
+		{ID: "local-omlx", Label: "oMLX", BaseURL: "http://" + host + ":8000/v1"},
 		{ID: "local-ollama", Label: "Ollama", BaseURL: "http://" + host + ":11434/v1"},
 		{ID: "local-studio", Label: "LM Studio", BaseURL: "http://" + host + ":1234/v1"},
 	}
@@ -55,9 +59,19 @@ func discoverLocal(ctx context.Context, servers []LocalServer) []LocalServer {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			models, err := localModels(ctx, servers[i])
+			models, err := listModels(ctx, localProbeClient, modelsURL(servers[i].BaseURL), nil)
 			if err == nil {
-				servers[i].Models = models
+				servers[i].Models = []string{}
+				for _, m := range models {
+					list := &servers[i].Models
+					switch m.kind() {
+					case "reranker":
+						list = &servers[i].Rerankers
+					case "embedding":
+						list = &servers[i].Embeddings
+					}
+					*list = append(*list, m.ID)
+				}
 			}
 		}()
 	}
@@ -82,7 +96,7 @@ func localCompletionClient() *http.Client {
 }
 
 func localModels(ctx context.Context, server LocalServer) ([]string, error) {
-	return listModels(ctx, localProbeClient, modelsURL(server.BaseURL), nil)
+	return ids(listModels(ctx, localProbeClient, modelsURL(server.BaseURL), nil))
 }
 
 // CheckLocalModels rejects unreachable or missing models at the built-in
@@ -123,7 +137,7 @@ func ListModels(ctx context.Context, baseURL, key string) ([]string, error) {
 	if key != "" {
 		h = http.Header{"Authorization": {"Bearer " + key}}
 	}
-	return listModels(ctx, http.DefaultClient, modelsURL(baseURL), h)
+	return ids(listModels(ctx, http.DefaultClient, modelsURL(baseURL), h))
 }
 
 // ListAnthropicModels reads Anthropic's model catalog, which shares the
@@ -132,12 +146,28 @@ func ListAnthropicModels(ctx context.Context, baseURL, key string) ([]string, er
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	h := http.Header{"X-Api-Key": {key}, "Anthropic-Version": {"2023-06-01"}}
-	return listModels(ctx, http.DefaultClient, modelsURL(baseURL)+"?limit=1000", h)
+	return ids(listModels(ctx, http.DefaultClient, modelsURL(baseURL)+"?limit=1000", h))
 }
 
 func modelsURL(baseURL string) string { return strings.TrimRight(baseURL, "/") + "/models" }
 
-func listModels(ctx context.Context, client *http.Client, url string, header http.Header) ([]string, error) {
+type listedModel struct {
+	ID   string `json:"id"`
+	Type string `json:"model_type"` // oMLX says it, other servers do not
+}
+
+func ids(models []listedModel, err error) ([]string, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, len(models))
+	for i, m := range models {
+		out[i] = m.ID
+	}
+	return out, nil
+}
+
+func listModels(ctx context.Context, client *http.Client, url string, header http.Header) ([]listedModel, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, fmt.Errorf("bad base URL: %w", err)
@@ -154,21 +184,19 @@ func listModels(ctx context.Context, client *http.Client, url string, header htt
 		return nil, fmt.Errorf("%s answered %s", url, resp.Status)
 	}
 	var body struct {
-		Data *[]struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		Data *[]listedModel `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil || body.Data == nil {
 		return nil, fmt.Errorf("%s did not return an OpenAI-compatible model list", url)
 	}
-	models := make([]string, 0, len(*body.Data))
+	models := make([]listedModel, 0, len(*body.Data))
 	for _, m := range *body.Data {
-		if strings.TrimSpace(m.ID) != "" {
-			models = append(models, strings.TrimSpace(m.ID))
+		if m.ID = strings.TrimSpace(m.ID); m.ID != "" {
+			models = append(models, m)
 		}
 	}
-	slices.Sort(models)
-	return slices.Compact(models), nil
+	slices.SortFunc(models, func(a, b listedModel) int { return strings.Compare(a.ID, b.ID) })
+	return slices.CompactFunc(models, func(a, b listedModel) bool { return a.ID == b.ID }), nil
 }
 
 // nonChat marks OpenAI catalog entries the chat endpoint cannot answer.

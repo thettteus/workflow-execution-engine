@@ -194,7 +194,7 @@ function DraftCard({ data: { node, mark, worker, aimed } }: NodeProps<DraftNode>
           <div className="step-card-title" title={workflowLabel(node.id)}>
             {workflowLabel(node.id)}
           </div>
-          <div className="step-card-kind">{kind === 'ai' ? worker?.model.model : action}</div>
+          <div className="step-card-kind">{kind === 'ai' ? (worker?.model.model ?? 'Model chosen in Run') : action}</div>
         </div>
       </div>
       <p className="step-card-target" title={about}>
